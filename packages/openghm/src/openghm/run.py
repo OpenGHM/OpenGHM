@@ -13,11 +13,14 @@ def stage_files(cmd: BuiltCommand) -> None:
     """Stage everything the host needs before running, in dependency order.
 
     1. copy directories (e.g. a per-sim ``wbm_init``),
-    2. create output directories (per-sim ``spool``/``wbm_output``/...),
-    3. write generated files *last*, so a generated init overwrites its copy.
+    2. build link trees (the run's view of its model inputs), from nothing,
+    3. create output directories (per-sim ``spool``/``wbm_output``/...),
+    4. write generated files *last*, so a generated init overwrites its copy.
     """
     for c in cmd.staged_copies:
         shutil.copytree(c.src, c.dst, dirs_exist_ok=True)
+    for tree in cmd.staged_trees:
+        _build_tree(tree)
     for d in cmd.staged_dirs:
         os.makedirs(d, exist_ok=True)
     for f in cmd.generated_files:
@@ -26,6 +29,20 @@ def stage_files(cmd: BuiltCommand) -> None:
             os.makedirs(directory, exist_ok=True)
         with open(f.host_path, "w", encoding="utf-8") as fh:
             fh.write(f.content)
+
+
+def _build_tree(tree) -> None:
+    if os.path.islink(tree.root) or os.path.isfile(tree.root):
+        os.unlink(tree.root)
+    elif os.path.isdir(tree.root):
+        shutil.rmtree(tree.root)
+    os.makedirs(tree.root)
+    for rel, target in tree.links:
+        link = os.path.join(tree.root, *rel.split("/"))
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        os.symlink(target, link)
+    for rel in tree.empty_dirs:
+        os.makedirs(os.path.join(tree.root, *rel.split("/")), exist_ok=True)
 
 
 def run_command(

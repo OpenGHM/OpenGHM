@@ -758,7 +758,7 @@ _FATAL_WHY = {
 
 # ── forks ──────────────────────────────────────────────────────────────────────
 
-#: Where a fork's original may be (the model input's root and its ``data_init/``) and where its
+#: Where a fork's original may be (the run's ``/wbm/data`` and its ``data_init/``) and where its
 #: copy goes (the run's own ``wbm_init/``): the container paths ``sim`` binds.
 FORK_FROM_ROOTS = ("/wbm/data/", "/wbm/data_init/")
 FORK_TO_ROOT = "/wbm/wbm_init/"
@@ -861,13 +861,19 @@ def check_forks(forks: List[Fork]) -> None:
                 _check_text(label, value)
 
 
-def fork_source_path(model_input_dir: str, source: str) -> str:
-    """The host path of ``source`` (a container path of ``/wbm/data/`` or ``/wbm/data_init/``) in
-    the model input at ``model_input_dir``: ``/wbm/data/`` is its root and ``/wbm/data_init/`` its
-    ``data_init/``, so ``/wbm/data/data_init/x`` and ``/wbm/data_init/x`` are one file."""
+def fork_source_rel(source: str) -> str:
+    """The path of ``source`` (a container path of ``/wbm/data/`` or ``/wbm/data_init/``) relative
+    to the root a run sees as ``/wbm/data``: ``/wbm/data_init/x`` and ``/wbm/data/data_init/x`` are
+    one file. The run's view of its model inputs (:mod:`openghm.view`) resolves it."""
     if source.startswith("/wbm/data_init/"):
-        return os.path.join(model_input_dir, "data_init", *source[len("/wbm/data_init/"):].split("/"))
-    return os.path.join(model_input_dir, *source[len("/wbm/data/"):].split("/"))
+        return posixpath.join("data_init", source[len("/wbm/data_init/"):])
+    return source[len("/wbm/data/"):]
+
+
+def fork_source_path(model_input_dir: str, source: str) -> str:
+    """The host path of ``source`` in the model input tree at ``model_input_dir``, by
+    :func:`fork_source_rel`."""
+    return os.path.join(model_input_dir, *fork_source_rel(source).split("/"))
 
 
 def fork_text(original: str, fork: Fork) -> str:

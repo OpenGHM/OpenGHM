@@ -30,19 +30,24 @@ describe("SnapshotDownloadSection", () => {
       fetchCommand: "openghm snapshot fetch abc",
       containerUrl: "https://s3.example/c.sif",
       containerSize: null,
-      modelInputId: "mi",
-      modelInputTreeUrl: "",
+      modelInputs: [
+        { id: "mi", treeUrl: "", name: "Inputs", slug: "inputs", category: "Climate" },
+        { id: "mj", treeUrl: "", name: null, slug: null, category: null },
+      ],
       output: [],
     });
-    render(await SnapshotDownloadSection({ dataset, modelInputName: "Inputs" }));
+    render(await SnapshotDownloadSection({ dataset }));
     expect(screen.getByRole("heading", { name: "Download" })).toBeTruthy();
     expect(screen.getByText("wbm:1.0.0")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Open model input/ }).getAttribute("href")).toBe("/repository/model-inputs/mi");
+    const links = screen.getAllByRole("link", { name: /Open model input/ });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/repository/model-inputs/mi", "/repository/model-inputs/mj"]);
+    expect(screen.getByText("Model input · Climate")).toBeTruthy();
+    expect(screen.getByText("Inputs")).toBeTruthy();
   });
 
   it("says downloads are unavailable, without failing the page, when the links cannot be had", async () => {
     fetchDatasetLinks.mockRejectedValue(new Error("connect ECONNREFUSED"));
-    render(await SnapshotDownloadSection({ dataset, modelInputName: "Inputs" }));
+    render(await SnapshotDownloadSection({ dataset }));
     expect(screen.getByText("Downloads are unavailable right now")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -50,6 +55,6 @@ describe("SnapshotDownloadSection", () => {
 
   it("is left out when the snapshot has no links (a 404)", async () => {
     fetchDatasetLinks.mockResolvedValue(null);
-    expect(await SnapshotDownloadSection({ dataset, modelInputName: "Inputs" })).toBeNull();
+    expect(await SnapshotDownloadSection({ dataset })).toBeNull();
   });
 });

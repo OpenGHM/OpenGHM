@@ -439,7 +439,8 @@ will be.
   tree refuses, is for the submit's own checks to say, and the rules judge what is left.
 - **Reading the model input** (`web-gateway/backend/app/wbm_init/model_input.py`). A path an init
   writes maps to a public object: `/wbm/data/x` and `/wbm/data_init/x` to the model input's `x`
-  and `data_init/x` (the model input the snapshot names, `uses.modelInput.id`), and
+  and `data_init/x` (the model inputs the snapshot links, `uses.modelInputs`; the one that lists the path in its
+  `SHA256SUMS`, the first when several do), and
   `/wbm/wbm_init/x` to the snapshot's own `wbm_init/x`. Any other `/wbm/` folder is the run's own
   and is not read. The module answers what the dataset choices will need too: a data `.init`
   parsed, with its text for the ASCII and `Code_Name` checks (`read_init`), a folder's names

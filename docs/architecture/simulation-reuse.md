@@ -154,14 +154,14 @@ What is known about resuming, measured on Wyoming on 2026-10-05:
 
 Today's path, with the spool of section 4.
 
-## 4. A spool belongs to the model input
+## 4. A spool belongs to the set of model inputs
 
-A spool is the model input's datasets warped onto a network grid, and the
-networks are files of the model input too (Global's
+A spool is the model inputs' datasets warped onto a network grid, and the
+networks are files of the model inputs too (Global's
 `/wbm/data/network/05min_flwdir.tif` and Wyoming's
 `Wyoming_05min_flwdir.asc` are both in model input `ff0ba2e5`). So a spool is
-decided by the model input, the network and the settings the run warps with;
-the snapshot only chooses among them, and it no longer carries one (the snapshot
+decided by the set of model inputs the snapshot links, the network and the
+settings the run warps with; the snapshot only chooses among them, and it no longer carries one (the snapshot
 diagram in [artifact-versioning.md](artifact-versioning.md) §1). The run's
 period is not part of it: a day is a file, and runs of different periods add
 files to the same directory.
@@ -169,8 +169,10 @@ files to the same directory.
 **Built** (`openghm sim --spool cache`, the toolkit's default since `24b261f`,
 and what a gateway job passes):
 
-- **One directory per variant.** `<spool cache>/<model input id>/<network>/<variant>/`,
-  laid out inside as WBM lays out its own spool. The variant hashes the image
+- **One directory per variant.** `<spool cache>/<input set id>/<network>/<variant>/`,
+  where the input set id is the sha256 of the linked ids, sorted and joined by newlines
+  (`openghm.spool.input_set_id`; [ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)
+  section 6), laid out inside as WBM lays out its own spool. The variant hashes the image
   the snapshot pins, its model code, the network file and the run's init
   without what only names or times the run (its ID, dates, spinup, output
   variables and directories). That is coarser than one variant per dataset: a
@@ -178,6 +180,9 @@ and what a gateway job passes):
   own, since the variant hashes the init as the changes file edits it
   (`openghm.spool.STRIPPED_KEYS` lists what is left out). It is exact for a draft's
   period and variables, and coarser than needed for a parameter that changes no input.
+  The same goes for a set that adds an input the warp never reads: it gets a spool of its own,
+  coarse and never wrong. The network's sha256 comes from the `SHA256SUMS` of the first linked
+  input that has the file.
   A finer key needs the list of datasets a run reads, and WBM's own list
   (`build_spool_batch.pl`) leaves some out (`luAgr`, `CropAreaFrac`, the
   irrigation efficiency, among others), so the toolkit does not plan a
@@ -194,7 +199,7 @@ and what a gateway job passes):
   there: two runs that built a day built the same bytes, and neither waits on
   a lock. A run that fails hands nothing over, since its last day may be half
   written.
-- **S3 first.** Before linking, the days S3's `spools/<model input id>/…`
+- **S3 first.** Before linking, the days S3's `spools/<input set id>/…`
   (the same tree) has and the cache lacks are downloaded, which is faster
   than building them: a cold fetch on Anvil moved 17.5 GB in 26 s
   (`ops/docs/reference/anvil-environment.md`, private), so a Global day of
@@ -202,15 +207,16 @@ and what a gateway job passes):
   to build it. A run never uploads: who would hold the write credentials is
   open item 10.
 
-- **What S3 holds.** `spools/<model input id>/` holds the three published
-  snapshots' spools under their variants, copied within S3 after a byte-for-byte
+- **What S3 holds.** `spools/` holds the three published
+  snapshots' spools under their variants, keyed by the single model input each linked then
+  (not yet an input set id), copied within S3 after a byte-for-byte
   check against what each variant builds ([s3-layout.md](../reference/s3-layout.md)).
   A Wyoming run from an empty scratch cache downloaded the 6,236 days its
   years needed (6.5 GB) and built none (job 21093028). The cache takes whole
   years from S3, the spinup's first to the year after the run's last, so a
   two-month run fetches two years.
 - **The snapshots' own `spool/` is gone.** Deleted from S3 on 2026-10-06, after
-  `spools/<model input id>/` repeated it. The toolkit has no `--spool snapshot`
+  `spools/` repeated it. The toolkit has no `--spool snapshot`
   mode and `snapshot fetch` has no `--spool` option; it never downloads a
   `spool/`, so an old tree that lists one still fetches.
 

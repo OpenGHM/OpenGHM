@@ -196,13 +196,14 @@ validator checks.
 
 | Path in the init | Is | Mode |
 |---|---|---|
-| `/wbm/data/` | the model input's root; it contains `data_init/`, so `/wbm/data/data_init/x` and `/wbm/data_init/x` are one file | read-only |
-| `/wbm/data_init/` | the model input's `data_init/` | read-only |
+| `/wbm/data/` | a tree in the run's own folder (`<output_base>/<sim_id>/data`) of absolute symbolic links to the files of every model input the snapshot links; it contains `data_init/`, so `/wbm/data/data_init/x` and `/wbm/data_init/x` are one file | read-only |
+| `/wbm/data_init/` | that tree's `data_init/` | read-only |
+| the model-input cache directory, at its own host path | what the links point to | read-only |
 | `/wbm/wbm_init/` | a per-run copy of the draft's `wbm_init/` (`shutil.copytree`, recursive) | read-write |
 | `/wbm/spool/`, `/wbm/wbm_output/`, `/wbm/WBM_run_state/` | the run's own folders | read-write |
 | `/wbm/model/`, `/wbm/utilities/`, `/wbm/gdal_test_files/` | the snapshot's own | read-only |
 
-These are the binds of `packages/openghm/src/openghm/sim.py`. Nothing binds `/wbm/user_data`, which only the test harness does. A path as written in an init may not exist while the same file does under a similar name inside the same model input (basenames repeat: `/wbm/data/climate/precip/merra2_prectotcorr_d.init` and `/wbm/data_init/climate/merra2_prectotcorr_d.init`).
+These are the binds of `packages/openghm/src/openghm/sim.py`. Nothing binds `/wbm/user_data`, which only the test harness does. `sim` refuses a run whose init names a `/wbm/data/` or `/wbm/data_init/` path that no linked model input has, or a `.init` whose `File_Path` entry matches no file (`_YEAR_`, `_MONTH_` and `_DAY_` match anything). A path as written in an init may not exist while the same file does under a similar name inside the same model input (basenames repeat: `/wbm/data/climate/precip/merra2_prectotcorr_d.init` and `/wbm/data_init/climate/merra2_prectotcorr_d.init`).
 
 ## 7. Output variables
 

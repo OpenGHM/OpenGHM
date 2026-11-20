@@ -99,19 +99,24 @@ def _unreadable_by(version: str, init: model_input.InitFile) -> tuple[str | None
 
 
 async def read_choices(snapshot: dict, snapshot_id: str, version: str) -> choices_mod.Choices | None:
-    """The datasets of the snapshot's model input, each with whether `version` can read it, or
-    None when the model input could not be read. A snapshot that names no model input has none."""
+    """The datasets of the snapshot's model inputs (the union, each as published by its own input),
+    each with whether `version` can read it, or None when a model input could not be read. A
+    snapshot that names no model input has none."""
     from app.wbm_init import cross_rules  # here: cross_rules imports this module
 
-    source = model_input.source_of(snapshot_id, snapshot)
-    if source.model_input_id is None:
+    try:
+        source = await model_input.source_of(snapshot_id, snapshot)
+    except model_input.ModelInputError as exc:
+        logger.warning("Could not read the model inputs of %s: %s", snapshot_id, exc)
+        return None
+    if not source.model_input_ids:
         return choices_mod.Choices()
 
-    async def one(entry: dict) -> choices_mod.Candidate | None:
+    async def one(mi_id: str, entry: dict) -> choices_mod.Candidate | None:
         relative = entry.get("init")
         if not isinstance(relative, str) or not relative:
             return None
-        location = model_input.Location("model-inputs", source.model_input_id, relative)
+        location = model_input.Location("model-inputs", mi_id, relative)
         path = model_input.container_path(location)
         if path is None:
             return None
@@ -137,10 +142,10 @@ async def read_choices(snapshot: dict, snapshot_id: str, version: str) -> choice
         return choices_mod.Candidate(path, code, name, series, unit, reason, repair, first_missing)
 
     try:
-        entries = await model_input.datasets(source.model_input_id)
-        found = await model_input.gather(one(e) for e in entries)
+        entries = await model_input.source_datasets(source)
+        found = await model_input.gather(one(i, e) for i, e in entries)
     except model_input.ModelInputError as exc:
-        logger.warning("Could not read the datasets of the model input of %s: %s", snapshot_id, exc)
+        logger.warning("Could not read the datasets of the model inputs of %s: %s", snapshot_id, exc)
         return None
     return choices_mod.Choices(tuple(c for c in found if c is not None))
 

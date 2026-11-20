@@ -33,6 +33,7 @@ beside each item (``docs/architecture/gateway.md`` §4).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
@@ -407,6 +408,19 @@ class OutputFolder(BaseModel):
     bytes: int
 
 
+class LinkedModelInput(BaseModel):
+    """One model input a snapshot links: its id and ``model-inputs/<id>/`` prefix, and, when the
+    ``model_inputs`` collection has the document, its name, slug and category."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    treeUrl: str
+    name: str | None = None
+    slug: str | None = None
+    category: str | None = None
+
+
 class SnapshotLinks(BaseModel):
     """Where to fetch a published snapshot, computed from its ``metadata.json``
     and the S3 settings, never stored."""
@@ -422,9 +436,8 @@ class SnapshotLinks(BaseModel):
     fetchCommand: str
     #: ``uses.container.https``, verbatim.
     containerUrl: str
-    #: ``uses.modelInput.id`` and its ``model-inputs/<id>/`` prefix.
-    modelInputId: str
-    modelInputTreeUrl: str
+    #: ``uses.modelInputs``, in the snapshot's order.
+    modelInputs: list["LinkedModelInput"]
     #: The container's bytes, by a ``HEAD``; None when the bucket did not say.
     containerSize: int | None = None
     #: What ``wbm_output/`` holds, folder by folder; empty when it could not
@@ -445,12 +458,33 @@ class ModelInputLinks(BaseModel):
     fetchCommand: str
 
 
-def snapshot_links(document: dict[str, Any], *, base_url: str, bucket: str) -> SnapshotLinks:
+def snapshot_links(
+    document: dict[str, Any],
+    *,
+    base_url: str,
+    bucket: str,
+    model_inputs: Mapping[str, dict[str, Any]] | None = None,
+) -> SnapshotLinks:
     """Pure: ``document`` is a snapshot's ``metadata.json`` (an envelope's
     ``document``); read as the stored dict so ``uses.container.https`` comes
-    out exactly as published."""
+    out exactly as published. ``model_inputs`` maps a linked input's id to its
+    ``metadata.json`` where the catalogue has it (name, slug, category)."""
     snapshot_id = document["id"]
-    model_input_id = document["uses"]["modelInput"]["id"]
+    found = model_inputs or {}
+    linked = []
+    for entry in document["uses"]["modelInputs"]:
+        mi_id = entry["id"]
+        meta = found.get(mi_id) or {}
+        about = meta.get("about") if isinstance(meta.get("about"), dict) else {}
+        linked.append(
+            LinkedModelInput(
+                id=mi_id,
+                treeUrl=s3_url(base_url, bucket, f"model-inputs/{mi_id}/"),
+                name=about.get("name"),
+                slug=meta.get("slug"),
+                category=meta.get("category"),
+            )
+        )
     tree = s3_url(base_url, bucket, f"snapshots/{snapshot_id}/")
     return SnapshotLinks(
         id=snapshot_id,
@@ -459,8 +493,7 @@ def snapshot_links(document: dict[str, Any], *, base_url: str, bucket: str) -> S
         sha256sumsUrl=f"{tree}SHA256SUMS",
         fetchCommand=f"openghm snapshot fetch {snapshot_id}",
         containerUrl=document["uses"]["container"]["https"],
-        modelInputId=model_input_id,
-        modelInputTreeUrl=s3_url(base_url, bucket, f"model-inputs/{model_input_id}/"),
+        modelInputs=linked,
     )
 
 

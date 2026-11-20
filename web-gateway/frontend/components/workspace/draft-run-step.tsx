@@ -82,7 +82,7 @@ function serverStartProblem(refusal: { message: string; suggestion: string | nul
  * snapshot's own order (`orderVariables`), which `run_overrides` compares as
  * lists. Everything is controlled: the wizard owns the values and saves them.
  *
- * `resolvedModelInput` is `useCatalogueModelInput(effectiveModelInputId(...))`,
+ * `resolvedModelInput` is `useCatalogueModelInputs(effectiveModelInputIds(...))`,
  * looked up once by the wizard.
  */
 export function DraftRunStep({
@@ -119,7 +119,7 @@ export function DraftRunStep({
   recommended: Recommended | null;
   /** The draft's own model input; null inherits the snapshot's. */
   modelInputId: string | null;
-  resolvedModelInput: ModelInput | null | undefined;
+  resolvedModelInput: (ModelInput | null)[] | undefined;
   /** What the Name input holds: empty until the user names the snapshot draft. */
   name: string;
   description: string;

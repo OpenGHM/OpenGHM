@@ -672,10 +672,10 @@ def spool_variant_cmd(**p) -> None:
     """print a snapshot's spool variant and what it is made of, as JSON
 
     Builds the run `sim run --spool cache` would (the same init, image and model
-    input) and evaluates its init in the image, without running WBM; stripped of
+    inputs) and evaluates its init in the image, without running WBM; stripped of
     what only names or times the run, with the image digest, the model code and
     the network file, that is the variant. Needs the pinned image and the linked
-    model input in their caches.
+    model inputs in their caches.
     """
     import tempfile
 
@@ -1272,7 +1272,7 @@ snapshot_group.command("validate")(_validate_cmd("snapshot-spec"))
 @click.option("--no-image", "no_image", is_flag=True,
               help="do not download the container image the snapshot pins")
 @click.option("--no-model-input", "no_model_input", is_flag=True,
-              help="do not download the model input the snapshot links")
+              help="do not download the model inputs the snapshot links")
 @click.option("--jobs", type=click.IntRange(min=1), default=8, show_default=True,
               help="parallel downloads")
 @click.option("--config", "config_path", default=None, metavar="PATH",
@@ -1282,18 +1282,18 @@ def snapshot_fetch_cmd(snapshot_id: str, dest: Optional[str], no_image: bool,
     """download snapshots/<id>/ from the public bucket, ready for `sim`
 
     Everything except wbm_output/ (output is carried, not consumed),
-    WBM_run_state/, data/ and data_init/ (the input is the model input), and
-    spool/ (a spool belongs to the model input; runs share it through the spool
-    cache). Each file is checked against SHA256SUMS and gets its mode from the
-    object's metadata. The model input it links
-    (uses.modelInput.id) goes into model_input_dir, and the pinned container
-    image into sif_dir, each checked like the snapshot. Re-running resumes:
-    files already valid are skipped, so a model input shared by several
-    snapshots downloads once.
+    WBM_run_state/, data/ and data_init/ (the input is in the model inputs), and
+    spool/ (a spool belongs to the set of model inputs; runs share it through the
+    spool cache). Each file is checked against SHA256SUMS and gets its mode from
+    the object's metadata. Every model input it links
+    (uses.modelInputs) goes into model_input_dir, one folder each, and the
+    pinned container image into sif_dir, each checked like the snapshot.
+    Re-running resumes: files already valid are skipped, so a model input
+    shared by several snapshots downloads once.
 
     The WBM code (model/ and utilities/) must hash to uses.modelCode.treeHash
     (ADR 0032; `openghm code hash` prints it). If it does not, that is a failure
-    and the model input and the image are not downloaded.
+    and the model inputs and the image are not downloaded.
 
     \b
     Exit codes:
@@ -1326,8 +1326,8 @@ def snapshot_fetch_cmd(snapshot_id: str, dest: Optional[str], no_image: bool,
     if tty:
         click.echo("", err=True)
     click.echo(f"snapshot: {result.dest}")
-    if result.model_input_path:
-        click.echo(f"model input: {result.model_input_path}")
+    for path in result.model_input_paths:
+        click.echo(f"model input: {path}")
     if result.image_path:
         click.echo(f"image: {result.image_path}")
     click.echo(summary_line(result))
@@ -1452,7 +1452,7 @@ def model_input_fetch_cmd(model_input_id: str, dest: Optional[str], jobs: int,
 
     Every file is checked against SHA256SUMS and gets its mode from the
     object's metadata. Re-running resumes: files already valid are skipped.
-    `openghm snapshot fetch` does this for the model input a snapshot links.
+    `openghm snapshot fetch` does this for every model input a snapshot links.
     """
     from ..fetch import ModelInputOptions, fetch_model_input, format_failures, summary_line
 

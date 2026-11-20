@@ -239,6 +239,16 @@ export interface CatalogueFilterState extends Record<CatalogueFacetKey, string[]
  * `app/models/repository.py`'s `SnapshotLinks`. Hand-written: not part of
  * the snapshot spec.
  */
+/** One model input a snapshot links; the name, slug and category are null when the catalogue does not hold it. */
+export interface LinkedModelInput {
+  id: string;
+  /** `model-inputs/<id>/` */
+  treeUrl: string;
+  name: string | null;
+  slug: string | null;
+  category: string | null;
+}
+
 export interface SnapshotLinks {
   id: string;
   /** `snapshots/<id>/` — the whole tree, many files. */
@@ -249,8 +259,8 @@ export interface SnapshotLinks {
   fetchCommand: string;
   /** `uses.container.https` */
   containerUrl: string;
-  modelInputId: string;
-  modelInputTreeUrl: string;
+  /** `uses.modelInputs`, in the snapshot's order. */
+  modelInputs: LinkedModelInput[];
   /** The container's bytes; null when the bucket did not say. */
   containerSize: number | null;
   /** What `wbm_output/` holds, folder by folder; empty when it could not be listed. */

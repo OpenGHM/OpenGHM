@@ -11,15 +11,15 @@ What a snapshot fetch downloads:
 - everything under ``snapshots/<id>/`` **except** ``wbm_output/`` (a snapshot
   carries output it does not consume, ADR 0009; the fetched tree gets an empty
   one, which the layout requires), ``WBM_run_state/`` (a new run starts its
-  own), ``data/`` and ``data_init/`` (the input lives in the model input, ADR
+  own), ``data/`` and ``data_init/`` (the input lives in the model inputs, ADR
   0015, even where a published tree still carries a copy), and ``spool/`` (a spool
-  belongs to the model input and runs share it through the spool cache; an old
+  belongs to the set of model inputs and runs share it through the spool cache; an old
   tree that still lists one is fetched without it);
 - a check, once the tree is down: the WBM code in ``model/`` and ``utilities/`` must hash to the
   tree hash ``uses.modelCode.treeHash`` pins (ADR 0032). A mismatch is a failure, and the model
-  input and the image are then not downloaded; a ``metadata.json`` that pins no code stops the
-  fetch (exit 2, like a missing model input id);
-- the model input the document links (``uses.modelInput.id``), into the
+  inputs and the image are then not downloaded; a ``metadata.json`` that pins no code stops the
+  fetch (exit 2, like a missing ``uses.modelInputs``);
+- every model input the document links (``uses.modelInputs``), each into the
   ``model_input_dir`` cache, unless ``model_input=False``;
 - the container image the document pins (``uses.container.https``), into the
   ``sif_dir`` cache, unless ``image=False``.
@@ -94,7 +94,7 @@ class FetchOptions:
     dest: Optional[str] = None
     #: Fetch the pinned container image too.
     image: bool = True
-    #: Fetch the linked model input too, into ``config.model_input_path(id)``.
+    #: Fetch the linked model inputs too, each into ``config.model_input_path(id)``.
     model_input: bool = True
     jobs: int = 8
     #: The bucket's URL; defaults to :data:`S3_BASE` (looked up at call time).
@@ -133,8 +133,9 @@ class FetchResult:
     failed: List[Tuple[str, str]] = field(default_factory=list)
     #: Absolute path of the pinned image, when it was requested and is valid.
     image_path: Optional[str] = None
-    #: Absolute path of the linked model input, when it was requested and is valid.
-    model_input_path: Optional[str] = None
+    #: Absolute path of each linked model input that was requested and is valid, in the order the
+    #: snapshot lists them.
+    model_input_paths: List[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -502,17 +503,17 @@ def fetch_snapshot(
     pinned = _pinned_tree_hash(meta)
     if not _code_matches(dest, pinned, result):
         result.failed.sort()
-        return result     # not this snapshot's code: the model input and the image are not downloaded
+        return result     # not this snapshot's code: the model inputs and the image are not downloaded
     uses = meta.get("uses") or {}
     image_spec = assets.spec_from_container(uses.get("container") or {}) if opts.image else None
-    model_input_id = _model_input_id(meta) if opts.model_input else None
+    model_input_ids = _model_input_ids(meta) if opts.model_input else []
 
     # The layout requires wbm_output/, and its contents are not fetched: an
     # empty one keeps the tree valid (`openghm snapshot validate`) without
     # pretending to carry the published output.
     os.makedirs(os.path.join(dest, "wbm_output"), exist_ok=True)
 
-    if model_input_id is not None:
+    for model_input_id in model_input_ids:
         _fetch_linked_model_input(model_input_id, base, config, result, opts.jobs, on_progress)
     if image_spec is not None:
         _fetch_image(image_spec, config, result, console)
@@ -541,7 +542,7 @@ def fetch_model_input(
     _fetch_tree(base, prefix, dest, result, kind="model input", excluded=(),
                 jobs=opts.jobs, on_progress=on_progress)
     if not result.failed:
-        result.model_input_path = dest
+        result.model_input_paths = [dest]
     result.failed.sort()
     return result
 
@@ -583,24 +584,30 @@ def _code_matches(dest: str, pinned: str, result: FetchResult) -> bool:
     return True
 
 
-def _model_input_id(meta: dict) -> str:
-    """``uses.modelInput.id`` of a snapshot's ``metadata.json``."""
-    mid = ((meta.get("uses") or {}).get("modelInput") or {}).get("id")
-    if not mid:
+def _model_input_ids(meta: dict) -> List[str]:
+    """The ids in ``uses.modelInputs`` of a snapshot's ``metadata.json``, in order."""
+    linked = (meta.get("uses") or {}).get("modelInputs")
+    if not isinstance(linked, list) or not linked:
         raise OpenghmError(
-            "uses.modelInput.id is missing in metadata.json "
+            "uses.modelInputs is missing or empty in metadata.json "
             "(run `openghm snapshot validate` on this folder, or pass --no-model-input)"
         )
-    if not isinstance(mid, str) or not _ID_RE.match(mid):
-        raise OpenghmError(f"uses.modelInput.id is not a model input id: {mid!r}")
-    return mid
+    ids: List[str] = []
+    for entry in linked:
+        mid = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(mid, str) or not _ID_RE.match(mid):
+            raise OpenghmError(f"uses.modelInputs has an entry that is not a model input id: {mid!r}")
+        if mid in ids:
+            raise OpenghmError(f"uses.modelInputs lists model input {mid} twice")
+        ids.append(mid)
+    return ids
 
 
 def _fetch_linked_model_input(
     model_input_id: str, base: str, config, result: FetchResult, jobs: int,
     on_progress: Optional[Callable[[int, int], None]],
 ) -> None:
-    """The linked model input into the cache; its counts and failures join ``result``.
+    """One linked model input into the cache; its counts and failures join ``result``.
 
     A second snapshot that links the same input finds every file valid and skips
     them all, so a shared input downloads once.
@@ -617,7 +624,7 @@ def _fetch_linked_model_input(
     result.bytes_downloaded += sub.bytes_downloaded
     result.failed.extend((f"model-inputs/{model_input_id}/{rel}", why) for rel, why in sub.failed)
     if not sub.failed:
-        result.model_input_path = sub.dest
+        result.model_input_paths.append(sub.dest)
 
 
 def _count(result: FetchResult, outcome: str, n: int) -> None:

@@ -30,8 +30,7 @@ function renderSnapshot(output: OutputFolder[] = []) {
       containerUrl="https://s3.example/openghm/containers/wbm/1.0.0/wbm-1.0.0.sif"
       containerName="wbm:1.0.0"
       containerSize={328179712}
-      modelInputHref="/repository/model-inputs/mi"
-      modelInputName="WBM Inputs [Global]"
+      modelInputs={[{ href: "/repository/model-inputs/mi", name: "WBM Inputs [Global]", category: null }]}
     />
   );
 }

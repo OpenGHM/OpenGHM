@@ -10,9 +10,17 @@ This module maps a container path to its object and answers what the checks befo
 * `read_init`   a data `.init` or block file, parsed (and its raw text, for the checks of its
                 bytes: ASCII, `Code_Name`);
 * `read_text`   any small text file the run reads (a crop parameter CSV);
-* `list_names`  which names a folder holds, files and sub-folders;
+* `list_names`  which names a folder holds, files and sub-folders (`container_names`: the union
+                over the linked model inputs);
 * `file_exists` whether one file is there, from the listing of its folder;
-* `metadata` / `datasets`  the model input's `metadata.json` and its `datasets[]`.
+* `metadata` / `datasets`  a model input's `metadata.json` and its `datasets[]`
+                (`source_datasets`: the union over the linked model inputs).
+
+A snapshot links one or more model inputs (`uses.modelInputs`, ADR 0045). A path under
+`/wbm/data/` or `/wbm/data_init/` is in whichever linked input holds it, decided by each input's
+published `SHA256SUMS` (`resolve`; one input needs no index): the first in list order for a path
+two hold, the first input for a path none holds (it is then missing there, as it would be with
+one input).
 
 It reads with `tree_browse`'s listing and ranged `GET`, with no credentials, as the file
 browser does. Published artifacts are immutable by id, so what was read is kept for the life
@@ -30,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -69,11 +78,14 @@ class BadInit(ModelInputError):
 
 
 class Source(NamedTuple):
-    """Where a run's files are published: the snapshot (its `wbm_init/`) and the model input
-    (everything else it reads). `model_input_id` is None for a snapshot that names none."""
+    """Where a run's files are published: the snapshot (its `wbm_init/`) and the model inputs
+    (everything else it reads), in the snapshot's list order; none for a snapshot that names
+    none. `index` is, per model input, the paths its `SHA256SUMS` lists: set by `resolve`, and
+    needed by `locate` only when there are several inputs."""
 
     snapshot_id: str
-    model_input_id: str | None
+    model_input_ids: tuple[str, ...]
+    index: tuple[frozenset[str], ...] | None = None
 
 
 class Location(NamedTuple):
@@ -85,12 +97,95 @@ class Location(NamedTuple):
     path: str
 
 
-def source_of(snapshot_id: str, snapshot: dict) -> Source:
-    """The `Source` of a snapshot's catalogue document: its `uses.modelInput.id`."""
+def linked_ids(snapshot: dict) -> tuple[str, ...]:
+    """The ids of a snapshot catalogue document's `uses.modelInputs`, in order, without repeats."""
     uses = snapshot.get("uses")
-    model_input = uses.get("modelInput") if isinstance(uses, dict) else None
-    mi_id = model_input.get("id") if isinstance(model_input, dict) else None
-    return Source(snapshot_id, mi_id if isinstance(mi_id, str) and mi_id else None)
+    linked = uses.get("modelInputs") if isinstance(uses, dict) else None
+    ids: list[str] = []
+    for entry in linked if isinstance(linked, list) else []:
+        mi_id = entry.get("id") if isinstance(entry, dict) else None
+        if isinstance(mi_id, str) and mi_id and mi_id not in ids:
+            ids.append(mi_id)
+    return tuple(ids)
+
+
+async def source_of(snapshot_id: str, snapshot: dict) -> Source:
+    """The resolved `Source` of a snapshot's catalogue document. Raises `Unavailable` when
+    several inputs are linked and a `SHA256SUMS` cannot be read."""
+    return await resolve(Source(snapshot_id, linked_ids(snapshot)))
+
+
+#: SHA256SUMS of a model input is read whole; the largest published one is about 3 MB.
+_SUMS_MAX_BYTES = 32 * 1024 * 1024
+#: How many model inputs' path lists are kept (each is tens of thousands of paths).
+_SUMS_CACHE_SIZE = 16
+_SUMS_LINE = re.compile(r"^[0-9a-fA-F]{64} [ *](?:\./)?(.+)$")
+
+#: Model input id -> the paths its `SHA256SUMS` lists. Only successful reads.
+_sums: OrderedDict[str, frozenset[str]] = OrderedDict()
+
+
+def parse_sums(text: str) -> frozenset[str]:
+    """The paths of a `sha256sum` manifest."""
+    paths = set()
+    for line in text.splitlines():
+        found = _SUMS_LINE.match(line)
+        if found:
+            paths.add(found.group(1))
+    return frozenset(paths)
+
+
+async def paths_of(model_input_id: str) -> frozenset[str]:
+    """Every path a model input's `SHA256SUMS` lists (inputs are immutable by id, so it is read
+    once). Raises `Unavailable` for an input with no manifest or one that cannot be read."""
+    if model_input_id in _sums:
+        _sums.move_to_end(model_input_id)
+        return _sums[model_input_id]
+    key = ("model-inputs", model_input_id, "SHA256SUMS")
+    failed = _recently_failed(key)
+    if failed is not None:
+        raise failed
+    try:
+        data = await tree_browse.read_object(
+            "model-inputs", model_input_id, "SHA256SUMS", max_bytes=_SUMS_MAX_BYTES
+        )
+    except tree_browse.PathNotFound:
+        raise _fail(key, Unavailable(f"model input {model_input_id[:8]} has no SHA256SUMS")) from None
+    except tree_browse.PreviewUnavailable as exc:
+        raise _fail(key, Unavailable(str(exc))) from exc
+    try:
+        paths = parse_sums(data.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise _fail(key, Unavailable(f"SHA256SUMS of {model_input_id[:8]} is not text")) from exc
+    _failed.pop(key, None)
+    _sums[model_input_id] = paths
+    if len(_sums) > _SUMS_CACHE_SIZE:
+        _sums.popitem(last=False)
+    return paths
+
+
+async def resolve(source: Source) -> Source:
+    """`source` with its `index`: one path list per linked input, read in parallel. A source
+    with a single input has no use for it and is returned as it is."""
+    if source.index is not None or len(source.model_input_ids) < 2:
+        return source
+    index = await gather(paths_of(i) for i in source.model_input_ids)
+    return source._replace(index=tuple(index))
+
+
+def _owner(source: Source, relative: str) -> str | None:
+    """The linked input that holds `relative` (a path inside the model input): the first that
+    lists it, else the first input. None when no input is linked."""
+    ids = source.model_input_ids
+    if not ids:
+        return None
+    if len(ids) > 1:
+        if source.index is None:
+            raise ValueError("Source.index is not set: call `resolve` first.")
+        for artifact_id, paths in zip(ids, source.index):
+            if relative in paths:
+                return artifact_id
+    return ids[0]
 
 
 #: Container prefix -> (artifact it is bound from, the path inside it that the prefix stands for).
@@ -106,17 +201,19 @@ _PREFIXES: tuple[tuple[str, tuple[tree_browse.Kind, str]], ...] = (
 def locate(source: Source, container_path: str, *, folder: bool = False) -> Location | None:
     """The object a container path reads, or None when it is not one of the published
     artifacts: another `/wbm/` folder (the run's own spool and output, the snapshot's model),
-    a relative path, a snapshot with no model input, or a path that climbs out with `..`.
+    a relative path, a snapshot with no model input, or a path that climbs out with `..`. With
+    several linked inputs the source has to be resolved (`source_of`, `resolve`).
     `folder` says the path is a folder."""
     for prefix, (kind, base) in _PREFIXES:
         if container_path.startswith(prefix):
-            artifact_id = source.snapshot_id if kind == "snapshots" else source.model_input_id
-            if not artifact_id:
-                return None
             rest = container_path[len(prefix) :]
             try:
                 path = tree_browse.validate_path(base + rest, file=not folder)
             except tree_browse.InvalidPath:
+                return None
+            # for a folder the input is only the first: `container_names` lists them all
+            artifact_id = source.snapshot_id if kind == "snapshots" else _owner(source, path)
+            if not artifact_id:
                 return None
             return Location(kind, artifact_id, path)
     return None
@@ -146,6 +243,7 @@ _failed: dict[_Key, tuple[float, ModelInputError]] = {}
 
 def reset() -> None:
     """Forget what was read (tests)."""
+    _sums.clear()
     _texts.clear()
     _inits.clear()
     _folders.clear()
@@ -335,12 +433,20 @@ async def list_names(location: Location) -> FolderNames:
 
 
 async def container_names(source: Source, container_folder: str) -> FolderNames:
-    """`list_names` of a container folder (`/wbm/data/climate/precip/`). Raises `NotFound` for a
-    path that is not a published artifact."""
+    """`list_names` of a container folder (`/wbm/data/climate/precip/`): the union of the names
+    under it in every linked input. Raises `NotFound` for a path that is not a published
+    artifact."""
     location = locate(source, container_folder, folder=True)
     if location is None:
         raise NotFound(container_folder)
-    return await list_names(location)
+    if location.kind != "model-inputs":
+        return await list_names(location)
+    found = await gather(
+        list_names(Location(location.kind, i, location.path)) for i in source.model_input_ids
+    )
+    return FolderNames(
+        frozenset().union(*(f.files for f in found)), frozenset().union(*(f.folders for f in found))
+    )
 
 
 async def file_exists(location: Location) -> bool:
@@ -375,6 +481,13 @@ async def datasets(model_input_id: str) -> list[dict]:
     (`cross_rules` judges coverage from them, never from this)."""
     found = (await metadata(model_input_id)).get("datasets")
     return [d for d in found if isinstance(d, dict)] if isinstance(found, list) else []
+
+
+async def source_datasets(source: Source) -> list[tuple[str, dict]]:
+    """The `datasets[]` of every linked input, each with the id of the input that publishes it
+    (its `init` is relative to that input's root), in list order."""
+    found = await gather(datasets(i) for i in source.model_input_ids)
+    return [(i, d) for i, entries in zip(source.model_input_ids, found) for d in entries]
 
 
 def container_path(location: Location) -> str | None:

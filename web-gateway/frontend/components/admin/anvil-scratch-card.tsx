@@ -183,8 +183,8 @@ function QuotaSection({ data }: { data: AnvilScratchResponse }) {
 function VariantRow({ v }: { v: SpoolVariant }) {
   return (
     <TableRow>
-      <TableCell className="font-mono text-xs" title={v.model_input_id}>
-        {v.model_input_id.slice(0, 8)}
+      <TableCell className="font-mono text-xs" title={v.input_set}>
+        {v.input_set.slice(0, 8)}
       </TableCell>
       <TableCell>{v.network}</TableCell>
       <TableCell>{v.variant}</TableCell>
@@ -238,7 +238,7 @@ function CacheSection({ data }: { data: AnvilScratchResponse }) {
           <Table className="min-w-[48rem]">
             <TableHeader>
               <TableRow>
-                <TableHead>Model input</TableHead>
+                <TableHead>Input set</TableHead>
                 <TableHead>Network</TableHead>
                 <TableHead>Variant</TableHead>
                 <TableHead className="text-right">Years held</TableHead>

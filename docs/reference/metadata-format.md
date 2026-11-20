@@ -14,14 +14,14 @@ only division that stays stable as the system grows:
 |---|---|---|
 | `about` | a person, at publish | citation metadata — title, authors, licence, links |
 | `simulation` | derived from the selected `.init` | what the run is driven by and what it computes: extent, period, input and output variables, processes |
-| `uses` | the publisher, at publish | what the run depends on: the container and the model input it fetches from outside the snapshot, and the WBM code it carries, pinned by hash |
+| `uses` | the publisher, at publish | what the run depends on: the container and the model inputs it fetches from outside the snapshot, and the WBM code it carries, pinned by hash |
 | `runtime` | the system | the document's own timestamp, and the record of a run that finished |
 
 `uses` and `runtime` are separate because they answer different questions at
 different times. `uses` is fixed when the snapshot is published and says what
 this simulation depends on; `runtime` is written by the system and says what
-happened. Keeping the container and the model input together also matches how
-they behave — both are pinned, both live outside the snapshot, and both are
+happened. Keeping the container and the model inputs together also matches how
+they behave — all are pinned, all live outside the snapshot, and all are
 pulled when the run is assembled.
 
 `id` and `slug` sit at the root because they identify the whole artifact:
@@ -97,9 +97,9 @@ maps to ids for browsing.
       "version": "22.1.1",
       "treeHash": "f210a78bd43a870cfdde3c0b80c293134fb2a40dc45128688d23a9dfc2014eec"
     },
-    "modelInput": {
-      "id": "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d"
-    }
+    "modelInputs": [
+      { "id": "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d" }
+    ]
   },
 
   "runtime": {
@@ -128,9 +128,16 @@ required.
 |---|---|---|
 | `simulation.init` | path **relative to `wbm_init/`**, required (a pattern in the spec: it ends in `.init` and does not start with `/`); a snapshot with several init files has no default | `<snapshot>/wbm_init/<init>` → mounted at `/wbm/wbm_init/<init>` |
 
-`uses.modelInput.id` is a link, not a selector: it names a published model input,
-and the run binds that input's root at `/wbm/data` and its `data_init/` at
-`/wbm/data_init`. The snapshot records nothing else about it.
+`uses.modelInputs` is a list of links, not selectors: a non-empty array of `{ "id" }`, each naming a
+published model input, with no id twice (`openghm.spec` refuses a repeat). The run sees them as one
+tree: `sim` links the files of every input into a tree of its own and binds it at `/wbm/data`
+and its `data_init/` at `/wbm/data_init`
+([ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)).
+Every path under `/wbm/data/` or `/wbm/data_init/` that the run's init names must be in one of the
+inputs. Two inputs may hold the same path only with the same bytes (their `SHA256SUMS` lines
+agree); `sim` refuses a snapshot whose inputs disagree about a path the run reads, naming the path
+and both ids. The order of the list decides which input a shared path is linked from, and nothing
+else. A snapshot records nothing else about its inputs.
 
 ### `uses.modelCode`
 
@@ -147,7 +154,7 @@ Required, and all three fields are:
 The hash is the identity ([rule 2](../../AGENTS.md)); the name and version say
 which directory under `wbm-code/` holds the bytes
 ([s3-layout.md](s3-layout.md#publish-a-code-version)). Unlike the container
-and the model input it is not fetched from outside: a snapshot ships its own
+and the model inputs it is not fetched from outside: a snapshot ships its own
 `model/` and `utilities/`, and `uses.modelCode` is how a reader knows which
 code that is. `openghm snapshot validate` (on a folder), `snapshot fetch` and
 `snapshot publish` compare the tree they hold with `treeHash` and refuse a

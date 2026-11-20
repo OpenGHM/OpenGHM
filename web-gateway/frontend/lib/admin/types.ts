@@ -146,7 +146,7 @@ export interface AnvilScratchQuota {
 }
 
 export interface SpoolVariant {
-  model_input_id: string;
+  input_set: string;
   network: string;
   variant: string;
   dir: string;

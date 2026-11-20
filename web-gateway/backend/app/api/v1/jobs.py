@@ -109,57 +109,47 @@ def _generate_sim_id(now: datetime) -> str:
 
 def _resolve_model_input(
     job_doc: dict, dataset_doc: dict | None, catalogue_ids: set[str]
-) -> tuple[str | None, ModelInputState]:
-    """Which model input `job_doc` effectively uses, and which of the three
+) -> tuple[list[str], ModelInputState]:
+    """Which model inputs `job_doc` effectively uses, and which of the three
     states (`app.models.job.ModelInputState`) produced that answer (T1).
     Pure — a plain dict standing in for `db.jobs`, another for `db.datasets`,
     a plain `set` standing in for a `model_inputs` existence check — so the
     states are tested directly with no Mongo (tests/test_jobs_drafts.py).
-    Written first and kept pure deliberately: the frontend's three-state
-    display (next commit) depends on these being distinguished here, not
-    reconstructed from a single id in the UI (plan.md).
 
-    - `job_doc["model_input_id"]` set -> "chosen", that id, regardless of
-      whether it happens to also be in the catalogue (this mission does not
-      validate an override against it — the picker that supplies one,
-      next commit, only ever offers catalogue entries).
-    - unset, and the base snapshot's `uses.modelInput.id` is in
-      `catalogue_ids` -> "inherited", that id.
-    - unset, and that id is not in `catalogue_ids` (or there is no base
-      snapshot to read it from at all) -> "inherited-missing" — the
-      ordinary case in the dev database today, not an edge case.
+    - `job_doc["model_input_id"]` set -> "chosen", that one id, regardless of
+      whether it happens to also be in the catalogue (a draft's own choice is
+      refused today, ADR 0045 section 8; the field stays).
+    - unset, and every input in the base snapshot's `uses.modelInputs` is in
+      `catalogue_ids` -> "inherited", those ids in the snapshot's order.
+    - unset, and one of them is not in `catalogue_ids` (or there is no base
+      snapshot to read them from at all) -> "inherited-missing".
     """
     override = job_doc.get("model_input_id")
     if override:
-        return override, "chosen"
+        return [override], "chosen"
 
-    inherited_id = ((dataset_doc or {}).get("uses") or {}).get("modelInput", {}).get("id")
-    if inherited_id is not None and inherited_id in catalogue_ids:
-        return inherited_id, "inherited"
-    return inherited_id, "inherited-missing"
+    inherited = model_input.linked_ids(dataset_doc or {})
+    if inherited and all(i in catalogue_ids for i in inherited):
+        return list(inherited), "inherited"
+    return list(inherited), "inherited-missing"
 
 
-async def _resolve_effective_model_input(doc: dict) -> tuple[str | None, ModelInputState]:
+async def _resolve_effective_model_input(doc: dict) -> tuple[list[str], ModelInputState]:
     """`_resolve_model_input`'s Mongo-fetching half — kept separate so the
     decision itself stays pure and testable. Only called for a single
     snapshot draft (derive/get/patch), never per-row from `list_jobs`
     (plan.md's second risk: N resolves on the list page)."""
     db = get_db()
-    # `datasets`/`model_inputs` documents are envelopes since mission
-    # 2026-09-23-catalogue-envelope ({_id, document, owner_user_id,
-    # visibility, registered_at}) — unwrap to the spec document right after
-    # the fetch, so everything below keeps working on the shape it always has
-    # (app.models.repository.build_envelope / .from_metadata_json).
+    # `datasets`/`model_inputs` documents are envelopes (app.models.repository.build_envelope
+    # / .from_metadata_json): unwrap to the spec document right after the fetch.
     dataset_envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
     dataset_doc = (dataset_envelope or {}).get("document")
 
     catalogue_ids: set[str] = set()
     if not doc.get("model_input_id"):
-        inherited_id = ((dataset_doc or {}).get("uses") or {}).get("modelInput", {}).get("id")
-        if inherited_id is not None:
-            exists = await db.model_inputs.find_one({"_id": inherited_id})
-            if exists is not None:
-                catalogue_ids = {inherited_id}
+        for inherited_id in model_input.linked_ids(dataset_doc or {}):
+            if await db.model_inputs.find_one({"_id": inherited_id}) is not None:
+                catalogue_ids.add(inherited_id)
 
     return _resolve_model_input(doc, dataset_doc, catalogue_ids)
 
@@ -167,9 +157,9 @@ async def _resolve_effective_model_input(doc: dict) -> tuple[str | None, ModelIn
 def _doc_to_response(
     doc: dict,
     *,
-    effective: tuple[str | None, ModelInputState] | None = None,
+    effective: tuple[list[str], ModelInputState] | None = None,
 ) -> JobResponse:
-    effective_id, effective_state = effective if effective is not None else (None, None)
+    effective_ids, effective_state = effective if effective is not None else (None, None)
     return JobResponse(
         id=doc["_id"],
         sim_id=doc.get("sim_id", ""),
@@ -179,7 +169,7 @@ def _doc_to_response(
         slug=doc.get("slug"),
         about=doc.get("about"),
         model_input_id=doc.get("model_input_id"),
-        effective_model_input_id=effective_id,
+        effective_model_input_ids=effective_ids,
         effective_model_input_state=effective_state,
         slurm_job_id=doc.get("slurm_job_id"),
         slurm_job_name=doc.get("slurm_job_name", ""),
@@ -778,8 +768,12 @@ async def _checked_custom_params(
     for path, message in wbm_forks.validate(forks, kept, loaded.resolved, loaded.values).items():
         errors.setdefault(path, message)
     if forks and not errors:
-        source = model_input.source_of(dataset_id, snapshot)
-        errors = await wbm_forks.check_originals(source, forks)
+        try:
+            source = await model_input.source_of(dataset_id, snapshot)
+        except model_input.ModelInputError:
+            pass  # a model input that cannot be read refuses nothing here; the toolkit checks again
+        else:
+            errors = await wbm_forks.check_originals(source, forks)
     if errors:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -115,12 +115,9 @@ FilesState = Literal["present", "purged"]
 #: for "which model input does this snapshot draft use" — distinguished at the
 #: source rather than reconstructed in the UI (mission 2026-09-21, plan.md):
 #:   - "chosen": the snapshot draft carries its own `model_input_id` override.
-#:   - "inherited": no override; the base snapshot's `uses.modelInput.id`
-#:     resolves to a `model_inputs` catalogue entry.
-#:   - "inherited-missing": no override; that id is not in the catalogue —
-#:     the ordinary case today, not an edge case (two of the three shipped
-#:     snapshot examples cite a v1-era input this repository ships no
-#:     example for).
+#:   - "inherited": no override; every id of the base snapshot's
+#:     `uses.modelInputs` resolves to a `model_inputs` catalogue entry.
+#:   - "inherited-missing": no override; one of them is not in the catalogue.
 ModelInputState = Literal["inherited", "chosen", "inherited-missing"]
 
 
@@ -663,12 +660,13 @@ class JobResponse(JobVerdictFields, JobRunFields):
     #: means "inherits from the base snapshot", regardless of what
     #: `effective_model_input_state` below says.
     model_input_id: str | None = None
-    #: The model input this snapshot draft actually uses, resolved by
+    #: The model inputs this snapshot draft actually uses (the override alone, or the base
+    #: snapshot's list in its order), resolved by
     #: `app.api.v1.jobs._resolve_model_input` (T1) — and which of the three
     #: states produced it. Only resolved on single-draft routes
     #: (derive, get, patch); `None` on the list route, which does not fan
     #: out a per-row resolve (plan.md's second risk).
-    effective_model_input_id: str | None = None
+    effective_model_input_ids: list[str] | None = None
     effective_model_input_state: ModelInputState | None = None
     slurm_job_id: str | None = None
     slurm_job_name: str = ""

@@ -7,7 +7,7 @@ depends on the run: the image, the model code, the network file and the init's
 settings, not its dates, names or outputs. That is the **variant**, and one cache
 directory holds one::
 
-    <spool_cache>/<model input id>/<network>/<variant>/<ID>[_<patch>]/<name>.dat[.hdr]
+    <spool_cache>/<input set>/<network>/<variant>/<ID>[_<patch>]/<name>.dat[.hdr]
 
 laid out inside as WBM lays out ``<spool>/<network>/``, plus the climate-bias
 ``<mod>_<obs>/NNN.dat`` and ``<LAI>_MinMax/NNN.dat`` directories.
@@ -16,7 +16,7 @@ A run with ``--spool cache`` (:func:`run_cached`, or ``openghm spool prepare`` /
 ``harvest`` around a SLURM job's exec):
 
 1. :func:`prepare` evaluates the final init in the run's image (:func:`variant`),
-   **fills** the variant directory from S3 ``spools/<model input id>/<network>/
+   **fills** the variant directory from S3 ``spools/<input set>/<network>/
    <variant>/`` with the days the run's period needs and the cache lacks, and
    **links** those days into the run's own ``<workdir>/spool/<network>/`` as
    symlinks to ``/wbm/spool/.cache/...``, where the variant directory is bound
@@ -171,7 +171,7 @@ class Variant:
     """A run's spool variant and what it was computed from."""
 
     id: str
-    #: ``<cache_root>/<model input id>/<network>/<variant>``.
+    #: ``<cache_root>/<input set>/<network>/<variant>``.
     dir: str
     #: The network file's name without its extension: WBM's spool subdirectory.
     network: str
@@ -246,6 +246,12 @@ def _code_sha256(snapshot: str) -> str:
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
+def input_set_id(model_input_ids: List[str]) -> str:
+    """The key of a spool: sha256 of the linked model input ids, sorted and joined by newlines
+    (ADR 0045 section 6), so the order a snapshot lists them in does not matter."""
+    return hashlib.sha256("\n".join(sorted(model_input_ids)).encode()).hexdigest()
+
+
 def network_name(network: str) -> str:
     """WBM's spool subdirectory for a network file: its name without the extension
     (``fileBaseName`` in ``WBM.pm``)."""
@@ -253,19 +259,26 @@ def network_name(network: str) -> str:
 
 
 def _network_sha256(plan: SpoolPlan, init: dict) -> Tuple[str, str]:
-    """``(spool subdirectory, sha256)`` of the init's ``Network``: a file of the model
-    input, which is bound at ``/wbm/data``, so its hash is in the model input's ``SHA256SUMS``."""
+    """``(spool subdirectory, sha256)`` of the init's ``Network``: a file of the linked model
+    inputs, which a run sees at ``/wbm/data``, so its hash is in the ``SHA256SUMS`` of the first
+    input that has it (inputs that share a path share its bytes)."""
     network = init.get("Network")
     if not isinstance(network, str) or not network:
         raise OpenghmError("the init has no Network, so there is no spool to share")
     root = "/wbm/data/"
     if not network.startswith(root):
-        raise OpenghmError(f"Network {network!r} is not a file of the model input (under {root})")
+        raise OpenghmError(f"Network {network!r} is not a file of the model inputs (under {root})")
     rel = posixpath.normpath(network[len(root):])
-    sums = _read_sums(os.path.join(plan.model_input_path, fetch.SUMS_NAME))
-    if rel not in sums:
-        raise OpenghmError(f"Network {network!r} has no line in {plan.model_input_path}/{fetch.SUMS_NAME}")
-    return network_name(network), sums[rel]
+    for path in plan.model_input_paths:
+        try:
+            sums = _read_sums(os.path.join(path, fetch.SUMS_NAME))
+        except OpenghmError:
+            continue        # an input without one cannot hold the network
+        if rel in sums:
+            return network_name(network), sums[rel]
+    raise OpenghmError(
+        f"Network {network!r} has no line in the {fetch.SUMS_NAME} of any linked model input "
+        f"({', '.join(plan.model_input_paths)})")
 
 
 def _year(value) -> Optional[int]:
@@ -294,7 +307,7 @@ def variant(plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None) -> Varian
 
     * the image digest the snapshot pins (the file's sha256 for a ``--sif`` override);
     * the sha256 of the snapshot's ``SHA256SUMS`` lines under ``model/`` and ``utilities/``;
-    * the network file's sha256, from the model input's ``SHA256SUMS``;
+    * the network file's sha256, from the linked model inputs' ``SHA256SUMS``;
     * the run's final init, evaluated by ``evaluator`` (default: :func:`container_evaluator`)
       without :data:`STRIPPED_KEYS`.
     """
@@ -308,7 +321,7 @@ def variant(plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None) -> Varian
     canonical = json.dumps(inputs, sort_keys=True, separators=(",", ":"))
     vid = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:VARIANT_LENGTH]
     return Variant(
-        id=vid, dir=os.path.join(plan.cache_root, plan.model_input_id, network, vid),
+        id=vid, dir=os.path.join(plan.cache_root, input_set_id(plan.model_input_ids), network, vid),
         network=network, years=_years(init), inputs=inputs, init=init,
     )
 
@@ -404,7 +417,7 @@ def _fill_one(plan: SpoolPlan, vdir: str, prefix: str, rel: str, sizes: Dict[str
 
 
 def fill(plan: SpoolPlan, v: Variant, *, listing: Optional[Dict[str, int]] = None) -> Dict[str, object]:
-    """The days of ``spools/<model input id>/<network>/<variant>/`` that the run's years need and
+    """The days of ``spools/<input set>/<network>/<variant>/`` that the run's years need and
     the cache lacks, into the variant directory. Returns ``{"downloaded": days, "failed": days,
     "error": str | None}``. ``listing``, if given, is filled with every name the prefix lists
     (relative to it) and its size, and is left empty when the listing failed.
@@ -412,7 +425,7 @@ def fill(plan: SpoolPlan, v: Variant, *, listing: Optional[Dict[str, int]] = Non
     Nothing on S3 under the prefix is not an error (a variant nobody has published), and neither is
     a bucket that cannot be reached: the run then builds what it lacks, as ``--spool fresh`` does.
     """
-    prefix = f"spools/{plan.model_input_id}/{v.network}/{v.id}/"
+    prefix = f"spools/{input_set_id(plan.model_input_ids)}/{v.network}/{v.id}/"
     try:
         found = fetch.list_objects(plan.s3_base.rstrip("/"), prefix)
     except OpenghmError as e:
@@ -852,7 +865,7 @@ def _variant_units(vdir: str, *, write: bool) -> List[_Unit]:
 
 
 def _candidates(cache_root: str, *, write: bool) -> List[_Unit]:
-    """Every unit of every variant under ``<cache root>/<model input>/<network>/<variant>/``."""
+    """Every unit of every variant under ``<cache root>/<input set>/<network>/<variant>/``."""
     out: List[_Unit] = []
     for mi in _subdirs(cache_root):
         for net in _subdirs(mi.path):
@@ -1026,7 +1039,7 @@ def status(
     Units are read as :func:`prune` reads them (:func:`_variant_units` without writing: the
     indexes, and file names and one ``stat`` per file for a unit with none). Returns
     ``{"quota": {files_used, files_limit, bytes_used, bytes_limit} | None, "quota_error", "high",
-    "low", "cache_root", "variants": [{model_input_id, network, variant, dir, units, files, bytes,
+    "low", "cache_root", "variants": [{input_set, network, variant, dir, units, files, bytes,
     last_used, on_s3_units, leased_units}], "leases": [{sim_id, variant_dir, units, expires}],
     "totals": {units, files, bytes}}``: ``variants`` (those with a unit) newest ``last_used``
     first, ``leases`` the unexpired ones, by sim id.
@@ -1048,7 +1061,7 @@ def status(
                     continue
                 real = os.path.realpath(var.path)
                 variants.append({
-                    "model_input_id": mi.name, "network": net.name, "variant": var.name, "dir": var.path,
+                    "input_set": mi.name, "network": net.name, "variant": var.name, "dir": var.path,
                     "units": len(units), "files": sum(u.files for u in units), "bytes": sum(u.bytes for u in units),
                     "last_used": max(u.last_used for u in units),
                     "on_s3_units": sum(u.on_s3 for u in units),
@@ -1079,8 +1092,8 @@ def describe_status(result: Dict[str, object]) -> List[str]:
     lines.append(f"cache    {result['cache_root']}: {t['units']:,} units, {t['files']:,} files, {t['bytes'] / 1e9:,.2f} GB; "
                  f"pruned at {result['high']:.0%} of the file quota, down to {result['low']:.0%}")
     if result["variants"]:
-        rows = [("MODEL INPUT", "NETWORK", "VARIANT", "UNITS", "FILES", "GB", "LAST USED", "ON S3", "LEASED")]
-        rows += [(v["model_input_id"], v["network"], v["variant"], str(v["units"]), f"{v['files']:,}",
+        rows = [("INPUT SET", "NETWORK", "VARIANT", "UNITS", "FILES", "GB", "LAST USED", "ON S3", "LEASED")]
+        rows += [(v["input_set"], v["network"], v["variant"], str(v["units"]), f"{v['files']:,}",
                   f"{v['bytes'] / 1e9:,.2f}", v["last_used"] or "-", str(v["on_s3_units"]), str(v["leased_units"]))
                  for v in result["variants"]]
         widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]

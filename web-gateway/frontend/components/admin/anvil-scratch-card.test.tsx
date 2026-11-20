@@ -29,7 +29,7 @@ function status(overrides: Partial<AnvilScratchResponse> = {}): AnvilScratchResp
     cache_root: "/anvil/scratch/x/spool",
     variants: [
       {
-        model_input_id: MODEL_INPUT,
+        input_set: MODEL_INPUT,
         network: "global",
         variant: "era5",
         dir: "global/era5",
@@ -41,7 +41,7 @@ function status(overrides: Partial<AnvilScratchResponse> = {}): AnvilScratchResp
         leased_units: 2,
       },
       {
-        model_input_id: "fedcba9876543210",
+        input_set: "fedcba9876543210",
         network: "conus",
         variant: "nldas",
         dir: "conus/nldas",
@@ -124,7 +124,7 @@ describe("the spool cache", () => {
     expect(screen.getByText("15")).toBeTruthy();
   });
 
-  it("lists each variant, with the short model input and the full id in the title", async () => {
+  it("lists each variant, with the short input set and the full id in the title", async () => {
     await renderLoaded();
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);

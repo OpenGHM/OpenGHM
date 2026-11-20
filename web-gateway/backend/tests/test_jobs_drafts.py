@@ -546,7 +546,7 @@ def test_duplicate_document_does_not_share_or_change_the_sources_about():
 # ---- _resolve_model_input: the three states (T1) --------------------------
 #
 # Real catalogue examples, not invented fixtures: `wbm_storage_v2.0.0`'s
-# `uses.modelInput.id` really does resolve to the shipped
+# `uses.modelInputs[0].id` really does resolve to the shipped
 # published `wbm_ancillary_data_v2.0.0` model input, and the two `wbm_storage_v1.0.0_*`
 # examples really do cite `ff0ba2e5…`, a v1-era input this repository ships
 # no example for — both true today in the dev database (mission prompt.md),
@@ -555,8 +555,8 @@ def test_duplicate_document_does_not_share_or_change_the_sources_about():
 V2_DATASET = _dataset_doc("wbm_storage_v2.0.0.json")
 V1_DATASET = _dataset_doc("wbm_storage_v1.0.0_Global.json")
 
-V2_MODEL_INPUT_ID = V2_DATASET["uses"]["modelInput"]["id"]
-V1_MODEL_INPUT_ID = V1_DATASET["uses"]["modelInput"]["id"]
+V2_MODEL_INPUT_ID = V2_DATASET["uses"]["modelInputs"][0]["id"]
+V1_MODEL_INPUT_ID = V1_DATASET["uses"]["modelInputs"][0]["id"]
 
 #: Stands in for "what's actually in the `model_inputs` catalogue" — the
 #: published `wbm_ancillary_data_v2.0.0` input, and nothing else, exactly as
@@ -575,7 +575,7 @@ def test_resolve_inherited_when_the_base_snapshots_input_is_in_the_catalogue():
     is published, so this is an ordinary inheritance."""
     effective_id, state = _resolve_model_input(_draft(), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
     assert state == "inherited"
-    assert effective_id == V2_MODEL_INPUT_ID
+    assert effective_id == [V2_MODEL_INPUT_ID]
 
 
 def test_resolve_inherited_missing_when_the_base_snapshots_input_has_no_catalogue_entry():
@@ -586,7 +586,7 @@ def test_resolve_inherited_missing_when_the_base_snapshots_input_has_no_catalogu
     or crashing on a missing id."""
     effective_id, state = _resolve_model_input(_draft(), V1_DATASET, CATALOGUE_WITH_V2_ONLY)
     assert state == "inherited-missing"
-    assert effective_id == V1_MODEL_INPUT_ID
+    assert effective_id == [V1_MODEL_INPUT_ID]
 
 
 def test_resolve_inherited_missing_when_there_is_no_base_snapshot_at_all():
@@ -594,7 +594,7 @@ def test_resolve_inherited_missing_when_there_is_no_base_snapshot_at_all():
     same honest "missing" state rather than raising."""
     effective_id, state = _resolve_model_input(_draft(), None, CATALOGUE_WITH_V2_ONLY)
     assert state == "inherited-missing"
-    assert effective_id is None
+    assert effective_id == []
 
 
 def test_resolve_chosen_when_an_override_is_set():
@@ -605,7 +605,7 @@ def test_resolve_chosen_when_an_override_is_set():
         _draft(model_input_id=V2_MODEL_INPUT_ID), V1_DATASET, CATALOGUE_WITH_V2_ONLY
     )
     assert state == "chosen"
-    assert effective_id == V2_MODEL_INPUT_ID
+    assert effective_id == [V2_MODEL_INPUT_ID]
 
 
 def test_resolve_clearing_an_override_returns_to_inherited():
@@ -613,8 +613,8 @@ def test_resolve_clearing_an_override_returns_to_inherited():
     no-override case again — no separate "was cleared" state to track."""
     still_set = _resolve_model_input(_draft(model_input_id=V2_MODEL_INPUT_ID), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
     cleared = _resolve_model_input(_draft(model_input_id=None), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
-    assert still_set == (V2_MODEL_INPUT_ID, "chosen")
-    assert cleared == (V2_MODEL_INPUT_ID, "inherited")
+    assert still_set == ([V2_MODEL_INPUT_ID], "chosen")
+    assert cleared == ([V2_MODEL_INPUT_ID], "inherited")
 
 
 # ---- a submitted snapshot draft refuses a model-input change ------------------
@@ -626,3 +626,9 @@ def test_submitted_snapshot_draft_is_not_editable_even_just_for_the_model_input(
     `_is_editable` every other draft field already goes through."""
     submitted = _draft(status="SUBMITTED")
     assert _is_editable(submitted) is False
+
+
+def test_resolve_inherits_every_linked_input_and_is_missing_when_any_is_not_in_the_catalogue():
+    base = {"uses": {"modelInputs": [{"id": "a"}, {"id": "b"}]}}
+    assert _resolve_model_input(_draft(), base, {"a", "b"}) == (["a", "b"], "inherited")
+    assert _resolve_model_input(_draft(), base, {"a"}) == (["a", "b"], "inherited-missing")

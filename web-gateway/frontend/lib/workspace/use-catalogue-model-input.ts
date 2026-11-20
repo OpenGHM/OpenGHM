@@ -5,47 +5,47 @@ import { fetchModelInputById } from "@/lib/repository/actions";
 import type { Dataset, ModelInput } from "@/lib/repository/types";
 
 /**
- * The model input a draft will run against: its own override, else the one the
- * snapshot cites. Null when there is neither (no override, and the snapshot
- * could not be loaded), which `useCatalogueModelInput` answers with null.
+ * The model inputs a draft will run against: its own override (one), else the ones
+ * the snapshot links, in its order. Empty when there is neither (no override, and the
+ * snapshot could not be loaded).
  */
-export function effectiveModelInputId(
+export function effectiveModelInputIds(
   override: string | null,
   snapshot: Dataset | null
-): string | null {
-  return override ?? snapshot?.uses.modelInput.id ?? null;
+): string[] {
+  if (override) return [override];
+  return snapshot?.uses.modelInputs.map((m) => m.id) ?? [];
 }
 
 /**
- * Whether the model-inputs catalogue holds a model input: the same lookup the
+ * Whether the model-inputs catalogue holds each of `ids`: the same lookup the
  * backend makes once a draft exists (`_resolve_effective_model_input`,
- * app/api/v1/jobs.py). `undefined` is still looking, `null` is not held (or
- * there is no id, or the lookup failed), a `ModelInput` is found.
+ * app/api/v1/jobs.py). `undefined` is still looking; otherwise one answer per id, in
+ * order: `null` is not held (or the lookup failed), a `ModelInput` is found.
  *
- * It is display only: a simulation fetches the snapshot's model input by its id and
+ * It is display only: a simulation fetches the snapshot's model inputs by id and
  * never reads the catalogue. The draft wizard calls this once, so that step 2
  * and the review step say the same thing.
  */
-export function useCatalogueModelInput(id: string | null): ModelInput | null | undefined {
-  // Kept with the id it answers, so a different id reads as "looking" without
+export function useCatalogueModelInputs(ids: string[]): (ModelInput | null)[] | undefined {
+  const key = ids.join(",");
+  // Kept with the ids it answers, so different ids read as "looking" without
   // resetting state inside the effect.
-  const [answer, setAnswer] = useState<{ id: string; found: ModelInput | null } | null>(null);
+  const [answer, setAnswer] = useState<{ key: string; found: (ModelInput | null)[] } | null>(null);
 
   useEffect(() => {
-    if (id === null) return;
+    if (key === "") return;
     let cancelled = false;
-    fetchModelInputById(id)
-      .then((found) => {
-        if (!cancelled) setAnswer({ id, found });
-      })
-      .catch(() => {
-        if (!cancelled) setAnswer({ id, found: null });
-      });
+    Promise.all(key.split(",").map((id) => fetchModelInputById(id).catch(() => null))).then(
+      (found) => {
+        if (!cancelled) setAnswer({ key, found });
+      }
+    );
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [key]);
 
-  if (id === null) return null;
-  return answer?.id === id ? answer.found : undefined;
+  if (key === "") return [];
+  return answer?.key === key ? answer.found : undefined;
 }

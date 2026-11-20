@@ -206,8 +206,7 @@ export function SnapshotDownload({
   containerUrl,
   containerName,
   containerSize,
-  modelInputHref,
-  modelInputName,
+  modelInputs,
 }: {
   id: string;
   treeUrl: string;
@@ -219,8 +218,8 @@ export function SnapshotDownload({
   /** `image:version`. */
   containerName: string;
   containerSize: number | null;
-  modelInputHref: string;
-  modelInputName: string;
+  /** Every model input the snapshot links, in its order. */
+  modelInputs: { href: string; name: string; category: string | null }[];
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<OutputTab>("subset");
@@ -298,15 +297,18 @@ export function SnapshotDownload({
               </Link>
             }
           />
-          <Ingredient
-            title="Model input"
-            detail={modelInputName}
-            action={
-              <Link href={modelInputHref} aria-label={`Open model input ${modelInputName}`} className={ROW_ACTION}>
-                Open →
-              </Link>
-            }
-          />
+          {modelInputs.map((input) => (
+            <Ingredient
+              key={input.href}
+              title={input.category ? `Model input · ${input.category}` : "Model input"}
+              detail={input.name}
+              action={
+                <Link href={input.href} aria-label={`Open model input ${input.name}`} className={ROW_ACTION}>
+                  Open →
+                </Link>
+              }
+            />
+          ))}
           <Ingredient
             title="Container image"
             detail={`${containerName}${containerSize !== null ? ` · ${formatBytes(containerSize)}` : ""}`}

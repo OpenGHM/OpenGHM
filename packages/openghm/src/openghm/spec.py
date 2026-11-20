@@ -166,7 +166,7 @@ def _duplicate_key_errors(data: dict, *, path: list, key: str) -> list:
 
 #: Per-spec uniqueness rules the schema documents but cannot itself enforce.
 _UNIQUENESS_RULES = {
-    "snapshot-spec": [(["simulation", "inputVariables"], "role")],
+    "snapshot-spec": [(["simulation", "inputVariables"], "role"), (["uses", "modelInputs"], "id")],
     "model-input-spec": [(["datasets"], "init")],
 }
 

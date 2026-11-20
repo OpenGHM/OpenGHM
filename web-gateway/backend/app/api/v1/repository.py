@@ -456,7 +456,14 @@ async def get_dataset_links(dataset_id: str) -> SnapshotLinks:
     doc = await db["datasets"].find_one({"_id": dataset_id})
     if doc is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    links = snapshot_links(doc["document"], base_url=settings.S3_PUBLIC_BASE_URL, bucket=settings.S3_BUCKET)
+    linked = [e["id"] for e in doc["document"]["uses"]["modelInputs"]]
+    inputs = [m for m in [await db["model_inputs"].find_one({"_id": i}) for i in linked] if m]
+    links = snapshot_links(
+        doc["document"],
+        base_url=settings.S3_PUBLIC_BASE_URL,
+        bucket=settings.S3_BUCKET,
+        model_inputs={m["_id"]: m["document"] for m in inputs},
+    )
     sizes, output = await asyncio.gather(
         tree_browse.sizes([links.containerUrl]), tree_browse.output_folders(dataset_id)
     )
@@ -515,8 +522,8 @@ async def get_dataset_init(
             status_code=422,
             detail={"code": "invalid_path", "message": "The path must be a data .init under /wbm/data/ or /wbm/data_init/."},
         )
-    source = model_input.source_of(dataset_id, doc["document"])
     try:
+        source = await model_input.source_of(dataset_id, doc["document"])
         init = await model_input.read_container_init(source, path)
     except model_input.NotFound:
         raise HTTPException(status_code=404, detail=f"{path} is not in the snapshot's model input")

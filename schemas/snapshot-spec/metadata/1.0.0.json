@@ -136,7 +136,7 @@
     "uses": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["container", "modelCode", "modelInput"],
+      "required": ["container", "modelCode", "modelInputs"],
       "properties": {
         "container": {
           "type": "object",
@@ -172,15 +172,20 @@
             }
           }
         },
-        "modelInput": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["id"],
-          "properties": {
-            "id": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$",
-              "description": "Minted at publish, same rule as the snapshot id (ADR 0014). Two snapshots built from the same input data share this value."
+        "modelInputs": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The model inputs the run reads, one per category of data it needs (ADR 0045). Every /wbm/data/ and /wbm/data_init/ path the run's init names is in one of them; two may hold the same path only with the same bytes. Each id appears once; JSON Schema cannot express that, so the validator enforces it.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "A published model input's id: minted at publish, same rule as the snapshot id (ADR 0014)."
+              }
             }
           }
         }

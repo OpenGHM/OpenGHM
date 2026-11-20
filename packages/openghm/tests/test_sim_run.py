@@ -44,7 +44,7 @@ _METADATA = {
             "image": "wbm-v2-lite", "version": "2.0.0", "digest": "sha256:" + "a" * 64,
             "https": "https://example.test/containers/wbm-v2-lite/2.0.0/wbm-v2-lite-2.0.0.sif",
         },
-        "modelInput": {"id": "2" * 64},
+        "modelInputs": [{"id": "2" * 64}],
         "modelCode": {"name": "wbm", "version": "23.9.0", "treeHash": "3" * 64},
     },
 }
@@ -58,6 +58,20 @@ def tmp_sif(root: Path) -> Path:
 def tmp_model_input(root: Path) -> Path:
     """Where ``_config`` looks for the model input the snapshot links."""
     return root / "model-inputs" / ("2" * 64)
+
+
+def _mi_root(root: Path) -> Path:
+    return tmp_model_input(root)
+
+
+def stock_model_input(root: Path, init_text: str) -> None:
+    """Put an (empty) file at every path the init names under /wbm/data/ and /wbm/data_init/, in the
+    model input the snapshot links, so a run of that init finds its data."""
+    from openghm import view
+    for path in view.referenced_paths(init_text):
+        f = _mi_root(root) / view.container_to_rel(path)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
 
 
 def _make_snapshot(root: Path) -> Path:
@@ -101,8 +115,9 @@ def test_run_argv_is_container_exec_not_sbatch(tmp_path):
     assert not any(f.host_path.endswith(".sbatch") for f in built.generated_files)
     assert built.display.startswith("singularity exec")
     # the model input comes from the cache
-    assert _find(built, "/wbm/data").host == str(tmp_model_input(tmp_path))
-    assert _find(built, "/wbm/data_init").host == str(tmp_model_input(tmp_path) / "data_init")
+    assert _find(built, "/wbm/data").host == str(tmp_path / "out" / "sim1" / "data")
+    assert _find(built, "/wbm/data_init").host == str(tmp_path / "out" / "sim1" / "data" / "data_init")
+    assert _find(built, str(tmp_path / "model-inputs")).host == str(tmp_path / "model-inputs")
 
 
 def test_run_docker_argv(tmp_path):
@@ -394,6 +409,7 @@ def _fake_run(tmp_path, monkeypatch, init, *, wbm_code=0, wbm_last_day="2001-12-
     monkeypatch.setattr(post_processing, "_run_logged", container)
     snap = _make_snapshot(tmp_path)
     (snap / "wbm_init" / "wbm_test.init").write_text((_PP_FIXTURES / init).read_text(), encoding="utf-8")
+    stock_model_input(tmp_path, (_PP_FIXTURES / init).read_text())
     return fake, snap
 
 

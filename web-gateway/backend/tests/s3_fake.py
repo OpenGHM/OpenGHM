@@ -60,6 +60,7 @@ def _recorded(fixture: str) -> dict[str, bytes]:
                 day += dt.timedelta(days=1)
         else:
             add(line)
+    out["SHA256SUMS"] = "".join(f"{'0' * 64}  {key}\n" for key in sorted(out) if key != "SHA256SUMS").encode()
     return out
 
 
@@ -144,10 +145,16 @@ class FakeBucket:
         data = self.objects.get(key)
         if data is None:
             return 404, httpx.Headers(), b""
-        if not data:
-            return 416, httpx.Headers({"Content-Range": "bytes */0"}), b""
-        head = data[: tree_browse.PREVIEW_BYTES]
-        return 206, httpx.Headers({"Content-Range": f"bytes 0-{len(head) - 1}/{len(data)}"}), head
+        first, _, last = headers.get("Range", "bytes=0-").removeprefix("bytes=").partition("-")
+        start = int(first)
+        if not data or start >= len(data):
+            return 416, httpx.Headers({"Content-Range": f"bytes */{len(data)}"}), b""
+        end = min(int(last) + 1 if last else len(data), start + tree_browse.PREVIEW_BYTES, len(data))
+        return (
+            206,
+            httpx.Headers({"Content-Range": f"bytes {start}-{end - 1}/{len(data)}"}),
+            data[start:end],
+        )
 
     def listings(self) -> list[str]:
         """The prefixes listed, in order."""

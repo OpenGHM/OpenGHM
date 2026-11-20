@@ -120,14 +120,14 @@ The real file:
 ```
 
 `data/` and `data_init/` are in neither list: a snapshot holds no input data. It
-links a separately published model input by `uses.modelInput.id`
+links separately published model inputs by `uses.modelInputs`
 ([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md)), and the
-run binds that input's root at `/wbm/data` and its `data_init/` at `/wbm/data_init`.
-`spool/` is in neither list either: a spool belongs to the model input, not the
+run sees them as one tree bound at `/wbm/data` and its `data_init/` at `/wbm/data_init`.
+`spool/` is in neither list either: a spool belongs to the set of model inputs, not the
 snapshot, and runs share it through a cache
 ([ADR 0029](../decisions/0029-a-run-computes-only-what-is-not-published.md)).
 The three published snapshots' own `spool/` was deleted on 2026-10-06, after its
-days were copied under `spools/<model input id>/`; a folder the layout does not
+days were copied under `spools/<model input id>/` (now keyed by an input set id, [s3-layout.md](s3-layout.md)); a folder the layout does not
 name is not an error, and `openghm snapshot fetch` never downloads a `spool/`.
 
 `SHA256SUMS` is optional, and stays optional: it is an integrity check a

@@ -309,7 +309,8 @@ class Run:
     sim_id: str
     base_id: str
     init: str
-    model_input: str
+    #: The ids of the model inputs the run read (``simulation.json``'s ``model_inputs``).
+    model_inputs: List[str]
     exit_code: Optional[int]
 
 
@@ -334,7 +335,7 @@ def read_run(run_dir: str) -> Run:
         raise PublishError(f"{e} (is this a run directory?)")
     if not isinstance(rec, dict):
         raise PublishError(f"{sim.SIDECAR_NAME} in {path} is not a JSON object")
-    missing = [k for k in ("simulation_id", "snapshot", "init", "model_input") if not rec.get(k)]
+    missing = [k for k in ("simulation_id", "snapshot", "init", "model_inputs") if not rec.get(k)]
     if missing:
         raise PublishError(f"{sim.SIDECAR_NAME} in {path} has no {', '.join(missing)}: is this a run directory?")
     sim_id, base_id = str(rec["simulation_id"]), str(rec["snapshot"])
@@ -346,8 +347,11 @@ def read_run(run_dir: str) -> Run:
     init = str(rec["init"])
     if not os.path.isfile(os.path.join(path, "wbm_init", init)):
         raise PublishError(f"the run has no wbm_init/{init}")
+    ids = rec["model_inputs"]
+    if not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
+        raise PublishError(f"model_inputs in {sim.SIDECAR_NAME} of {path} is not a list of ids")
     code = rec.get("exit_code")
-    return Run(path=path, sim_id=sim_id, base_id=base_id, init=init, model_input=str(rec["model_input"]),
+    return Run(path=path, sim_id=sim_id, base_id=base_id, init=init, model_inputs=list(ids),
                exit_code=code if isinstance(code, int) else None)
 
 
@@ -428,9 +432,11 @@ def check_agreement(meta: dict, run: Run, base: Base) -> None:
     init = (meta.get("simulation") or {}).get("init")
     if init != run.init:
         problems.append(f"simulation.init is {init!r}, the run used {run.init!r}")
-    mid = ((meta.get("uses") or {}).get("modelInput") or {}).get("id")
-    if mid != run.model_input:
-        problems.append(f"uses.modelInput.id is {mid!r}, the run used {run.model_input!r}")
+    linked = (meta.get("uses") or {}).get("modelInputs")
+    ids = {e.get("id") for e in linked if isinstance(e, dict)} if isinstance(linked, list) else set()
+    if ids != set(run.model_inputs):
+        problems.append(f"uses.modelInputs is {sorted(map(str, ids))!r}, "
+                        f"the run used {sorted(run.model_inputs)!r}")
     container = (meta.get("uses") or {}).get("container")
     base_container = (base.meta.get("uses") or {}).get("container")
     if container != base_container:

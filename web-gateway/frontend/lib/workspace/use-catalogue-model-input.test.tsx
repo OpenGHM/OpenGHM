@@ -7,61 +7,66 @@ vi.mock("@/lib/repository/actions", () => ({ fetchModelInputById: vi.fn() }));
 import { fetchModelInputById } from "@/lib/repository/actions";
 import { fakeDataset } from "@/lib/workspace/fixtures";
 import {
-  effectiveModelInputId,
-  useCatalogueModelInput,
+  effectiveModelInputIds,
+  useCatalogueModelInputs,
 } from "@/lib/workspace/use-catalogue-model-input";
 
 const fetchMock = vi.mocked(fetchModelInputById);
 const entry = { id: "mi-1", about: { name: "Network" } } as ModelInput;
+const other = { id: "mi-2", about: { name: "Climate" } } as ModelInput;
 
 beforeEach(() => {
   fetchMock.mockReset();
 });
 afterEach(cleanup);
 
-describe("useCatalogueModelInput", () => {
-  it("is undefined while looking, then the model input the catalogue holds", async () => {
-    fetchMock.mockResolvedValue(entry);
-    const { result } = renderHook(() => useCatalogueModelInput("mi-1"));
+describe("useCatalogueModelInputs", () => {
+  it("is undefined while looking, then one answer per id, in order", async () => {
+    fetchMock.mockImplementation(async (id) => (id === "mi-1" ? entry : other));
+    const { result } = renderHook(() => useCatalogueModelInputs(["mi-1", "mi-2"]));
     expect(result.current).toBeUndefined();
-    await waitFor(() => expect(result.current).toBe(entry));
+    await waitFor(() => expect(result.current).toEqual([entry, other]));
     expect(fetchMock).toHaveBeenCalledWith("mi-1");
+    expect(fetchMock).toHaveBeenCalledWith("mi-2");
   });
 
-  it("is null when the catalogue does not hold it", async () => {
+  it("is null for an id the catalogue does not hold", async () => {
     fetchMock.mockResolvedValue(null);
-    const { result } = renderHook(() => useCatalogueModelInput("mi-1"));
-    await waitFor(() => expect(result.current).toBeNull());
+    const { result } = renderHook(() => useCatalogueModelInputs(["mi-1"]));
+    await waitFor(() => expect(result.current).toEqual([null]));
   });
 
-  it("is null when the lookup fails", async () => {
-    fetchMock.mockRejectedValue(new Error("down"));
-    const { result } = renderHook(() => useCatalogueModelInput("mi-1"));
-    await waitFor(() => expect(result.current).toBeNull());
+  it("is null for an id whose lookup fails, and keeps the others", async () => {
+    fetchMock.mockImplementation(async (id) => {
+      if (id === "mi-1") throw new Error("down");
+      return other;
+    });
+    const { result } = renderHook(() => useCatalogueModelInputs(["mi-1", "mi-2"]));
+    await waitFor(() => expect(result.current).toEqual([null, other]));
   });
 
-  it("is null at once for no id, and looks nothing up", () => {
-    const { result } = renderHook(() => useCatalogueModelInput(null));
-    expect(result.current).toBeNull();
+  it("is empty at once for no ids, and looks nothing up", () => {
+    const { result } = renderHook(() => useCatalogueModelInputs([]));
+    expect(result.current).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("reads a different id as looking again, never as the old answer", async () => {
+  it("reads different ids as looking again, never as the old answer", async () => {
     fetchMock.mockResolvedValueOnce(entry).mockReturnValueOnce(new Promise(() => {}));
-    const { result, rerender } = renderHook(({ id }) => useCatalogueModelInput(id), {
-      initialProps: { id: "mi-1" },
+    const { result, rerender } = renderHook(({ ids }) => useCatalogueModelInputs(ids), {
+      initialProps: { ids: ["mi-1"] },
     });
-    await waitFor(() => expect(result.current).toBe(entry));
-    rerender({ id: "mi-2" });
+    await waitFor(() => expect(result.current).toEqual([entry]));
+    rerender({ ids: ["mi-2"] });
     expect(result.current).toBeUndefined();
   });
 });
 
-describe("effectiveModelInputId", () => {
-  it("is the override, else the snapshot's own, else none", () => {
+describe("effectiveModelInputIds", () => {
+  it("is the override, else the snapshot's own list, else none", () => {
     const snapshot = fakeDataset();
-    expect(effectiveModelInputId("mine", snapshot)).toBe("mine");
-    expect(effectiveModelInputId(null, snapshot)).toBe("fake-model-input-id");
-    expect(effectiveModelInputId(null, null)).toBeNull();
+    expect(effectiveModelInputIds("mine", snapshot)).toEqual(["mine"]);
+    expect(effectiveModelInputIds(null, snapshot)).toEqual(["fake-model-input-id"]);
+    expect(effectiveModelInputIds(null, null)).toEqual([]);
   });
 });

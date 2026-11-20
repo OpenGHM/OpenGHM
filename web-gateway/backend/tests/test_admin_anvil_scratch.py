@@ -35,7 +35,7 @@ STATUS = {
               "bytes_limit": 100_000_000_000_000},
     "quota_error": None, "high": 0.8, "low": 0.5,
     "cache_root": "/anvil/scratch/x-openghm/spools",
-    "variants": [{"model_input_id": "m" * 64, "network": "net", "variant": "0123456789abcdef",
+    "variants": [{"input_set": "m" * 64, "network": "net", "variant": "0123456789abcdef",
                   "dir": "/anvil/scratch/x-openghm/spools/m/net/0123456789abcdef", "units": 3,
                   "files": 300, "bytes": 3_000_000, "last_used": "2026-10-05T12:00:00Z",
                   "on_s3_units": 2, "leased_units": 1}],

@@ -52,7 +52,7 @@ import {
 } from "@/lib/workspace/draft-wizard";
 import { useLeaveGuard, type LeaveTarget } from "@/lib/workspace/leave-guard";
 import { describeNotSaved } from "@/lib/workspace/save-new-draft";
-import { effectiveModelInputId, useCatalogueModelInput } from "@/lib/workspace/use-catalogue-model-input";
+import { effectiveModelInputIds, useCatalogueModelInputs } from "@/lib/workspace/use-catalogue-model-input";
 import { checkProblems, dateMessages } from "@/lib/workspace/draft-checks";
 import { changedPaths } from "@/lib/workspace/model-parameters";
 import { useModelParameters } from "@/lib/workspace/use-model-parameters";
@@ -270,7 +270,7 @@ function WizardBody({
   // sends, from a button. A new snapshot draft is not stored, so the hook is off for it.
   const saver = useDraftSaver({ jobId, initialSaved: initialJob, local, ctx, disabled: isNew });
   const { flush, suspend, resume } = saver;
-  const modelInput = useCatalogueModelInput(effectiveModelInputId(local.modelInputId, ctx.dataset));
+  const modelInput = useCatalogueModelInputs(effectiveModelInputIds(local.modelInputId, ctx.dataset));
   // The snapshot's parameter tree: the Model parameters section renders it, and
   // Review names the changed parameters with it. Nothing else waits for it.
   const { state: modelParameters, retry: retryModelParameters } = useModelParameters(datasetId);

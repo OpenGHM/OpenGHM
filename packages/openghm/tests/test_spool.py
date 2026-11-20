@@ -35,6 +35,7 @@ from test_fetch import Bucket, _Obj
 from test_sim_run import _make_snapshot, tmp_model_input
 
 MID = "2" * 64
+SET = spool.input_set_id([MID])   # the spool cache key of a snapshot that links just MID
 NET = "net"
 
 #: The init a run evaluates to (strings only, as the perl evaluator gives it).
@@ -81,7 +82,7 @@ def _plan(tmp_path: Path, *, sim_id="sim1", s3_base="http://127.0.0.1:9/openghm"
         sim_id=sim_id, workdir=str(tmp_path / "out" / sim_id), snapshot=str(snap),
         init_container="/wbm/wbm_init/wbm_test.init", runtime="singularity",
         image=str(tmp_path / "x.sif"), image_digest=digest or "sha256:" + "a" * 64,
-        model_input_id=MID, model_input_path=str(mi), cache_root=str(tmp_path / "spools"),
+        model_input_ids=[MID], model_input_paths=[str(mi)], cache_root=str(tmp_path / "spools"),
         s3_base=s3_base, eval_mounts=[],
     )
 
@@ -113,7 +114,7 @@ def test_variant_is_16_hex_characters_in_the_cache_layout(tmp_path):
     plan = _plan(tmp_path)
     v = spool.variant(plan, evaluator=lambda _p: copy.deepcopy(INIT))
     assert len(v.id) == 16 and int(v.id, 16) >= 0
-    assert v.dir == str(tmp_path / "spools" / MID / NET / v.id)
+    assert v.dir == str(tmp_path / "spools" / SET / NET / v.id)
     assert v.network == NET and v.years == (1998, 2002)
     assert set(v.inputs) == {"image", "code", "network", "init"}
     assert v.inputs["network"] == _sha("network") and v.inputs["image"] == "sha256:" + "a" * 64
@@ -155,14 +156,14 @@ def test_variant_follows_what_a_spool_file_depends_on(tmp_path, edit):
     plan = _plan(tmp_path)
     init = _changed(**edit)
     if "Network" in edit:       # the other network needs a line in the model input's sums
-        _sums(Path(plan.model_input_path) / "SHA256SUMS", {f"network/{NET}.asc": _sha("network"), "network/other.asc": _sha("n")})
+        _sums(Path(plan.model_input_paths[0]) / "SHA256SUMS", {f"network/{NET}.asc": _sha("network"), "network/other.asc": _sha("n")})
     assert _vid(plan, init) != _vid(plan)
 
 
 def test_variant_follows_the_network_file(tmp_path):
     plan = _plan(tmp_path)
     before = _vid(plan)
-    _sums(Path(plan.model_input_path) / "SHA256SUMS", {f"network/{NET}.asc": _sha("a different network")})
+    _sums(Path(plan.model_input_paths[0]) / "SHA256SUMS", {f"network/{NET}.asc": _sha("a different network")})
     assert _vid(plan) != before
 
 
@@ -258,8 +259,8 @@ def test_container_evaluator_runs_the_perl_script_over_the_init_as_wbm_reads_it(
 
 def test_container_evaluator_reports_perl_failing():
     plan = SpoolPlan(sim_id="s", workdir="/w", snapshot="/s", init_container="/wbm/wbm_init/a.init",
-                     runtime="docker", image="img:1", image_digest=None, model_input_id="m",
-                     model_input_path="/m", cache_root="/c", s3_base="http://x", eval_mounts=[("/h", "/wbm/wbm_init")])
+                     runtime="docker", image="img:1", image_digest=None, model_input_ids=["m"],
+                     model_input_paths=["/m"], cache_root="/c", s3_base="http://x", eval_mounts=[("/h", "/wbm/wbm_init")])
     seen = {}
 
     def fake(argv, **kw):
@@ -465,7 +466,7 @@ def bucket(monkeypatch):
 
 
 def _publish(bucket: Bucket, v: spool.Variant, rel: str, body: bytes = b"day") -> None:
-    prefix = f"spools/{MID}/{v.network}/{v.id}/"
+    prefix = f"spools/{SET}/{v.network}/{v.id}/"
     bucket.objects[prefix + rel] = _Obj(body)
     bucket.objects[prefix + rel + ".hdr"] = _Obj(b"hdr " + body)
 
@@ -482,11 +483,11 @@ def test_fill_downloads_only_the_selected_pairs_the_cache_lacks(tmp_path, bucket
     _publish(bucket, v, "Precip/0000-03-01.dat")
     _publish(bucket, v, "mod_obs/001.dat")               # no date: always taken
     _publish(bucket, v, "LAI_MinMax/001.dat")
-    bucket.objects[f"spools/{MID}/{NET}/{v.id}/Precip/2000-04-01.dat"] = _Obj(b"orphan: no hdr")
-    bucket.objects[f"spools/{MID}/{NET}/{v.id}/Precip/readme.txt"] = _Obj(b"not spool")
-    bucket.objects[f"spools/{MID}/{NET}/{v.id}/Cell_Table.dat"] = _Obj(b"network level")
-    bucket.objects[f"spools/{MID}/{NET}/{v.id}/Cell_Table.dat.hdr"] = _Obj(b"network level")
-    bucket.objects[f"spools/{MID}/{NET}/another-variant/Precip/2000-03-01.dat"] = _Obj(b"x")
+    bucket.objects[f"spools/{SET}/{NET}/{v.id}/Precip/2000-04-01.dat"] = _Obj(b"orphan: no hdr")
+    bucket.objects[f"spools/{SET}/{NET}/{v.id}/Precip/readme.txt"] = _Obj(b"not spool")
+    bucket.objects[f"spools/{SET}/{NET}/{v.id}/Cell_Table.dat"] = _Obj(b"network level")
+    bucket.objects[f"spools/{SET}/{NET}/{v.id}/Cell_Table.dat.hdr"] = _Obj(b"network level")
+    bucket.objects[f"spools/{SET}/{NET}/another-variant/Precip/2000-03-01.dat"] = _Obj(b"x")
     _put(Path(v.dir), "Precip/2000-03-01.dat", b"already here")          # in the cache: not fetched
 
     got = spool.fill(plan, v)
@@ -559,7 +560,7 @@ def test_fill_retries_a_transient_error(tmp_path, bucket):
     plan = _plan(tmp_path, s3_base=bucket.url)
     v = _variant(plan)
     _publish(bucket, v, "Precip/2000-01-01.dat")
-    bucket.fail_once.add(f"spools/{MID}/{NET}/{v.id}/Precip/2000-01-01.dat")
+    bucket.fail_once.add(f"spools/{SET}/{NET}/{v.id}/Precip/2000-01-01.dat")
     assert spool.fill(plan, v) == {"downloaded": 1, "failed": 0, "error": None}
 
 
@@ -666,7 +667,7 @@ def test_a_second_run_of_the_same_draft_builds_and_harvests_nothing(tmp_path, bu
                                 "harvested": 2, "already_present": 0}
     assert sidecar["spool_mode"] == "cache" and sidecar["exit_code"] is None   # the CLI records the exit code
     variant_dir = Path(sidecar["spool_cache"])
-    assert variant_dir == tmp_path / "spools" / MID / NET / sidecar["spool_variant"]
+    assert variant_dir == tmp_path / "spools" / SET / NET / sidecar["spool_variant"]
     assert sorted(p.name for p in (variant_dir / "Precip").iterdir()) == sorted(
         f"2000-01-0{d}.dat{e}" for d in (1, 2) for e in ("", ".hdr"))
     assert not (variant_dir / "Cell_Table.dat").exists()                     # per run, never cached
@@ -1053,7 +1054,7 @@ def test_prepare_leases_the_linked_units_until_the_walltime_and_harvest_releases
     until = spool._parse_utc(rec["expires"])
     assert before + timedelta(hours=2) - timedelta(seconds=2) <= until <= datetime.now(timezone.utc) + timedelta(hours=2)
     # the index: counted, last_used set for the linked units, the one not linked left alone
-    units = tmp_path / "spools" / MID / NET / v.id / ".units"
+    units = tmp_path / "spools" / SET / NET / v.id / ".units"
     assert sorted(p.name for p in units.iterdir()) == ["1999.json", "2000.json", "clim.json"]
     assert json.loads((units / "2000.json").read_text())["files"] == 2
     assert json.loads((units / "clim.json").read_text())["files"] == 4
@@ -1168,7 +1169,7 @@ def test_prepare_prunes_first_by_the_plans_thresholds_and_records_it(tmp_path, b
     pruned = got["prune"]
     assert (pruned["high"], pruned["low"], pruned["used"], pruned["limit"]) == (0.7, 0.2, 90, 100)
     assert [d["unit"] for d in pruned["deleted"]] == ["1990"] and pruned["after"] == 80
-    assert not list((tmp_path / "spools" / MID / NET / "other").rglob("*.dat"))
+    assert not list((tmp_path / "spools" / SET / NET / "other").rglob("*.dat"))
     assert logs[0].startswith("spool: scratch files 90 of 100")             # before anything else is said
     assert json.loads(Path(plan.workdir, "simulation.json").read_text())["spool"]["prune"] == pruned
 
@@ -1318,10 +1319,10 @@ def test_status_counts_variants_units_leases_and_totals(tmp_path):
                             "bytes_limit": 100 * 10**12}
     assert got["quota_error"] is None and (got["high"], got["low"]) == (0.8, 0.5)
     assert got["cache_root"] == str(tmp_path)
-    assert [(v["variant"], v["model_input_id"], v["network"], v["dir"]) for v in got["variants"]] == [
+    assert [(v["variant"], v["input_set"], v["network"], v["dir"]) for v in got["variants"]] == [
         ("v2", MID, NET, str(v2)), ("v1", MID, NET, str(v1))]                  # newest last use first
     v2s, v1s = got["variants"]
-    assert v2s == {"model_input_id": MID, "network": NET, "variant": "v2", "dir": str(v2), "units": 1,
+    assert v2s == {"input_set": MID, "network": NET, "variant": "v2", "dir": str(v2), "units": 1,
                    "files": 4, "bytes": 2 * 24, "last_used": _stamp(1), "on_s3_units": 0, "leased_units": 1}
     assert v1s["units"] == 3 and v1s["files"] == 10 + 10 + 6 and v1s["bytes"] == 5 * 24 * 2 + 3 * (10 + 14)
     assert v1s["last_used"] == _stamp(3) and v1s["on_s3_units"] == 1 and v1s["leased_units"] == 2
@@ -1360,7 +1361,7 @@ def test_cli_spool_status_json_and_table(tmp_path, monkeypatch):
     assert got["quota"]["files_used"] == 85 and got["cache_root"] == str(cache)
     assert (got["high"], got["low"]) == (0.8, 0.5) and got["variants"][0]["on_s3_units"] == 1
     out = CliRunner().invoke(cli, ["spool", "status", "--config", cfg])
-    assert out.exit_code == 0 and "85 of 100" in out.output and "v1" in out.output and "MODEL INPUT" in out.output
+    assert out.exit_code == 0 and "85 of 100" in out.output and "v1" in out.output and "INPUT SET" in out.output
     assert _remaining(cache) == {("v1", "2000")}
 
 
@@ -1463,7 +1464,7 @@ def test_cli_spool_variant_prints_the_variant_and_its_inputs_as_json(tmp_path, b
     assert "Run_End => '2001-12-31'" in inits[0]
     got = json.loads(out.output)
     assert got["variant"] == _vid(seen[0]) and got["network"] == NET and got["years"] == [1998, 2002]
-    assert got["dir"] == str(tmp_path / "spools" / MID / NET / got["variant"])
+    assert got["dir"] == str(tmp_path / "spools" / SET / NET / got["variant"])
     assert got["inputs"]["network"] == _sha("network") and "Output_vars" not in got["inputs"]["init"]
     # the same code path as sim: the init under evaluation is the one sim generates for the run
     assert seen[0].init_container == "/wbm/wbm_init/wbm_test.init" and seen[0].sim_id == "variant"

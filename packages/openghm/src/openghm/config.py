@@ -52,7 +52,8 @@ class Config:
     #: that links it.
     model_input_dir: str = "~/.openghm/model-inputs"
     #: Cache root for spool files (``sim run`` / ``sim submit`` with ``--spool cache``):
-    #: each variant is ``<spool_cache>/<model input id>/<network>/<variant>/``,
+    #: each variant is ``<spool_cache>/<input set>/<network>/<variant>/``
+    #: (:func:`openghm.spool.input_set_id`),
     #: shared by every run of that variant. Keep it on the filesystem of
     #: ``output_base``: a run's new files are moved into it by hard link.
     spool_cache: str = "~/.openghm/spools"
@@ -115,11 +116,15 @@ class Config:
         """
         return os.path.join(os.path.expanduser(self.sif_dir), image, version, filename)
 
+    def model_input_root(self) -> str:
+        """The model input cache root, ``~`` expanded and absolute."""
+        return os.path.abspath(os.path.expanduser(self.model_input_dir))
+
     def model_input_path(self, model_input_id: str) -> str:
         """Where the model input ``<id>`` is cached: ``<model_input_dir>/<id>``.
 
-        ``sim`` binds it at ``/wbm/data``; ``openghm snapshot fetch`` and
-        ``openghm model-input fetch`` put it here.
+        ``sim`` links its files into the tree it binds at ``/wbm/data``; ``openghm snapshot
+        fetch`` and ``openghm model-input fetch`` put it here.
         """
         return os.path.join(os.path.expanduser(self.model_input_dir), model_input_id)
 

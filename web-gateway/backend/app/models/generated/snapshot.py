@@ -252,7 +252,7 @@ class ModelInput(BaseModel):
     )
     id: constr(pattern=r'^[0-9a-f]{64}$') = Field(
         ...,
-        description='Minted at publish, same rule as the snapshot id (ADR 0014). Two snapshots built from the same input data share this value.',
+        description="A published model input's id: minted at publish, same rule as the snapshot id (ADR 0014).",
     )
 
 
@@ -265,7 +265,11 @@ class Uses(BaseModel):
         ...,
         description='The WBM code this snapshot runs: model/ and utilities/, pinned by tree hash (ADR 0032). The hash is the identity; name and version say where the bytes are published, under wbm-code/<name>/<version>/. `openghm snapshot validate`, `fetch` and `publish` refuse a tree whose code does not hash to treeHash.',
     )
-    modelInput: ModelInput
+    modelInputs: list[ModelInput] = Field(
+        ...,
+        description="The model inputs the run reads, one per category of data it needs (ADR 0045). Every /wbm/data/ and /wbm/data_init/ path the run's init names is in one of them; two may hold the same path only with the same bytes. Each id appears once; JSON Schema cannot express that, so the validator enforces it.",
+        min_length=1,
+    )
 
 
 class Cluster(Enum):

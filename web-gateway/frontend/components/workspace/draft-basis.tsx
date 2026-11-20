@@ -55,9 +55,10 @@ export function DraftBasis({
   modelInput?: {
     /** The draft's own override; null inherits the snapshot's. */
     id: string | null;
-    /** The catalogue's answer for whichever applies: undefined while looking,
-     *  null when it does not hold it. */
-    resolved: ModelInput | null | undefined;
+    /** The catalogue's answer for each input that applies (the override, else the
+     *  snapshot's list), in order: undefined while looking, null for one it does not
+     *  hold. */
+    resolved: (ModelInput | null)[] | undefined;
     onRevert: () => void;
     /** What the server said about a model input it refused. */
     error?: string;
@@ -69,30 +70,38 @@ export function DraftBasis({
   const href = snapshotHref(datasetId);
   const dataset = ctx.snapshotState === "found" ? ctx.dataset : null;
   const title = basisTitle(ctx, fallbackTitle);
-  const inheritedId = dataset?.uses.modelInput.id ?? null;
+  const inheritedIds = dataset?.uses.modelInputs.map((m) => m.id) ?? [];
   const chosen = modelInput?.id ?? null;
-  const shownId = chosen ?? inheritedId;
 
   const facts = dataset ? snapshotFacts(dataset) : [];
   let modelInputText: React.ReactNode = null;
-  if (modelInput && chosen === null && shownId !== null) {
+  if (modelInput && chosen === null && inheritedIds.length > 0) {
+    const label = inheritedIds.length > 1 ? "Model inputs" : "Model input";
     modelInputText =
       modelInput.resolved === undefined ? (
-        "Model input: checking…"
-      ) : modelInput.resolved ? (
-        <>
-          Model input:{" "}
-          <Link
-            href={`/repository/model-inputs/${encodeURIComponent(shownId)}`}
-            title={modelInput.resolved.about.name}
-            className="font-medium text-primary underline-offset-2 hover:underline"
-          >
-            {modelInput.resolved.about.name}
-          </Link>
-        </>
+        `${label}: checking…`
       ) : (
         <>
-          Model input: <code className="font-mono">{shortId(shownId)}</code>
+          {label}:{" "}
+          {inheritedIds.map((id, i) => {
+            const found = modelInput.resolved?.[i] ?? null;
+            return (
+              <span key={id}>
+                {i > 0 && ", "}
+                {found ? (
+                  <Link
+                    href={`/repository/model-inputs/${encodeURIComponent(id)}`}
+                    title={found.about.name}
+                    className="font-medium text-primary underline-offset-2 hover:underline"
+                  >
+                    {found.about.name}
+                  </Link>
+                ) : (
+                  <code className="font-mono">{shortId(id)}</code>
+                )}
+              </span>
+            );
+          })}
         </>
       );
   }
@@ -162,7 +171,7 @@ export function DraftBasis({
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 break-words">
               This draft uses a different model input
-              {modelInput.resolved ? `: ${modelInput.resolved.about.name}` : ` (${shortId(chosen)})`}
+              {modelInput.resolved?.[0] ? `: ${modelInput.resolved[0].about.name}` : ` (${shortId(chosen)})`}
               . It can&apos;t run yet; revert to the snapshot&apos;s own to submit.
             </span>
           </p>

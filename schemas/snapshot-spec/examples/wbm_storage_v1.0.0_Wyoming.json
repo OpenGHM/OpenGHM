@@ -120,9 +120,7 @@
       "version": "22.1.1",
       "treeHash": "f210a78bd43a870cfdde3c0b80c293134fb2a40dc45128688d23a9dfc2014eec"
     },
-    "modelInput": {
-      "id": "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d"
-    }
+    "modelInputs": [{ "id": "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d" }]
   },
 
   "runtime": {

@@ -425,7 +425,7 @@ walltime then includes `postProcessingWalltime` where the snapshot has one.
 `parameters.custom_params` is `{init key path: string}` (`{"wbmParam.alpha": "3.5"}`), or
 `null` for none; `""` on a module's own path (`Glaciers`) switches that module off, and a module the
 snapshot has off is switched on by the keys it requires (`Glaciers.glMelt` and `Glaciers.glArea`, each
-a dataset of the draft's model input as its container path).
+a dataset of one of the snapshot's model inputs as its container path).
 `PATCH /jobs/{id}` checks it when the request carries a non-empty `custom_params` and the
 snapshot is still in the catalogue; a PATCH that leaves it out, or sends none, reads nothing.
 The check is `web-gateway/backend/app/wbm_init/validate.py` against the parameter tree resolved for the snapshot's WBM
@@ -450,8 +450,8 @@ version, with the snapshot's init for the current values (`web-gateway/backend/a
 - **Unreadable.** The check needs the init: when it cannot be read or parsed the answer is
   `503 init_unavailable`, and a snapshot that names no WBM version the tree covers (22.1.1 or
   23.9.0) is `422 model_code_version_missing`. The submit gives the same answers (below). A
-  `custom_params` that names a module the snapshot has off also reads the model input's
-  `metadata.json` and the data inits it lists (public reads, kept per process); when they cannot be
+  `custom_params` that names a module the snapshot has off also reads the linked model inputs'
+  `metadata.json` and the data inits they list (public reads, kept per process); when they cannot be
   read, what the module would be given is refused with that reason and nothing else is.
 
 `parameters.forks` is `[{path, original, set}]` or `null`: a dataset the draft edits as the run's own copy
@@ -489,11 +489,20 @@ that cannot be read refuses nothing). A save that sends only `forks` is checked 
   not tried again for 60 s) and for `model_code_version_missing`.
 
 `GET /api/v1/repository/datasets/{id}/dataset-init?path=/wbm/data/...x.init` serves the values of one data
-`.init` of the snapshot's model input for the wizard's Edit dataset panel: `{path, name, Code_Name, Units,
+`.init` of the snapshot's model inputs for the wizard's Edit dataset panel: `{path, name, Code_Name, Units,
 Var_Scale, Var_Offset, Time_Series, Start_Date, End_Date}` as text, empty for a key the file lacks. It is open
 like `model-parameters`. `422 invalid_path` for a path that is not a data `.init` under `/wbm/data/` or
 `/wbm/data_init/`, `404` for an id or a file the catalogue and model input do not have, `503
-model_input_unavailable` when the model input cannot be read.
+model_input_unavailable` when the model inputs cannot be read.
+
+**Reading a run's files from several model inputs** (`web-gateway/backend/app/wbm_init/model_input.py`).
+A `Source` is the snapshot id and the ids of its `uses.modelInputs`, in order. A container path under
+`/wbm/data/` or `/wbm/data_init/` is in whichever linked input lists it in its published `SHA256SUMS`
+(read whole once per input id and kept; `source_of` does it, and only for more than one input): the
+first in list order when two list it, the first input when none does (the path is then missing, as
+with one input). A folder's names are the union over the inputs, and the wizard's dataset candidates
+the union of the inputs' `datasets[]`, each `init` relative to its own input. An input with no
+`SHA256SUMS`, or one that cannot be read, is `Unavailable` like any unreadable bucket.
 
 Run settings renders that tree as a **Model parameters** section, closed until asked for, and
 the Review step lists the keys the draft changes
@@ -514,13 +523,13 @@ for the others, and the New snapshot wizard offers only the allowed ones. Duplic
 start from a draft that already has its base and are not asked. A manifest the gateway cannot read blocks nothing.
 
 A draft's `model_input_id` is optional. Absent means the snapshot draft inherits
-whichever model input its base snapshot's own `uses.modelInput.id` names; set, it
-overrides that. `_resolve_effective_model_input()` in
+its base snapshot's list of model inputs (`uses.modelInputs`, one or more, [ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md));
+set, it overrides that with the one input, which a submit refuses. The job's
+`effective_model_input_ids` is the override alone or the base's list in its order. `_resolve_effective_model_input()` in
 `web-gateway/backend/app/api/v1/jobs.py` still reads it and produces one of three
-states — `chosen`, `inherited`, or `inherited-missing` (the base snapshot cites an
-id the `model_inputs` catalogue does not hold, which is the common case among the
-shipped examples, not an edge case) — and Run settings shows the inherited model
-input by name, and a `chosen` one as a warning with a Revert button. Choosing a
+states — `chosen`, `inherited`, or `inherited-missing` (the base snapshot links an
+id the `model_inputs` catalogue does not hold) — and Run settings shows the inherited model
+inputs by name, and a `chosen` one as a warning with a Revert button. Choosing a
 model input other than the snapshot's own is hidden and deferred at low priority
 (user decision 2026-10-06): the wizard has no step for it, and the API refuses to
 set one (`POST /jobs/derive/{dataset_id}` and `PATCH /jobs/{id}` answer 422
@@ -784,7 +793,9 @@ Two read routes return those strings for a published artifact:
 response is the prefix (`snapshots/<id>/`, `model-inputs/<id>/`) plus its
 `metadata.json` and `SHA256SUMS`. A snapshot's also carries the fetch command
 (`openghm snapshot fetch <id>`), the container's `uses.container.https` and the
-`model-inputs/<uses.modelInput.id>/` prefix; a model input's carries
+`modelInputs`: one entry per `uses.modelInputs`, in order, with its id, its
+`model-inputs/<id>/` prefix and, when the `model_inputs` collection holds it, its `name`,
+`slug` and `category`; a model input's carries
 `openghm model-input fetch <id>`. The strings are built from the stored
 document and the two settings on each request, and nothing checks that the
 objects exist. A snapshot's response adds `containerSize` (null when the
@@ -797,8 +808,8 @@ for the two reasons to come. A snapshot's opens with its **output**, which is
 nearly all of its bytes (the Global v1.0.0 snapshot: 486 GiB, 452 GiB of it
 daily): its size and two doors, **Download a subset** and **Output files**,
 into one dialog with a tab for each (below, "Reading output"). Then
-**Reproduce the run**: the code and init (the files page), the model input
-(its page) and the container (a direct download), and `openghm snapshot
+**Reproduce the run**: the code and init (the files page), each model input
+(its name, category and page) and the container (a direct download), and `openghm snapshot
 fetch`, which gets those three and never the output. `metadata.json` and
 `SHA256SUMS` are not offered by themselves; the fetch reads them and the files
 page lists them. The section streams in under a `Suspense`, since the output

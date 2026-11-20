@@ -383,8 +383,8 @@ export interface Job extends JobVerdictFields, JobRunFields {
   /** Set to run against an input other than the base snapshot's. Null means
    *  inherit — see `effective_model_input_state` for which case applies. */
   model_input_id: string | null;
-  effective_model_input_id: string | null;
-  /** `inherited-missing` means the base snapshot cites an input the
+  effective_model_input_ids: string[] | null;
+  /** `inherited-missing` means the base snapshot links an input the
    *  catalogue does not hold, which is common in the shipped examples. */
   effective_model_input_state: "inherited" | "chosen" | "inherited-missing";
   slurm_job_id: string | null;

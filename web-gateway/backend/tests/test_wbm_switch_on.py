@@ -203,7 +203,7 @@ def test_wbm_22_1_1_reads_what_23_9_0_refuses(bucket):
 
 def test_a_datasets_entry_whose_init_is_not_in_the_model_input_is_listed_with_the_reason(bucket):
     snapshot_id, doc, loaded = snapshot_of("v2")
-    metadata_key = f"model-inputs/{doc['uses']['modelInput']['id']}/metadata.json"
+    metadata_key = f"model-inputs/{doc['uses']['modelInputs'][0]['id']}/metadata.json"
     metadata = json.loads(bucket.objects[metadata_key])
     metadata["datasets"].append(
         {"code": "gone", "init": "data_init/glaciers/gone.init", "name": "Gone", "unit": "m"}
@@ -219,7 +219,7 @@ def test_a_model_input_that_cannot_be_read_gives_none_and_a_snapshot_with_none_g
     bucket.fail = OSError("down")
     assert run(model_parameters.read_choices(doc, snapshot_id, "23.9.0")) is None
     bucket.fail = None
-    del doc["uses"]["modelInput"]
+    del doc["uses"]["modelInputs"]
     assert run(model_parameters.read_choices(doc, snapshot_id, "23.9.0")) == ch.Choices()
 
 

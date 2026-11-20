@@ -170,7 +170,7 @@ class Bucket:
                 "image": "wbm-x-lite", "version": "1.0.0",
                 "digest": "sha256:" + hashlib.sha256(image_body).hexdigest(),
                 "https": f"{self.url}/{IMAGE_KEY}",
-            }, "modelInput": {"id": MI_ID}},
+            }, "modelInputs": [{"id": MI_ID}]},
         }
         if pin is not None:
             tree = _recipe({rel: body for rel, (body, _m) in hashed.items()})
@@ -301,7 +301,7 @@ def test_a_code_mismatch_stops_before_the_model_input_and_the_image(bucket, tmp_
     bucket.publish(pin="ab" * 32)
     result = _run(bucket, tmp_path, model_input=True)
     assert not result.ok
-    assert result.image_path is None and result.model_input_path is None
+    assert result.image_path is None and result.model_input_paths == []
     assert not any(k.startswith(MI_PREFIX) or k == IMAGE_KEY for k in bucket.gets)
     assert not (tmp_path / "sif").exists() and not (tmp_path / "mi").exists()
 
@@ -518,7 +518,7 @@ def test_snapshot_fetch_also_fetches_the_linked_model_input(bucket, tmp_path):
     assert result.ok, result.failed
     # 8 for the snapshot + its image, and the model input's 4 files + SHA256SUMS
     assert (result.downloaded, result.skipped) == (8 + 5, 0)
-    assert result.model_input_path == str(mi)
+    assert result.model_input_paths == [str(mi)]
     assert (mi / "climate" / "t2m" / "2000-01-01.nc").read_bytes() == b"n" * 50
     assert (mi / "data_init" / "climate" / "t2m.init").exists()
     assert (mi / "metadata.json").exists() and (mi / "SHA256SUMS").exists()
@@ -529,7 +529,7 @@ def test_snapshot_fetch_also_fetches_the_linked_model_input(bucket, tmp_path):
 
 def test_no_model_input_leaves_it_out(bucket, tmp_path):
     result = _run(bucket, tmp_path, model_input=False)
-    assert result.ok and result.model_input_path is None
+    assert result.ok and result.model_input_paths == []
     assert not (tmp_path / "mi").exists()
     assert not any(k.startswith(MI_PREFIX) for k in bucket.gets)
 
@@ -549,7 +549,7 @@ def test_a_model_input_file_with_a_wrong_hash_fails(bucket, tmp_path):
     result = _run(bucket, tmp_path, model_input=True)
     assert [p for p, _ in result.failed] == [f"model-inputs/{MI_ID}/climate/t2m/2000-01-01.nc"]
     assert "sha256" in result.failed[0][1]
-    assert result.model_input_path is None
+    assert result.model_input_paths == []
     assert (tmp_path / "snap" / "model" / "wbm.pl").exists()   # the snapshot is still there
 
 
@@ -567,18 +567,52 @@ def test_a_snapshot_with_no_model_input_link_is_an_error(tmp_path, monkeypatch):
     b = Bucket().publish()
     try:
         meta = json.loads(b.objects[PREFIX + "metadata.json"].body)
-        del meta["uses"]["modelInput"]
+        del meta["uses"]["modelInputs"]
         body = json.dumps(meta).encode()
         b.put("metadata.json", body)
         sums = b.objects[PREFIX + "SHA256SUMS"].body.decode().splitlines()
         sums = [f"{hashlib.sha256(body).hexdigest()}  ./metadata.json" if l.endswith("./metadata.json") else l
                 for l in sums]
         b.put("SHA256SUMS", ("\n".join(sums) + "\n").encode())
-        with pytest.raises(OpenghmError, match="uses.modelInput.id"):
+        with pytest.raises(OpenghmError, match="uses.modelInputs"):
             _run(b, tmp_path, model_input=True)
         assert _run(b, tmp_path, model_input=False).ok
     finally:
         b.close()
+
+
+def _link_inputs(b, ids):
+    """Rewrite the published snapshot's ``uses.modelInputs`` (and its hash in ``SHA256SUMS``)."""
+    meta = json.loads(b.objects[PREFIX + "metadata.json"].body)
+    meta["uses"]["modelInputs"] = [{"id": i} for i in ids]
+    body = json.dumps(meta).encode()
+    b.put("metadata.json", body)
+    sums = b.objects[PREFIX + "SHA256SUMS"].body.decode().splitlines()
+    sums = [f"{hashlib.sha256(body).hexdigest()}  ./metadata.json" if l.endswith("./metadata.json") else l
+            for l in sums]
+    b.put("SHA256SUMS", ("\n".join(sums) + "\n").encode())
+
+
+def test_snapshot_fetch_fetches_every_linked_model_input(bucket, tmp_path):
+    other = "2f" * 32
+    meta = json.dumps({"id": other}).encode()
+    bucket.objects[f"model-inputs/{other}/soil/awc.nc"] = _Obj(b"s" * 30)
+    bucket.objects[f"model-inputs/{other}/metadata.json"] = _Obj(meta)
+    sums = (f"{hashlib.sha256(meta).hexdigest()}  ./metadata.json\n"
+            f"{hashlib.sha256(b's' * 30).hexdigest()}  ./soil/awc.nc\n")
+    bucket.objects[f"model-inputs/{other}/SHA256SUMS"] = _Obj(sums.encode())
+    _link_inputs(bucket, [MI_ID, other])
+    result = _run(bucket, tmp_path, model_input=True)
+    assert result.ok, result.failed
+    assert result.model_input_paths == [str(_mi_dir(tmp_path)), str(tmp_path / "mi" / other)]
+    assert (tmp_path / "mi" / other / "soil" / "awc.nc").read_bytes() == b"s" * 30
+    assert (_mi_dir(tmp_path) / "network" / "flowdir.tif").exists()
+
+
+def test_a_snapshot_that_links_one_input_twice_is_an_error(bucket, tmp_path):
+    _link_inputs(bucket, [MI_ID, MI_ID])
+    with pytest.raises(OpenghmError, match="twice"):
+        _run(bucket, tmp_path, model_input=True)
 
 
 def _fetch_mi(bucket, tmp_path, **kw):
@@ -589,7 +623,7 @@ def _fetch_mi(bucket, tmp_path, **kw):
 def test_model_input_fetch_defaults_to_the_cache(bucket, tmp_path):
     result = _fetch_mi(bucket, tmp_path)
     assert result.ok and (result.downloaded, result.skipped) == (5, 0)
-    assert result.dest == result.model_input_path == str(_mi_dir(tmp_path))
+    assert [result.dest] == result.model_input_paths == [str(_mi_dir(tmp_path))]
     assert (_mi_dir(tmp_path) / "network" / "flowdir.tif").read_bytes() == b"t" * 20
     assert fetch.summary_line(result).startswith("downloaded 5, skipped 0, failed 0")
     again = _fetch_mi(bucket, tmp_path)
@@ -630,7 +664,7 @@ def test_model_input_fetch_reports_a_bad_file(bucket, tmp_path):
     bucket.objects[MI_PREFIX + "network/flowdir.tif"].body = b"u" * 20
     result = _fetch_mi(bucket, tmp_path)
     assert [p for p, _ in result.failed] == ["network/flowdir.tif"]
-    assert result.model_input_path is None
+    assert result.model_input_paths == []
     assert not (_mi_dir(tmp_path) / "network" / "flowdir.tif").exists()
 
 

@@ -10,7 +10,7 @@ export interface OpenGHMModelInputMetadata {
    */
   $schema: string;
   /**
-   * Minted at publish, same rule as a snapshot's id (ADR 0014): 256 random bits as lowercase hex, not derived from content. Two snapshots built from the same input data cite this same value in their uses.modelInput.id.
+   * Minted at publish, same rule as a snapshot's id (ADR 0014): 256 random bits as lowercase hex, not derived from content. Every snapshot whose run reads this input lists it in uses.modelInputs.
    */
   id: string;
   /**

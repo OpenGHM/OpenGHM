@@ -375,7 +375,7 @@ def test_muskingum_on_22_warns_when_a_module_replaces_it_and_always_notes():
 def test_the_air_temperature_end_stands_in_for_a_missing_run_end(bucket):
     values = copy.deepcopy(v2_values())
     del values["MT_Code_Name"]["Run_End"]
-    air_t = run(mi.read_container_init(mi.Source("s", MODEL_INPUT_V2), "/wbm/data/climate/airTemp/merra2_t2m_d.init"))
+    air_t = run(mi.read_container_init(mi.Source("s", (MODEL_INPUT_V2,)), "/wbm/data/climate/airTemp/merra2_t2m_d.init"))
     ctx = make_ctx(values, inits={"/wbm/data/climate/airTemp/merra2_t2m_d.init": air_t})
     assert cr._airt_end(ctx) == "2015-12-31"
     assert issues("run_start_before_end", ctx) == []
@@ -520,7 +520,7 @@ def test_each_published_run_passes_every_rule_at_its_defaults(bucket, name):
 def test_the_v2_run_is_judged_on_the_files_not_on_the_dates_its_init_declares(bucket):
     # `merra2_prectotcorr_d.init` declares 2000-01-01 to 2015-12-31; the model input holds 2000 and 2001
     snapshot_id, doc, loaded = snapshot_of("v2")
-    source = mi.source_of(snapshot_id, doc)
+    source = run(mi.source_of(snapshot_id, doc))
     ctx = run(cr.gather_files(source, cr.effective_run(doc, loaded, defaults(doc))))
     assert ctx.inits["/wbm/data/climate/precip/merra2_prectotcorr_d.init"].get("End_Date") == "2015-12-31"
     assert ctx.problems == {}
@@ -592,7 +592,7 @@ MODEL_INPUT = MODEL_INPUT_V2
 
 def v2_source() -> mi.Source:
     _, doc, _ = snapshot_of("v2")
-    return mi.source_of(doc["id"], doc)
+    return run(mi.source_of(doc["id"], doc))
 
 
 def coverage(bucket, changes: dict, *, extra_files=(), inits=None, values=None) -> list[cr.Issue]:
@@ -939,7 +939,7 @@ def test_a_bucket_that_fails_at_the_listing_is_not_checked_either(bucket, monkey
 def test_a_snapshot_with_no_model_input_judges_no_file(bucket):
     snapshot_id, doc, loaded = snapshot_of("v2")
     doc = copy.deepcopy(doc)
-    doc["uses"].pop("modelInput")
+    doc["uses"].pop("modelInputs")
     checks = run(cr.check(snapshot_id, doc, loaded, defaults(doc)))
     assert checks.findings == () and checks.files_checked
 

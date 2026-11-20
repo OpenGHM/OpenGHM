@@ -18,7 +18,7 @@ from s3_fake import FakeBucket
 
 SNAPSHOT = "fc66a2cdeee9d456f83bc0b0a6f00cd447b0194c124a3bb4008a02990779ec89"
 MODEL_INPUT = "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d"
-SOURCE = mi.Source(SNAPSHOT, MODEL_INPUT)
+SOURCE = mi.Source(SNAPSHOT, (MODEL_INPUT,))
 
 
 def run(coro):
@@ -77,16 +77,76 @@ def test_a_folder_is_located_with_its_slash():
 
 
 def test_a_snapshot_with_no_model_input_reads_only_its_own_wbm_init():
-    source = mi.Source(SNAPSHOT, None)
+    source = mi.Source(SNAPSHOT, ())
     assert mi.locate(source, "/wbm/data/x.init") is None
     assert mi.locate(source, "/wbm/data_init/x.init") is None
     assert mi.locate(source, "/wbm/wbm_init/x.init") == ("snapshots", SNAPSHOT, "wbm_init/x.init")
 
 
-def test_the_source_of_a_catalogue_document_is_its_model_input():
-    assert mi.source_of("s", {"uses": {"modelInput": {"id": "m"}}}) == ("s", "m")
-    assert mi.source_of("s", {"uses": {}}) == ("s", None)
-    assert mi.source_of("s", {}) == ("s", None)
+def test_the_source_of_a_catalogue_document_is_its_model_inputs_in_order():
+    assert run(mi.source_of("s", {"uses": {"modelInputs": [{"id": "m"}]}})) == ("s", ("m",), None)
+    assert mi.linked_ids({"uses": {"modelInputs": [{"id": "b"}, {"id": "a"}, {"id": "b"}]}}) == ("b", "a")
+    assert run(mi.source_of("s", {"uses": {}})) == ("s", (), None)
+    assert run(mi.source_of("s", {})) == ("s", (), None)
+
+
+# ---- several linked model inputs ----------------------------------------------------------------
+
+OTHER = "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d"
+
+
+def _two(bucket, first=MODEL_INPUT, second=OTHER) -> mi.Source:
+    return run(mi.source_of(SNAPSHOT, {"uses": {"modelInputs": [{"id": first}, {"id": second}]}}))
+
+
+def test_a_path_is_in_the_input_whose_sha256sums_lists_it_and_the_first_wins(bucket):
+    bucket.add_model_input("ff0ba2e5")
+    bucket.put(f"model-inputs/{OTHER}/SHA256SUMS", f"{'0' * 64}  ./only/other.init\n{'0' * 64}  *both.init\n")
+    bucket.put(f"model-inputs/{MODEL_INPUT}/SHA256SUMS", f"{'0' * 64}  only/first.init\n{'0' * 64}  both.init\n")
+    source = _two(bucket)
+    assert mi.locate(source, "/wbm/data/only/other.init") == ("model-inputs", OTHER, "only/other.init")
+    assert mi.locate(source, "/wbm/data/only/first.init") == ("model-inputs", MODEL_INPUT, "only/first.init")
+    assert mi.locate(source, "/wbm/data/both.init") == ("model-inputs", MODEL_INPUT, "both.init")
+    # a path no input lists is the first input's, where it is then missing
+    assert mi.locate(source, "/wbm/data/nowhere.init") == ("model-inputs", MODEL_INPUT, "nowhere.init")
+    assert mi.locate(source, "/wbm/wbm_init/a.init") == ("snapshots", SNAPSHOT, "wbm_init/a.init")
+
+
+def test_the_sha256sums_of_an_input_is_read_once_in_whole(bucket):
+    bucket.add_model_input("ff0ba2e5")
+    lines = "".join(f"{'0' * 64}  climate/{n:06d}.nc\n" for n in range(20000))  # over one 256 KiB chunk
+    bucket.put(f"model-inputs/{OTHER}/SHA256SUMS", lines)
+    source = _two(bucket)
+    assert len(source.index[1]) == 20000
+    gets = [c for c in bucket.calls if c[:2] == ("get", f"model-inputs/{OTHER}/SHA256SUMS")]
+    assert len(gets) > 1
+    bucket.calls.clear()
+    run(mi.resolve(source._replace(index=None)))
+    assert bucket.calls == []  # kept: an input is immutable by id
+
+
+def test_a_folder_is_the_union_of_its_names_in_every_input(bucket):
+    bucket.add_model_input("ff0ba2e5")
+    source = _two(bucket)
+    bucket.put(f"model-inputs/{OTHER}/climate/precip/only_other.nc", "x")
+    union = run(mi.container_names(source, "/wbm/data/climate/precip/"))
+    first = run(mi.list_names(mi.Location("model-inputs", MODEL_INPUT, "climate/precip/")))
+    assert "only_other.nc" in union.files and first.files <= union.files
+
+
+def test_the_datasets_of_several_inputs_are_one_list_each_with_its_own_input(bucket):
+    bucket.add_model_input("ff0ba2e5")
+    source = _two(bucket)
+    found = run(mi.source_datasets(source))
+    assert {i for i, _ in found} == {MODEL_INPUT, OTHER}
+    assert [d for i, d in found if i == OTHER] == run(mi.datasets(OTHER))
+
+
+def test_a_linked_input_without_a_sha256sums_is_unavailable(bucket):
+    assert bucket.add_model_input("ff0ba2e5") == OTHER
+    del bucket.objects[f"model-inputs/{OTHER}/SHA256SUMS"]
+    with pytest.raises(mi.Unavailable):
+        run(mi.source_of(SNAPSHOT, {"uses": {"modelInputs": [{"id": MODEL_INPUT}, {"id": OTHER}]}}))
 
 
 def test_the_container_path_of_a_model_input_object_is_the_one_inits_write():

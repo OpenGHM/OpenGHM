@@ -47,7 +47,7 @@ export function SnapshotDetailSheet({
   const { start, end } = dataset.simulation.temporalCoverage;
   const { value, unit } = dataset.simulation.resolution;
   const { northlimit, southlimit, eastlimit, westlimit } = dataset.simulation.spatialCoverage;
-  const modelInputPresent = modelInputIds?.has(dataset.uses.modelInput.id) ?? null;
+  const modelInputPresent = modelInputIds ? dataset.uses.modelInputs.every((m) => modelInputIds.has(m.id)) : null;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -76,7 +76,7 @@ export function SnapshotDetailSheet({
           <BoundingBoxMap north={northlimit} south={southlimit} east={eastlimit} west={westlimit} />
 
           <p className="text-xs font-medium text-muted-foreground">
-            Model input:{" "}
+            {dataset.uses.modelInputs.length > 1 ? "Model inputs" : "Model input"}:{" "}
             {modelInputPresent === null
               ? "checking…"
               : modelInputPresent

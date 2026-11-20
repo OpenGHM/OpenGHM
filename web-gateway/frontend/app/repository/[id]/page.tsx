@@ -47,11 +47,15 @@ export default async function DatasetDetailPage({
   if (!dataset) notFound();
 
   const { about, simulation, uses, runtime } = dataset;
-  // The snapshot links its model input by id. Show the catalogue's name and
-  // link to its page when the catalogue holds it; a lookup failure only
-  // costs the name, never the page.
-  const modelInputId = uses.modelInput.id;
-  const modelInput = await getModelInput(modelInputId).catch(() => null);
+  // The snapshot links its model inputs by id. Show each one's catalogue name and
+  // category, and link to its page, when the catalogue holds it; a lookup failure
+  // only costs the name, never the page.
+  const modelInputs = await Promise.all(
+    uses.modelInputs.map(async ({ id: inputId }) => ({
+      id: inputId,
+      found: await getModelInput(inputId).catch(() => null),
+    }))
+  );
   // Why a withdrawn version was withdrawn comes from the published list of code
   // versions; a page that cannot read it still says it was withdrawn.
   const codeReason =
@@ -186,10 +190,7 @@ export default async function DatasetDetailPage({
             {/* Download — links from the backend, bytes from Anvil S3; streamed in */}
             <div id="download" className="scroll-mt-24">
               <Suspense fallback={<DownloadSkeleton />}>
-                <SnapshotDownloadSection
-                  dataset={dataset}
-                  modelInputName={modelInput?.about.name ?? `Model input ${modelInputId.slice(0, 12)}…`}
-                />
+                <SnapshotDownloadSection dataset={dataset} />
               </Suspense>
             </div>
           </div>
@@ -208,12 +209,15 @@ export default async function DatasetDetailPage({
                     day: "numeric",
                   }),
                 },
-                {
-                  label: "Model Input",
-                  value: modelInput?.about.name ?? `${modelInputId.slice(0, 12)}…`,
-                  internalHref: modelInput ? `/repository/model-inputs/${modelInputId}` : undefined,
-                  clamp: 3,
-                },
+                ...modelInputs.map(({ id: inputId, found }, i) => ({
+                  label:
+                    modelInputs.length === 1
+                      ? "Model Input"
+                      : `Model Input ${i + 1}${found ? ` · ${found.category}` : ""}`,
+                  value: found?.about.name ?? `${inputId.slice(0, 12)}…`,
+                  internalHref: found ? `/repository/model-inputs/${inputId}` : undefined,
+                  clamp: 3 as const,
+                })),
                 {
                   label: "Suggested for a new run",
                   value: `${simulation.recommendedCompute.cores} cores · ${simulation.recommendedCompute.walltime}`,

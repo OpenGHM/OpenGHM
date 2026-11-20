@@ -913,7 +913,7 @@ describe("the draft run step: a long list of output variables", () => {
 
 describe("the draft run step: what the draft is based on", () => {
   it("is one small card: map, the snapshot's title, one line of facts with the model input, and a link", () => {
-    step({ resolvedModelInput: { about: { name: "WBM Inputs [CONUS]" } } as never });
+    step({ resolvedModelInput: [{ about: { name: "WBM Inputs [CONUS]" } }] as never });
     // The title is the headline, whole in the page, cut to two lines by CSS, and on hover.
     const name = screen.getByText("Fake Snapshot");
     expect(name.getAttribute("title")).toBe("Fake Snapshot");
@@ -924,6 +924,17 @@ describe("the draft run step: what the draft is based on", () => {
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "WBM Inputs [CONUS]" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /View in repository/ }).getAttribute("href")).toBe("/repository/snap-1");
+  });
+
+  it("names every model input the snapshot links, by name or by short id", () => {
+    const two = fakeDataset({ uses: { ...dataset.uses, modelInputs: [{ id: "a".repeat(64) }, { id: "b".repeat(64) }] } });
+    step({
+      ctx: { dataset: two, snapshotState: "found" },
+      resolvedModelInput: [{ about: { name: "Climate set" } }, null] as never,
+    });
+    expect(screen.getByText(/Model inputs:/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Climate set" }).getAttribute("href")).toBe(`/repository/model-inputs/${"a".repeat(64)}`);
+    expect(screen.getByText("bbbbbbbbbbbb…")).toBeTruthy();
   });
 
   it("says a snapshot that left the repository is gone, and keeps its title", () => {

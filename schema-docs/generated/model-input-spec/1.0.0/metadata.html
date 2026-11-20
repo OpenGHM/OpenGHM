@@ -86,7 +86,7 @@
             />
         </svg>
     <a href="#id" onclick="anchorLink('id')">id</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
-<span class="description"><p>Minted at publish, same rule as a snapshot's id (ADR 0014): 256 random bits as lowercase hex, not derived from content. Two snapshots built from the same input data cite this same value in their uses.modelInput.id.</p>
+<span class="description"><p>Minted at publish, same rule as a snapshot's id (ADR 0014): 256 random bits as lowercase hex, not derived from content. Every snapshot whose run reads this input lists it in uses.modelInputs.</p>
 </span><span class="pattern-value" id="id_pattern">Must match regular expression: <code>^[0-9a-f]{64}$</code></span>
         
 

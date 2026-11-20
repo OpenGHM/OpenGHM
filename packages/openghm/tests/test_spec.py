@@ -229,6 +229,15 @@ def test_duplicate_input_variable_role_rejected():
     assert any("duplicate role" in e for e in result.errors)
 
 
+def test_the_same_model_input_linked_twice_is_rejected():
+    bad = copy.deepcopy(SNAPSHOT_EXAMPLE)
+    bad["uses"]["modelInputs"].append(dict(bad["uses"]["modelInputs"][0]))
+    result = spec.validate_document(bad, spec="snapshot-spec")
+    assert not result.ok and any("duplicate id" in e for e in result.errors), result.errors
+    bad["uses"]["modelInputs"] = []
+    assert not spec.validate_document(bad, spec="snapshot-spec").ok          # a snapshot links at least one
+
+
 def test_duplicate_dataset_init_rejected():
     bad = copy.deepcopy(MODEL_INPUT_EXAMPLE)
     bad["datasets"].append(dict(bad["datasets"][0]))

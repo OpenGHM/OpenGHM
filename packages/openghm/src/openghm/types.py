@@ -49,6 +49,18 @@ class DirCopy:
     dst: str
 
 
+@dataclass(frozen=True)
+class LinkTree:
+    """A directory of absolute symbolic links to stage on the host before running: the one tree a
+    run sees of its model inputs (:mod:`openghm.view`). ``root`` is rebuilt from nothing each time."""
+
+    root: str
+    #: ``(path relative to root, absolute target)``.
+    links: List[Tuple[str, str]] = field(default_factory=list)
+    #: Directories under ``root`` to create when no link makes them.
+    empty_dirs: List[str] = field(default_factory=list)
+
+
 #: Where ``--spool cache`` binds the variant directory inside the container: a
 #: nested bind under ``/wbm/spool``, whose mount point (``<workdir>/spool/.cache``)
 #: ``stage_files`` creates, so it exists in the bound directory.
@@ -84,8 +96,9 @@ class SpoolPlan:
     #: (``sha256:<hex>``; ``None`` for a ``--sif`` override, which is hashed).
     image: str
     image_digest: Optional[str]
-    model_input_id: str
-    model_input_path: str
+    #: The ids and cached paths of the model inputs the snapshot links, in its order.
+    model_input_ids: List[str]
+    model_input_paths: List[str]
     #: ``<spool_cache>`` with ``~`` expanded.
     cache_root: str
     #: The bucket the cache is filled from.
@@ -135,6 +148,8 @@ class BuiltCommand:
     #: Directory copies to perform on the host before running (before generated_files,
     #: so a generated file overwrites its copied counterpart).
     staged_copies: List[DirCopy] = field(default_factory=list)
+    #: Link trees to build on the host before running (the run's view of its model inputs).
+    staged_trees: List[LinkTree] = field(default_factory=list)
     #: Human-readable, shell-safe one-liner for ``--dry-run``.
     display: str = ""
     #: ``--spool cache``: what to fill and link before the run and harvest after.

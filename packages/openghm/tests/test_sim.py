@@ -53,7 +53,7 @@ _METADATA = {
             "image": "wbm-v2-lite", "version": "2.0.0", "digest": "sha256:" + "a" * 64,
             "https": "https://example.test/containers/wbm-v2-lite/2.0.0/wbm-v2-lite-2.0.0.sif",
         },
-        "modelInput": {"id": "2" * 64},
+        "modelInputs": [{"id": "2" * 64}],
         "modelCode": {"name": "wbm", "version": "23.9.0", "treeHash": "3" * 64},
     },
 }
@@ -77,10 +77,20 @@ def _make_snapshot(root: Path, *, metadata=_METADATA, init_name="wbm_test.init",
         sif.parent.mkdir(parents=True, exist_ok=True)
         sif.write_bytes(b"")
     # the model input the document links, in the cache `_config` points at
-    mid = (((metadata or {}).get("uses") or {}).get("modelInput") or {}).get("id")
-    if mid and cache_model_input:
-        (Path(_config(root).model_input_path(mid)) / "data_init").mkdir(parents=True, exist_ok=True)
+    for entry in ((metadata or {}).get("uses") or {}).get("modelInputs") or []:
+        if cache_model_input:
+            (Path(_config(root).model_input_path(entry["id"])) / "data_init").mkdir(parents=True, exist_ok=True)
     return snap
+
+
+def _stock_model_input(root: Path, init_text: str) -> None:
+    """Put an (empty) file at every path the init names under /wbm/data/ and /wbm/data_init/, in the
+    model input the snapshot links, so a run of that init finds its data."""
+    from openghm import view
+    for path in view.referenced_paths(init_text):
+        f = Path(_config(root).model_input_path("2" * 64)) / view.container_to_rel(path)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
 
 
 def _config(tmp_path: Path) -> Config:
@@ -107,11 +117,14 @@ def test_submit_split_mounts_and_sif(tmp_path):
 
     assert _ctx.image == str(tmp_path / "sif" / "wbm-v2-lite" / "2.0.0" / "wbm-v2-lite-2.0.0.sif")
     # reads come from the model input cache and the snapshot, bound read-only
-    mi = str(tmp_path / "model-inputs" / ("2" * 64))
+    view = str(tmp_path / "out" / "sim1" / "data")
     assert _find(built, "/wbm/data").readonly is True
-    assert _find(built, "/wbm/data").host == mi
+    assert _find(built, "/wbm/data").host == view
     assert _find(built, "/wbm/data_init").readonly is True
-    assert _find(built, "/wbm/data_init").host == mi + "/data_init"
+    assert _find(built, "/wbm/data_init").host == view + "/data_init"
+    # the cache is bound at its own path, so the view's absolute links resolve
+    cache = str(tmp_path / "model-inputs")
+    assert _find(built, cache).host == cache and _find(built, cache).readonly is True
     assert _find(built, "/wbm/model").readonly is True
     # writes go to per-sim scratch, writable
     for cpath in ("/wbm/wbm_output", "/wbm/WBM_run_state"):
@@ -457,8 +470,8 @@ def test_sidecar_records_provenance(tmp_path):
     assert sidecar["simulation_id"] == "sim1"
     assert sidecar["init"] == "wbm_test.init"
     assert sidecar["wbm_version"] == "2.0.0"
-    assert sidecar["model_input"] == "2" * 64
-    assert sidecar["model_input_path"] == str(tmp_path / "model-inputs" / ("2" * 64))
+    assert sidecar["model_inputs"] == ["2" * 64]
+    assert sidecar["model_input_paths"] == [str(tmp_path / "model-inputs" / ("2" * 64))]
     assert "data_subdir" not in sidecar
     assert sidecar["user_info"] == "alice@x.edu"
     assert sidecar["submitted_at"] == "2026-07-05T00:00:00Z"
@@ -471,7 +484,7 @@ def test_cwd_default(tmp_path, monkeypatch):
     snap = _make_snapshot(tmp_path)
     monkeypatch.chdir(snap)
     _ctx, built = build_submit(SubmitOptions(simulation_id="sim1"), _config(tmp_path))  # no path → cwd
-    assert _find(built, "/wbm/data").host == str(tmp_path / "model-inputs" / ("2" * 64))
+    assert _find(built, "/wbm/data").host == str(tmp_path / "out" / "sim1" / "data")
 
 
 # ── --spool cache | fresh ─────────────────────────────────────────
@@ -495,7 +508,7 @@ def test_spool_cache_is_the_default_and_binds_the_variant_read_only(tmp_path):
     assert sidecar["spool_mode"] == "cache" and sidecar["spool_dir"] == f"{base}/spool"
     plan = built.spool
     assert plan.cache_root == str(Path("~/.openghm/spools").expanduser())    # Config's default
-    assert plan.model_input_id == "2" * 64 and plan.image_digest == "sha256:" + "a" * 64
+    assert plan.model_input_ids == ["2" * 64] and plan.image_digest == "sha256:" + "a" * 64
     assert plan.init_container == "/wbm/wbm_init/wbm_test.init"
     assert SpoolPlan.from_dict(sidecar["spool_plan"]) == plan      # what `spool prepare <sim dir>` reads back
     # an init is evaluated under the read-only binds and the run's own init, never the spool or the output
@@ -727,14 +740,15 @@ def test_missing_model_input_names_the_commands(tmp_path):
     # a dry run prints the plan without it
     _ctx, built = build_submit(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"),
                                _config(tmp_path), check_assets=False)
-    assert _find(built, "/wbm/data").host == str(tmp_path / "model-inputs" / mid)
+    assert _find(built, "/wbm/data").host == str(tmp_path / "out" / "sim1" / "data")
+    assert built.staged_trees == []        # nothing to link yet
 
 
 def test_missing_model_input_id(tmp_path):
     meta = json.loads(json.dumps(_METADATA))
-    del meta["uses"]["modelInput"]
+    del meta["uses"]["modelInputs"]
     snap = _make_snapshot(tmp_path, metadata=meta)
-    with pytest.raises(OpenghmError, match="uses.modelInput.id"):
+    with pytest.raises(OpenghmError, match="uses.modelInputs"):
         build_submit(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))
 
 
@@ -989,7 +1003,9 @@ def _pp_changes(choice: str) -> Changes:
 
 def _pp_snapshot(tmp_path: Path, init: str) -> Path:
     snap = _make_snapshot(tmp_path)
-    (snap / "wbm_init" / "wbm_test.init").write_text((_PP_FIXTURES / init).read_text(encoding="utf-8"))
+    text = (_PP_FIXTURES / init).read_text(encoding="utf-8")
+    (snap / "wbm_init" / "wbm_test.init").write_text(text)
+    _stock_model_input(tmp_path, text)
     return snap
 
 
@@ -1068,6 +1084,7 @@ def test_a_post_processing_block_without_forks_gets_one_and_the_record_says_none
     assert block_value(no_forks, "Forks") is None
     snap = _make_snapshot(tmp_path)
     (snap / "wbm_init" / "wbm_test.init").write_text(no_forks)
+    _stock_model_input(tmp_path, no_forks)
     _ctx, built = build_submit(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))
     staged = _gen(built, "wbm_init/wbm_test.init").content
     pp = json.loads(_gen(built, "simulation.json").content)["post_processing"]
@@ -1207,8 +1224,9 @@ def _pp_snapshot_with_time(tmp_path: Path, step) -> Path:
     if step is not None:
         meta["simulation"]["recommendedCompute"]["postProcessingWalltime"] = step
     snap = _make_snapshot(tmp_path, metadata=meta)
-    (snap / "wbm_init" / "wbm_test.init").write_text(
-        (_PP_FIXTURES / "fc66a2cd_wbm_SHORT.init").read_text(encoding="utf-8"))
+    text = (_PP_FIXTURES / "fc66a2cd_wbm_SHORT.init").read_text(encoding="utf-8")
+    (snap / "wbm_init" / "wbm_test.init").write_text(text)
+    _stock_model_input(tmp_path, text)
     return snap
 
 
@@ -1247,8 +1265,9 @@ def test_a_run_that_does_not_post_process_ignores_the_post_processing_time(tmp_p
 
 def test_post_processing_climatology_adds_the_time_the_init_did_not_ask_for(tmp_path):
     snap = _pp_snapshot_with_time(tmp_path, "2:00:00")
-    (snap / "wbm_init" / "wbm_test.init").write_text(
-        (_PP_FIXTURES / "fc66a2cd_wbm_test.init").read_text(encoding="utf-8"))
+    text = (_PP_FIXTURES / "fc66a2cd_wbm_test.init").read_text(encoding="utf-8")
+    (snap / "wbm_init" / "wbm_test.init").write_text(text)
+    _stock_model_input(tmp_path, text)
     plain = build_submit(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))[1]
     assert "#SBATCH --time=15:00" in _gen(plain, ".sbatch").content
     opts = SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", changes=_pp_changes("climatology"))
@@ -1401,6 +1420,7 @@ def _with_data_inits(root: Path, snap: Path) -> Path:
                       ("irrigation_irrEfficiency.init", "irrigation/irrEfficiency.init")):
         (data_init / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(_FIXTURE_DATA_INIT / name, data_init / rel)
+        _stock_model_input(root, (data_init / rel).read_text())     # the data each one describes
     return data_init
 
 
@@ -1464,7 +1484,7 @@ def test_the_original_may_be_named_through_the_model_inputs_root(tmp_path):
 
 
 @pytest.mark.parametrize("fork, message", [
-    (Fork("/wbm/data_init/climate/nope.init", _T2M_TO), r"forks\[0\]: from .* is not a file of the model input"),
+    (Fork("/wbm/data_init/climate/nope.init", _T2M_TO), r"forks\[0\]: from .* is not a file of the linked model inputs"),
     (Fork(_T2M, "/wbm/wbm_init/wbm_test.init"), r"forks\[0\]: to .* already a file of the snapshot's wbm_init"),
     (Fork(_T2M, "/wbm/wbm_init/old/x.init"), r"already a file of the snapshot's wbm_init"),
     (Fork(_T2M, "/wbm/data_init/x.init"), r"forks\[0\]: to"),

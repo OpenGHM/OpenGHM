@@ -485,6 +485,40 @@ def _decode(data: bytes, truncated: bool) -> str | None:
         return None
 
 
+async def read_object(kind: Kind, artifact_id: str, path: str, *, max_bytes: int) -> bytes:
+    """The whole file at `path` (already validated with `file=True`), read in ranged chunks of
+    `PREVIEW_BYTES`. Raises `PathNotFound` for an absent object and `PreviewUnavailable` when it
+    cannot be read, answers without ranges, or is larger than `max_bytes`."""
+    key = f"{artifact_prefix(kind, artifact_id)}{path}"
+    out = bytearray()
+    try:
+        while True:
+            start = len(out)
+            status, headers, chunk = await _get_head(
+                _object_url(key), headers={"Range": f"bytes={start}-{start + PREVIEW_BYTES - 1}"}
+            )
+            if status == 404:
+                raise PathNotFound(path)
+            if status == 416:  # a range at or past the end, or into an empty object
+                break
+            if status not in (200, 206):
+                raise ValueError(f"HTTP {status}")
+            size = _size_of(status, headers, chunk)
+            if size > max_bytes:
+                raise ValueError(f"{size} bytes is more than the {max_bytes} read")
+            if status == 200 and size > len(chunk):
+                raise ValueError("the range was ignored")
+            out += chunk
+            if len(out) >= size or not chunk:
+                break
+    except PathNotFound:
+        raise
+    except Exception as exc:  # network, HTTP status, a missing Content-Range
+        logger.warning("Could not read %s: %s", key, exc)
+        raise PreviewUnavailable(str(exc)) from exc
+    return bytes(out)
+
+
 async def preview(kind: Kind, artifact_id: str, path: str) -> TreePreview:
     """The first `PREVIEW_BYTES` of the file at `path` (already validated with
     `file=True`). Raises `PathNotFound` for an absent object and

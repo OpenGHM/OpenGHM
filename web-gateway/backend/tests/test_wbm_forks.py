@@ -207,7 +207,7 @@ def test_a_candidate_that_wbm_22_1_1_reads_needs_no_copy(bucket):
 
 def test_the_original_must_be_a_descriptor_of_the_model_input(bucket):
     snapshot_id, doc, _ = snapshot_of("v2")
-    source = model_input.source_of(snapshot_id, doc)
+    source = run(model_input.source_of(snapshot_id, doc))
     assert run(forks.check_originals(source, [fork()])) == {}
     gone = fork(original="/wbm/data/climate/precip/nowhere.init")
     assert "not in the model input" in run(forks.check_originals(source, [gone]))[PRECIP]
@@ -368,7 +368,7 @@ def test_the_run_the_rules_judge_still_reads_the_original_and_the_copys_units_ar
     run_ = cross_rules.effective_run(doc, loaded, parameters)
     assert run_.values["MT_Precip"]["Primary"] == PRECIP_INIT  # dates and files come from the original
     assert PRECIP in run_.changed and run_.forks == {PRECIP: {"Units": "mm/year"}}
-    ctx = run(cross_rules.gather_files(model_input.source_of(snapshot_id, doc), run_))
+    ctx = run(cross_rules.gather_files(run(model_input.source_of(snapshot_id, doc)), run_))
     assert ctx.dataset(PRECIP).get("Units") == "mm/year"
     assert ctx.inits[PRECIP_INIT].get("Units") == "mm/day"  # the original is not changed
     assert ctx.dataset(AIR_T).get("Units") == ctx.inits[AIR_T_INIT].get("Units")  # a field without a fork is read as it is

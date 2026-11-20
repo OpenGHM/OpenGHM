@@ -120,14 +120,12 @@ class ScratchQuota(BaseModel):
 
 class SpoolVariantUsage(BaseModel):
     """One variant directory of the spool cache,
-    `<cache root>/<model input id>/<network>/<variant>`. A unit is one year of
+    `<cache root>/<input set>/<network>/<variant>` (the input set is the sha256 of the
+    snapshot's linked model input ids, sorted and joined by newlines, ADR 0045). A unit is one year of
     it (or its climatology); `last_used` is the newest of its units' last use
     (UTC, `YYYY-MM-DDTHH:MM:SSZ`)."""
 
-    # `model_input_id` is the toolkit's field name; pydantic reserves `model_`.
-    model_config = ConfigDict(protected_namespaces=())
-
-    model_input_id: str
+    input_set: str
     network: str
     variant: str
     dir: str

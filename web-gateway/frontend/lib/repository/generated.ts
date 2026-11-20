@@ -253,12 +253,25 @@ export interface Uses {
      */
     treeHash: string;
   };
-  modelInput: {
-    /**
-     * Minted at publish, same rule as the snapshot id (ADR 0014). Two snapshots built from the same input data share this value.
-     */
-    id: string;
-  };
+  /**
+   * The model inputs the run reads, one per category of data it needs (ADR 0045). Every /wbm/data/ and /wbm/data_init/ path the run's init names is in one of them; two may hold the same path only with the same bytes. Each id appears once; JSON Schema cannot express that, so the validator enforces it.
+   *
+   * @minItems 1
+   */
+  modelInputs: [
+    {
+      /**
+       * A published model input's id: minted at publish, same rule as the snapshot id (ADR 0014).
+       */
+      id: string;
+    },
+    ...{
+      /**
+       * A published model input's id: minted at publish, same rule as the snapshot id (ADR 0014).
+       */
+      id: string;
+    }[]
+  ];
 }
 export interface Runtime {
   generatedAt: string;

@@ -14,7 +14,7 @@ One bucket, `openghm`, nine prefixes:
 openghm/
   snapshots/<id>/…                   # full snapshot tree (snapshot-layout), immutable once published
   model-inputs/<id>/…                # axis 3; internal layout is dataset-specific
-  spools/<model input id>/<network>/<variant>/…   # WBM spool days, shared by runs (ADR 0029)
+  spools/<input set id>/<network>/<variant>/…   # WBM spool days, shared by runs (ADR 0029, 0045)
   wbm-code/<name>/<version>/…        # model/ + utilities/
   containers/<image>/<version>/…     # plain-S3 SIF mirror
   registry/…                         # zot's own blob store, content-addressed, opaque
@@ -27,7 +27,7 @@ openghm/
 |---|---|---|---|---|
 | `snapshots/` | minted id | **open** — any user | none | [Upload and lock](#upload-and-lock) |
 | `model-inputs/` | minted id | **open** — any user | none | [Publish a model input](#publish-a-model-input) |
-| `spools/<model input id>/` | model input id, network basename, variant | curated | none — a key's content is fixed by its variant | `ops/anvil/publish_spools.sh` (private), from the published snapshots' `spool/` |
+| `spools/<input set id>/` | input set id, network basename, variant | curated | none — a key's content is fixed by its variant | `ops/anvil/publish_spools.sh` (private), from the published snapshots' `spool/` |
 | `wbm-code/` | name + version | curated | `wbm-code/manifest.json` only | [Publish a code version](#publish-a-code-version) |
 | `containers/` | name + version | curated | `containers/manifest.json` only | [ADR 0003](../decisions/0003-zot-as-sif-registry.md) |
 | `registry/` | content address | curated | zot's own bookkeeping | zot |
@@ -35,8 +35,15 @@ openghm/
 | `old/` | the path the object had before it moved | none — a holding area | nothing is added; objects are only moved in | by hand, when a curated prefix drops something worth keeping |
 | `schema-docs/` | not versioned — single artifact, no version axis | curated | every file — redeployed on each change, not versioned as an artifact ([ADR 0021](../decisions/0021-generate-schema-docs-with-json-schema-for-humans.md)) | **built** by `just schema-docs-gen` (`schema-docs/generated/`, committed) then **published** by a manual `s3cmd put`, same as `schemas/` before automation — no dedicated publish walkthrough exists yet |
 
-**`spools/<model input id>/` holds the three published snapshots' spools** (2026-10-05, job
-21093012): their dataset directories, not the network-level files
+**The input set id** is `sha256("\n".join(sorted(ids)).encode()).hexdigest()` over the ids a
+snapshot's `uses.modelInputs` lists (`openghm.spool.input_set_id`), so the order of the list does
+not matter and a different set of inputs is a different spool, for the toolkit's cache and for S3
+alike ([ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)
+section 6).
+
+**`spools/` holds the three published snapshots' spools** (2026-10-05, job
+21093012), under the key of the single model input each snapshot linked then, not yet under an input
+set id (a one-element set has a different id from its element): their dataset directories, not the network-level files
 (`Cell_Table.dat`, the reservoir tifs, `glAreaFrac`), each copied
 server-side under the variant `openghm spool variant` gives the snapshot at
 its defaults, every key public-read, and each listing compared key, size and
@@ -52,7 +59,7 @@ Before the copy, what the toolkit builds for each variant was compared byte
 for byte with the published files it overlaps (job 21090183: v2 3,654,
 Wyoming 11,228, Global 940 files, all identical). Inside a variant the tree is
 WBM's own spool layout, `<dataset ID>[_<patch>]/<date>.dat` with its
-`.dat.hdr`. Nothing uploads to `spools/<model input id>/` from a run yet (open item 10).
+`.dat.hdr`. Nothing uploads to `spools/<input set id>/` from a run yet (open item 10).
 
 **`containers/` and `registry/` hold real content as of `2026-09-25-zot-deploy`
 (private):** three images (`wbm-v1-lite`, `wbm-v2-lite`, `wbm-tools-lite`,
@@ -254,7 +261,7 @@ openghm/
 The key is a minted id rather than a name because this is an **open** prefix
 ([Anvil S3 bucket](#anvil-s3-bucket)) — admins publish into it today, but the
 design assumes users will, and `merra2` is a name two of them will both pick.
-The id is what `uses.modelInput.id` cites
+The id is what an entry of `uses.modelInputs` cites
 ([metadata-format.md](metadata-format.md)); the manifest is what makes a
 downloaded copy checkable:
 
@@ -268,7 +275,7 @@ the same terms.
 
 This is no longer aspirational: `model-inputs/` holds two published model
 inputs this way (mission `2026-09-24-publish-the-model-inputs`, private), the
-two ids the three published snapshots already cite in `uses.modelInput.id`:
+two ids the three published snapshots cite as their model input:
 
 - `model-inputs/52585562…/` — `wbm_ancillary_data_v2.0.0`, 1,542 keys, first
   published from `snapshots/fc66a2cd…/data/wbm_ancillary_data_v2.0.0/`.
@@ -278,7 +285,7 @@ two ids the three published snapshots already cite in `uses.modelInput.id`:
   listed first).
 
 The snapshots hold no `data/` or `data_init/` keys any more: the model input is
-the only copy, and each snapshot reaches it through `uses.modelInput.id`.
+the only copy, and each snapshot reaches it through `uses.modelInputs`.
 
 Each has a `metadata.json` and a `SHA256SUMS`, every key public-read, and both
 were re-hashed anonymously from `model-inputs/<id>/` after publishing. Unlike

@@ -49,9 +49,9 @@ rather than a detail. A run's saved state, `WBM_run_state/`, is optional and
 travels the same way: it is what a run continues from
 ([simulation-reuse.md](simulation-reuse.md) §3).
 
-The spool is not in the folder either. It is the model input's datasets warped
-onto a network grid, so it belongs to the model input, not the snapshot: it is
-kept once per model input, network and variant, under `spools/<model input id>/`
+The spool is not in the folder either. It is the model inputs' datasets warped
+onto a network grid, so it belongs to the set of model inputs, not the snapshot: it is
+kept once per set of model inputs, network and variant, under `spools/<input set id>/`
 on S3 and in a scratch cache that runs share. A run links the days the cache
 holds, read-only, builds the rest in its own scratch, and hands them to the
 cache after it exits 0
@@ -116,7 +116,7 @@ jobs read from — not the archive.
 openghm/
   snapshots/<id>/…                   # minted id — an open namespace
   model-inputs/<id>/…                # minted id — an open namespace
-  spools/<model input id>/<network>/<variant>/…   # curated — warped inputs shared by runs
+  spools/<input set id>/<network>/<variant>/…   # curated — warped inputs shared by runs
   wbm-code/<name>/<version>/…        # curated
   containers/<name>/<version>/…      # curated — plain-S3 SIF mirror
   registry/…                         # zot's own blob store, opaque
@@ -237,7 +237,7 @@ Every axis resolves from one object — the pin block in a snapshot's
     "container": { "image": "wbm-v2-lite", "version": "2.0.0-r3",
                    "digest": "sha256:9f2c…", "oras": "…", "https": "…" },
     "modelCode":  { "name": "wbm", "version": "23.9.0", "treeHash": "664c291d…" },
-    "modelInput": { "id": "7d4e9a…" }
+    "modelInputs": [{ "id": "7d4e9a…" }]
   }
 }
 ```

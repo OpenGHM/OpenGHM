@@ -153,7 +153,7 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm temporal` | `temporal_aggregation.pl` | `--mt` required |
 | `openghm init` | — | one-time setup: download image(s), configure runtime/SLURM |
 | `openghm sif list` / `pull <image[:version]>` | — | list published images / download one into `sif_dir` |
-| `openghm snapshot fetch <id>` | anonymous HTTPS | download `snapshots/<id>/`, the model input it links and the image it pins, verified; `--dest`, `--no-model-input`, `--no-image`, `--jobs` |
+| `openghm snapshot fetch <id>` | anonymous HTTPS | download `snapshots/<id>/`, every model input it links and the image it pins, verified; `--dest`, `--no-model-input`, `--no-image`, `--jobs` |
 | `openghm snapshot publish <run dir> --metadata FILE` | `s3cmd`, anonymous HTTPS | publish a finished run's work directory as `snapshots/<id>/`; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
 | `openghm snapshot validate [PATH]` | — | check a folder's `metadata.json` and layout against the snapshot spec, and its WBM code against the tree hash `uses.modelCode.treeHash` pins (ADR 0032) |
 | `openghm code hash [DIR]` | — | print the tree hash of the WBM code in `DIR` (`model/` and `utilities/`, `_Inline` left out; ADR 0032), the value `uses.modelCode.treeHash` pins |
@@ -217,7 +217,7 @@ openghm temporal --mt /work/test.MT.csv --no-datacube-check \
 ### Fetching a snapshot (`openghm snapshot fetch`)
 
 ```sh
-openghm snapshot fetch <id>                    # -> ./<id>, plus the model input in model_input_dir and the pinned image in sif_dir
+openghm snapshot fetch <id>                    # -> ./<id>, plus its model inputs in model_input_dir and the pinned image in sif_dir
 openghm snapshot fetch <id> --dest /scratch/me/snap --jobs 16 --no-image --no-model-input
 ```
 
@@ -226,7 +226,7 @@ credentials). It downloads everything **except** `wbm_output/` (a snapshot carri
 its output, it does not consume it; ADR 0009 — the fetched tree gets an empty
 `wbm_output/`, which the layout requires), `WBM_run_state/` (a new run
 starts its own), `data/` and `data_init/` (a snapshot holds no input data; it
-links a model input, ADR 0015), and `spool/` (a spool belongs to the model input
+links model inputs, ADR 0015, 0045), and `spool/` (a spool belongs to the set of model inputs
 and runs share it through the spool cache, see [Simulations](#simulations-openghm-sim);
 an old tree whose listing still has a `spool/` is fetched without it).
 
@@ -237,15 +237,15 @@ an old tree whose listing still has a `spool/` is fetched without it).
 - Modes come from each object's `x-amz-meta-s3cmd-attrs` header (ADR 0022); an
   object without one is a failure rather than a guessed mode (setuid/setgid/sticky
   bits are never applied).
-- The model input is `uses.modelInput.id` from `metadata.json`, fetched into
-  `<model_input_dir>/<id>/` and checked like the snapshot. A model input that several
-  snapshots link (Wyoming and Global share one) is downloaded once: the second fetch
-  finds every file valid and skips it. `--no-model-input` leaves it out.
+- The model inputs are `uses.modelInputs` from `metadata.json`, each fetched into
+  `<model_input_dir>/<id>/` and checked like the snapshot, one `model input: <path>` line each. A
+  model input that several snapshots link (Wyoming and Global share one) is downloaded once: the
+  second fetch finds every file valid and skips it. `--no-model-input` leaves them all out.
 - The image is `uses.container.https` from `metadata.json`, cached under `sif_dir`
   and checked against `uses.container.digest`.
 - Once the tree is down, its WBM code (`model/` and `utilities/`) must hash to
   `uses.modelCode.treeHash` (ADR 0032; `openghm code hash` prints it). A code tree that does
-  not is a failure listed as `WBM code`, naming both hashes, and the model input and the image
+  not is a failure listed as `WBM code`, naming both hashes, and the model inputs and the image
   are then not downloaded. A `metadata.json` that pins no code stops the fetch with exit 2.
   A `<file>.part` left by an interrupted run is removed before the check, so it cannot change the hash.
 - It resumes: a file already at its path with the right size and hash is skipped
@@ -267,7 +267,7 @@ openghm model-input fetch <id> --dest /scratch/me/input --jobs 16
 Reads `model-inputs/<id>/` (all of it, `metadata.json` and `SHA256SUMS` included)
 with the same anonymous HTTPS, `SHA256SUMS` check, modes and resume as
 `snapshot fetch`, and prints `model input: <dir>` and the `downloaded N, skipped M,
-failed K` line. `snapshot fetch` does this for the model input a snapshot links; use
+failed K` line. `snapshot fetch` does this for every model input a snapshot links; use
 `model-input fetch` to get one alone.
 
 ### Publishing a run (`openghm snapshot publish`)
@@ -303,8 +303,8 @@ What it checks **before the first write** (a failure writes nothing):
 
 - the given `metadata.json` passes the snapshot spec once its `id` is set (whatever `id` it
   carried is replaced, so a copy of the base's document cannot publish onto the base), and
-  agrees with the run: `simulation.init` is the run's init, `uses.modelInput.id` is the run's
-  model input, `uses.container` is the base's, and `about.isBasedOn` names the base;
+  agrees with the run: `simulation.init` is the run's init, `uses.modelInputs` lists the run's
+  model inputs (compared as sets), `uses.container` is the base's, and `about.isBasedOn` names the base;
 - its `uses.modelCode.treeHash` is the tree hash of the code the publish copies from the base
   (ADR 0032), computed from the base's `SHA256SUMS` lines, which is how the copied bytes are
   known. A document that pins other code is bad input (exit 2), the same kind of failure as
@@ -567,12 +567,21 @@ under `output_base/<id>/`). The model image is the one the snapshot pins
 (`uses.container`), found at `<sif_dir>/<image>/<version>/<filename>`; if it is not
 there the command stops and names `openghm snapshot fetch <id>` and
 `openghm sif pull <image>:<version>`. `--sif PATH` overrides it. The input data is
-the model input the snapshot links (`uses.modelInput.id`), found at
-`<model_input_dir>/<id>`: its root is bound read-only at `/wbm/data` and its
-`data_init/` at `/wbm/data_init`. If it is not there the command stops and names
-`openghm snapshot fetch <id>` and `openghm model-input fetch <model-input-id>`; a
-`--dry-run` prints the plan without either. `simulation.json` records `model_input`
-and `model_input_path`.
+the model inputs the snapshot links (`uses.modelInputs`), each found at
+`<model_input_dir>/<id>`. A run sees them as one tree: `sim` stages `output_base/<id>/data`, absolute
+symbolic links into the caches (a directory is one link when only one input has anything under it,
+otherwise its files are linked; an input's root-level `metadata.json`, `SHA256SUMS` and readme are
+left out), binds it read-only at `/wbm/data` and its `data_init/` at `/wbm/data_init` (an empty one
+if no input has it), and binds the cache directory read-only at its own path so the links resolve.
+A path two inputs both hold needs the same `SHA256SUMS` hash in both (the first input in the list
+is linked); otherwise the run is refused, naming the path and both ids. Before the job runs, every
+`/wbm/data/...` and `/wbm/data_init/...` path the run's init names (after `--changes`, without a
+`:<band>` suffix) must be in the tree, and each `File_Path` entry of a `.init` it names must match a
+file (`_YEAR_`, `_MONTH_`, `_DAY_` match anything); what is missing is listed. If a cache is not
+there the command stops and names `openghm snapshot fetch <id>` and
+`openghm model-input fetch <model-input-id>`; a `--dry-run` prints the plan without them (and so
+without the checks). `simulation.json` records `model_inputs` and `model_input_paths`, lists in
+the snapshot's order.
 
 ### Changes file (`--changes`)
 
@@ -645,8 +654,8 @@ one is a copy. Each fork is `{"from", "to", "set"}`:
 }
 ```
 
-- `from` is an `.init` under `/wbm/data/` or `/wbm/data_init/`, read from the model input the run is
-  bound to (`/wbm/data/data_init/x` and `/wbm/data_init/x` are one file). `to` is an `.init` under
+- `from` is an `.init` under `/wbm/data/` or `/wbm/data_init/`, read from the run's tree of model inputs
+  (`/wbm/data/data_init/x` and `/wbm/data_init/x` are one file; the first linked input that has it). `to` is an `.init` under
   `/wbm/wbm_init/`, written into the run's own `wbm_init/` with the run init, so it is there when the
   spool variant is computed and is uploaded by `snapshot publish`. `set` maps top-level descriptor keys
   (`Var_Scale`, `Var_Offset`, `Units`, any plain name but `Code_Name`) to a string or a number.
@@ -663,9 +672,9 @@ one is a copy. Each fork is `{"from", "to", "set"}`:
   a `to` that is not one under `/wbm/wbm_init/` (paths normalised, no `..`), or whose file name has
   anything but letters, digits, `.`, `_` and `-`; a `set` key that is not a plain name or is `Code_Name`,
   a value that is not a string or a number, or a non-ASCII string; two forks with one `to`; a `from` that
-  is not in the model input, is not UTF-8 or has no `Code_Name` (a block file is not a descriptor); and
+  is in no linked model input, is not UTF-8 or has no `Code_Name` (a block file is not a descriptor); and
   a `to` that is the run init or already a file of the snapshot's `wbm_init/`. A run that has forks
-  needs the model input in its cache, so a `--dry-run` of it needs the model input too.
+  needs the model inputs in their cache, so a `--dry-run` of it needs them too.
 
 The applied file is recorded as `changes` in the run's `simulation.json` (absent when there was none).
 The seven per-key options this replaces (`--run-start`, `--run-end`, `--output-vars`, `--spinup-start`,
@@ -675,11 +684,12 @@ The seven per-key options this replaces (`--run-start`, `--run-end`, `--output-v
 
 - `cache` (the default): the run's own `output_base/<id>/spool`, read-write, shared
   with other runs through a cache at `spool_cache`. One cache directory holds one
-  **variant**, `<spool_cache>/<model input id>/<network>/<variant>/`, laid out as
+  **variant**, `<spool_cache>/<input set id>/<network>/<variant>/` (the input set id is the sha256 of the linked
+  ids, sorted and joined by newlines, `openghm.spool.input_set_id`), laid out as
   WBM lays out `<spool>/<network>/`. The variant is the first 16 hex characters of a
   sha256 over the image digest the snapshot pins, the `SHA256SUMS` lines of its
-  `model/` and `utilities/`, the network file's sha256 (from the model input's
-  `SHA256SUMS`) and the run's final init as `perl` in the image evaluates it, minus
+  `model/` and `utilities/`, the network file's sha256 (from the first linked
+  model input's `SHA256SUMS` that has it) and the run's final init as `perl` in the image evaluates it, minus
   what only names or times the run (`ID`, `Comment`, `Project`, `Output_vars`,
   `Output_dir`, `PostProcessing`, `spool_dir`, `MT_Code_Name.{MT_ID,Run_Start,Run_End,File_Size}`,
   the spinup; `STRIPPED_KEYS` in `openghm/spool.py`). A different image, model code,
@@ -687,7 +697,7 @@ The seven per-key options this replaces (`--run-start`, `--run-end`, `--output-v
   period, spinup, variable list, ID or output directory is not. `openghm spool variant
   <snapshot>` prints it and its inputs.
   Before WBM starts the run **fills** the cache from the bucket's
-  `spools/<model input id>/<network>/<variant>/` (anonymous HTTPS, only the days from
+  `spools/<input set id>/<network>/<variant>/` (anonymous HTTPS, only the days from
   the spinup start to the year after the run end that the cache lacks; an empty
   prefix or an unreachable bucket is not an error, WBM builds what is missing) and
   **links** the cached days of those years into its own spool as symlinks, with the

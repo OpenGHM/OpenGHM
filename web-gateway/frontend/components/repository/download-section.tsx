@@ -11,13 +11,7 @@ import type { Dataset } from "@/lib/repository/types";
  * the first time, so the page streams it in under a `Suspense`. A route
  * that fails leaves the page standing and the section says it is unavailable.
  */
-export async function SnapshotDownloadSection({
-  dataset,
-  modelInputName,
-}: {
-  dataset: Dataset;
-  modelInputName: string;
-}) {
+export async function SnapshotDownloadSection({ dataset }: { dataset: Dataset }) {
   // A 404 is "no links" (the section is left out); a failure is "unavailable", said where the section would be.
   const links = await fetchDatasetLinks(dataset.id).catch(() => undefined);
   if (links === undefined) return <DownloadUnavailable />;
@@ -33,8 +27,11 @@ export async function SnapshotDownloadSection({
       containerUrl={links.containerUrl}
       containerName={`${container.image}:${container.version}`}
       containerSize={links.containerSize}
-      modelInputHref={`/repository/model-inputs/${links.modelInputId}`}
-      modelInputName={modelInputName}
+      modelInputs={links.modelInputs.map((m) => ({
+        href: `/repository/model-inputs/${m.id}`,
+        name: m.name ?? `Model input ${m.id.slice(0, 12)}…`,
+        category: m.category,
+      }))}
     />
   );
 }

@@ -1593,10 +1593,10 @@ async def check(
     if tree.needs_choices(kept, loaded.resolved, loaded.values):
         loaded = await model_parameters.with_choices(snapshot, snapshot_id, loaded)
     run = effective_run(snapshot, loaded, parameters)
-    source = model_input.source_of(snapshot_id, snapshot)
     checked = True
     found: dict[str, list[Issue]] = {}
     try:
+        source = await model_input.source_of(snapshot_id, snapshot)
         ctx = await gather_files(source, run)
         for rule_id, file_rule in FILE_RULES.items():
             found[rule_id] = await file_rule(source, ctx)

@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -207,7 +208,7 @@ def store():
 
 def make_run(root, *, years=(2000, 2001), variables=("runoff", "discharge"), **sidecar):
     run = root / "sim-1"
-    rec = {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_input": MI,
+    rec = {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_inputs": [MI],
            "exit_code": 0, "spool_mode": "cache"}
     rec.update(sidecar)
     (run / "wbm_init").mkdir(parents=True)
@@ -342,7 +343,7 @@ def _drop(meta, *path):
     lambda m: _drop(m, "about", "license"),                                    # fails the spec
     lambda m: m["about"].__setitem__("isBasedOn", [{"kind": "run", "id": "1"}]),   # malformed isBasedOn
     lambda m: m["simulation"].__setitem__("init", "wbm_SHORT.init"),
-    lambda m: m["uses"]["modelInput"].__setitem__("id", "0" * 64),
+    lambda m: m["uses"]["modelInputs"].__setitem__(0, {"id": "0" * 64}),
     lambda m: m["uses"]["container"].__setitem__("version", "9.9.9"),
     lambda m: m["about"].__setitem__("isBasedOn", [{"kind": "snapshot", "id": "0" * 64}]),
     lambda m: _drop(m, "about", "isBasedOn"),
@@ -355,6 +356,33 @@ def test_a_metadata_that_fails_or_disagrees_is_bad_input(mutate, tmp_path, run, 
     meta_path = make_metadata(tmp_path, mutate)
     assert code_of(run, meta_path, store) == pub.EXIT_BAD_INPUT
     assert store.writes == [] and new_keys(store) == []
+
+
+OTHER_MI = "0f" * 32
+
+
+def test_the_inputs_of_the_run_and_the_metadata_are_compared_as_sets(tmp_path, store):
+    run = make_run(tmp_path, model_inputs=[MI, OTHER_MI])
+    reversed_ = make_metadata(
+        tmp_path, lambda m: m["uses"].__setitem__("modelInputs", [{"id": OTHER_MI}, {"id": MI}]))
+    result, _lines = go(run, reversed_, store, dry_run=True)
+    assert result is not None
+
+
+def test_a_metadata_that_links_fewer_or_more_inputs_than_the_run_read_is_bad_input(tmp_path, store):
+    run = make_run(tmp_path, model_inputs=[MI, OTHER_MI])
+    assert code_of(run, make_metadata(tmp_path), store) == pub.EXIT_BAD_INPUT          # the run read two
+    run2 = tmp_path / "sim-1"
+    shutil.rmtree(run2)
+    run = make_run(tmp_path)                                                          # the run read one
+    more = make_metadata(tmp_path, lambda m: m["uses"].__setitem__("modelInputs", [{"id": MI}, {"id": OTHER_MI}]))
+    assert code_of(run, more, store) == pub.EXIT_BAD_INPUT
+
+
+def test_a_run_record_without_a_list_of_inputs_is_refused(tmp_path):
+    run = make_run(tmp_path, model_inputs="not a list")
+    with pytest.raises(pub.PublishError, match="model_inputs"):
+        pub.read_run(str(run))
 
 
 def test_a_publish_checks_the_code_it_copies_against_the_pin(tmp_path, run, store):
@@ -396,7 +424,7 @@ def _empty(run, rel):
     lambda run: _empty(run, "wbm_test.log"),
     lambda run: _empty(run, "daily/wbm_2000.nc"),
     lambda run: (run / "simulation.json").write_text(json.dumps(
-        {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_input": MI, "exit_code": 1})),
+        {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_inputs": [MI], "exit_code": 1})),
     lambda run: __import__("shutil").rmtree(run / "wbm_output" / "sim-1"),
 ], ids=["no-year", "no-variable", "empty-log", "empty-daily", "run-failed", "no-output"])
 def test_incomplete_output_is_its_own_exit_code(break_it, run, meta_path, store):

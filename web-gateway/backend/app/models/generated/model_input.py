@@ -261,7 +261,7 @@ class OpenGHMModelInputMetadata(BaseModel):
     )
     id: constr(pattern=r'^[0-9a-f]{64}$') = Field(
         ...,
-        description="Minted at publish, same rule as a snapshot's id (ADR 0014): 256 random bits as lowercase hex, not derived from content. Two snapshots built from the same input data cite this same value in their uses.modelInput.id.",
+        description="Minted at publish, same rule as a snapshot's id (ADR 0014): 256 random bits as lowercase hex, not derived from content. Every snapshot whose run reads this input lists it in uses.modelInputs.",
     )
     slug: constr(pattern=r'^[a-z0-9][a-z0-9_.-]*$') = Field(
         ...,

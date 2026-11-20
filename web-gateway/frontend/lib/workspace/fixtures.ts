@@ -75,7 +75,7 @@ export function fakeDraft(status: JobStatus, overrides: Partial<Job> = {}): Job 
     slug: null,
     about: null,
     model_input_id: null,
-    effective_model_input_id: null,
+    effective_model_input_ids: null,
     effective_model_input_state: "inherited",
     slurm_job_id: status === "DRAFT" ? null : "12345680",
     slurm_job_name: status === "DRAFT" ? "" : "wbm-sim",
@@ -679,7 +679,7 @@ export function fakeDataset(overrides: Partial<Dataset> = {}): Dataset {
     uses: {
       container: { image: "wbm", version: "2.0.0", digest: "sha256:fake", oras: "", https: "" },
       modelCode: { name: "wbm", version: "23.9.0", treeHash: "664c291d7a5b98d5587d63b20f0e288fffa7f175d1e389068bfae2f445515190" },
-      modelInput: { id: "fake-model-input-id" },
+      modelInputs: [{ id: "fake-model-input-id" }],
     },
     runtime: {
       generatedAt: "2026-01-01T00:00:00Z",

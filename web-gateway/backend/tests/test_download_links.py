@@ -77,8 +77,15 @@ def test_snapshot_links_are_exact(catalogue):
         "fetchCommand": f"openghm snapshot fetch {SNAPSHOT_ID}",
         # verbatim from the document's uses.container.https
         "containerUrl": "https://s3.anvil.rcac.purdue.edu/openghm/containers/wbm-v2-lite/2.0.0/wbm-v2-lite-2.0.0.sif",
-        "modelInputId": MODEL_INPUT_ID,
-        "modelInputTreeUrl": f"{BASE}/openghm/model-inputs/{MODEL_INPUT_ID}/",
+        "modelInputs": [
+            {
+                "id": MODEL_INPUT_ID,
+                "treeUrl": f"{BASE}/openghm/model-inputs/{MODEL_INPUT_ID}/",
+                "name": "WBM Inputs [CONUS]",
+                "slug": "wbm_ancillary_data_v2.0.0",
+                "category": "Climate",
+            }
+        ],
         "containerSize": None,
         "output": [],
     }
@@ -120,7 +127,8 @@ def test_links_are_pure_over_the_document():
     doc = json.loads(SNAPSHOT_EXAMPLE.read_text())
     links = snapshot_links(doc, base_url=BASE, bucket="other")
     assert links.treeUrl == f"{BASE}/other/snapshots/{SNAPSHOT_ID}/"
-    assert links.modelInputTreeUrl == f"{BASE}/other/model-inputs/{MODEL_INPUT_ID}/"
+    assert [m.treeUrl for m in links.modelInputs] == [f"{BASE}/other/model-inputs/{MODEL_INPUT_ID}/"]
+    assert links.modelInputs[0].name is None  # no catalogue document given
 
 
 def test_the_snapshot_route_sizes_the_container_and_sums_the_output(catalogue, monkeypatch: pytest.MonkeyPatch):
