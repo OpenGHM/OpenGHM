@@ -958,19 +958,26 @@ def _validate_cmd(spec: str):
         folder = Path(path)
         try:
             result = specmod.validate_folder(folder, spec=spec, version=version)
+            tree = None
+            if spec == "model-input-spec" and folder.is_dir():
+                from ..model_input import check_tree
+
+                tree = check_tree(folder)
         except OpenghmError as e:
             click.echo(f"openghm: {e}", err=True)
             raise SystemExit(2)
+        ok = result.ok and not tree
         if as_json:
             click.echo(json.dumps({
                 "spec": result.spec,
                 "version": result.version,
-                "ok": result.ok,
+                "ok": ok,
                 "document": {"ok": result.document.ok, "errors": result.document.errors},
                 "layout": None if result.layout is None else
                     {"ok": result.layout.ok, "missing_required": result.layout.missing_required},
                 "code": None if result.code is None else
                     {"ok": result.code.ok, "tree_hash": result.code.tree_hash, "pinned": result.code.pinned},
+                **({} if tree is None else {"tree": {"ok": not tree, "problems": tree}}),
             }, indent=2))
         else:
             click.echo(f"{spec} {result.version} — {folder}")
@@ -993,7 +1000,14 @@ def _validate_cmd(spec: str):
                 else:
                     click.echo("  code: FAILED")
                     click.echo(f"    {result.code.message}")
-        if not result.ok:
+            if tree is not None:
+                if not tree:
+                    click.echo("  tree: ok")
+                else:
+                    click.echo("  tree: FAILED")
+                    for p in tree:
+                        click.echo(f"    {p}")
+        if not ok:
             raise SystemExit(1)
 
     return cmd
@@ -1386,10 +1400,42 @@ def snapshot_publish_cmd(run_dir: str, metadata_path: str, snapshot_id: Optional
 
 @cli.group("model-input")
 def model_input_group() -> None:
-    """fetch a published model input, and validate a model input folder against the model-input spec (ADR 0015)."""
+    """fetch a published model input, validate a model input folder against the model-input spec (ADR 0015, 0045) and derive its metadata.json."""
 
 
 model_input_group.command("validate")(_validate_cmd("model-input-spec"))
+
+
+@model_input_group.command("derive")
+@click.argument("folder", metavar="<folder>")
+@click.option("--manifest", "manifest_path", required=True, metavar="FILE",
+              help="JSON with what the tree cannot say: id (64 hex), slug, about, "
+                   "coverage.spatialCoverage and, optionally, networks")
+@click.option("-o", "--output", "out_path", default=None, metavar="FILE",
+              help="write metadata.json here (default: standard output)")
+def model_input_derive_cmd(folder: str, manifest_path: str, out_path: Optional[str]) -> None:
+    """derive a model input's metadata.json from its tree and a manifest (ADR 0045)
+
+    Reads every .init of the tree: category, datasets (sorted by path) and the
+    temporal coverage they span come from them. Refuses a tree `validate`
+    refuses, and a result that is not a valid model-input document.
+    """
+    from ..model_input import derive_metadata
+
+    try:
+        manifest = json.loads(Path(manifest_path).read_text())
+        doc = derive_metadata(Path(folder), manifest)
+    except (OSError, json.JSONDecodeError) as e:
+        click.echo(f"openghm: cannot read the manifest {manifest_path}: {e}", err=True)
+        raise SystemExit(2)
+    except OpenghmError as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(2)
+    text = json.dumps(doc, indent=2) + "\n"
+    if out_path:
+        Path(out_path).write_text(text)
+    else:
+        click.echo(text, nl=False)
 
 
 @model_input_group.command("fetch")

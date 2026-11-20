@@ -140,7 +140,7 @@ class ValidationResult:
 def _duplicate_key_errors(data: dict, *, path: list, key: str) -> list:
     """JSON Schema cannot say "unique by this field" for an array of objects —
     only ``uniqueItems`` (whole-item equality). ``role`` in a snapshot's
-    ``inputVariables`` and ``code`` in a model input's ``datasets`` are each
+    ``inputVariables`` and ``init`` in a model input's ``datasets`` are each
     documented in their own schema as enforced by "the generator and the
     validator" rather than the schema itself; this is that enforcement."""
     node = data
@@ -167,8 +167,43 @@ def _duplicate_key_errors(data: dict, *, path: list, key: str) -> list:
 #: Per-spec uniqueness rules the schema documents but cannot itself enforce.
 _UNIQUENESS_RULES = {
     "snapshot-spec": [(["simulation", "inputVariables"], "role")],
-    "model-input-spec": [(["datasets"], "code")],
+    "model-input-spec": [(["datasets"], "init")],
 }
+
+
+def category_labels(node: dict) -> list:
+    """Every label under ``node`` (a category or the file's root), at any depth, in file order."""
+    out = []
+    for sub in node.get("subcategories", []):
+        out.append(sub["label"])
+        out.extend(category_labels(sub))
+    return out
+
+
+def load_categories() -> list:
+    """The top-level entries of ``schemas/model-input-spec/categories/<current>.json`` (ADR 0045):
+    ``{"label": ..., "subcategories": [...]}``, nested to any depth."""
+    path = _spec_dir("model-input-spec") / "categories" / f"{current_version('model-input-spec')}.json"
+    if not path.is_file():
+        raise OpenghmError(f"the category list is missing from this install: {path}")
+    return _read_json(path)["categories"]
+
+
+def _category_errors(data: dict) -> list:
+    """A model input's ``category`` is a top-level label, each dataset's equals it, and a
+    ``subcategory`` is a label under that category at any depth (ADR 0045)."""
+    cats = {c["label"]: c for c in load_categories()}
+    category = data.get("category")
+    errors = []
+    if category not in cats:
+        errors.append(f"category: {category!r} is not a top-level category ({', '.join(cats)})")
+    for i, ds in enumerate(data.get("datasets", [])):
+        if ds.get("category") != category:
+            errors.append(f"datasets[{i}].category: {ds.get('category')!r} differs from the input's {category!r}")
+        sub = ds.get("subcategory")
+        if sub is not None and (category not in cats or sub not in category_labels(cats[category])):
+            errors.append(f"datasets[{i}].subcategory: {sub!r} is not a subcategory of {category!r}")
+    return errors
 
 
 def validate_document(data: dict, *, spec: str, version: Optional[str] = None) -> DocumentResult:
@@ -202,6 +237,8 @@ def validate_document(data: dict, *, spec: str, version: Optional[str] = None) -
         # a schema failure on the same array would make these errors noise.
         for path, key in _UNIQUENESS_RULES.get(spec, []):
             errors.extend(_duplicate_key_errors(data, path=path, key=key))
+        if spec == "model-input-spec":
+            errors.extend(_category_errors(data))
     return DocumentResult(ok=not errors, errors=errors)
 
 

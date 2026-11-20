@@ -43,7 +43,7 @@ export default async function ModelInputDetailPage({
   ]);
   if (!modelInput) notFound();
 
-  const { about, coverage, datasets, networks } = modelInput;
+  const { about, category, coverage, datasets, networks } = modelInput;
   const temporalLabel = coverage.temporalCoverage
     ? `${coverage.temporalCoverage.start} – ${coverage.temporalCoverage.end}`
     : "Climatological (no calendar period)";
@@ -58,6 +58,7 @@ export default async function ModelInputDetailPage({
         timeline={coverage.temporalCoverage ?? undefined}
         chips={
           <>
+            <HeroChip label="Category">{category}</HeroChip>
             <HeroChip label="Coverage">{temporalLabel}</HeroChip>
             <HeroChip label="Datasets">{datasets.length}</HeroChip>
             {networks && networks.length > 0 && <HeroChip label="Networks">{networks.length}</HeroChip>}
@@ -134,6 +135,7 @@ export default async function ModelInputDetailPage({
             <InfoSection
               title="Model Input Info"
               rows={[
+                { label: "Category", value: category },
                 { label: "License", value: about.license, href: modelInput.licenseUrl },
                 { label: "Published", value: formatLongDate(about.datePublished) },
                 { label: "Temporal Coverage", value: temporalLabel, mono: true },

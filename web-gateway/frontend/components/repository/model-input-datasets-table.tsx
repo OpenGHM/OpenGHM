@@ -20,10 +20,11 @@ export function ModelInputDatasetsTable({
   return (
     <div className="flex flex-col gap-4">
       <div className="overflow-hidden rounded-[14px] border border-border/70">
-        <Table className="min-w-[560px]">
+        <Table className="min-w-[640px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Code</TableHead>
+              <TableHead>Subcategory</TableHead>
               <TableHead>Name</TableHead>
               <TableHead>Unit</TableHead>
               <TableHead>Time Series</TableHead>
@@ -32,8 +33,9 @@ export function ModelInputDatasetsTable({
           </TableHeader>
           <TableBody>
             {visible.map((d) => (
-              <TableRow key={d.code}>
+              <TableRow key={d.init}>
                 <TableCell className="py-3 font-mono text-[13px] font-medium">{d.code}</TableCell>
+                <TableCell className="whitespace-normal text-foreground/90">{d.subcategory ?? "—"}</TableCell>
                 <TableCell className="whitespace-normal text-foreground/90">{d.name ?? "—"}</TableCell>
                 <TableCell className="font-mono text-[13px] text-foreground/75">{d.unit || "—"}</TableCell>
                 <TableCell className="text-foreground/90">{d.timeSeries ?? "—"}</TableCell>

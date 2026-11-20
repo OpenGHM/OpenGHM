@@ -1,0 +1,107 @@
+{
+  "$schema": "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
+  "id": "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d",
+  "slug": "wbm_ancillary_data_v2.0.0",
+  "category": "Climate",
+  "about": {
+    "name": "WBM Inputs [CONUS]",
+    "description": "The global ancillary dataset the University of New Hampshire's WBM model draws its non-forcing inputs from: crop calendars and coefficients (MIRCA2000), glacier area and discharge (RGI-6, ERA-Interim hindcast), irrigation efficiency, dam capacity, and harmonized soil available water capacity.",
+    "datePublished": "2022-02-23",
+    "tags": [
+      "ancillary-data",
+      "climate-forcing",
+      "river-network"
+    ],
+    "creator": [
+      {
+        "name": "Morgan Ellison",
+        "email": "morgan.ellison@example.edu"
+      },
+      {
+        "name": "Drew Kessler",
+        "email": "drew.kessler@example.edu"
+      },
+      {
+        "name": "Taylor Voss",
+        "email": "taylor.voss@example.edu"
+      }
+    ],
+    "license": "GPL-3.0-only",
+    "keywords": [
+      "Water Balance Model",
+      "ancillary data",
+      "hydrology",
+      "MIRCA2000",
+      "RGI-6 glaciers"
+    ],
+    "url": "https://openghm.org/model-inputs/52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d"
+  },
+  "coverage": {
+    "spatialCoverage": {
+      "northlimit": 57.1667,
+      "southlimit": 21.75,
+      "eastlimit": -60.5833,
+      "westlimit": -127.8333,
+      "units": "Decimal degrees",
+      "projection": "EPSG:4326"
+    },
+    "temporalCoverage": {
+      "start": "1980-01-01",
+      "end": "2019-12-31"
+    }
+  },
+  "networks": [
+    {
+      "file": "network/hyd_5m_CONUS_mississippi_patched.asc",
+      "spatialCoverage": {
+        "northlimit": 57.1667,
+        "southlimit": 21.75,
+        "eastlimit": -60.5833,
+        "westlimit": -127.8333,
+        "units": "Decimal degrees",
+        "projection": "EPSG:4326"
+      },
+      "resolution": {
+        "value": 5,
+        "unit": "arc-minute"
+      }
+    },
+    {
+      "file": "network/Merrimack_stn210_Subset.tif"
+    }
+  ],
+  "datasets": [
+    {
+      "code": "merra2_prectotcorr_d",
+      "init": "data_init/climate/merra2_prectotcorr_d.init",
+      "category": "Climate",
+      "subcategory": "Precipitation",
+      "name": "MERRA2 Total Surface Precipitation, bias corrected, Daily",
+      "unit": "mm/day",
+      "timeSeries": "daily",
+      "temporalCoverage": {
+        "start": "1980-01-01",
+        "end": "2018-12-31"
+      },
+      "project": "MERRA2",
+      "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",
+      "citation": "The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2), Ronald Gelaro, et al., 2017, J. Clim., doi: 10.1175/JCLI-D-16-0758.1"
+    },
+    {
+      "code": "merra2_t2m_d",
+      "init": "data_init/climate/merra2_t2m_d.init",
+      "category": "Climate",
+      "subcategory": "Mean daily air temperature",
+      "name": "MERRA2 Temperature at 2m, Daily",
+      "unit": "C",
+      "timeSeries": "daily",
+      "temporalCoverage": {
+        "start": "1980-01-01",
+        "end": "2019-12-31"
+      },
+      "project": "MERRA2",
+      "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",
+      "citation": "The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2), Ronald Gelaro, et al., 2017, J. Clim., doi: 10.1175/JCLI-D-16-0758.1"
+    }
+  ]
+}

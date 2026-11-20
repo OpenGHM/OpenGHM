@@ -1,0 +1,189 @@
+{
+  "version": "1.0.0",
+  "categories": [
+    {
+      "label": "Digital river network",
+      "subcategories": [
+        {
+          "label": "Digital river network flow direction"
+        },
+        {
+          "label": "Digital river network basin ID"
+        },
+        {
+          "label": "Digital river network elevation"
+        },
+        {
+          "label": "Digital river network sub-grid scale elevation distribution"
+        }
+      ]
+    },
+    {
+      "label": "Climate",
+      "subcategories": [
+        {
+          "label": "Precipitation"
+        },
+        {
+          "label": "Air temperature",
+          "subcategories": [
+            {
+              "label": "Mean daily air temperature"
+            },
+            {
+              "label": "Maximum daily air temperature"
+            },
+            {
+              "label": "Minimum daily air temperature"
+            }
+          ]
+        },
+        {
+          "label": "Wind speed",
+          "subcategories": [
+            {
+              "label": "U-direction wind speed"
+            },
+            {
+              "label": "V-direction wind speed"
+            }
+          ]
+        },
+        {
+          "label": "Cloud fraction"
+        },
+        {
+          "label": "Humidity",
+          "subcategories": [
+            {
+              "label": "Relative humidity"
+            },
+            {
+              "label": "Specific humidity"
+            },
+            {
+              "label": "Dewpoint temperature"
+            }
+          ]
+        },
+        {
+          "label": "Albedo"
+        },
+        {
+          "label": "Elevation of climate input data"
+        }
+      ]
+    },
+    {
+      "label": "Canopy height"
+    },
+    {
+      "label": "Soil",
+      "subcategories": [
+        {
+          "label": "Soil field capacity"
+        },
+        {
+          "label": "Soil available water capacity"
+        },
+        {
+          "label": "Soil wilting point"
+        },
+        {
+          "label": "Root depth"
+        }
+      ]
+    },
+    {
+      "label": "Land cover",
+      "subcategories": [
+        {
+          "label": "Open water areas"
+        },
+        {
+          "label": "Impervious surfaces"
+        }
+      ]
+    },
+    {
+      "label": "Crops",
+      "subcategories": [
+        {
+          "label": "Total cropland area"
+        },
+        {
+          "label": "Crop parameter file"
+        },
+        {
+          "label": "Crop-specific area time series (LandFracTS)"
+        },
+        {
+          "label": "Surface water:groundwater irrigation ratio"
+        },
+        {
+          "label": "Irrigation efficiency"
+        },
+        {
+          "label": "Crop coefficients (Kc)"
+        },
+        {
+          "label": "Crop depletion factor (CDF)"
+        },
+        {
+          "label": "Rice paddy water"
+        },
+        {
+          "label": "Rice percolation rate"
+        }
+      ]
+    },
+    {
+      "label": "Glaciers",
+      "subcategories": [
+        {
+          "label": "Glacier area"
+        },
+        {
+          "label": "Glacier mass"
+        },
+        {
+          "label": "Glacier runoff"
+        }
+      ]
+    },
+    {
+      "label": "Hydroinfrastructure",
+      "subcategories": [
+        {
+          "label": "Reservoirs"
+        },
+        {
+          "label": "Inter-basin transfers"
+        },
+        {
+          "label": "Irrigation frequency"
+        }
+      ]
+    },
+    {
+      "label": "Domestic & Industrial water use",
+      "subcategories": [
+        {
+          "label": "Population density"
+        },
+        {
+          "label": "Per capita domestic water demand"
+        },
+        {
+          "label": "Per capita industrial water demand"
+        }
+      ]
+    },
+    {
+      "label": "Livestock water use"
+    },
+    {
+      "label": "Masks"
+    }
+  ]
+}

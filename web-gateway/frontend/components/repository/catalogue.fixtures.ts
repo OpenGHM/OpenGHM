@@ -74,6 +74,7 @@ export function modelInputItem(overrides: Partial<ModelInput> = {}): CatalogueIt
     $schema: "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
     id: "mi-1",
     slug: "ancillary-data",
+    category: "Soil",
     about: {
       name: "Ancillary Data v1",
       description: "Network, soils and land cover for the water balance model.",
@@ -91,9 +92,9 @@ export function modelInputItem(overrides: Partial<ModelInput> = {}): CatalogueIt
       { file: "c.nc", resolution: { value: 30, unit: "arc-second" } },
     ],
     datasets: [
-      { code: "soil", init: "soil.init" },
-      { code: "lcover", init: "lc.init" },
-      { code: "dem", init: "dem.init" },
+      { code: "soil", init: "soil.init", category: "Soil", subcategory: "Soil field capacity", citation: "Doe 2020" },
+      { code: "lcover", init: "lc.init", category: "Soil", citation: "Doe 2020" },
+      { code: "dem", init: "dem.init", category: "Soil", citation: "Doe 2020" },
     ],
     licenseUrl: "https://spdx.org/licenses/CC-BY-4.0.html",
     ...overrides,

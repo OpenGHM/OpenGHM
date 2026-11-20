@@ -5,7 +5,7 @@ Mirrors test_repository.py's approach for `datasets`: no Mongo, no FastAPI
 TestClient. `ModelInputResponse.from_metadata_json` and the pure
 filter/sort/paginate functions are tested directly against the one real
 shipped example
-(`schemas/model-input-spec/examples/wbm_ancillary_data_v2.0.0.json`). The
+(`schemas/model-input-spec/examples/climate_merra2.json`). The
 `create_model_input` write-path tests (below `_write_model_input_via_route`)
 call the real route coroutine with `get_db` monkeypatched to a fake
 collection — see test_repository.py's module docstring and that section's
@@ -36,7 +36,7 @@ from app.models.generated.model_input import OpenGHMModelInputMetadata
 from app.models.repository import ModelInputResponse, build_envelope, license_url
 
 EXAMPLES_DIR = Path(__file__).resolve().parents[3] / "schemas" / "model-input-spec" / "examples"
-EXAMPLE_NAME = "wbm_ancillary_data_v2.0.0.json"
+EXAMPLE_NAME = "climate_merra2.json"
 
 
 def _example_dict() -> dict:

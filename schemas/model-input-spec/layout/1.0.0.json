@@ -1,8 +1,7 @@
 {
   "specVersion": "1.0.0",
   "required": [
-    "metadata.json",
-    "data_init/"
+    "metadata.json"
   ],
   "optional": [
     "SHA256SUMS",

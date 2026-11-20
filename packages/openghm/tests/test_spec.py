@@ -21,7 +21,7 @@ SNAPSHOT_EXAMPLE = json.loads(
     (spec.schemas_root() / "snapshot-spec" / "examples" / "wbm_storage_v2.0.0.json").read_text()
 )
 MODEL_INPUT_EXAMPLE = json.loads(
-    (spec.schemas_root() / "model-input-spec" / "examples" / "wbm_ancillary_data_v2.0.0.json").read_text()
+    (spec.schemas_root() / "model-input-spec" / "examples" / "climate_merra2.json").read_text()
 )
 
 SNAPSHOT_LAYOUT_DIRS = [
@@ -229,12 +229,62 @@ def test_duplicate_input_variable_role_rejected():
     assert any("duplicate role" in e for e in result.errors)
 
 
-def test_duplicate_dataset_code_rejected():
+def test_duplicate_dataset_init_rejected():
     bad = copy.deepcopy(MODEL_INPUT_EXAMPLE)
     bad["datasets"].append(dict(bad["datasets"][0]))
     result = spec.validate_document(bad, spec="model-input-spec")
     assert not result.ok
-    assert any("duplicate code" in e for e in result.errors)
+    assert any("duplicate init" in e for e in result.errors)
+
+
+def test_a_dataset_code_need_not_be_unique():
+    doc = copy.deepcopy(MODEL_INPUT_EXAMPLE)
+    doc["datasets"][1]["code"] = doc["datasets"][0]["code"]
+    assert spec.validate_document(doc, spec="model-input-spec").ok
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: d.pop("category"),
+    lambda d: d["datasets"][0].pop("category"),
+    lambda d: d["datasets"][0].pop("citation"),
+    lambda d: d["datasets"][0].__setitem__("citation", ""),
+])
+def test_model_input_requires_category_and_citation(mutate):
+    doc = copy.deepcopy(MODEL_INPUT_EXAMPLE)
+    mutate(doc)
+    assert not spec.validate_document(doc, spec="model-input-spec").ok
+
+
+@pytest.mark.parametrize("mutate, needle", [
+    (lambda d: d.__setitem__("category", "Nonsense"), "category"),
+    (lambda d: d["datasets"][0].__setitem__("category", "Soil"), "differs"),
+    (lambda d: d["datasets"][0].__setitem__("subcategory", "Root depth"), "subcategory"),
+])
+def test_model_input_category_semantics(mutate, needle):
+    doc = copy.deepcopy(MODEL_INPUT_EXAMPLE)
+    mutate(doc)
+    result = spec.validate_document(doc, spec="model-input-spec")
+    assert not result.ok and any(needle in e for e in result.errors), result.errors
+
+
+def test_a_parent_subcategory_is_valid_at_any_depth():
+    doc = copy.deepcopy(MODEL_INPUT_EXAMPLE)
+    doc["datasets"][0]["subcategory"] = "Air temperature"  # a parent
+    doc["datasets"][1]["subcategory"] = "Dewpoint temperature"  # a leaf under Humidity
+    assert spec.validate_document(doc, spec="model-input-spec").ok
+
+
+def test_category_labels_are_unique_across_the_file():
+    labels = []
+
+    def walk(nodes):
+        for n in nodes:
+            labels.append(n["label"])
+            walk(n.get("subcategories", []))
+
+    walk(spec.load_categories())
+    assert len(labels) == len(set(labels))
+    assert all(label.isascii() for label in labels)
 
 
 def test_unique_roles_do_not_false_positive():

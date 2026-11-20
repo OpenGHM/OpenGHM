@@ -20,9 +20,10 @@ from app.api.v1 import repository as repository_router
 from app.services import tree_browse
 from app.models.repository import OutputFolder, build_envelope, model_input_links, snapshot_links
 
+FIXTURES_DIR = Path(__file__).parent / "fixtures" / "model_input_docs"
 SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
 SNAPSHOT_EXAMPLE = SCHEMAS / "snapshot-spec" / "examples" / "wbm_storage_v2.0.0.json"
-MODEL_INPUT_EXAMPLE = SCHEMAS / "model-input-spec" / "examples" / "wbm_ancillary_data_v2.0.0.json"
+MODEL_INPUT_EXAMPLE = FIXTURES_DIR / "ancillary_v2.json"
 
 BASE = "https://s3.example.test"
 BUCKET = "openghm"

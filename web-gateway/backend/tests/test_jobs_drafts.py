@@ -547,7 +547,7 @@ def test_duplicate_document_does_not_share_or_change_the_sources_about():
 #
 # Real catalogue examples, not invented fixtures: `wbm_storage_v2.0.0`'s
 # `uses.modelInput.id` really does resolve to the shipped
-# `wbm_ancillary_data_v2.0.0` model input, and the two `wbm_storage_v1.0.0_*`
+# published `wbm_ancillary_data_v2.0.0` model input, and the two `wbm_storage_v1.0.0_*`
 # examples really do cite `ff0ba2e5…`, a v1-era input this repository ships
 # no example for — both true today in the dev database (mission prompt.md),
 # not a scenario made up for the test.
@@ -559,7 +559,7 @@ V2_MODEL_INPUT_ID = V2_DATASET["uses"]["modelInput"]["id"]
 V1_MODEL_INPUT_ID = V1_DATASET["uses"]["modelInput"]["id"]
 
 #: Stands in for "what's actually in the `model_inputs` catalogue" — the
-#: shipped `wbm_ancillary_data_v2.0.0` example, and nothing else, exactly as
+#: published `wbm_ancillary_data_v2.0.0` input, and nothing else, exactly as
 #: `_resolve_effective_model_input` would compute it from a real `db.model_inputs`
 #: lookup for this dataset. `_resolve_model_input` itself is pure and takes
 #: this as a plain `set`, so no Mongo is needed to exercise all three states.

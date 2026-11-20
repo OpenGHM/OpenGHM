@@ -59,11 +59,19 @@ class Dataset(BaseModel):
     )
     code: constr(min_length=1) = Field(
         ...,
-        description="The record's own Code_Name field. Not assumed from its filename — several records in the staged ancillary data declare a Code_Name that differs from their file's basename.",
+        description="The record's own Code_Name field. Not assumed from its filename, and not unique: two datasets may declare the same one.",
     )
     init: constr(pattern=r'^[^/].*\.init$') = Field(
         ...,
-        description="Path relative to this input's root, e.g. data_init/climate/merra2_prectotcorr_d.init. Resolves to <model-input>/data_init/<...>.",
+        description="Path relative to this input's root, e.g. climate/precip/merra2_prectotcorr_d.init. Identifies the dataset.",
+    )
+    category: constr(min_length=1) = Field(
+        ...,
+        description="The record's category field: a top-level label of categories/1.0.0.json, equal to the input's own.",
+    )
+    subcategory: constr(min_length=1) | None = Field(
+        None,
+        description="The record's subcategory field, when it has one: a label under the dataset's category, at any depth.",
     )
     name: constr(min_length=1) | None = Field(
         None,
@@ -88,9 +96,9 @@ class Dataset(BaseModel):
     metadataLink: AnyUrl | None = Field(
         None, description="The record's MetadataLink field, when it has one."
     )
-    citation: constr(min_length=1) | None = Field(
-        None,
-        description="The record's citation field, kept as the free string it already is rather than parsed into a structured reference — some carry a DOI inline as text, most carry none at all.",
+    citation: constr(min_length=1) = Field(
+        ...,
+        description="The record's citation, kept as the free string it already is rather than parsed. Required: the record's citation field, or, when it has none, its Comment when that holds a DOI.",
     )
 
 
@@ -240,7 +248,7 @@ class Network(BaseModel):
 
 class OpenGHMModelInputMetadata(BaseModel):
     """
-    metadata.json for one published model input (ADR 0015) — the ancillary/reference data a WBM run reads besides its climate forcing and network. Grouped the same way the snapshot spec is: about (a person, at publish), coverage and datasets (derived from the input's own data_init/ records), networks (the river-network files it carries). See docs/reference/metadata-format.md.
+    metadata.json for one published model input (ADR 0015, ADR 0045) — the data of one top-level category (climate, soil, crops, ...) that a WBM run reads. Grouped the same way the snapshot spec is: about (a person, at publish), category (the input's, from categories/1.0.0.json), coverage and datasets (derived from the input's own .init files), networks (the river-network files it carries). See docs/reference/metadata-format.md.
     """
 
     model_config = ConfigDict(
@@ -259,6 +267,10 @@ class OpenGHMModelInputMetadata(BaseModel):
         ...,
         description="The human name at publish time. Not part of the S3 key; a catalog maps slug to id for browsing, same rule as a snapshot's slug.",
     )
+    category: constr(min_length=1) = Field(
+        ...,
+        description="A top-level label of categories/1.0.0.json (the file next to this spec's metadata/ and layout/). Every dataset of the input has it.",
+    )
     about: OpenGHMCitationBlock
     coverage: Coverage = Field(
         ...,
@@ -270,6 +282,6 @@ class OpenGHMModelInputMetadata(BaseModel):
     )
     datasets: list[Dataset] = Field(
         ...,
-        description='One entry per MT record under data_init/ — the reference/ancillary time series and static fields a WBM run reads besides climate forcing (crop calendars, glacier area, irrigation efficiency, soil capacity, ...). `code` is unique within the array; JSON Schema cannot express that, so the generator and the validator enforce it, the same limitation as inputVariables[].role in the snapshot spec. Not every file under data_init/ is an MT record in this shape — one observed in the staged ancillary data (a point-feature reference table with its own DOI and no Code_Name at all) does not fit here and is not modelled by 1.0.0; see open-items.md.',
+        description="One entry per .init file anywhere in the input's tree (ADR 0045), not only under data_init/ — the data a WBM run reads, each described by its own .init. A dataset is identified by its `init` path, unique within the array; JSON Schema cannot express that, so the generator and the validator enforce it, the same limitation as inputVariables[].role in the snapshot spec. `code` is read from the file and need not be unique.",
         min_length=1,
     )

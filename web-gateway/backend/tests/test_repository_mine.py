@@ -44,7 +44,7 @@ def _snapshot(id_: str, owner: str | None, minutes: int = 0, visibility: str = "
 
 
 def _model_input(id_: str, owner: str | None, minutes: int = 0, visibility: str = "public") -> dict:
-    doc = copy.deepcopy(_example("model-input-spec", "wbm_ancillary_data_v2.0.0.json"))
+    doc = copy.deepcopy(_example("model-input-spec", "climate_merra2.json"))
     doc["id"] = id_
     doc["slug"] = f"input-{id_[0]}"
     return build_envelope(

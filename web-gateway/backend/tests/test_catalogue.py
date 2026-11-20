@@ -31,6 +31,8 @@ from app.services.catalogue import (
     relevance_score,
 )
 
+from model_input_docs import ancillary_v1, ancillary_v2
+
 SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
 
 
@@ -49,8 +51,8 @@ def _mi(doc: dict) -> ModelInputCatalogueItem:
 GLOBAL_ID = _example("snapshot-spec", "wbm_storage_v1.0.0_Global.json")["id"]
 WYOMING_ID = _example("snapshot-spec", "wbm_storage_v1.0.0_Wyoming.json")["id"]
 V2_ID = _example("snapshot-spec", "wbm_storage_v2.0.0.json")["id"]
-MI1_ID = _example("model-input-spec", "wbm_ancillary_data_v1.0.0.json")["id"]
-MI2_ID = _example("model-input-spec", "wbm_ancillary_data_v2.0.0.json")["id"]
+MI1_ID = ancillary_v1()["id"]
+MI2_ID = ancillary_v2()["id"]
 ZETA_ID = "a" * 64
 SOIL_ID = "b" * 64
 
@@ -80,7 +82,7 @@ def _zeta_doc() -> dict:
 def _soil_doc() -> dict:
     """A climatological model input: no temporal coverage, one 30 arc-second
     network and one without a resolution."""
-    d = copy.deepcopy(_example("model-input-spec", "wbm_ancillary_data_v2.0.0.json"))
+    d = ancillary_v2()
     d["id"] = SOIL_ID
     d["slug"] = "soil-texture"
     d["about"].update(
@@ -100,7 +102,7 @@ def _same_name_as_v1(doc: dict) -> dict:
     """The two shipped model inputs have different names; the sort tests need a
     tie on name (broken by id), so the v2.0.0 copy takes the v1.0.0 name."""
     doc = copy.deepcopy(doc)
-    doc["about"]["name"] = _example("model-input-spec", "wbm_ancillary_data_v1.0.0.json")["about"]["name"]
+    doc["about"]["name"] = ancillary_v1()["about"]["name"]
     return doc
 
 
@@ -111,8 +113,8 @@ def items():
         _snap(_example("snapshot-spec", "wbm_storage_v1.0.0_Wyoming.json")),
         _snap(_example("snapshot-spec", "wbm_storage_v2.0.0.json")),
         _snap(_zeta_doc()),
-        _mi(_example("model-input-spec", "wbm_ancillary_data_v1.0.0.json")),
-        _mi(_same_name_as_v1(_example("model-input-spec", "wbm_ancillary_data_v2.0.0.json"))),
+        _mi(ancillary_v1()),
+        _mi(_same_name_as_v1(ancillary_v2())),
         _mi(_soil_doc()),
     ]
 

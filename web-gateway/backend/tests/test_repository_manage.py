@@ -24,7 +24,7 @@ from app.core.roles import Role
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
 SNAPSHOT = json.loads((SCHEMAS / "snapshot-spec/examples/wbm_storage_v2.0.0.json").read_text())
-MODEL_INPUT = json.loads((SCHEMAS / "model-input-spec/examples/wbm_ancillary_data_v2.0.0.json").read_text())
+MODEL_INPUT = json.loads((SCHEMAS / "model-input-spec/examples/climate_merra2.json").read_text())
 URL = "/api/v1/repository/datasets"
 
 

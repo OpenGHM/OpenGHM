@@ -513,28 +513,35 @@ snapshot mirrored to a second gateway would carry the same
 
 ## Model input's `metadata.json`
 
-A published model input ([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md))
-carries the ancillary/reference data a WBM run reads besides its climate
-forcing and network — crop calendars, glacier area, irrigation efficiency,
-soil capacity. `schemas/model-input-spec/metadata/1.0.0.json` is its schema,
-shaped the same way as the snapshot's: `about` is the identical shared block
+A published model input ([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md),
+[ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md))
+holds the data of **one top-level category** (climate, soil, crops, ...) that a WBM
+run reads. `schemas/model-input-spec/metadata/1.0.0.json` is its schema, shaped
+the same way as the snapshot's: `about` is the identical shared block
 ([ADR 0018](../decisions/0018-shared-definitions-and-no-renderings.md)),
-`coverage` and `datasets` are derived from the input's own `data_init/`
-records (`coverage.temporalCoverage` is optional: a model input whose datasets are all
-climatological has no calendar period to report), and `networks` describes the
-river-network files it carries.
+`category` is the input's, `coverage` and `datasets` are derived from the
+input's own `.init` files (`coverage.temporalCoverage` is optional: an input
+whose datasets are all climatological has no calendar period to report), and
+`networks` describes the river-network files it carries.
+
+The category list is `schemas/model-input-spec/categories/1.0.0.json`, the one
+source the toolkit, the backend and the frontend read: a tree of labels, each
+unique in the file. `category` is a top-level label; a dataset's `subcategory` is
+a label under that category at any depth, a parent such as `Air temperature`
+included.
 
 ```json
 {
   "$schema": "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
-  "id": "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d",
-  "slug": "wbm_ancillary_data_v2.0.0",
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "slug": "climate_merra2",
+  "category": "Climate",
 
   "about": { "…": "the shared block — see above" },
 
   "coverage": {
     "spatialCoverage": {
-      "northlimit": 57.1667, "southlimit": 21.75, "eastlimit": -60.5833, "westlimit": -127.8333,
+      "northlimit": 85.0, "southlimit": -60.0, "eastlimit": 180.0, "westlimit": -180.0,
       "units": "Decimal degrees", "projection": "EPSG:4326"
     },
     "temporalCoverage": { "start": "1980-01-01", "end": "2019-12-31" }
@@ -552,7 +559,9 @@ river-network files it carries.
   "datasets": [
     {
       "code": "merra2_prectotcorr_d",
-      "init": "data_init/climate/merra2_prectotcorr_d.init",
+      "init": "climate/precip/merra2_prectotcorr_d.init",
+      "category": "Climate",
+      "subcategory": "Precipitation",
       "name": "MERRA2 Total Surface Precipitation, bias corrected, Daily",
       "unit": "mm/day",
       "timeSeries": "daily",
@@ -565,58 +574,81 @@ river-network files it carries.
 }
 ```
 
-The full example, generated from the real ancillary data staged on Anvil
-rather than invented, is
-[`schemas/model-input-spec/examples/wbm_ancillary_data_v2.0.0.json`](../../schemas/model-input-spec/examples/wbm_ancillary_data_v2.0.0.json).
+The full example, built from the real MERRA-2 records of the published ancillary
+data rather than invented, is
+[`schemas/model-input-spec/examples/climate_merra2.json`](../../schemas/model-input-spec/examples/climate_merra2.json).
+Its `id` is 64 zeros, a placeholder: no such input is published, and the example
+is replaced by a published one when the inputs are regrouped
+([ADR 0044](../decisions/0044-the-project-is-in-development-again-until-the-model-inputs-are-regrouped.md)).
+
+`openghm model-input derive` writes this file from the tree and a manifest
+(`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); `openghm
+model-input validate` checks the tree as well as the file. The rules are
+[`openghm.model_input`](../../packages/openghm/src/openghm/model_input.py)'s
+`check_tree`.
+
+### The tree
+
+- **Every `.init` anywhere in the tree is a dataset**, not only those under
+  `data_init/`. A dataset is identified by its `init` path, unique within the
+  array (the validator enforces it; JSON Schema cannot). `Code_Name` is read from
+  the file and need not be unique.
+- **Every file other than a `.init`, `metadata.json`, `SHA256SUMS` and a readme at
+  the root is named by at least one dataset's `File_Path`** (entries split on `;`,
+  each starting `/wbm/data/`; `_YEAR_`, `_MONTH_` and `_DAY_` stand for any run
+  of characters). Every `File_Path` entry matches at least one file. A file WBM
+  reads without a `.init` (a network, a mask) gets a **descriptor `.init`** of its
+  own: the same keys, no run init names it, WBM never opens it.
+- **Each `.init` has `Code_Name`, `category`, a valid `subcategory` if any, and a
+  citation.** `category`, `subcategory` and `citation` are matched whatever their
+  case (the published files write both `citation` and `Citation`). A missing
+  `citation` is taken from `Comment` when that holds a DOI (`10.<4-9 digits>/…`):
+  the dataset's citation is then the whole `Comment`.
+- **A `.init` is ASCII.** WBM 23.9.0 refuses a non-ASCII byte
+  ([ADR 0039](../decisions/0039-a-draft-edits-a-data-init-as-its-own-copy.md)).
+- All datasets share one category, and it is the input's.
 
 ### Where `datasets` comes from
 
-One entry per **MT record** under `data_init/` — the same kind of file a
-snapshot's `MT_*` keys point at (see
-[where an input variable's name and unit come from](#where-an-input-variables-name-and-unit-come-from)),
-just read here directly rather than through a run's forcing keys:
+One entry per `.init`, read directly from the file (the same kind of file a
+snapshot's `MT_*` keys point at; see
+[where an input variable's name and unit come from](#where-an-input-variables-name-and-unit-come-from)):
 
 | Field | Source | Present when |
 |---|---|---|
-| `code` | the record's own `Code_Name` | always — this is what makes it a dataset entry at all |
+| `code` | the record's own `Code_Name` | always |
 | `init` | the file's own path, relative to the model input's root | always |
+| `category` | `category` | always |
+| `subcategory` | `subcategory` | the record has one |
 | `name` | `Name` | the record has one |
 | `unit` | `Units` (not `Orig_Units` — same rule as a snapshot's `inputVariables[].unit`) | the value isn't the empty string |
 | `timeSeries` | `Time_Series` | the record has one |
 | `temporalCoverage` | `Start_Date` / `End_Date` | neither uses WBM's `0000`-year "no real date" placeholder |
-| `project` | `Project` | present — only the climate forcing records in the staged data carry one |
+| `project` | `Project` | present |
 | `metadataLink` | `MetadataLink` | present |
-| `citation` | `citation` | present — kept as the free string it already is; some carry a DOI inline as text |
+| `citation` | `citation`, else `Comment` holding a DOI | always — kept as the free string it already is |
 
-**`code` is read from inside the file, never assumed from its filename.**
-Confirmed necessary, not a defensive habit: four of the 28 records in the
-staged ancillary data declare a `Code_Name` that differs from their file's
-basename, and two separate files declare the *same* `Code_Name`
-(`global_rgi6_glaciers_area_1km`) with near-identical but not byte-identical
-content — a duplicate in the source data itself. `code` is unique within the
-array; JSON Schema cannot express that (the same limitation already noted for
-a snapshot's `inputVariables[].role`), so the generator and the validator
-(`openghm.spec`) enforce it.
+**`code` is read from inside the file, never assumed from its filename.** Four of
+the 28 records in the ancillary data staged on Anvil declare a `Code_Name` that
+differs from their file's basename, and two files declare the *same* one
+(`global_rgi6_glaciers_area_1km`), which is why a dataset is identified by its
+`init` path.
 
-**Not every file under `data_init/` fits this shape.** One file in the staged
-data, a dams database, has no `Code_Name` at all — a point-feature reference
-table (location, capacity, catchment area) with its own `DOI`, `Author` and
-`Citation`, not a time series. It is excluded from `datasets` rather than
-forced in with fabricated fields; see [open items](open-items.md).
-
-`unit` and `temporalCoverage` are **omitted, not transcribed as empty or
-fake**, when the source has nothing real to report: several crop-coefficient
-records declare `Units` as the empty string (the quantity is genuinely
-dimensionless), and most non-climate records use the `0000`-year placeholder
-because they are climatological — a repeating annual cycle, not a dated
-series — rather than measured over a real period. The `0000`-year placeholder
-still means omitted, whichever day follows it.
+`unit` and `temporalCoverage` are **omitted, not transcribed as empty or fake**,
+when the source has nothing real to report: several crop-coefficient records
+declare `Units` as the empty string (the quantity is genuinely dimensionless),
+and most non-climate records use the `0000`-year placeholder because they are
+climatological. The `0000`-year placeholder means omitted, whichever day follows
+it. `coverage.temporalCoverage` is the union of the datasets that have one
+(earliest start, latest end), omitted when none does.
 
 A `-00` day (WBM's monthly marker — `Start_Date`/`End_Date` such as
 `1980-01-00`, meaning "this month" with no specific day) is a real period,
 not a placeholder, and is recorded as the first day of that month for
 `start` and the last day of that month for `end`: `1980-01-00` becomes
-`1980-01-01` in `start` and `1980-01-31` in `end`.
+`1980-01-01` in `start` and `1980-01-31` in `end`. A `-00-00` month and day
+(`2000-00-00`, `mirca_cropAreaFraction`'s start) is the whole year: 1 January in
+`start`, 31 December in `end`.
 
 ## Container lock record
 

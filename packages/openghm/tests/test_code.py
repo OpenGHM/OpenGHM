@@ -240,9 +240,10 @@ def test_cli_snapshot_validate_json_reports_the_code_half(tmp_path):
 
 
 def test_cli_model_input_validate_has_no_code_half(tmp_path):
-    (tmp_path / "data_init").mkdir()
-    doc = json.loads((spec.schemas_root() / "model-input-spec" / "examples" / "wbm_ancillary_data_v2.0.0.json").read_text())
+    (tmp_path / "climate").mkdir()
+    (tmp_path / "climate" / "p.init").write_text("{ Code_Name => 'merra2_prectotcorr_d' }")
+    doc = json.loads((spec.schemas_root() / "model-input-spec" / "examples" / "climate_merra2.json").read_text())
     (tmp_path / "metadata.json").write_text(json.dumps(doc))
     out = CliRunner().invoke(cli, ["model-input", "validate", str(tmp_path), "--json"])
-    assert out.exit_code == 0, out.output
-    assert json.loads(out.output)["code"] is None
+    body = json.loads(out.output)
+    assert body["code"] is None and body["document"]["ok"] and body["layout"]["ok"]

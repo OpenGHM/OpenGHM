@@ -22,7 +22,7 @@
         </div>
 
     <div class="breadcrumbs"></div> <h1>OpenGHM model input metadata</h1><span class="badge badge-dark value-type">Type: object</span><br/>
-<span class="description"><p>metadata.json for one published model input (ADR 0015) — the ancillary/reference data a WBM run reads besides its climate forcing and network. Grouped the same way the snapshot spec is: about (a person, at publish), coverage and datasets (derived from the input's own data_init/ records), networks (the river-network files it carries). See docs/reference/metadata-format.md.</p>
+<span class="description"><p>metadata.json for one published model input (ADR 0015, ADR 0045) — the data of one top-level category (climate, soil, crops, ...) that a WBM run reads. Grouped the same way the snapshot spec is: about (a person, at publish), category (the input's, from categories/1.0.0.json), coverage and datasets (derived from the input's own .init files), networks (the river-network files it carries). See docs/reference/metadata-format.md.</p>
 </span> <span class="badge badge-info no-additional">No Additional Properties</span>
         
 
@@ -126,6 +126,40 @@
 
         
         
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordioncategory">
+    <div class="card">
+        <div class="card-header" id="headingcategory">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#category"
+                        aria-expanded="" aria-controls="category" onclick="setAnchor('#category')"><span class="property-name">category</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="category"
+             class="collapse property-definition-div" aria-labelledby="headingcategory"
+             data-parent="#accordioncategory">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#category" onclick="anchorLink('category')">category</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
+<span class="description"><p>A top-level label of categories/1.0.0.json (the file next to this spec's metadata/ and layout/). Every dataset of the input has it.</p>
+</span>
+        
+
+        
+        <p><span class="badge badge-light restriction min-length-restriction" id="category_minLength">Must be at least <code>1</code> characters long</span></p>
 
         
             </div>
@@ -2127,15 +2161,8 @@
             />
         </svg>
     <a href="#datasets" onclick="anchorLink('datasets')">datasets</a></div><span class="badge badge-dark value-type">Type: array of object</span><br/>
-<div class="description collapse" id="collapseDescription_datasets">
-            <p>One entry per MT record under data<em>init/ — the reference/ancillary time series and static fields a WBM run reads besides climate forcing (crop calendars, glacier area, irrigation efficiency, soil capacity, ...). <code>code</code> is unique within the array; JSON Schema cannot express that, so the generator and the validator enforce it, the same limitation as inputVariables[].role in the snapshot spec. Not every file under data</em>init/ is an MT record in this shape — one observed in the staged ancillary data (a point-feature reference table with its own DOI and no Code_Name at all) does not fit here and is not modelled by 1.0.0; see open-items.md.</p>
-
-        </div>
-        <div>
-            <a class="collapse-description-link collapsed" data-toggle="collapse" href="#collapseDescription_datasets"
-               aria-expanded="false" aria-controls="collapseDescriptiondatasets"
-            ></a>
-        </div>
+<span class="description"><p>One entry per .init file anywhere in the input's tree (ADR 0045), not only under data_init/ — the data a WBM run reads, each described by its own .init. A dataset is identified by its <code>init</code> path, unique within the array; JSON Schema cannot express that, so the generator and the validator enforce it, the same limitation as inputVariables[].role in the snapshot spec. <code>code</code> is read from the file and need not be unique.</p>
+</span>
         
 
         
@@ -2204,7 +2231,7 @@
             />
         </svg>
     <a href="#datasets_items_code" onclick="anchorLink('datasets_items_code')">code</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
-<span class="description"><p>The record's own Code<em>Name field. Not assumed from its filename — several records in the staged ancillary data declare a Code</em>Name that differs from their file's basename.</p>
+<span class="description"><p>The record's own Code_Name field. Not assumed from its filename, and not unique: two datasets may declare the same one.</p>
 </span>
         
 
@@ -2252,12 +2279,108 @@
             />
         </svg>
     <a href="#datasets_items_init" onclick="anchorLink('datasets_items_init')">init</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
-<span class="description"><p>Path relative to this input's root, e.g. data<em>init/climate/merra2</em>prectotcorr<em>d.init. Resolves to &lt;model-input&gt;/data</em>init/&lt;...&gt;.</p>
+<span class="description"><p>Path relative to this input's root, e.g. climate/precip/merra2<em>prectotcorr</em>d.init. Identifies the dataset.</p>
 </span><span class="pattern-value" id="datasets_items_init_pattern">Must match regular expression: <code>^[^/].*\.init$</code></span>
         
 
         
         
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordiondatasets_items_category">
+    <div class="card">
+        <div class="card-header" id="headingdatasets_items_category">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#datasets_items_category"
+                        aria-expanded="" aria-controls="datasets_items_category" onclick="setAnchor('#datasets_items_category')"><span class="property-name">category</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="datasets_items_category"
+             class="collapse property-definition-div" aria-labelledby="headingdatasets_items_category"
+             data-parent="#accordiondatasets_items_category">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#datasets" onclick="anchorLink('datasets')">datasets</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#datasets_items" onclick="anchorLink('datasets_items')">datasets items</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#datasets_items_category" onclick="anchorLink('datasets_items_category')">category</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
+<span class="description"><p>The record's category field: a top-level label of categories/1.0.0.json, equal to the input's own.</p>
+</span>
+        
+
+        
+        <p><span class="badge badge-light restriction min-length-restriction" id="datasets_items_category_minLength">Must be at least <code>1</code> characters long</span></p>
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordiondatasets_items_subcategory">
+    <div class="card">
+        <div class="card-header" id="headingdatasets_items_subcategory">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#datasets_items_subcategory"
+                        aria-expanded="" aria-controls="datasets_items_subcategory" onclick="setAnchor('#datasets_items_subcategory')"><span class="property-name">subcategory</span></button>
+            </h2>
+        </div>
+
+        <div id="datasets_items_subcategory"
+             class="collapse property-definition-div" aria-labelledby="headingdatasets_items_subcategory"
+             data-parent="#accordiondatasets_items_subcategory">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#datasets" onclick="anchorLink('datasets')">datasets</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#datasets_items" onclick="anchorLink('datasets_items')">datasets items</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#datasets_items_subcategory" onclick="anchorLink('datasets_items_subcategory')">subcategory</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
+<span class="description"><p>The record's subcategory field, when it has one: a label under the dataset's category, at any depth.</p>
+</span>
+        
+
+        
+        <p><span class="badge badge-light restriction min-length-restriction" id="datasets_items_subcategory_minLength">Must be at least <code>1</code> characters long</span></p>
 
         
             </div>
@@ -2665,7 +2788,7 @@
         <div class="card-header" id="headingdatasets_items_citation">
             <h2 class="mb-0">
                 <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#datasets_items_citation"
-                        aria-expanded="" aria-controls="datasets_items_citation" onclick="setAnchor('#datasets_items_citation')"><span class="property-name">citation</span></button>
+                        aria-expanded="" aria-controls="datasets_items_citation" onclick="setAnchor('#datasets_items_citation')"><span class="property-name">citation</span> <span class="badge badge-warning required-property">Required</span></button>
             </h2>
         </div>
 
@@ -2696,7 +2819,7 @@
             />
         </svg>
     <a href="#datasets_items_citation" onclick="anchorLink('datasets_items_citation')">citation</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
-<span class="description"><p>The record's citation field, kept as the free string it already is rather than parsed into a structured reference — some carry a DOI inline as text, most carry none at all.</p>
+<span class="description"><p>The record's citation, kept as the free string it already is rather than parsed. Required: the record's citation field, or, when it has none, its Comment when that holds a DOI.</p>
 </span>
         
 

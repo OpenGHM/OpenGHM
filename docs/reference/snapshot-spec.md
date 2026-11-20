@@ -28,6 +28,7 @@ schemas/
   model-input-spec/
     metadata/1.0.0.json     # a published model input's metadata.json schema
     layout/1.0.0.json       # required/optional model-input paths
+    categories/1.0.0.json   # the category list a model input and its datasets choose from (ADR 0045)
     index.json
     examples/*.json
 ```
@@ -137,8 +138,8 @@ snapshots published at `snapshots/<id>/` each ship one (mission
 [snapshot-layout.md](snapshot-layout.md#generate-sha256sums).
 
 A model input has the same two files under `model-input-spec`. Its layout list
-requires `metadata.json` and `data_init/` and allows `SHA256SUMS` and a `network` folder
-([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md)).
+requires `metadata.json` only and allows `SHA256SUMS` and a `network` folder
+([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md), [ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)).
 
 ## Version rules
 

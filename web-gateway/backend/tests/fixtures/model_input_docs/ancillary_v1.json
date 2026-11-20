@@ -1,0 +1,125 @@
+{
+  "$schema": "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
+  "id": "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d",
+  "slug": "wbm_ancillary_data_v1.0.0",
+  "category": "Climate",
+  "about": {
+    "name": "WBM Inputs [Global]",
+    "description": "The University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 1.0: the same global ancillary dataset the WBM model draws its non-forcing inputs from as v2.0.0's data_init records (crop calendars and coefficients (MIRCA2000), glacier area and discharge (RGI-6, ERA-Interim hindcast), irrigation efficiency, dam capacity, and harmonized soil available water capacity), carried in the tree staged for the Wyoming_tracking and Global_tracking v1.0.0 snapshots.",
+    "datePublished": "2022-02-23",
+    "tags": [
+      "ancillary-data",
+      "climate-forcing",
+      "river-network"
+    ],
+    "creator": [
+      {
+        "name": "Morgan Ellison",
+        "email": "morgan.ellison@example.edu"
+      },
+      {
+        "name": "Drew Kessler",
+        "email": "drew.kessler@example.edu"
+      },
+      {
+        "name": "Taylor Voss",
+        "email": "taylor.voss@example.edu"
+      }
+    ],
+    "license": "GPL-3.0-only",
+    "keywords": [
+      "Water Balance Model",
+      "ancillary data",
+      "hydrology",
+      "MIRCA2000",
+      "RGI-6 glaciers"
+    ],
+    "url": "https://openghm.org/model-inputs/ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d"
+  },
+  "coverage": {
+    "spatialCoverage": {
+      "northlimit": 85.0,
+      "southlimit": -60.0,
+      "eastlimit": 180.0,
+      "westlimit": -180.0,
+      "units": "Decimal degrees",
+      "projection": "EPSG:4326"
+    },
+    "temporalCoverage": {
+      "start": "1980-01-01",
+      "end": "2019-12-31"
+    }
+  },
+  "networks": [
+    {
+      "file": "network/Wyoming_05min_flwdir.asc",
+      "spatialCoverage": {
+        "northlimit": 52.9167,
+        "southlimit": 28.9167,
+        "eastlimit": -77.8333,
+        "westlimit": -123.75,
+        "units": "Decimal degrees",
+        "projection": "EPSG:4326"
+      },
+      "resolution": {
+        "value": 5,
+        "unit": "arc-minute"
+      }
+    },
+    {
+      "file": "network/05min_flwdir_IDs.asc",
+      "spatialCoverage": {
+        "northlimit": 85.0,
+        "southlimit": -60.0,
+        "eastlimit": 180.0,
+        "westlimit": -180.0,
+        "units": "Decimal degrees",
+        "projection": "EPSG:4326"
+      },
+      "resolution": {
+        "value": 5,
+        "unit": "arc-minute"
+      }
+    },
+    {
+      "file": "network/05min_flwdir.tif"
+    },
+    {
+      "file": "network/Merrimack_stn210_Subset.tif"
+    }
+  ],
+  "datasets": [
+    {
+      "code": "merra2_prectotcorr_d",
+      "init": "data_init/climate/merra2_prectotcorr_d.init",
+      "category": "Climate",
+      "subcategory": "Precipitation",
+      "name": "MERRA2 Total Surface Precipitation, bias corrected, Daily",
+      "unit": "mm/day",
+      "timeSeries": "daily",
+      "temporalCoverage": {
+        "start": "1980-01-01",
+        "end": "2018-12-31"
+      },
+      "project": "MERRA2",
+      "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",
+      "citation": "The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2), Ronald Gelaro, et al., 2017, J. Clim., doi: 10.1175/JCLI-D-16-0758.1"
+    },
+    {
+      "code": "merra2_t2m_d",
+      "init": "data_init/climate/merra2_t2m_d.init",
+      "category": "Climate",
+      "subcategory": "Mean daily air temperature",
+      "name": "MERRA2 Temperature at 2m, Daily",
+      "unit": "C",
+      "timeSeries": "daily",
+      "temporalCoverage": {
+        "start": "1980-01-01",
+        "end": "2019-12-31"
+      },
+      "project": "MERRA2",
+      "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",
+      "citation": "The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2), Ronald Gelaro, et al., 2017, J. Clim., doi: 10.1175/JCLI-D-16-0758.1"
+    }
+  ]
+}

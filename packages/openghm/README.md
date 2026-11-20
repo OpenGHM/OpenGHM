@@ -13,7 +13,7 @@ for notebooks, batch scripts, and a future GUI.
 > `temporal` — plus `sim`, WBM model runs either **locally** (`run`, foreground) or
 > on **SLURM** (`submit` / `status` / `list` / `logs` / `cancel`), setup
 > commands (`init`, `sif`), `snapshot` (`fetch` a published snapshot,
-> `publish` a finished run as one, `validate` a folder), `code` (`hash` the WBM code a snapshot pins, `publish` a version of it), and `model-input` (`fetch`, `validate`). Snapshots are **self-describing folders** (a root
+> `publish` a finished run as one, `validate` a folder), `code` (`hash` the WBM code a snapshot pins, `publish` a version of it), and `model-input` (`fetch`, `validate`, `derive`). Snapshots are **self-describing folders** (a root
 > `metadata.json`), and `sim` runs the folder you point it at.
 
 **Status:** `sim submit` has run a real WBM job to completion on Anvil (Python 3.9.5)
@@ -162,7 +162,8 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm code manifest sync` | `s3cmd`, anonymous HTTPS | build or refresh that manifest from the bucket's `wbm-code/wbm/` trees; `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url` |
 | `openghm code set-status <version> current\|legacy\|withdrawn` | `s3cmd`, anonymous HTTPS | change a version's status in the manifest; `--reason` (required for `withdrawn`), `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`; see below |
 | `openghm model-input fetch <id>` | anonymous HTTPS | download `model-inputs/<id>/` into `model_input_dir`, verified; `--dest`, `--jobs` |
-| `openghm model-input validate [PATH]` | — | check a folder's `metadata.json` and layout against the model-input spec |
+| `openghm model-input validate [PATH]` | — | check a folder's `metadata.json` and layout against the model-input spec, and its tree against ADR 0045: every `.init` ASCII with `Code_Name`, `category`, a valid `subcategory` and a citation, one category throughout, every file described by at least one `.init` |
+| `openghm model-input derive <folder> --manifest FILE [-o FILE]` | — | write the folder's `metadata.json` (category, datasets, temporal coverage) from its `.init` files and a manifest (`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); refuses a tree `validate` refuses; stdout by default |
 | `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit` |
 | `openghm sim submit [PATH]` | `sbatch` + `singularity` WBM run | snapshot folder (default cwd) w/ `metadata.json`; split-mount; `--spool cache\|fresh` (default `cache`); writes `simulation.json` |
 | `openghm spool variant [PATH]` | `perl` in the pinned image | print a snapshot's spool variant and what it is made of, as JSON (`--init`, `--changes`) |
