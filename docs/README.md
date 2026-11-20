@@ -115,7 +115,7 @@ and 0012 were folded into 0010.
 | [0010](decisions/0010-repository-layout.md) | Top-level directories grouped by what a thing *is* | accepted — `deploy/` amended by 0016 |
 | [0013](decisions/0013-sops-for-secrets.md) | Kubernetes secrets are SOPS-encrypted in the repository, keyed by SSH keys | accepted |
 | [0014](decisions/0014-identity-is-a-minted-id.md) | A published artifact's id is minted, not derived from its content | accepted — supersedes 0002 and 0005 in part; axis 5's pin changed by 0032 |
-| [0015](decisions/0015-model-input-is-a-published-artifact.md) | Model input is published on its own; snapshots link to it | accepted — supersedes 0002 and 0005 in part |
+| [0015](decisions/0015-model-input-is-a-published-artifact.md) | Model input is published on its own; snapshots link to it | accepted — supersedes 0002 and 0005 in part; one input per snapshot changed by 0045 |
 | [0016](decisions/0016-split-public-and-ops-repositories.md) | The product is public; this instance's deployment is a separate private repository | accepted — supersedes 0001 in part, amends 0010 |
 | [0017](decisions/0017-the-spec-is-the-source-of-truth.md) | The snapshot spec is the source of truth; the gateway stores its shape | accepted |
 | [0018](decisions/0018-shared-definitions-and-no-renderings.md) | Specs share definitions from `schemas/common/`, and ship no generated renderings | accepted — amends 0006; amended by 0021 |
@@ -143,6 +143,8 @@ and 0012 were folded into 0010.
 | [0040](decisions/0040-a-runs-output-on-scratch-downloads-as-a-zip-up-to-500-mb.md) | What a person checks in a run's output on scratch downloads as one ZIP, up to 500 MB | accepted; the limit raised by 0041, the connection changed by 0042 |
 | [0041](decisions/0041-the-zip-limit-is-10-gib.md) | The ZIP limit is 10 GiB, with an exact length at any size and a question before a large one | accepted |
 | [0042](decisions/0042-the-gateway-reads-anvil-files-on-its-own-ssh-connection.md) | The gateway reads Anvil's files over an SSH connection of its own | accepted |
+| [0044](decisions/0044-the-project-is-in-development-again-until-the-model-inputs-are-regrouped.md) | The project is in development again until the model inputs are regrouped | accepted — withdraws the date of operation from rule 1 |
+| [0045](decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md) | A model input holds one category of datasets, and a snapshot links the inputs it reads | accepted — supersedes 0015 in part |
 
 ## Missions
 
