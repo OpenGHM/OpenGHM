@@ -863,3 +863,49 @@ def test_the_readme_documents_every_exit_code():
     readme = (__import__("pathlib").Path(__file__).parents[1] / "README.md").read_text()
     for name, code in codes.items():
         assert f"| {code} |" in readme, name
+
+
+@pytest.mark.parametrize("status", [408, 429, 503])
+def test_an_anonymous_read_is_tried_again_after_a_timeout_or_throttle(status, monkeypatch):
+    import email.message
+    import urllib.error
+
+    calls = []
+
+    class Resp:
+        status = 200
+        headers = email.message.Message()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"body"
+
+    def urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(req.full_url, status, "slow", email.message.Message(), None)
+        return Resp()
+
+    monkeypatch.setattr(pub.urllib.request, "urlopen", urlopen)
+    assert pub.Anon("https://example.org/b").get("k") == b"body"
+    assert len(calls) == 2
+
+
+def test_an_anonymous_read_is_not_tried_again_after_a_404(monkeypatch):
+    import email.message
+    import urllib.error
+
+    calls = []
+
+    def urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        raise urllib.error.HTTPError(req.full_url, 404, "no", email.message.Message(), None)
+
+    monkeypatch.setattr(pub.urllib.request, "urlopen", urlopen)
+    assert pub.Anon("https://example.org/b").head("k") is None
+    assert len(calls) == 1

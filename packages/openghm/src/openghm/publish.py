@@ -224,6 +224,11 @@ class S3CmdClient(S3Client):
             raise self._failure("put", proc)
 
 
+#: 4xx statuses worth trying again: the endpoint answers a parallel run's request with 408 (measured
+#: 2026-11-22, a 33,000-key dry run of ``model-input publish`` at 32 threads) or may throttle with 429.
+_RETRIED = (408, 429)
+
+
 class Anon:
     """Anonymous HTTPS reads of the public bucket: no credentials, no S3 client."""
 
@@ -244,7 +249,8 @@ class Anon:
             except urllib.error.HTTPError as e:
                 status, headers = e.code, e.headers
                 e.close()
-                if status < 500 or attempt == fetch._ATTEMPTS:
+                # 408 and 429: the endpoint timed out or throttled a request among many in parallel
+                if (status < 500 and status not in _RETRIED) or attempt == fetch._ATTEMPTS:
                     return status, headers, b""
             except (urllib.error.URLError, socket.timeout, ConnectionError, http.client.HTTPException) as e:
                 if attempt == fetch._ATTEMPTS:

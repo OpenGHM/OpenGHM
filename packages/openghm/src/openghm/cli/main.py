@@ -1400,7 +1400,7 @@ def snapshot_publish_cmd(run_dir: str, metadata_path: str, snapshot_id: Optional
 
 @cli.group("model-input")
 def model_input_group() -> None:
-    """fetch a published model input, validate a model input folder against the model-input spec (ADR 0015, 0045) and derive its metadata.json."""
+    """fetch a published model input, validate a model input folder against the model-input spec (ADR 0015, 0045), derive its metadata.json and publish it."""
 
 
 model_input_group.command("validate")(_validate_cmd("model-input-spec"))
@@ -1436,6 +1436,67 @@ def model_input_derive_cmd(folder: str, manifest_path: str, out_path: Optional[s
         Path(out_path).write_text(text)
     else:
         click.echo(text, nl=False)
+
+
+@model_input_group.command("publish")
+@click.argument("folder", metavar="<folder>")
+@click.option("--manifest", "manifest_path", required=True, metavar="FILE",
+              help="JSON with what the tree cannot say: slug, about, coverage.spatialCoverage and, "
+                   "optionally, networks (see `model-input derive`); its id is replaced by the one published")
+@click.option("--copy", "copy_path", default=None, metavar="FILE",
+              help='JSON list [{"path", "from", "sha256"}]: files copied server-side from '
+                   "model-inputs/<from>/<path> (checked against that input's SHA256SUMS)")
+@click.option("--id", "model_input_id", default=None, metavar="ID",
+              help="publish under this id (64 lowercase hex); default: mint one. Pass it again to retry")
+@click.option("--dry-run", "dry_run", is_flag=True,
+              help="check everything, print the plan and the derived metadata.json, write nothing (no credentials needed)")
+@click.option("--s3cfg", default="~/.s3cfg", show_default=True, metavar="FILE",
+              help="s3cmd credentials file (never printed; a private copy with the copy threshold raised is what s3cmd reads)")
+@click.option("--s3cmd", default="s3cmd", show_default=True, metavar="EXE", help="the s3cmd executable")
+@click.option("--base-url", default=None, metavar="URL",
+              help="the bucket's public URL (default: Anvil S3); its last path segment is the bucket name")
+@click.option("--jobs", type=click.IntRange(min=1), default=4, show_default=True,
+              help="parallel copies and uploads")
+def model_input_publish_cmd(folder: str, manifest_path: str, copy_path: Optional[str], model_input_id: Optional[str],
+                            dry_run: bool, s3cfg: str, s3cmd: str, base_url: Optional[str], jobs: int) -> None:
+    """publish a model input folder as model-inputs/<id>/ (ADR 0045)
+
+    Uploads every file of <folder> (not its metadata.json or SHA256SUMS) and
+    copies the --copy files inside the bucket, then writes SHA256SUMS and the
+    metadata.json derived from the tree and the manifest, last. Refuses what
+    `validate` refuses, before the first write. It prints `model input id: <id>`
+    before writing; a key that already holds other bytes stops it, and a retry
+    with the same --id continues where it stopped. The result is re-read anonymously.
+
+    \b
+    Exit codes:
+      0  done
+      2  bad input: unreadable folder, manifest or copy list; the tree fails the
+         model-input checks; a copy path missing from its source's SHA256SUMS, with
+         another sha256, or in the folder too; a bad --id
+      4  a key already holds other bytes
+      5  no credentials: --s3cfg missing or unreadable, or no s3cmd
+      6  an s3cmd call failed
+      7  verification failed: a key is missing, not public-read, or the wrong size
+    """
+    from ..model_input_publish import publish
+    from ..publish import PublishError
+
+    try:
+        result = publish(folder, manifest_path, copy_path=copy_path, model_input_id=model_input_id,
+                         base_url=base_url, s3cfg=s3cfg, s3cmd=s3cmd, dry_run=dry_run, jobs=jobs,
+                         out=click.echo)
+    except PublishError as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(e.code)
+    except OpenghmError as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(2)
+    if not result.dry_run:
+        c = result.counts
+        click.echo(f"done: {c.copy} copied, {c.upload} uploaded, {c.skip} skipped; "
+                   f"{result.verified} keys verified anonymously")
+        click.echo(f"published: model-inputs/{result.model_input_id}/")
 
 
 @model_input_group.command("fetch")

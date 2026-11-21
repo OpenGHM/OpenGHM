@@ -590,7 +590,7 @@ is replaced by a published one when the inputs are regrouped
 
 `openghm model-input derive` writes this file from the tree and a manifest
 (`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); `openghm
-model-input validate` checks the tree as well as the file. The rules are
+model-input validate` checks the tree as well as the file; `openghm model-input publish` derives it, checks the tree and uploads (ADR 0045 section 7). The rules are
 [`openghm.model_input`](../../packages/openghm/src/openghm/model_input.py)'s
 `check_tree`.
 

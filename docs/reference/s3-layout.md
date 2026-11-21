@@ -250,6 +250,8 @@ find . -type f -not -name 'SHA256SUMS' -print0 \
   | sort -z | xargs -0 sha256sum > SHA256SUMS
 ```
 
+`openghm model-input publish` does both, with `metadata.json` in `SHA256SUMS` and written last, and copies files already published server-side (`--copy`; objects over 4500 MiB are refused, as multipart copy fails on this endpoint).
+
 Then upload under a minted id ([snapshot-layout.md](snapshot-layout.md#mint-the-id)):
 
 ```
