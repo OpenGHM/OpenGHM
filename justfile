@@ -238,6 +238,10 @@ codegen:
         } > "$frontend_out"
     done
 
+    # The category list (ADR 0045), copied as it is: the backend image holds web-gateway/backend only,
+    # and JSON has no comment for a banner. A backend test fails when the copy and the spec differ.
+    cp schemas/model-input-spec/categories/1.0.0.json web-gateway/backend/app/models/generated/categories.json
+
     echo "✅  Done. 'git diff --exit-code' is clean when nothing needed regenerating."
 
 # ─── Schema docs ────────────────────────────────────────────────────────────

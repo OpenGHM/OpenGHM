@@ -77,6 +77,14 @@
 #             means the datasets whose unit is the field's `unit`. Without `fit` the tree does not
 #             say which dataset fits, no dataset is offered, and a field that takes no number
 #             keeps its module from being switched on
+#   subcategory   a dataset field, or a module that is itself a dataset: the label of
+#             schemas/model-input-spec/categories/1.0.0.json whose datasets the wizard offers for it
+#             while its module is on (ADR 0046): the datasets of that label, or of any label under
+#             it, in every model input the catalogue holds, in the unit of the dataset the field
+#             reads now (else the field's `unit`). Independent of `fit`, which is only how a module
+#             being switched on is given its datasets, so a field may carry both (the Glaciers
+#             fields). The loader refuses a label the list does not have. A field without it is not
+#             offered a choice (the network is not: another network is another domain)
 #   reads_first_file   a dataset field: WBM opens the first file of the dataset (the file of its
 #             `Start_Date`) when it starts, to read the grid, whatever the run's dates. true; a map
 #             of code version -> true where only some versions do; or the init path of a module,
@@ -268,9 +276,9 @@ tree:
         unit: "mm/(hour|day|month)"
         required: true
         children:
-          - { key: primary, wbm: MT_Precip.Primary, label: "Primary dataset", type: dataset, accepts: [init], required: true,
+          - { key: primary, wbm: MT_Precip.Primary, subcategory: "Precipitation", label: "Primary dataset", type: dataset, accepts: [init], required: true,
               doc: "Precipitation dataset, a data .init file. Units must start mm/m (monthly), mm/d or mm/h; the series must be at least monthly." }
-          - { key: secondary, wbm: MT_Precip.Secondary, label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init] }
+          - { key: secondary, wbm: MT_Precip.Secondary, subcategory: "Precipitation", label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init] }
           - { key: scale, wbm: MT_Precip.Scale, label: "Precipitation scale factor", type: number, tier: advanced, editable: true, default: 1, min: 0,
               doc: "Scale factor (1.1 adds 10%)." }
       - { key: precip_fraction, wbm: precipFraction, label: "Precipitation fraction", type: dataset, tier: advanced, unit: fraction, accepts: [init], required_if: "precip.primary Time_Series is monthly", rule: "must be empty (omitted) when precipitation is daily: a non-empty value is fatal; Units must start 'frac'",
@@ -285,11 +293,11 @@ tree:
         children:
           - { key: input_form, type: enum, default: mean, options: [mean, min_max], ui_only: true,
               doc: "Daily mean temperature, or minimum and maximum temperature to be averaged." }
-          - { key: primary, wbm: MT_airT.Primary, label: "Mean temperature dataset", type: dataset, reads_first_file: lapseDownscale, accepts: [init], required_if: "input_form == mean", show_if: "input_form == mean", empty_is_value: true,
+          - { key: primary, wbm: MT_airT.Primary, subcategory: "Mean daily air temperature", label: "Mean temperature dataset", type: dataset, reads_first_file: lapseDownscale, accepts: [init], required_if: "input_form == mean", show_if: "input_form == mean", empty_is_value: true,
               doc: "Mean air temperature dataset. Omitted, never empty, in the minimum/maximum form." }
-          - { key: secondary, wbm: MT_airT.Secondary, label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], show_if: "input_form == mean" }
-          - { key: air_t_min, wbm: MT_airT.airTmin, label: "Minimum temperature dataset", type: dataset, accepts: [init], required_if: "input_form == min_max", show_if: "input_form == min_max" }
-          - { key: air_t_max, wbm: MT_airT.airTmax, label: "Maximum temperature dataset", type: dataset, accepts: [init], required_if: "input_form == min_max", show_if: "input_form == min_max" }
+          - { key: secondary, wbm: MT_airT.Secondary, subcategory: "Mean daily air temperature", label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], show_if: "input_form == mean" }
+          - { key: air_t_min, wbm: MT_airT.airTmin, subcategory: "Minimum daily air temperature", label: "Minimum temperature dataset", type: dataset, accepts: [init], required_if: "input_form == min_max", show_if: "input_form == min_max" }
+          - { key: air_t_max, wbm: MT_airT.airTmax, subcategory: "Maximum daily air temperature", label: "Maximum temperature dataset", type: dataset, accepts: [init], required_if: "input_form == min_max", show_if: "input_form == min_max" }
       - { key: pet_method, wbm: PET, label: "PET method", type: enum, tier: basic, editable: true, default: Hamon, options: [Hamon, Penman-Monteith, FAO-56], options_available_if: availability,
           doc: "Potential evapotranspiration method. Penman-Monteith and FAO-56 need wind, humidity, cloud fraction and albedo datasets; Penman-Monteith also needs leaf area index and canopy height." }
       - { key: pet_scale, wbm: PET.Scale, label: "PET scale factor", type: number, tier: advanced, editable: true, versions: ["23.9.0"], default: 1,
@@ -307,8 +315,8 @@ tree:
             unit: m/s
             required_if: "pet_method in [Penman-Monteith, FAO-56] or any output ends with _twt"
             children:
-              - { key: primary, wbm: MT_windU.Primary, label: "Primary dataset", type: dataset, accepts: [init], required: true }
-              - { key: secondary, wbm: MT_windU.Secondary, label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
+              - { key: primary, wbm: MT_windU.Primary, subcategory: "U-direction wind speed", label: "Primary dataset", type: dataset, accepts: [init], required: true }
+              - { key: secondary, wbm: MT_windU.Secondary, subcategory: "U-direction wind speed", label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
                   doc: "Fills nodata cells of the primary dataset." }
           - key: wind_v
             label: "Wind speed V (north-south)"
@@ -317,8 +325,8 @@ tree:
             unit: m/s
             required_if: "pet_method in [Penman-Monteith, FAO-56] or any output ends with _twt"
             children:
-              - { key: primary, wbm: MT_windV.Primary, label: "Primary dataset", type: dataset, accepts: [init], required: true }
-              - { key: secondary, wbm: MT_windV.Secondary, label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
+              - { key: primary, wbm: MT_windV.Primary, subcategory: "V-direction wind speed", label: "Primary dataset", type: dataset, accepts: [init], required: true }
+              - { key: secondary, wbm: MT_windV.Secondary, subcategory: "V-direction wind speed", label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
                   doc: "Fills nodata cells of the primary dataset." }
           - key: humidity
             label: "Humidity"
@@ -328,8 +336,8 @@ tree:
             required_if: "pet_method in [Penman-Monteith, FAO-56] or any output ends with _twt"
             doc: "Relative humidity (%), specific humidity (kg/kg) or dew point (C). Kg/kg needs a non-zero elevation."
             children:
-              - { key: primary, wbm: MT_humidity.Primary, label: "Primary dataset", type: dataset, accepts: [init], required: true }
-              - { key: secondary, wbm: MT_humidity.Secondary, label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
+              - { key: primary, wbm: MT_humidity.Primary, subcategory: "Humidity", label: "Primary dataset", type: dataset, accepts: [init], required: true }
+              - { key: secondary, wbm: MT_humidity.Secondary, subcategory: "Humidity", label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
                   doc: "Fills nodata cells of the primary dataset." }
           - key: cloud_fraction
             label: "Cloud fraction"
@@ -338,8 +346,8 @@ tree:
             unit: fraction
             required_if: "pet_method in [Penman-Monteith, FAO-56] or any output ends with _twt"
             children:
-              - { key: primary, wbm: MT_cloudFr.Primary, label: "Primary dataset", type: dataset, accepts: [init], required: true }
-              - { key: secondary, wbm: MT_cloudFr.Secondary, label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
+              - { key: primary, wbm: MT_cloudFr.Primary, subcategory: "Cloud fraction", label: "Primary dataset", type: dataset, accepts: [init], required: true }
+              - { key: secondary, wbm: MT_cloudFr.Secondary, subcategory: "Cloud fraction", label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
                   doc: "Fills nodata cells of the primary dataset." }
           - key: albedo
             label: "Albedo"
@@ -350,8 +358,8 @@ tree:
             show_if: "pet_method in [Penman-Monteith, FAO-56]"
             doc: "Daylight average."
             children:
-              - { key: primary, wbm: MT_albedo.Primary, label: "Primary dataset", type: dataset, accepts: [init], required: true }
-              - { key: secondary, wbm: MT_albedo.Secondary, label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
+              - { key: primary, wbm: MT_albedo.Primary, subcategory: "Albedo", label: "Primary dataset", type: dataset, accepts: [init], required: true }
+              - { key: secondary, wbm: MT_albedo.Secondary, subcategory: "Albedo", label: "Secondary dataset", type: dataset, tier: advanced, accepts: [init], rule: "same Time_Series and Units as primary",
                   doc: "Fills nodata cells of the primary dataset." }
       - { key: airT_yearly_clim, wbm: airT_yc, label: "Mean annual air temperature", type: dataset, tier: advanced, unit: C, accepts: [init, number, raster], required_if: "any output name ends with _twt",
           doc: "Mean annual 2 m air temperature: the base temperature of the water-temperature model, and a proxy for deep groundwater temperature." }
@@ -365,9 +373,9 @@ tree:
         switch: true
         on_if: key_present
         children:
-          - { key: clim_elevation, wbm: lapseDownscale.climElevation, label: "Climate-driver elevation", type: dataset, unit: m, reads_first_file: true, accepts: [init, raster], required: true,
+          - { key: clim_elevation, wbm: lapseDownscale.climElevation, subcategory: "Elevation of climate input data", label: "Climate-driver elevation", type: dataset, unit: m, reads_first_file: true, accepts: [init, raster], required: true,
               doc: "Elevation of the climate drivers, a data .init or raster. A constant aborts WBM. A geopotential layer needs Var_Scale 0.1019716 in its data .init." }
-          - { key: net_elevation, wbm: lapseDownscale.netElevation, label: "Network elevation", type: dataset, unit: m, reads_first_file: true, accepts: [init, raster], required: true,
+          - { key: net_elevation, wbm: lapseDownscale.netElevation, subcategory: "Digital river network elevation", label: "Network elevation", type: dataset, unit: m, reads_first_file: true, accepts: [init, raster], required: true,
               doc: "Elevation of the river network grid, a data .init or raster. A constant aborts WBM." }
           - { key: lapse_rate, wbm: lapseDownscale.lapseRate, label: "Lapse rate", type: number, editable: true, default: -6.49, unit: C/km, calibration: {range: [-8, -6], source: "Grogan et al. 2022, Table 1"},
               doc: "Temperature lapse rate, used only when it is a number." }
@@ -397,15 +405,15 @@ tree:
         children:
           - { key: input_form, type: enum, default: awc, options: [awc, fc_wp], ui_only: true,
               doc: "If soilAWCapacity is given, FieldCap and WiltingPoint are not read." }
-          - { key: soil_awc, wbm: soilAWCapacity, label: "Available water capacity", type: dataset, unit: mm/m, accepts: [init, raster], required_if: "input_form == awc", show_if: "input_form == awc",
+          - { key: soil_awc, wbm: soilAWCapacity, subcategory: "Soil available water capacity", label: "Available water capacity", type: dataset, unit: mm/m, accepts: [init, raster], required_if: "input_form == awc", show_if: "input_form == awc",
               doc: "Available water capacity, a data .init or raster. A constant aborts WBM." }
-          - { key: field_capacity, wbm: FieldCap, label: "Field capacity", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp", rule: "FieldCap and WiltingPoint must not both be numbers" }
-          - { key: wilting_point, wbm: WiltingPoint, label: "Wilting point", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp" }
-      - { key: rooting_depth, wbm: rootingDepth, label: "Rooting depth", type: dataset, tier: basic, unit: mm, accepts: [init, number, raster], required: true,
+          - { key: field_capacity, wbm: FieldCap, subcategory: "Soil field capacity", label: "Field capacity", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp", rule: "FieldCap and WiltingPoint must not both be numbers" }
+          - { key: wilting_point, wbm: WiltingPoint, subcategory: "Soil wilting point", label: "Wilting point", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp" }
+      - { key: rooting_depth, wbm: rootingDepth, subcategory: "Root depth", label: "Rooting depth", type: dataset, tier: basic, unit: mm, accepts: [init, number, raster], required: true,
           doc: "Rooting depth. A constant works." }
       - { key: land_collapse, wbm: landCollapse, label: "Land cover aggregation", type: enum, tier: advanced, editable: true, options: ["", average, dominant], values_accepted: {avg: average, one: dominant}, show_if: "modules.land_cover_et@enabled or modules.irrigated_crops@enabled",
           doc: "Empty uses all land covers or crops, 'average' averages them, 'dominant' uses the dominant type of each cell. Read only together with LandCover or Irrigation." }
-      - { key: canopy_height, wbm: canopyHt, label: "Canopy height", type: dataset, tier: advanced, unit: m, accepts: [init, raster], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt",
+      - { key: canopy_height, wbm: canopyHt, subcategory: "Canopy height", label: "Canopy height", type: dataset, tier: advanced, unit: m, accepts: [init, raster], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt",
           doc: "Canopy height, a data .init or raster. A constant aborts WBM." }
 
   - group: hydrology_params
@@ -568,7 +576,7 @@ tree:
               doc: "Land-cover index data. A time series is read as a dataset, a static layer as a layer." }
           - { key: mask_value, wbm: openWater.openWaterMaskValue, label: "Open-water index value", type: number, editable: true, default: 0,
               doc: "Open-water index value in the land-cover data." }
-          - { key: fraction, wbm: openWater.fracOpenWater, label: "Open-water fraction", type: dataset, tier: advanced, unit: fraction, accepts: [init, number, raster], rule: "a time-series init is not offered until WBM's handling of it is confirmed (warn)",
+          - { key: fraction, wbm: openWater.fracOpenWater, subcategory: "Open water areas", label: "Open-water fraction", type: dataset, tier: advanced, unit: fraction, accepts: [init, number, raster], rule: "a time-series init is not offered until WBM's handling of it is confirmed (warn)",
               doc: "Optional additional layer of open-water fraction." }
       - module: glaciated_area_runoff
         wbm: Glaciers
@@ -580,11 +588,11 @@ tree:
         same_grid: {"23.9.0": [Glaciers.glMelt, Glaciers.glArea, Glaciers.glVolume]}
         doc: "WBM has no glacier module: it reads rasterized glacier area and glacier runoff."
         children:
-          - { key: melt, wbm: Glaciers.glMelt, label: "Glacier melt discharge", type: dataset, unit: m3/s, fit: unit, reads_first_file: true, accepts: [init], required: true,
+          - { key: melt, wbm: Glaciers.glMelt, subcategory: "Glacier runoff", label: "Glacier melt discharge", type: dataset, unit: m3/s, fit: unit, reads_first_file: true, accepts: [init], required: true,
               doc: "Monthly discharge per glacier outlet. Its resolution must match glArea." }
-          - { key: area, wbm: Glaciers.glArea, label: "Glacier area fraction", type: dataset, unit: fraction, fit: unit, unit_contains: {"23.9.0": frac}, reads_first_file: {"23.9.0": true}, accepts: [init], required: true,
+          - { key: area, wbm: Glaciers.glArea, subcategory: "Glacier area", label: "Glacier area fraction", type: dataset, unit: fraction, fit: unit, unit_contains: {"23.9.0": frac}, reads_first_file: {"23.9.0": true}, accepts: [init], required: true,
               doc: "Glacier area fraction. Its Units must contain 'frac' on WBM 23.9.0." }
-          - { key: volume, wbm: Glaciers.glVolume, label: "Glacier water volume", type: dataset, unit: m3/pixel, fit: unit, reads_first_file: true, accepts: [init], empty_is_value: true,
+          - { key: volume, wbm: Glaciers.glVolume, subcategory: "Glacier mass", label: "Glacier water volume", type: dataset, unit: m3/pixel, fit: unit, reads_first_file: true, accepts: [init], empty_is_value: true,
               doc: "Optional, and only needed for total water mass per pixel. Omitted when empty, never ''." }
       - module: groundwater_3d
         wbm: Aquifers
@@ -750,7 +758,7 @@ tree:
               doc: "Simple: the runoff of a pixel counts as coming from that pixel's own mask. Full: the mask fractions are also carried through runoff storage and shallow groundwater. Any true value means the full model." }
           - { key: post_processing, wbm: Runoff_mask.PostProcessing, label: "Include in post-processing", type: bool01, editable: true, default: 0,
               doc: "Include the mask outputs in post-processing." }
-      - { module: impervious_surface_runoff, wbm: Impervious, name: "Impervious Surface Runoff", type: dataset, tier: advanced, editable: switch_off, unit: fraction, fit: unit, accepts: [init, number, raster], on_if: key_present,
+      - { module: impervious_surface_runoff, wbm: Impervious, subcategory: "Impervious surfaces", name: "Impervious Surface Runoff", type: dataset, tier: advanced, editable: switch_off, unit: fraction, fit: unit, accepts: [init, number, raster], on_if: key_present,
           doc: "Static or time series. A static value is a number, raster or data .init; a time series only a data .init. 0 counts as off." }
       - { module: canopy_interception, wbm: MT_LAI, name: "Canopy Interception of Precipitation", type: dataset, tier: advanced, editable: switch_off, unit: m2/m2, accepts: [init], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt", on_if: key_present, rule: "must be a time series",
           doc: "Leaf area index, a time series. Turns on leaf water interception. Also required by Penman-Monteith PET and by the water-temperature model." }
@@ -762,7 +770,7 @@ tree:
         form: block_or_file
         on_if: key_present
         children:
-          - { key: population, wbm: WaterDemand.PopDensity, label: "Population density", type: dataset, unit: people/km2, accepts: [init], required: true,
+          - { key: population, wbm: WaterDemand.PopDensity, subcategory: "Population density", label: "Population density", type: dataset, unit: people/km2, accepts: [init], required: true,
               doc: "Static or annual time series." }
           - group: domestic
             label: "Domestic demand"

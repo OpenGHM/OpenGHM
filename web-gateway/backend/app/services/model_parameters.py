@@ -11,6 +11,8 @@ them, so `load` does not wait for them. `read_choices` reads the model input's `
 each data init once (`app.wbm_init.model_input` keeps what it read), and says which the
 snapshot's WBM version cannot read and which lack the data files a run must have (the
 first file of a climatology, and for a field that opens the first file of a dated dataset, that one).
+Given the catalogue (`read_catalogue`), the datasets of the catalogue's other inputs are read too, for the
+fields the tree marks `subcategory` (ADR 0046).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 from dataclasses import dataclass
+from typing import Sequence
 
 from app.services import job_script, run_start
 from app.wbm_init import choices as choices_mod
@@ -45,6 +48,8 @@ class Loaded:
     #: or when the model input could not be read (`choices_read` tells which).
     choices: choices_mod.Choices | None = None
     choices_read: bool = False
+    #: Whether `choices` was read with the catalogue's other model inputs (`with_choices`).
+    catalogue_read: bool = False
 
     @property
     def code_version(self) -> str:
@@ -98,62 +103,143 @@ def _unreadable_by(version: str, init: model_input.InitFile) -> tuple[str | None
     return None, None
 
 
-async def read_choices(snapshot: dict, snapshot_id: str, version: str) -> choices_mod.Choices | None:
+def _described(meta: dict) -> tuple[str, str]:
+    """The `(name, category)` of a model input's `metadata.json`."""
+    about = meta.get("about") if isinstance(meta.get("about"), dict) else {}
+    return str(about.get("name") or ""), str(meta.get("category") or "")
+
+
+async def _candidate(
+    source: model_input.Source,
+    version: str,
+    mi_id: str,
+    entry: dict,
+    info: tuple[str, str],
+    linked: bool,
+) -> choices_mod.Candidate | None:
+    """One `datasets[]` entry of the input `mi_id` as a candidate, read through `source` (the snapshot's
+    linked inputs, or for a model input it does not link, that input alone)."""
+    relative = entry.get("init")
+    if not isinstance(relative, str) or not relative:
+        return None
+    location = model_input.Location("model-inputs", mi_id, relative)
+    path = model_input.container_path(location)
+    if path is None:
+        return None
+    where = "the snapshot's model inputs" if linked else f"its model input ({info[0] or mi_id[:8]})"
+    code, unit = str(entry.get("code") or ""), str(entry.get("unit") or "")
+    name = str(entry.get("name") or code or relative.rsplit("/", 1)[-1]).strip()
+    series = str(entry.get("timeSeries") or "")
+    repair, first_missing = None, ()
+    try:
+        init = await model_input.read_init(location)
+    except model_input.NotFound:
+        reason = f"Its init file is not in {where}."
+    except model_input.BadInit as exc:
+        reason = f"Its init file cannot be read ({exc})."
+    else:
+        from app.wbm_init import cross_rules  # here: cross_rules imports this module
+
+        reason, repair = _unreadable_by(version, init)
+        if reason is None:
+            found = await cross_rules.missing_first_files(source, init)
+            reason = choices_mod.missing_data(found.static, where) if found.static else None
+            first_missing = found.first
+        code = init.get("Code_Name") or code
+        series = init.get("Time_Series") or series
+        unit = init.get("Units") or unit
+    covered = entry.get("temporalCoverage")
+    coverage = (
+        (str(covered["start"]), str(covered["end"]))
+        if isinstance(covered, dict) and covered.get("start") and covered.get("end")
+        else None
+    )
+    return choices_mod.Candidate(
+        path, code, name, series, unit, reason, repair, first_missing,
+        mi_id, info[0], info[1], str(entry.get("subcategory") or ""), coverage, linked,
+    )
+
+
+async def read_catalogue(db) -> tuple[tuple[str, dict], ...]:
+    """The published model inputs of the catalogue (`model_inputs` collection): `(id, metadata.json)` each,
+    which `with_choices` offers a field the tree marks `subcategory` the datasets of. Nothing filters on
+    visibility, as the catalogue routes do not."""
+    docs = await db["model_inputs"].find({}).to_list(length=None)
+    return tuple((d["_id"], d["document"]) for d in docs if isinstance(d.get("document"), dict))
+
+
+async def read_choices(
+    snapshot: dict,
+    snapshot_id: str,
+    version: str,
+    catalogue: Sequence[tuple[str, dict]] | None = None,
+) -> choices_mod.Choices | None:
     """The datasets of the snapshot's model inputs (the union, each as published by its own input),
     each with whether `version` can read it, or None when a model input could not be read. A
-    snapshot that names no model input has none."""
-    from app.wbm_init import cross_rules  # here: cross_rules imports this module
-
+    snapshot that names no model input has none. With a `catalogue` (`read_catalogue`) the datasets of the
+    other inputs it holds are read too, those whose subcategory a field of the tree is marked with
+    (`Choices.catalogue`); an input of it that cannot be read is left out, not a failure."""
     try:
         source = await model_input.source_of(snapshot_id, snapshot)
     except model_input.ModelInputError as exc:
         logger.warning("Could not read the model inputs of %s: %s", snapshot_id, exc)
         return None
     if not source.model_input_ids:
-        return choices_mod.Choices()
-
-    async def one(mi_id: str, entry: dict) -> choices_mod.Candidate | None:
-        relative = entry.get("init")
-        if not isinstance(relative, str) or not relative:
-            return None
-        location = model_input.Location("model-inputs", mi_id, relative)
-        path = model_input.container_path(location)
-        if path is None:
-            return None
-        code, unit = str(entry.get("code") or ""), str(entry.get("unit") or "")
-        name = str(entry.get("name") or code or relative.rsplit("/", 1)[-1]).strip()
-        series = str(entry.get("timeSeries") or "")
-        repair, first_missing = None, ()
+        found_linked: list[choices_mod.Candidate | None] = []
+        linked: tuple[choices_mod.Candidate, ...] = ()
+    else:
         try:
-            init = await model_input.read_init(location)
-        except model_input.NotFound:
-            reason = "Its init file is not in the snapshot's model inputs."
-        except model_input.BadInit as exc:
-            reason = f"Its init file cannot be read ({exc})."
-        else:
-            reason, repair = _unreadable_by(version, init)
-            if reason is None:
-                found = await cross_rules.missing_first_files(source, init)
-                reason = choices_mod.missing_data(found.static) if found.static else None
-                first_missing = found.first
-            code = init.get("Code_Name") or code
-            series = init.get("Time_Series") or series
-            unit = init.get("Units") or unit
-        return choices_mod.Candidate(path, code, name, series, unit, reason, repair, first_missing)
-
-    try:
-        entries = await model_input.source_datasets(source)
-        found = await model_input.gather(one(i, e) for i, e in entries)
-    except model_input.ModelInputError as exc:
-        logger.warning("Could not read the datasets of the model inputs of %s: %s", snapshot_id, exc)
-        return None
-    return choices_mod.Choices(tuple(c for c in found if c is not None))
+            infos = await model_input.gather(model_input.metadata(i) for i in source.model_input_ids)
+            info = {i: _described(m) for i, m in zip(source.model_input_ids, infos)}
+            entries = await model_input.source_datasets(source)
+            found_linked = await model_input.gather(
+                _candidate(source, version, i, e, info[i], True) for i, e in entries
+            )
+        except model_input.ModelInputError as exc:
+            logger.warning("Could not read the datasets of the model inputs of %s: %s", snapshot_id, exc)
+            return None
+        linked = tuple(c for c in found_linked if c is not None)
+    others = await _read_catalogue_datasets(snapshot_id, version, source.model_input_ids, catalogue or ())
+    return choices_mod.Choices(linked, others)
 
 
-async def with_choices(snapshot: dict, snapshot_id: str, loaded: Loaded) -> Loaded:
+async def _read_catalogue_datasets(
+    snapshot_id: str, version: str, linked: tuple[str, ...], catalogue: Sequence[tuple[str, dict]]
+) -> tuple[choices_mod.Candidate, ...]:
+    """The datasets of the catalogue's inputs the snapshot does not link, of the subcategories the tree
+    marks for `version`. Each input is read on its own (its own files), so one that fails is skipped."""
+    wanted = tree.marked_subcategories(version)
+    out: list[choices_mod.Candidate] = []
+    for mi_id, doc in catalogue:
+        if mi_id in linked:
+            continue
+        entries = [
+            e for e in (doc.get("datasets") or [])
+            if isinstance(e, dict) and e.get("subcategory") in wanted
+        ]
+        if not entries:
+            continue
+        source = model_input.Source(snapshot_id, (mi_id,))
+        try:
+            found = await model_input.gather(
+                _candidate(source, version, mi_id, e, _described(doc), False) for e in entries
+            )
+        except model_input.ModelInputError as exc:
+            logger.warning("Could not read the datasets of model input %s: %s", mi_id[:8], exc)
+            continue
+        out.extend(c for c in found if c is not None)
+    return tuple(out)
+
+
+async def with_choices(
+    snapshot: dict,
+    snapshot_id: str,
+    loaded: Loaded,
+    catalogue: Sequence[tuple[str, dict]] | None = None,
+) -> Loaded:
     """`loaded` with the datasets of its model input read (once: a `Loaded` that has them is
-    returned as it is)."""
-    if loaded.choices_read:
+    returned as it is, unless it was read without the `catalogue` that is now given)."""
+    if loaded.choices_read and (catalogue is None or loaded.catalogue_read):
         return loaded
-    found = await read_choices(snapshot, snapshot_id, loaded.code_version)
-    return dataclasses.replace(loaded, choices=found, choices_read=True)
+    found = await read_choices(snapshot, snapshot_id, loaded.code_version, catalogue)
+    return dataclasses.replace(loaded, choices=found, choices_read=True, catalogue_read=catalogue is not None)

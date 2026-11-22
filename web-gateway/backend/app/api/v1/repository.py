@@ -491,7 +491,9 @@ async def get_dataset_model_parameters(dataset_id: str) -> dict:
         loaded = await model_parameters.load(doc["document"], dataset_id)
     except model_parameters.Unavailable as exc:
         raise HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
-    loaded = await model_parameters.with_choices(doc["document"], dataset_id, loaded)
+    loaded = await model_parameters.with_choices(
+        doc["document"], dataset_id, loaded, await model_parameters.read_catalogue(db)
+    )
     return {
         "code_version": loaded.code_version,
         "groups": parameter_tree.render(loaded.resolved, loaded.values, loaded.choices),
@@ -558,7 +560,9 @@ async def get_draft_checks(
         loaded = await model_parameters.load(doc["document"], dataset_id)
     except model_parameters.Unavailable as exc:
         raise HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
-    checks = await cross_rules.check(dataset_id, doc["document"], loaded, body.parameters)
+    checks = await cross_rules.check(
+        dataset_id, doc["document"], loaded, body.parameters, await model_parameters.read_catalogue(get_db())
+    )
     return DraftChecksResponse(
         errors=[dataclasses.asdict(f) for f in checks.errors],
         warnings=[dataclasses.asdict(f) for f in checks.warnings],

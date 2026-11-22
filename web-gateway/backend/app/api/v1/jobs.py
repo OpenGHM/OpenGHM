@@ -763,7 +763,9 @@ async def _checked_custom_params(
     kept = wbm_validate.drop_unchanged(custom_params, loaded.resolved, loaded.values)
     if wbm_tree.needs_choices(kept, loaded.resolved, loaded.values):
         # a module the snapshot has off: only the draft's model input says what it can be given
-        loaded = await model_parameters.with_choices(snapshot, dataset_id, loaded)
+        loaded = await model_parameters.with_choices(
+            snapshot, dataset_id, loaded, await model_parameters.read_catalogue(get_db())
+        )
     errors = wbm_validate.validate(kept, loaded.resolved, loaded.values, variables, loaded.choices, forks)
     for path, message in wbm_forks.validate(forks, kept, loaded.resolved, loaded.values).items():
         errors.setdefault(path, message)
@@ -922,7 +924,9 @@ async def _cross_rule_checks(job: JobDB, snapshot: dict) -> cross_rules.Checks |
         loaded = await model_parameters.load(snapshot, job.dataset_id)
     except model_parameters.Unavailable:
         return None
-    return await cross_rules.check(job.dataset_id, snapshot, loaded, job.parameters)
+    return await cross_rules.check(
+        job.dataset_id, snapshot, loaded, job.parameters, await model_parameters.read_catalogue(get_db())
+    )
 
 
 async def _refuse_failed_cross_rules(job: JobDB, snapshot: dict) -> None:

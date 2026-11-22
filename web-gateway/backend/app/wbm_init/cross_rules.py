@@ -32,7 +32,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Awaitable, Callable, Iterable, Mapping, NamedTuple
+from typing import Awaitable, Callable, Iterable, Mapping, NamedTuple, Sequence
 
 from app.models.job import JobParameters
 from app.services import job_script, model_parameters
@@ -1583,15 +1583,20 @@ def _finding(rule_id: str, level: str, issues: list[Issue]) -> Finding:
 
 
 async def check(
-    snapshot_id: str, snapshot: dict, loaded: model_parameters.Loaded, parameters: JobParameters
+    snapshot_id: str,
+    snapshot: dict,
+    loaded: model_parameters.Loaded,
+    parameters: JobParameters,
+    catalogue: Sequence[tuple[str, dict]] | None = None,
 ) -> Checks:
     """Every rule of the tree for the draft's run: the failed ones, each once with all its
     messages. When the model input cannot be read the rules that need no file still run, and the
     ones that do are not judged (`Checks.files_checked`). A draft that switches a module on is
-    judged with the datasets it chose, which are read from the model input first."""
+    judged with the datasets it chose, which are read from the model input first (`catalogue`: the
+    published model inputs, for a dataset chosen for a field the tree marks `subcategory`)."""
     kept = validate.drop_unchanged(parameters.custom_params or {}, loaded.resolved, loaded.values)
     if tree.needs_choices(kept, loaded.resolved, loaded.values):
-        loaded = await model_parameters.with_choices(snapshot, snapshot_id, loaded)
+        loaded = await model_parameters.with_choices(snapshot, snapshot_id, loaded, catalogue)
     run = effective_run(snapshot, loaded, parameters)
     checked = True
     found: dict[str, list[Issue]] = {}

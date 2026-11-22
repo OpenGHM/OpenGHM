@@ -35,7 +35,8 @@ from typing import Any
 
 import yaml
 
-from app.wbm_init.choices import Candidate, Choices, field_reason
+from app.wbm_init import categories
+from app.wbm_init.choices import Candidate, Choices, field_reason, same_dataset_path, unit_fits
 from app.wbm_init.reader import lookup
 
 TREE_FILE = Path(__file__).with_name("param_tree.yaml")
@@ -109,6 +110,10 @@ class Node:
     reads_first_file: bool | str = False
     #: A module: the init paths of its dataset fields that this version needs on one grid.
     same_grid: tuple[str, ...] = ()
+    #: A dataset field, or a module that is itself a dataset: the label of the category list whose datasets
+    #: (and those of any label under it) it is offered while its module is on, from every model input of the
+    #: catalogue (ADR 0046). None: no choice is offered. Independent of `fit`.
+    subcategory: str | None = None
 
 
 @dataclass(frozen=True)
@@ -131,10 +136,40 @@ class Resolved:
     refused: dict[str, str]
 
 
+def _marks(nodes: list[dict]):
+    """`(node, label)` for every node of the raw tree that carries `subcategory`."""
+    for raw in nodes:
+        if "subcategory" in raw:
+            yield raw, raw["subcategory"]
+        yield from _marks(raw.get("children") or [])
+
+
+def check_marks(doc: dict) -> None:
+    """Raises `ValueError` for a `subcategory` that is not a label of the category list
+    (`categories.labels`), or that sits on a node that cannot take a dataset from a data `.init`."""
+    known = categories.labels()
+    for raw, label in _marks(doc["tree"]):
+        where = raw.get("wbm") or raw.get("key") or raw.get("module") or "?"
+        if label not in known:
+            raise ValueError(
+                f"The parameter tree marks {where} with subcategory {label!r}, which is not a label of "
+                "schemas/model-input-spec/categories/1.0.0.json."
+            )
+        if raw.get("type") != "dataset" or "init" not in (raw.get("accepts") or ()):
+            raise ValueError(f"The parameter tree marks {where} with a subcategory, but it takes no data .init.")
+
+
+def load_doc(path: Path) -> dict:
+    """The tree file as data, its marks checked (`check_marks`)."""
+    with path.open(encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    check_marks(doc)
+    return doc
+
+
 @functools.lru_cache(maxsize=1)
 def _doc() -> dict:
-    with TREE_FILE.open(encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    return load_doc(TREE_FILE)
 
 
 def code_versions() -> list[str]:
@@ -241,7 +276,7 @@ def resolve(version: str) -> Resolved:
                         raw.get("type"), editable=raw.get("editable") == "switch_off",
                         modules=modules, unlocks_outputs=tuple(raw.get("unlocks_outputs") or ()),
                         accepts=tuple(raw.get("accepts") or ()),
-                        unit=raw.get("unit"), fit=raw.get("fit"),
+                        unit=raw.get("unit"), fit=raw.get("fit"), subcategory=raw.get("subcategory"),
                         same_grid=tuple(_pick(raw.get("same_grid"), version) or ()),
                     )
                     fields[path] = node
@@ -287,6 +322,7 @@ def resolve(version: str) -> Resolved:
                 required=raw.get("required") is True,
                 unit_contains=_pick(raw.get("unit_contains"), version),
                 fit=raw.get("fit"),
+                subcategory=raw.get("subcategory"),
                 reads_first_file=_pick(raw.get("reads_first_file"), version) or False,
             )
             fields[path] = node
@@ -457,6 +493,56 @@ def usable_candidates(node: Node, choices: Choices | None) -> list[Candidate]:
     return [c for c in offered_candidates(node, choices) if candidate_reason(c, node) is None]
 
 
+# ---------------------------------------------------------------------------
+# Choosing a dataset for a field of a module that is on
+# ---------------------------------------------------------------------------
+
+
+def marked_subcategories(version: str) -> frozenset[str]:
+    """Every subcategory label a field of the tree for `version` is offered datasets of: its `subcategory`
+    and the labels under it."""
+    found: set[str] = set()
+    for node in resolve(version).fields.values():
+        if node.subcategory:
+            found |= categories.matching(node.subcategory)
+    return frozenset(found)
+
+
+def chooses(node: Node, values: dict) -> bool:
+    """Whether the field (or module that is itself a dataset) is offered a choice among the datasets of its
+    subcategory: the tree marks it, it takes a data `.init`, every module it is in is on, and no block above it
+    is a file. A field of a module the snapshot has off is given its dataset by switching the module on
+    (`offered_candidates`) and not by this."""
+    if not node.subcategory or node.type != "dataset" or "init" not in node.accepts:
+        return False
+    modules = (*node.modules, *([node.path] if node.kind == "module" else []))
+    return all(module_state(m, values) == "on" for m in modules) and not block_is_file(node.path, values)
+
+
+def field_choices(node: Node, values: dict, choices: Choices | None) -> list[Candidate]:
+    """The datasets a field that `chooses` is offered: those of the model inputs the snapshot links and of the
+    catalogue's other inputs (`Choices.every`) whose subcategory is the field's or under it, in the unit of the
+    dataset the field reads now (else the field's `unit`; a dataset that declares none fits any,
+    `unit_fits`). Linked inputs' datasets come first. Some may be disabled (`candidate_reason`)."""
+    if choices is None or not node.subcategory:
+        return []
+    labels = categories.matching(node.subcategory)
+    every = choices.every()
+    unit = node.unit
+    current = current_text(node, values)
+    if current:
+        reading = next((c for c in every if same_dataset_path(c.path, current)), None)
+        if reading is not None and reading.unit.strip():
+            unit = reading.unit
+    return [c for c in every if c.subcategory in labels and unit_fits(unit, c)]
+
+
+def is_current(candidate: Candidate, node: Node, values: dict) -> bool:
+    """Whether the field reads this dataset now."""
+    current = current_text(node, values)
+    return bool(current) and same_dataset_path(candidate.path, current)
+
+
 def _lacks(node: Node, choices: Choices | None) -> str | None:
     """What `node` lacks to be given a value from the model input, or None when it can be. A
     scalar starts at WBM's default; a dataset is a constant where the field takes a number, else
@@ -560,13 +646,14 @@ def offered(decisions: dict[str, SwitchOn]) -> frozenset[str]:
 
 def needs_choices(custom_params: Any, resolved: Resolved, values: dict) -> bool:
     """Whether `custom_params` names something of a module the snapshot has off (the module's own
-    key, or a field inside it), which only the draft's model input can say is allowed."""
+    key, or a field inside it), or a dataset field the tree marks `subcategory`, which only the model
+    inputs can say is allowed."""
     for path in custom_params:
         node = resolved.fields.get(path)
         if node is None:
             continue
         modules = (*node.modules, node.path) if node.kind == "module" else node.modules
-        if any(module_state(m, values) == "off" for m in modules):
+        if any(module_state(m, values) == "off" for m in modules) or chooses(node, values):
             return True
     return False
 
@@ -588,10 +675,32 @@ def _candidates_json(node: Node, choices: Choices) -> list[dict] | None:
     ] or None
 
 
+def _choices_json(node: Node, values: dict, choices: Choices) -> list[dict] | None:
+    """The datasets a field that `chooses` is offered (`field_choices`): the shape of a switch-on candidate
+    and, for the wizard to say where a choice comes from, `model_input` (`id`, `name`, `category`),
+    `subcategory`, `temporal_coverage` (`{start, end}` as the input declares it, null for a climatology),
+    `current` (the field reads it now) and `linked` (the snapshot links its input). None when there are none."""
+    found = field_choices(node, values, choices)
+    return [
+        {
+            "value": c.path, "name": c.name, "code": c.code, "time_series": c.time_series,
+            "unit": c.unit, "disabled": candidate_reason(c, node), "repair": c.repair,
+            "model_input": {"id": c.input_id, "name": c.input_name, "category": c.input_category},
+            "subcategory": c.subcategory,
+            "temporal_coverage": {"start": c.coverage[0], "end": c.coverage[1]} if c.coverage else None,
+            "current": is_current(c, node, values),
+            "linked": c.linked,
+        }
+        for c in found
+    ] or None
+
+
 def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> list[dict]:
     """The resolved nodes as the `groups` of GET .../model-parameters. `choices` are the datasets
     of the snapshot's model input (None when not read): a module the snapshot has off carries
-    whether it can be switched on, and a dataset field of one that can carries its candidates."""
+    whether it can be switched on, and a dataset field of one that can carries its candidates. A field
+    or module the tree marks `subcategory` whose modules are on carries the datasets of that subcategory
+    (`_choices_json`), from the catalogue's model inputs when `choices` was read with them."""
 
     decisions = switch_on_decisions(resolved, values, choices)
     can_switch = offered(decisions)
@@ -624,6 +733,13 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
             and not block_is_file(node.path, values)
         )
 
+    def module_candidates(node: Node) -> list[dict] | None:
+        if node.type != "dataset" or choices is None:
+            return None
+        if picks(node):
+            return _candidates_json(node, choices)
+        return _choices_json(node, values, choices) if chooses(node, values) else None
+
     def one(node: Node) -> dict:
         if node.kind == "group":
             return {
@@ -641,12 +757,13 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
                 "switch_on_reason": decision.reason if decision else None,
                 "edit_as": "number" if node.type == "dataset" and "number" in node.accepts else None,
                 "forkable": forkable(node),
-                # a module whose own key is the dataset (`openWaterEvap`) is switched on by choosing one
-                "candidates": _candidates_json(node, choices) if node.type == "dataset" and picks(node) else None,
+                # a module whose own key is the dataset (`openWaterEvap`) is switched on by choosing one;
+                # one that is on and marked `subcategory` (`Impervious`) is offered the datasets of it
+                "candidates": module_candidates(node),
                 "children": [one(c) for c in node.children],
             }
         options = available_options(node, values)
-        candidates = _candidates_json(node, choices) if node.type == "dataset" and picks(node) else None
+        candidates = module_candidates(node)
         return {
             "kind": "field", "key": node.key, "label": node.label, "doc": node.doc,
             "tier": node.tier, "path": node.path, "type": node.type,

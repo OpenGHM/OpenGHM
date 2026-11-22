@@ -56,6 +56,17 @@ export interface DatasetCandidate {
    *  its file name, a non-ASCII byte): it is chosen together with a copy that sets nothing (ADR
    *  0039). Null or absent when the file is read as it is. */
   repair?: string | null;
+  /** Only on the candidates of a field of a module that is on (ADR 0046): the datasets of the field's
+   *  subcategory from every model input of the catalogue. The candidates of a module being switched on
+   *  carry none of these. */
+  model_input?: { id: string; name: string; category: string };
+  subcategory?: string;
+  /** The coverage the model input declares (`null` for a climatology); the files are the truth. */
+  temporal_coverage?: { start: string; end: string } | null;
+  /** The field reads this dataset now. */
+  current?: boolean;
+  /** The snapshot links the model input that publishes it. A dataset of another input cannot be saved yet. */
+  linked?: boolean;
 }
 
 export interface ParamField {

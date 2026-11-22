@@ -42,13 +42,30 @@ class Candidate:
     #: files of its own dates, so this stops only a field that WBM opens the first file of, to read the
     #: grid (`reads_first_file` of the tree): `field_reason`.
     first_missing: tuple[str, ...] = ()
+    #: The model input that publishes it (id, name, category of its `metadata.json`): the wizard says
+    #: where a choice comes from. Empty for a candidate built without one.
+    input_id: str = ""
+    input_name: str = ""
+    input_category: str = ""
+    #: The dataset's `subcategory` label (`metadata.json`), empty when it has none: what a field the tree marks
+    #: `subcategory` is offered by.
+    subcategory: str = ""
+    #: `temporalCoverage` as the metadata declares it, `(start, end)`; None for a climatology. The files are the
+    #: truth (the coverage rule), this is what is shown.
+    coverage: tuple[str, str] | None = None
+    #: Whether the snapshot links the model input that publishes it. A run reads only linked inputs
+    #: until the draft's own list holds this one (ADR 0046 section 2).
+    linked: bool = True
 
 
 @dataclass(frozen=True)
 class Choices:
-    """The datasets of a model input, in the order its `metadata.json` lists them."""
+    """The datasets of the model inputs a snapshot links, in the order their `metadata.json` lists them
+    (`candidates`: what a module being switched on is offered), and `catalogue`: the datasets of the other
+    inputs of the catalogue that a field the tree marks `subcategory` can be offered (ADR 0046)."""
 
     candidates: tuple[Candidate, ...] = ()
+    catalogue: tuple[Candidate, ...] = ()
 
     def paths(self) -> frozenset[str]:
         return frozenset(c.path for c in self.candidates)
@@ -56,16 +73,20 @@ class Choices:
     def get(self, path: str) -> Candidate | None:
         return next((c for c in self.candidates if c.path == path), None)
 
+    def every(self) -> tuple[Candidate, ...]:
+        """The linked inputs' datasets, then the catalogue's."""
+        return self.candidates + self.catalogue
+
     def for_unit(self, unit: str | None) -> list[Candidate]:
         """The datasets a field of the tree's `unit` is offered: those in that unit, in the model
         input's order. A field with no unit is offered none."""
         return [c for c in self.candidates if unit_matches(unit, c)]
 
 
-def missing_data(missing: tuple[str, ...] | list[str]) -> str:
+def missing_data(missing: tuple[str, ...] | list[str], where: str = "the snapshot's model inputs") -> str:
     """The sentence for data files the model input lacks."""
     noun = "file is" if len(missing) == 1 else "files are"
-    return f"Its data {noun} not in the snapshot's model inputs: {', '.join(missing)}."
+    return f"Its data {noun} not in {where}: {', '.join(missing)}."
 
 
 def field_reason(
@@ -100,3 +121,18 @@ def unit_matches(field_unit: str | None, candidate: Candidate) -> bool:
     what a field is offered: a dataset in another unit is not listed, and a field with no unit
     (`field_unit` empty) matches nothing, since the tree does not say which data fits it."""
     return bool(field_unit) and _unit_key(field_unit or "") == _unit_key(candidate.unit)
+
+
+def unit_fits(expected: str | None, candidate: Candidate) -> bool:
+    """Whether `candidate` can stand for a dataset in `expected` unit: the same unit (`unit_matches`), or one that
+    declares none (a descriptor without `Units`, which the metadata does not give either), or no unit is
+    expected. Used for a field chosen by its subcategory, where the unit only guards against the wrong
+    quantity; `unit_matches` is the stricter rule that a module being switched on is offered by."""
+    return not expected or not candidate.unit.strip() or unit_matches(expected, candidate)
+
+
+def same_dataset_path(a: str, b: str) -> bool:
+    """Whether two container paths name one object: `/wbm/data/data_init/x` is `/wbm/data_init/x`."""
+    def norm(p: str) -> str:
+        return "/wbm/data_init/" + p[len("/wbm/data/data_init/"):] if p.startswith("/wbm/data/data_init/") else p
+    return norm(a) == norm(b)

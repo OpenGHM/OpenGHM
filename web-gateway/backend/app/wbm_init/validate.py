@@ -171,12 +171,15 @@ def _check(
                 return "Switch this module on by setting its parameters: it has no value of its own."
             return _check_dataset(node, value, choices, copies)
         if value != "":
+            if tree.chooses(node, values) and not _is_constant(node, value):
+                return _check_chosen(node, value, values, choices, copies)
             return "A module can only be switched off here: leave the value empty."
         return None
 
     pickable = node.type == "dataset" and "init" in node.accepts
     off = [m for m in node.modules if tree.module_state(m, values) == "off"]
-    if not node.editable and not (pickable and off):
+    chosen = tree.chooses(node, values) and not _is_constant(node, value)
+    if not node.editable and not (pickable and off) and not chosen:
         return "This parameter cannot be changed here."
     for module in off:
         refusal = _cannot_switch_on(decisions.get(module), "Its module is off in this snapshot")
@@ -189,7 +192,50 @@ def _check(
             return "Its module is being switched off."
     if tree.block_is_file(path, values):
         return "The block that holds it is set from a file in the snapshot, which cannot be edited."
+    if chosen:
+        return _check_chosen(node, value, values, choices, copies)
     return _check_value(node, value, values)
+
+
+def _is_constant(node: tree.Node, value: str) -> bool:
+    """Whether `value` is a constant number for a field or module that takes one (`edit_as: number`, or a module that
+    is a dataset accepting `number`): that is checked as a number, not as a dataset."""
+    takes_number = node.edit_as == "number" or (node.kind == "module" and "number" in node.accepts)
+    return takes_number and bool(_NUMBER_RE.match(value))
+
+
+def _check_chosen(
+    node: tree.Node, value: str, values: dict, choices: Choices | None, copies: Mapping[str, str]
+) -> str | None:
+    """A dataset given to a field the tree marks `subcategory` whose modules are on: one of the datasets the field
+    is offered (`tree.field_choices`) that WBM can read and its own rule allows. Only a dataset of an input
+    the snapshot links can be saved yet: another input has to be added to the draft's list first."""
+    if value == "":
+        return "Choose a dataset, or leave this one as it is."
+    if choices is None:
+        return (
+            "The model inputs could not be read right now, so this dataset cannot be checked. "
+            "Try again in a few minutes."
+        )
+    found = [c for c in tree.field_choices(node, values, choices) if c.path == value]
+    if not found:
+        return (
+            f"This is not a dataset this field is offered ({node.subcategory}"
+            + (f", in {node.unit}" if node.unit else "")
+            + ")."
+        )
+    candidate = next((c for c in found if c.linked), found[0])
+    if not candidate.linked:
+        return (
+            f"{candidate.name} is in {candidate.input_name or 'a model input'}, which this snapshot does not link. "
+            "A dataset of another model input cannot be saved yet."
+        )
+    reason = tree.candidate_reason(candidate, node)
+    if reason:
+        return f"{candidate.name} cannot be used here. {reason}"
+    if candidate.repair and copies.get(node.path) != value:
+        return f"{candidate.name} can only be used as a copy. {candidate.repair}"
+    return None
 
 
 def _cannot_switch_on(decision: tree.SwitchOn | None, lead: str = "This module is off in this snapshot") -> str | None:

@@ -87,7 +87,8 @@ def test_an_inert_path_is_refused():
     assert "does not use" in check({"WaterRights.domExThd": "1"})["WaterRights.domExThd"]
 
 
-@pytest.mark.parametrize("path", ["Network", "MT_Precip.Primary", "Irrigation.CropParFile", "Reservoirs.File"])
+# (a dataset field the tree marks `subcategory`, MT_Precip.Primary, is offered a choice: tests/test_wbm_dataset_choices.py)
+@pytest.mark.parametrize("path", ["Network", "Irrigation.CropParFile", "Reservoirs.File"])
 def test_a_field_the_wizard_only_shows_is_refused(path):
     assert check({path: "1"})[path] == "This parameter cannot be changed here."
 
@@ -323,7 +324,7 @@ def test_anything_but_a_number_is_refused_for_such_a_field(resolved, values, val
 
 def test_a_dataset_that_does_not_accept_a_number_is_still_refused():
     assert check({"Network": "5"})["Network"] == "This parameter cannot be changed here."
-    assert check({"MT_Precip.Primary": "5"})["MT_Precip.Primary"] == "This parameter cannot be changed here."
+    assert check({"Irrigation.CropParFile": "5"})["Irrigation.CropParFile"] == "This parameter cannot be changed here."
 
 
 def test_such_a_field_follows_its_modules_editable_rules():

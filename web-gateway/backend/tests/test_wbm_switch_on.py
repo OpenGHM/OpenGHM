@@ -430,11 +430,15 @@ def test_a_module_that_is_itself_a_dataset_carries_the_candidates_on_the_module(
     assert by_path["Glaciers"]["edit_as"] is None
 
 
-def test_a_module_that_is_on_serves_no_switch_on(api, snapshots):
+def test_a_module_that_is_on_serves_no_switch_on_and_its_marked_fields_the_datasets_of_their_subcategory(api, snapshots):
     by_path = {n["path"]: n for n in walk(served(api, snapshots, "wyoming")["groups"]) if "path" in n}
     glaciers = by_path["Glaciers"]
     assert glaciers["state"] == "on" and glaciers["switch_on"] is False and glaciers["switch_on_reason"] is None
-    assert by_path["Glaciers.glMelt"]["candidates"] is None and by_path["Glaciers.glMelt"]["editable"] is False
+    # a field of a module that is on is offered the datasets of its subcategory (ADR 0046), not those a
+    # switch-on offers: its candidates carry where they come from and whether the field reads them now
+    melt = by_path["Glaciers.glMelt"]["candidates"]
+    assert [c["value"] for c in melt] == [MELT] and melt[0]["current"] is True and melt[0]["linked"] is True
+    assert {"model_input", "subcategory", "temporal_coverage", "current", "linked"} <= set(melt[0])
 
 
 def test_a_model_input_that_cannot_be_read_is_no_failure_but_nothing_is_offered(api, snapshots, bucket):
@@ -605,7 +609,10 @@ def test_a_module_that_is_on_keeps_its_own_checks(bucket):
     errors = validate.validate(
         {"Glaciers.glMelt": MELT}, wyoming.resolved, wyoming.values, (), wyoming.choices
     )
-    assert errors == {"Glaciers.glMelt": "This parameter cannot be changed here."}
+    assert errors == {}  # the dataset it already has: a field of a module that is on takes its subcategory's datasets (ADR 0046)
+    assert validate.validate({"Glaciers.glMelt": "1.5"}, wyoming.resolved, wyoming.values, (), wyoming.choices) == {
+        "Glaciers.glMelt": "This is not a dataset this field is offered (Glacier runoff, in m3/s)."
+    }
     assert validate.validate({"Glaciers": ""}, wyoming.resolved, wyoming.values, ["discharge"], wyoming.choices) == {}
 
 
