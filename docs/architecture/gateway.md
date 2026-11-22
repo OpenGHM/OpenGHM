@@ -523,20 +523,33 @@ snapshot names no code). A new draft may start only from a snapshot whose state 
 for the others, and the New snapshot wizard offers only the allowed ones. Duplicate, Try again and Copy
 start from a draft that already has its base and are not asked. A manifest the gateway cannot read blocks nothing.
 
-A draft's `model_input_id` is optional. Absent means the snapshot draft inherits
-its base snapshot's list of model inputs (`uses.modelInputs`, one or more, [ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md));
-set, it overrides that with the one input, which a submit refuses. The job's
-`effective_model_input_ids` is the override alone or the base's list in its order. `_resolve_effective_model_input()` in
-`web-gateway/backend/app/api/v1/jobs.py` still reads it and produces one of three
-states — `chosen`, `inherited`, or `inherited-missing` (the base snapshot links an
-id the `model_inputs` catalogue does not hold) — and Run settings shows the inherited model
-inputs by name, and a `chosen` one as a warning with a Revert button. Choosing a
-model input other than the snapshot's own is hidden and deferred at low priority
-(user decision 2026-10-06): the wizard has no step for it, and the API refuses to
-set one (`POST /jobs/derive/{dataset_id}` and `PATCH /jobs/{id}` answer 422
-`model_input_choice_unavailable`). A `null` PATCH still reverts, `duplicate` does
-not copy an override, and submit refuses a draft that still has one (422
-`unsupported_fields`, [open item 9](../reference/open-items.md)).
+A draft's `model_input_ids` is its list of model inputs, or null for its base snapshot's
+(`uses.modelInputs`, [ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md),
+[ADR 0046](../decisions/0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md)). The response
+carries `effective_model_input_ids` (the list, or the base's) and `effective_model_input_state`:
+`inherited`, `chosen`, or `inherited-missing` (the base links an id the `model_inputs` catalogue does not
+hold). The server keeps the list; a save settles it (`web-gateway/backend/app/services/draft_inputs.py`, `_settle` in
+`web-gateway/backend/app/api/v1/jobs.py`) and returns the `custom_params` it may have changed:
+
+- a dataset chosen for a marked field from an input the list lacks adds that input at the end;
+- an input the draft added that no choice or fork reads any more is dropped, and a list equal to the
+  base's is stored as null; an input of the base is never dropped this way;
+- a `model_input_ids` that puts another input of the same category in place of a base input replaces
+  it, and every marked field that is on and reads a dataset of the old input moves to the new input's
+  dataset of the same subcategory and a compatible unit when exactly one matches (a fork on it follows
+  and keeps what it sets); any other field keeps its value and the checks name it, as a path no input
+  holds. A null puts the base's back the same way;
+- repeats, an empty list, ids the catalogue lacks, and a base input removed without a replacement are a
+  422 `invalid_model_inputs` (`errors.model_input_ids`); two inputs holding one path with different
+  bytes (their `SHA256SUMS` hashes, root-level `metadata.json`, `SHA256SUMS` and readmes aside) is the
+  same 422, or `invalid_custom_params` at the field when a choice brought the second input; a manifest
+  that cannot be read is 503 `model_input_unavailable`.
+
+Submit settles the list again and refuses a stored one that disagrees. `duplicate` copies the list,
+because the parameters it copies choose datasets of those inputs. The checks and the published answer
+take the list in their body (`model_input_ids`), and `GET .../model-parameters` and `.../dataset-init`
+in their query: a list other than the snapshot's own, in its order, is never answered by the published
+output (`model_input_override`).
 
 `model_inputs` holds the same envelope shape for the other published
 artifact: a model input's own `metadata.json` under `document`, written by
@@ -949,14 +962,18 @@ for the public commit it was built from:
    downloads what is missing. Verifying re-hashes every cached file, under
    the lock: with all three snapshots cached it took 7 s for the v2 tutorial
    and 23 s each for Wyoming and Global (SLURM 21162351, 4 cores,
-   2026-10-07), which is what one job can make the next one wait.
+   2026-10-07), which is what one job can make the next one wait. A draft whose
+   list of model inputs adds inputs the snapshot does not link fetches each of
+   them in the same step and under the same lock (`openghm model-input fetch`).
 2. `openghm sim run` on that tree, with `--id <sim_id>`, `--walltime <the
    `--time` the job asks SLURM for>` and `--spool cache`: the run links the days
    the shared spool cache holds and hands it the days it built after exiting 0
    ([simulation-reuse.md](simulation-reuse.md) §4), and its lease on them lasts
    as long as the job can. When the draft differs from the snapshot, it also gets
    `--changes "$OG_WORK_DIR/changes.json"`, a file the script writes itself just
-   before this step (below).
+   before this step (below). When the draft's list of model inputs is not the
+   snapshot's, as an ordered list, every id of it follows as `--model-input <id>`;
+   otherwise the body is what it was before lists existed, spool key included.
 
 **The changes file** ([ADR 0038](../decisions/0038-a-run-gets-its-init-edits-as-one-changes-file.md)).
 A draft's edits to its snapshot's WBM init reach `sim run` as one JSON file, not as
@@ -1115,10 +1132,9 @@ blocks a submit.
 - A draft whose base snapshot's code is `withdrawn` (422 `wbm_code_withdrawn`, with the manifest's
   `reason`) or is not the code the manifest lists for its version (422 `wbm_code_mismatch`). The check runs
   first, and a `legacy` or `unlisted` code does not refuse.
-- A draft that overrides its model input or subsets the snapshot's spatial
-  domain: 422 `unsupported_fields`, with `fields` naming `model_input_id` and
-  `parameters.spatial_domain`. The toolkit has no option for these yet (open item 9). Custom
-  parameters are not in the list: they run.
+- A draft that subsets the snapshot's spatial domain: 422 `unsupported_fields`, with `fields`
+  naming `parameters.spatial_domain`. The toolkit has no option for it yet (open item 9). Custom
+  parameters and a list of model inputs are not in the list: they run.
 - Custom parameters the tree refuses, and dataset copies (`parameters.forks`) it cannot carry: 422
   `invalid_custom_params`, with `errors`, one message per key or field path (above). The submit checks a module's switch-off against the stored draft's output variables. When the snapshot's init cannot be read they cannot be checked, so the
   answer is 503 `init_unavailable` and nothing is queued; a draft with no custom parameters and no
@@ -1470,7 +1486,15 @@ draft's owner or an admin may call it.
   - `about` is the person's, plus `datePublished`, `url`
     (`PUBLIC_SITE_URL/snapshots/<id>`, which the frontend redirects to
     `/repository/<id>`) and `isBasedOn` (the base);
-  - `simulation` takes the draft's period and output variables;
+  - `uses.modelInputs` is the job's list of model inputs;
+  - `simulation` takes the draft's period and output variables, and
+    `inputVariables` is derived for every role whose field (`publish.ROLE_FIELDS`,
+    the table in [metadata-format.md](../reference/metadata-format.md)) the draft
+    chose a dataset for or forked: `dataset` is the `Code_Name` of the file the run
+    reads (a fork's `<basename>__<8 hex>`), `fullName` and `unit` from the chosen
+    dataset's entry in its model input (a fork's `Units` when it sets one); a
+    chosen dataset no listed input describes refuses the compose. An untouched
+    role stays the base's;
   - `runtime.execution` comes from the run's SLURM record.
 
   A document the generated model refuses is a 422 `invalid_about`. Nothing

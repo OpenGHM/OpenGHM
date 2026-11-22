@@ -9,9 +9,10 @@ form to the init WBM reads.
 forks", and the checks before a submit): the tree file and the generated output lists, its
 resolution for a WBM version with the snapshot's current values, the endpoint, the validation of
 `custom_params` on save and on submit, their merge into the changes file, the wizard's Model
-parameters section, switching a module on with datasets of the linked model inputs, editing a dataset as the
+parameters section, switching a module on with datasets of the linked model inputs, choosing another published
+dataset for a marked field of a module that is on (ADR 0046), editing a dataset as the
 run's own copy (a fork), and the checks of the tree's `cross_rules` before a submit. Target (section 6
-otherwise): choosing another dataset for a field of a module that is already on, forks of files named
+otherwise): a raster or a constant chosen from the inputs, forks of files named
 inside other files, and the model-input side of the availability rule; apart from the init-based
 availability filter that its own subsection marks as built, nothing in them exists, so a draft cannot
 ask for any of it. The reasoning is
@@ -271,8 +272,40 @@ repair, since a copy does not bring data). A dated dataset is judged only for a 
 field with that reason. For any other field a run reads the files of its own dates and the coverage check at
 Review judges them, with the draft's dates. The save refuses a disabled candidate with the same reason, and a
 module none of whose required fields has a usable dataset is not offered. A folder that cannot be listed makes the
-whole model input unread (`choices` is none), as an unreadable descriptor does. The rest of this subsection is the
-target for a field of a module that is on.
+whole model input unread (`choices` is none), as an unreadable descriptor does.
+
+**A field of a module that is on** is offered datasets when the tree marks it with the subcategory that fits it
+(`subcategory: "<label>"`, [ADR 0046](../decisions/0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md);
+the label is checked against the model-input category list, which `just codegen` copies to
+`web-gateway/backend/app/models/generated/categories.json`, and a label with labels under it matches them all). The marked fields are the
+forcing (`MT_Precip`, `MT_airT` and its min and max, wind, humidity, cloud fraction, albedo, the two elevations of
+`lapseDownscale`), the soil (`soilAWCapacity`, `FieldCap`, `WiltingPoint`, `rootingDepth`), `canopyHt`,
+`openWater.fracOpenWater`, `Impervious`, the three Glaciers datasets and `WaterDemand.PopDensity`; `Network` is not,
+since another network is another domain. The candidates are the datasets of that subcategory in every model input the
+catalogue holds, linked or not (`model_parameters.read_catalogue`; an unlinked input's files are read through its own
+`Source`), whose unit is the unit of the dataset the field reads now, else the tree's `unit` (the published AWC
+datasets declare mm where the tree says mm/m); a candidate that declares no unit fits. Each carries, beside the
+switch-on keys, its `model_input` (id, name, category), `subcategory`, `temporal_coverage`, `current` and `linked`,
+and the switch-on rules for files and the 23.9.0 repair apply. A save takes a candidate that is not disabled (with its
+repair fork when it needs one) and refuses any other value at the field; a candidate of an unlinked input adds that
+input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). The checks judge coverage with the
+chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2018/2019 descriptors.
+
+The wizard shows them as a **Datasets** card in Run settings, above Model parameters
+(`web-gateway/frontend/components/workspace/datasets-card.tsx`, `dataset-picker.tsx`): one row per marked field
+that is on, by category, titled by its subcategory, with the dataset in use, its model input, time step, unit,
+coverage and init path; Change opens a sheet of the candidates by model input, linked first, and one of another
+input says it adds that input. A choice is the same `custom_params` entry the Model parameters section shows; a
+fork on the field is dropped when another dataset is chosen. Under the rows are the run's model inputs (added and
+replacing ones marked), a swap to another input of a category when the catalogue holds one, a note when the
+precipitation and air temperature come from different inputs, and one when the list is not the snapshot's (the run
+builds its own spool). The wizard previews the server's list rules for an unsaved draft
+(`web-gateway/frontend/lib/workspace/dataset-choices.ts`) and sends the list with the checks, the published answer
+and the parameters. Review, the submit confirmation and the job page write a choice as "<old> → <new> (<input>)"
+and list the model inputs when they differ from the snapshot's.
+
+The rest of this subsection is still target: choosing a raster or a constant from the inputs, and finding a path by
+its suffix.
 
 A `dataset` field with `accepts: [init]` points to a data `.init` (the dataset descriptor
 [wbm-init.md](../reference/wbm-init.md#8-dataset-descriptors-data-init-files) describes).
@@ -337,7 +370,7 @@ and never the file; the run's toolkit makes the copy.
   block file): editing `Merra_irrigationGross_Freq_dc.init` would fork the reservoir block file that names it,
   and editing any of the 13 data inits of the CSV would fork the CSV; the gateway refuses to fork what the run
   init does not name directly. Editing the dates, `File_Path` or other keys of a descriptor, and tables and
-  block files brought by a draft. Choosing another dataset for a field of a module that is on.
+  block files brought by a draft.
 
 The fuller data-init editor (target, not built: the wizard edits three values today) would show a descriptor in four groups: source (`File_Path`,
 `Var_Name`, `Bands`, `Projection`, `Processing`), time (`Time_Series`, `Start_Date`,
