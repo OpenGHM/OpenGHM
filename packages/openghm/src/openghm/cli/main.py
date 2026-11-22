@@ -943,6 +943,14 @@ def wizard_cmd() -> None:
 # ---- spec validation ---------------------------------------------------------
 
 
+def _snapshot_id(folder: Path) -> str:
+    try:
+        return str(json.loads((folder / "metadata.json").read_text(encoding="utf-8")).get("id")
+                   or folder.resolve().name)
+    except (OSError, ValueError, AttributeError):
+        return folder.resolve().name
+
+
 def _validate_cmd(spec: str):
     """One implementation shared by ``snapshot validate`` and ``model-input
     validate`` — the two specs are checked identically, only the spec name and
@@ -952,7 +960,7 @@ def _validate_cmd(spec: str):
     @click.option("--version", default=None, metavar="VERSION",
                   help=f"{spec} version to check against (default: current)")
     @click.option("--json", "as_json", is_flag=True, help="machine-readable JSON output")
-    def cmd(path: str, version: Optional[str], as_json: bool) -> None:
+    def cmd(path: str, version: Optional[str], as_json: bool, config_path: Optional[str] = None) -> None:
         from .. import spec as specmod
 
         folder = Path(path)
@@ -963,10 +971,15 @@ def _validate_cmd(spec: str):
                 from ..model_input import check_tree
 
                 tree = check_tree(folder)
+            inputs = None
+            if spec == "snapshot-spec" and folder.is_dir():
+                from ..sim import check_model_inputs
+
+                inputs = check_model_inputs(load_config(path=config_path).config, str(folder))
         except OpenghmError as e:
             click.echo(f"openghm: {e}", err=True)
             raise SystemExit(2)
-        ok = result.ok and not tree
+        ok = result.ok and not tree and not (inputs and inputs["ok"] is False)
         if as_json:
             click.echo(json.dumps({
                 "spec": result.spec,
@@ -978,6 +991,7 @@ def _validate_cmd(spec: str):
                 "code": None if result.code is None else
                     {"ok": result.code.ok, "tree_hash": result.code.tree_hash, "pinned": result.code.pinned},
                 **({} if tree is None else {"tree": {"ok": not tree, "problems": tree}}),
+                **({} if spec != "snapshot-spec" else {"modelInputs": inputs}),
             }, indent=2))
         else:
             click.echo(f"{spec} {result.version} — {folder}")
@@ -1000,6 +1014,18 @@ def _validate_cmd(spec: str):
                 else:
                     click.echo("  code: FAILED")
                     click.echo(f"    {result.code.message}")
+            if inputs is not None:
+                if not inputs["checked"]:
+                    ids = ", ".join(inputs["notCached"])
+                    click.echo(f"  model inputs: not checked (not cached: {ids}; get them with "
+                               f"`openghm snapshot fetch {_snapshot_id(folder)}` or "
+                               f"`openghm model-input fetch {inputs['notCached'][0]}`)")
+                elif inputs["ok"]:
+                    click.echo("  model inputs: ok")
+                else:
+                    click.echo("  model inputs: FAILED")
+                    for e in inputs["errors"]:
+                        click.echo(f"    {e.strip()}")
             if tree is not None:
                 if not tree:
                     click.echo("  tree: ok")
@@ -1010,6 +1036,9 @@ def _validate_cmd(spec: str):
         if not ok:
             raise SystemExit(1)
 
+    if spec == "snapshot-spec":
+        cmd = click.option("--config", "config_path", default=None, metavar="PATH",
+                           help="config file, for the model input cache (default: ~/.openghm/config.toml)")(cmd)
     return cmd
 
 

@@ -155,7 +155,7 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm sif list` / `pull <image[:version]>` | — | list published images / download one into `sif_dir` |
 | `openghm snapshot fetch <id>` | anonymous HTTPS | download `snapshots/<id>/`, every model input it links and the image it pins, verified; `--dest`, `--no-model-input`, `--no-image`, `--jobs` |
 | `openghm snapshot publish <run dir> --metadata FILE` | `s3cmd`, anonymous HTTPS | publish a finished run's work directory as `snapshots/<id>/`; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
-| `openghm snapshot validate [PATH]` | — | check a folder's `metadata.json` and layout against the snapshot spec, and its WBM code against the tree hash `uses.modelCode.treeHash` pins (ADR 0032) |
+| `openghm snapshot validate [PATH]` | — | check a folder's `metadata.json` and layout against the snapshot spec, its WBM code against the tree hash `uses.modelCode.treeHash` pins (ADR 0032), and the cached model inputs it links (`uses.modelInputs`) against the run init (ADR 0045): every `/wbm/data/` and `/wbm/data_init/` path the init names is in one of them, and inputs overlap only with the same bytes; an input not in `model_input_dir` means the check is not run (not a failure); `--config`, `--json` (`modelInputs`) |
 | `openghm code hash [DIR]` | — | print the tree hash of the WBM code in `DIR` (`model/` and `utilities/`, `_Inline` left out; ADR 0032), the value `uses.modelCode.treeHash` pins |
 | `openghm code publish SOURCE` | `s3cmd`, anonymous HTTPS | publish WBM code from a directory or `.tar`/`.tar.gz`/`.tgz`/`.zip` as `wbm-code/wbm/<version>/`; `--revision`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
 | `openghm code manifest` | anonymous HTTPS | print `wbm-code/manifest.json`, the index of published WBM code versions and their status; `--base-url` |
@@ -240,7 +240,7 @@ an old tree whose listing still has a `spool/` is fetched without it).
   bits are never applied).
 - The model inputs are `uses.modelInputs` from `metadata.json`, each fetched into
   `<model_input_dir>/<id>/` and checked like the snapshot, one `model input: <path>` line each. A
-  model input that several snapshots link (Wyoming and Global share one) is downloaded once: the
+  model input that several snapshots link (Wyoming and Global share six) is downloaded once: the
   second fetch finds every file valid and skips it. `--no-model-input` leaves them all out.
 - The image is `uses.container.https` from `metadata.json`, cached under `sif_dir`
   and checked against `uses.container.digest`.

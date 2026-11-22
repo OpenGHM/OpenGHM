@@ -231,6 +231,37 @@ def _model_inputs(config, meta: dict, snap: str, *, check: bool) -> List[Tuple[s
     return inputs
 
 
+def check_model_inputs(config, snap: str) -> Optional[dict]:
+    """The input check of ``snapshot validate`` (ADR 0045 §4): the model inputs the snapshot links
+    (cached) hold what the run init names, and agree where they overlap.
+
+    ``None`` when the folder names no model inputs or run init (the spec check says so). Otherwise
+    ``{"checked", "ok", "errors", "notCached"}``: an uncached input means not checked (``ok`` None).
+    """
+    try:
+        with open(os.path.join(snap, "metadata.json"), "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        inputs = _model_inputs(config, meta, snap, check=False)
+    except (OSError, ValueError, OpenghmError, AttributeError):
+        return None
+    init = (meta.get("simulation") or {}).get("init")
+    if not isinstance(init, str) or not init:
+        return None
+    not_cached = [(mid, p) for mid, p in inputs if not os.path.isdir(p)]
+    if not_cached:
+        return {"checked": False, "ok": None, "errors": [], "notCached": [m for m, _p in not_cached]}
+    try:
+        with open(os.path.join(snap, "wbm_init", init), "r", encoding="utf-8") as fh:
+            text = fh.read()
+        input_view.plan_view(inputs).check([text])
+    except OpenghmError as e:
+        return {"checked": True, "ok": False, "errors": str(e).splitlines(), "notCached": []}
+    except (OSError, UnicodeDecodeError):
+        return {"checked": True, "ok": False, "errors": [f"init file not readable: wbm_init/{init}"],
+                "notCached": []}
+    return {"checked": True, "ok": True, "errors": [], "notCached": []}
+
+
 # ── per-sim init generation ────────────────────────────────────────────────────
 
 

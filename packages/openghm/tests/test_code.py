@@ -197,6 +197,12 @@ def test_cli_code_hash_of_a_folder_without_code_exits_2(tmp_path):
     assert out.exit_code == 2 and "no WBM code to hash" in out.output
 
 
+@pytest.fixture(autouse=True)
+def _no_user_config(tmp_path_factory, monkeypatch):
+    """``snapshot validate`` reads the config for the model input cache: not the user's."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
 def _snapshot_folder(root: Path) -> Path:
     for d in ("model", "utilities", "wbm_init", "gdal_test_files", "wbm_output"):
         (root / d).mkdir()

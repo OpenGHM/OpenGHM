@@ -104,8 +104,10 @@ Gains `category` (required). `datasets[]` is read from every `.init` in the tree
 `uses.modelInput` (one `{id}`) becomes **`uses.modelInputs`**, a non-empty list of `{id}` without
 repeats. Every path under `/wbm/data/` or `/wbm/data_init/` that the run's init names must be in one
 of them. Two linked inputs may hold the same path only with the same bytes (their `SHA256SUMS`
-agree); otherwise the snapshot is refused. `snapshot validate`, `sim` and `snapshot publish` check
-this.
+agree); otherwise the snapshot is refused. `sim` checks this before a run, and `snapshot validate`
+when the linked inputs are in the cache (it says so when they are not); `snapshot publish` accepts a
+run only when its inputs are the ones `uses.modelInputs` lists, so what it publishes was checked by
+`sim`.
 
 ### 5. A run sees one tree
 
