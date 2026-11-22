@@ -376,16 +376,16 @@ describe("the step", () => {
       await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Start")));
     });
 
-    it("focuses the first checkbox of a short list of variables, and the Revert button of a chosen model input", async () => {
-      const { unmount } = wizard({ job: { ...JOB, parameters: { ...JOB.parameters, variables: [] } } });
+    it("focuses the first checkbox of a short list of variables", async () => {
+      wizard({ job: { ...JOB, parameters: { ...JOB.parameters, variables: [] } } });
       fireEvent.click(fix("Fix output variables"));
       await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("checkbox")[0]));
-      unmount();
+    });
 
-      wizard({ job: { ...JOB, model_input_id: "other-input" } });
-      fireEvent.click(fix("Fix model input"));
-      expect(heading()).toBe("Run settings");
-      await waitFor(() => expect(document.activeElement).toBe(button("Revert")));
+    it("submits a draft that has a list of model inputs of its own: nothing blocks it", async () => {
+      wizard({ job: { ...JOB, model_input_ids: ["fake-model-input-id", "other-input"] } });
+      expect(screen.queryByRole("button", { name: "Fix model input" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
     });
 
     it("falls back to the step's heading when the step has no such control", async () => {

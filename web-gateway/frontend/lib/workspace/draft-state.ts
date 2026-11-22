@@ -55,8 +55,6 @@ export interface DraftLocal {
    *  wizard cannot set but must be able to remove. */
   parameters: JobParameters;
   slurm: SlurmConfig;
-  /** The stored override, or null to inherit the snapshot's. */
-  modelInputId: string | null;
 }
 
 /** A draft in the form it is compared and sent in. */
@@ -65,14 +63,13 @@ interface CanonicalDraft {
   description: string | null;
   parameters: JobParameters;
   slurm: SlurmConfig;
-  modelInputId: string | null;
 }
 
-/** The parts of a PATCH. They are saved, and can be refused, independently. */
-type DraftGroup = "modelInput" | "parameters" | "slurm" | "about";
+/** The parts of a PATCH. They are saved, and can be refused, independently. (The draft's list of
+ *  model inputs is not one: the server keeps it from the datasets chosen, ADR 0046.) */
+type DraftGroup = "parameters" | "slurm" | "about";
 
 const GROUP_FIELDS: Record<DraftGroup, readonly DraftField[]> = {
-  modelInput: ["modelInput"],
   parameters: ["start", "end", "variables", "spatial", "custom", "postProcessing"],
   slurm: ["cores"],
   about: ["name", "description"],
@@ -111,7 +108,6 @@ export function fromJob(job: Job): DraftLocal {
     description: job.about?.description ?? "",
     parameters: clone(job.parameters),
     slurm: { cores: job.slurm_config?.cores ?? null },
-    modelInputId: job.model_input_id ?? null,
   };
 }
 
@@ -173,7 +169,6 @@ export function canonical(local: DraftLocal, order: readonly string[] = []): Can
     description: blankToNull(local.description),
     parameters: canonicalParameters(local.parameters, order),
     slurm: { cores: local.slurm.cores },
-    modelInputId: local.modelInputId,
   };
 }
 
@@ -197,7 +192,7 @@ export function unsavedFields(local: DraftLocal, saved: Job, ctx: DraftContext):
   const want = canonical(local, order);
   const have = canonical(fromJob(saved), order);
   const differs: Record<DraftField, boolean> = {
-    modelInput: want.modelInputId !== have.modelInputId,
+    modelInput: false, // the server's, never edited on screen
     start: want.parameters.temporal_range_start !== have.parameters.temporal_range_start,
     end: want.parameters.temporal_range_end !== have.parameters.temporal_range_end,
     variables: fingerprint(want.parameters.variables) !== fingerprint(have.parameters.variables),
@@ -231,7 +226,6 @@ function refusedGroup(refusals: ServerRefusals, group: DraftGroup, sent: unknown
  * The PATCH that brings the server's copy (`saved`) to the local one, or null
  * when there is nothing to send. Groups, each sent whole when it differs:
  *
- * - Model input: `model_input_id`.
  * - Run settings: `parameters` (the full object, with `post_processing` only
  *   when one was chosen), and `slurm_config` (the cores).
  * - Name and description (Run settings): `about` as `{ name, description }` and nothing else, so the
@@ -269,15 +263,6 @@ export function buildDraftPatch(
       errors[field] = message;
     }
   };
-
-  // Model & input. Only a revert (`null`) is ever sent: the API refuses to set
-  // one (`model_input_choice_unavailable`, user decision 2026-10-06), and the
-  // wizard has no way to choose one.
-  if (want.modelInputId === null && have.modelInputId !== null) {
-    const refusal = refusedGroup(refusals, "modelInput", null);
-    if (refusal) withhold(refusal.fields, refusal.message);
-    else patch.model_input_id = null;
-  }
 
   // Run settings: parameters.
   let parameters = want.parameters;
@@ -347,7 +332,6 @@ export function buildDraftPatch(
 /** The groups a patch carries. */
 function groupsOf(patch: DraftUpdateRequest): DraftGroup[] {
   const groups: DraftGroup[] = [];
-  if ("model_input_id" in patch) groups.push("modelInput");
   if (patch.parameters) groups.push("parameters");
   if (patch.slurm_config) groups.push("slurm");
   if (patch.about) groups.push("about");
@@ -356,8 +340,6 @@ function groupsOf(patch: DraftUpdateRequest): DraftGroup[] {
 
 function groupValue(patch: DraftUpdateRequest, group: DraftGroup): unknown {
   switch (group) {
-    case "modelInput":
-      return patch.model_input_id;
     case "parameters":
       return patch.parameters;
     case "slurm":
@@ -384,7 +366,7 @@ export function fieldsForPaths(paths: readonly string[]): DraftField[] {
   const found = new Set<DraftField>();
   for (const path of paths) {
     const [head, sub] = path.split(".");
-    if (head === "model_input_id") found.add("modelInput");
+    if (head === "model_input_ids") found.add("modelInput");
     else if (head === "about") {
       if (sub === "name" || sub === "description") found.add(sub);
       else GROUP_FIELDS.about.forEach((f) => found.add(f));
@@ -562,11 +544,6 @@ export function submitProblems(
   const postProcessing = runsClimatology(local.parameters.post_processing, ctx.dataset?.postProcessing);
   const over = runOverLimit(recommended, postProcessing);
   if (over !== null) whole.push({ step: "run", message: describeRunOverLimit(over, recommended, postProcessing) });
-
-  // Cases the toolkit has no option for (ADR 0025): a submit refuses them.
-  if (local.modelInputId !== null) {
-    add("modelInput", "A different model input can't run yet. Revert to the snapshot's own to submit.");
-  }
 
   const { temporal_range_start: start, temporal_range_end: end } = local.parameters;
   const startReal = isRealDate(start);

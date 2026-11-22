@@ -332,7 +332,7 @@ def make_job(job_id: str, owner: str, status: str = "DRAFT") -> dict:
         "dataset_title": "Dataset one",
         "slug": None,
         "about": None,
-        "model_input_id": None,
+        "model_input_ids": None,
         "slurm_job_id": "12345" if status != "DRAFT" else None,
         "slurm_job_name": "",
         "status": status,

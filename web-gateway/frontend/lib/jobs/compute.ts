@@ -328,8 +328,6 @@ export function submitBlockedReason(
 /** The fields an `unsupported_fields` refusal names, as a user knows them. */
 export function describeUnsupportedField(field: string): string {
   switch (field) {
-    case "model_input_id":
-      return "a different model input";
     case "parameters.spatial_domain":
       return "a spatial subset";
     case "parameters.custom_params":

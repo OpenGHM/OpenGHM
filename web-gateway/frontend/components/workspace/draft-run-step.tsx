@@ -73,7 +73,6 @@ function serverStartProblem(refusal: { message: string; suggestion: string | nul
  * creates, so that it can be taken away (a submit refuses each of them, ADR
  * 0025). They are shown only when the draft has them:
  * - a stored spatial subset can be removed;
- * - a model input of the draft's own can be reverted to the snapshot's;
  * - stored variables the snapshot does not list stay in the list, marked, until
  *   unticked.
  *
@@ -92,7 +91,7 @@ export function DraftRunStep({
   parameters,
   slurm,
   recommended,
-  modelInputId,
+  modelInputIds,
   resolvedModelInput,
   name,
   description,
@@ -107,7 +106,6 @@ export function DraftRunStep({
   onDescriptionChange,
   onParametersChange,
   onSlurmChange,
-  onRevertModelInput,
   disabled = false,
 }: {
   datasetId: string;
@@ -117,8 +115,8 @@ export function DraftRunStep({
   slurm: SlurmConfig;
   /** The snapshot's own `recommendedCompute`; null when it could not be loaded. */
   recommended: Recommended | null;
-  /** The draft's own model input; null inherits the snapshot's. */
-  modelInputId: string | null;
+  /** The draft's own list of model inputs (the server's, ADR 0046); null is the snapshot's. */
+  modelInputIds: string[] | null;
   resolvedModelInput: (ModelInput | null)[] | undefined;
   /** What the Name input holds: empty until the user names the snapshot draft. */
   name: string;
@@ -143,7 +141,6 @@ export function DraftRunStep({
   onDescriptionChange: (description: string) => void;
   onParametersChange: (parameters: JobParameters) => void;
   onSlurmChange: (slurm: SlurmConfig) => void;
-  onRevertModelInput: () => void;
   /** Everything off, while a submit is under way. */
   disabled?: boolean;
 }) {
@@ -210,9 +207,8 @@ export function DraftRunStep({
         datasetId={datasetId}
         fallbackTitle={datasetTitle}
         modelInput={{
-          id: modelInputId,
+          ids: modelInputIds,
           resolved: resolvedModelInput,
-          onRevert: onRevertModelInput,
           error: serverErrors.modelInput,
         }}
         action={<WizardHelpButton />}

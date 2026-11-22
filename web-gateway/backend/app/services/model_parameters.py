@@ -5,7 +5,7 @@ draft routes (PATCH and submit validate `custom_params`) get them from, so they 
 a snapshot differently. The init is the text `run_start.read_init_text` keeps (a public S3
 read, cached by snapshot id); `app.wbm_init` does the rest and touches no network.
 
-The datasets of the snapshot's model input, which a module switched on is given its files from
+The datasets of the snapshot's model input (or the draft's own list of them, ADR 0046), which a module switched on is given its files from
 (`choices`), are read separately: only a draft that touches a module the snapshot has off needs
 them, so `load` does not wait for them. `read_choices` reads the model input's `datasets[]` and
 each data init once (`app.wbm_init.model_input` keeps what it read), and says which the
@@ -173,14 +173,17 @@ async def read_choices(
     snapshot_id: str,
     version: str,
     catalogue: Sequence[tuple[str, dict]] | None = None,
+    model_input_ids: Sequence[str] | None = None,
 ) -> choices_mod.Choices | None:
     """The datasets of the snapshot's model inputs (the union, each as published by its own input),
     each with whether `version` can read it, or None when a model input could not be read. A
     snapshot that names no model input has none. With a `catalogue` (`read_catalogue`) the datasets of the
     other inputs it holds are read too, those whose subcategory a field of the tree is marked with
-    (`Choices.catalogue`); an input of it that cannot be read is left out, not a failure."""
+    (`Choices.catalogue`); an input of it that cannot be read is left out, not a failure. A draft that has a
+    list of its own (ADR 0046) gives it as `model_input_ids`: those are the inputs it links, and the catalogue's
+    others are the ones a choice would add."""
     try:
-        source = await model_input.source_of(snapshot_id, snapshot)
+        source = await model_input.source_of(snapshot_id, snapshot, model_input_ids)
     except model_input.ModelInputError as exc:
         logger.warning("Could not read the model inputs of %s: %s", snapshot_id, exc)
         return None
@@ -236,10 +239,12 @@ async def with_choices(
     snapshot_id: str,
     loaded: Loaded,
     catalogue: Sequence[tuple[str, dict]] | None = None,
+    model_input_ids: Sequence[str] | None = None,
 ) -> Loaded:
     """`loaded` with the datasets of its model input read (once: a `Loaded` that has them is
-    returned as it is, unless it was read without the `catalogue` that is now given)."""
+    returned as it is, unless it was read without the `catalogue` that is now given). For a draft
+    with its own list, `model_input_ids`: the datasets of those inputs are the linked ones."""
     if loaded.choices_read and (catalogue is None or loaded.catalogue_read):
         return loaded
-    found = await read_choices(snapshot, snapshot_id, loaded.code_version, catalogue)
+    found = await read_choices(snapshot, snapshot_id, loaded.code_version, catalogue, model_input_ids)
     return dataclasses.replace(loaded, choices=found, choices_read=True, catalogue_read=catalogue is not None)

@@ -345,20 +345,20 @@ describe("publishedAnswer", () => {
     custom_params: null,
   };
 
-  it("POSTs the parameters and the model input to the snapshot's published-answer route", async () => {
+  it("POSTs the parameters and the model inputs to the snapshot's published-answer route", async () => {
     const answer = { answered: true, reasons: [], period: null, run_id: "r", files: [] };
     post.mockResolvedValue({ data: answer });
-    await expect(publishedAnswer("snap/1", parameters, "mi-1")).resolves.toEqual({ ok: true, data: answer });
+    await expect(publishedAnswer("snap/1", parameters, ["mi-1", "mi-2"])).resolves.toEqual({ ok: true, data: answer });
     expect(post).toHaveBeenCalledWith(
       "/api/v1/repository/datasets/snap%2F1/published-answer",
-      { parameters, model_input_id: "mi-1" }
+      { parameters, model_input_ids: ["mi-1", "mi-2"] }
     );
   });
 
-  it("sends a null model input as null", async () => {
+  it("sends a null list of model inputs as null", async () => {
     post.mockResolvedValue({ data: {} });
     await publishedAnswer("s", parameters, null);
-    expect(post.mock.calls[0][1]).toEqual({ parameters, model_input_id: null });
+    expect(post.mock.calls[0][1]).toEqual({ parameters, model_input_ids: null });
   });
 
   it("answers a closed listing with its code and status", async () => {

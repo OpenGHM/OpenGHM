@@ -5,21 +5,21 @@ import { fetchModelInputById } from "@/lib/repository/actions";
 import type { Dataset, ModelInput } from "@/lib/repository/types";
 
 /**
- * The model inputs a draft will run against: its own override (one), else the ones
- * the snapshot links, in its order. Empty when there is neither (no override, and the
+ * The model inputs a draft will run against: its own list (ADR 0046), else the ones
+ * the snapshot links, in its order. Empty when there is neither (no list, and the
  * snapshot could not be loaded).
  */
 export function effectiveModelInputIds(
-  override: string | null,
+  own: string[] | null,
   snapshot: Dataset | null
 ): string[] {
-  if (override) return [override];
+  if (own && own.length > 0) return own;
   return snapshot?.uses.modelInputs.map((m) => m.id) ?? [];
 }
 
 /**
  * Whether the model-inputs catalogue holds each of `ids`: the same lookup the
- * backend makes once a draft exists (`_resolve_effective_model_input`,
+ * backend makes once a draft exists (`_resolve_model_input`,
  * app/api/v1/jobs.py). `undefined` is still looking; otherwise one answer per id, in
  * order: `null` is not held (or the lookup failed), a `ModelInput` is found.
  *

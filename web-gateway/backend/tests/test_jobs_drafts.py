@@ -354,7 +354,7 @@ def test_derive_answers_201_with_the_new_draft_and_audits_it(client, db):
         "post_processing": None,
     }
     assert body["slurm_config"] == {"cores": None}
-    assert body["about"] is None and body["model_input_id"] is None
+    assert body["about"] is None and body["model_input_ids"] is None
     assert body["updated_at"] == body["created_at"]
 
     assert "sim_id" not in db.jobs.docs[body["id"]]
@@ -364,17 +364,16 @@ def test_derive_answers_201_with_the_new_draft_and_audits_it(client, db):
     assert event["detail"] == {"dataset_id": "ds-1"}
 
 
-def test_derive_refuses_a_model_input_choice_and_stores_nothing(client, db):
+def test_derive_refuses_a_model_input_the_catalogue_lacks_and_stores_nothing(client, db):
     from route_helpers import make_user, token_for
 
     db.users.docs["alice"] = make_user("alice")
     response = client.post(
-        "/api/v1/jobs/derive/ds-1", json={"model_input_id": "mi-1"}, headers=token_for("alice")
+        "/api/v1/jobs/derive/ds-1", json={"model_input_ids": ["a" * 64]}, headers=token_for("alice")
     )
     assert response.status_code == 422
     detail = response.json()["detail"]
-    assert detail["code"] == "model_input_choice_unavailable"
-    assert detail["message"] == "Choosing a model input other than the snapshot's own is not available yet."
+    assert detail["code"] == "invalid_model_inputs" and list(detail["errors"]) == ["model_input_ids"]
     assert not db.jobs.docs
     assert not [e for e in db.audit_events.docs.values() if e["action"] == "simulation_derived"]
 
@@ -384,10 +383,10 @@ def test_derive_still_accepts_an_explicit_null_model_input(client, db):
 
     db.users.docs["alice"] = make_user("alice")
     response = client.post(
-        "/api/v1/jobs/derive/ds-1", json={"model_input_id": None}, headers=token_for("alice")
+        "/api/v1/jobs/derive/ds-1", json={"model_input_ids": None}, headers=token_for("alice")
     )
     assert response.status_code == 201, response.text
-    assert response.json()["model_input_id"] is None
+    assert response.json()["model_input_ids"] is None
 
 
 # ---- previewing a derive: GET shows what POST would store, stores nothing ----
@@ -498,7 +497,7 @@ def _source_with_a_run() -> dict:
         "dataset_title": "Stale title",
         "slug": "slug",
         "about": {"name": "Basin", "keywords": ["k"]},
-        "model_input_id": "mi-1",
+        "model_input_ids": ["a" * 64, "b" * 64],
         "parameters": {
             "temporal_range_start": "2001-01-01",
             "temporal_range_end": "2001-12-31",
@@ -527,7 +526,7 @@ def test_duplicate_document_has_exactly_the_keys_of_a_fresh_draft():
     # What a copy does take.
     assert copy_["dataset_id"] == "dataset-1" and copy_["slug"] == "slug"
     assert copy_["about"] == {"name": "Basin (copy)", "keywords": ["k"]}
-    assert copy_["model_input_id"] is None  # an override is not copied (user decision 2026-10-06)
+    assert copy_["model_input_ids"] == ["a" * 64, "b" * 64]  # the copy's parameters choose datasets of them
     assert copy_["parameters"]["variables"] == ["runoff"]
     # A walltime stored before it went is not carried into the copy.
     assert copy_["slurm_config"] == {"cores": 4}
@@ -563,8 +562,8 @@ V2_MODEL_INPUT_ID = V2_MODEL_INPUT_IDS[0]
 CATALOGUE_WITH_V2_ONLY = set(V2_MODEL_INPUT_IDS)
 
 
-def _draft(dataset_id: str = "wbm_storage_v2.0.0", model_input_id: str | None = None, status: str = "DRAFT") -> dict:
-    return {"_id": "job-1", "dataset_id": dataset_id, "status": status, "model_input_id": model_input_id}
+def _draft(dataset_id: str = "wbm_storage_v2.0.0", model_input_ids: list[str] | None = None, status: str = "DRAFT") -> dict:
+    return {"_id": "job-1", "dataset_id": dataset_id, "status": status, "model_input_ids": model_input_ids}
 
 
 def test_resolve_inherited_when_the_base_snapshots_input_is_in_the_catalogue():
@@ -592,22 +591,26 @@ def test_resolve_inherited_missing_when_there_is_no_base_snapshot_at_all():
     assert effective_id == []
 
 
-def test_resolve_chosen_when_an_override_is_set():
-    """An override always wins over the base snapshot's own citation, and
+def test_resolve_chosen_when_the_draft_has_a_list_of_its_own():
+    """The draft's list always wins over the base snapshot's own citation, and
     is reported as "chosen" — distinct from either inherited state — even
-    against a base snapshot whose own input is missing from the catalogue."""
-    effective_id, state = _resolve_model_input(
-        _draft(model_input_id=V2_MODEL_INPUT_ID), V1_DATASET, CATALOGUE_WITH_V2_ONLY
-    )
+    against a base snapshot whose own inputs are missing from the catalogue."""
+    own = [V2_MODEL_INPUT_ID, "z" * 64]
+    effective_id, state = _resolve_model_input(_draft(model_input_ids=own), V1_DATASET, CATALOGUE_WITH_V2_ONLY)
     assert state == "chosen"
-    assert effective_id == [V2_MODEL_INPUT_ID]
+    assert effective_id == own
 
 
-def test_resolve_clearing_an_override_returns_to_inherited():
-    """The override field, once cleared back to `None`, is exactly the
-    no-override case again — no separate "was cleared" state to track."""
-    still_set = _resolve_model_input(_draft(model_input_id=V2_MODEL_INPUT_ID), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
-    cleared = _resolve_model_input(_draft(model_input_id=None), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
+def test_resolve_ignores_the_old_single_override():
+    doc = {**_draft(), "model_input_id": V2_MODEL_INPUT_ID}
+    assert _resolve_model_input(doc, V2_DATASET, CATALOGUE_WITH_V2_ONLY) == (V2_MODEL_INPUT_IDS, "inherited")
+
+
+def test_resolve_clearing_the_list_returns_to_inherited():
+    """The list, once cleared back to `None`, is exactly the
+    no-list case again — no separate "was cleared" state to track."""
+    still_set = _resolve_model_input(_draft(model_input_ids=[V2_MODEL_INPUT_ID]), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
+    cleared = _resolve_model_input(_draft(model_input_ids=None), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
     assert still_set == ([V2_MODEL_INPUT_ID], "chosen")
     assert cleared == (V2_MODEL_INPUT_IDS, "inherited")
 
@@ -616,7 +619,7 @@ def test_resolve_clearing_an_override_returns_to_inherited():
 
 
 def test_submitted_snapshot_draft_is_not_editable_even_just_for_the_model_input():
-    """No new rule (tasks.md T3): setting or clearing `model_input_id` is
+    """No new rule (tasks.md T3): setting or clearing `model_input_ids` is
     just another field on `SimulationUpdateRequest`, guarded by the same
     `_is_editable` every other draft field already goes through."""
     submitted = _draft(status="SUBMITTED")

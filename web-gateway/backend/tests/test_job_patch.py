@@ -38,25 +38,32 @@ def _patch(client, **body):
     return client.patch(URL, json=body, headers=HEADERS)
 
 
-# ---- a model input other than the snapshot's own is hidden (user decision 2026-10-06) ----
+# ---- the draft's list of model inputs: the rules are in tests/test_draft_model_inputs.py ----
 
 
-def test_setting_a_model_input_is_a_422_and_changes_nothing(client, db, draft):
+def test_a_list_of_model_inputs_the_catalogue_lacks_is_a_422_and_changes_nothing(client, db, draft):
     before = copy.deepcopy(db.jobs.docs["job-1"])
-    response = _patch(client, model_input_id="mi-1", slug="renamed")
+    response = _patch(client, model_input_ids=["a" * 64], slug="renamed")
     assert response.status_code == 422
     detail = response.json()["detail"]
-    assert detail["code"] == "model_input_choice_unavailable"
-    assert detail["message"] == "Choosing a model input other than the snapshot's own is not available yet."
+    assert detail["code"] == "invalid_model_inputs" and list(detail["errors"]) == ["model_input_ids"]
     assert db.jobs.docs["job-1"] == before
 
 
-def test_null_model_input_reverts_a_draft_that_has_one(client, db, draft):
-    draft["model_input_id"] = "mi-1"  # a legacy override, written before the API refused it
-    response = _patch(client, model_input_id=None)
+def test_null_model_input_ids_goes_back_to_the_snapshots_own(client, db, draft):
+    draft["model_input_ids"] = ["a" * 64]  # a list of its own, as a save keeps it
+    response = _patch(client, model_input_ids=None)
     assert response.status_code == 200, response.text
-    assert response.json()["model_input_id"] is None
-    assert db.jobs.docs["job-1"]["model_input_id"] is None
+    assert response.json()["model_input_ids"] is None
+    assert db.jobs.docs["job-1"]["model_input_ids"] is None
+
+
+def test_a_document_stored_with_the_old_single_override_still_loads(client, db, draft):
+    draft["model_input_id"] = "mi-1"  # never settable; written by a version before the list
+    response = client.get(URL, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    assert response.json()["model_input_ids"] is None and "model_input_id" not in response.json()
+    assert _patch(client, slug="renamed").status_code == 200
 
 
 # ---- only a draft is written -------------------------------------------------

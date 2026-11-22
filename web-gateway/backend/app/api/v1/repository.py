@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import re
 
 from math import ceil
 from typing import Literal
@@ -472,8 +473,32 @@ async def get_dataset_links(dataset_id: str) -> SnapshotLinks:
     return links
 
 
+#: The query a draft reads a snapshot's data with when it has a list of model inputs of its own (ADR 0046):
+#: the ids, in order, repeated; left out, the snapshot's own.
+_MODEL_INPUT_ID = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _checked_input_ids(ids: list[str] | None) -> list[str] | None:
+    """`ids` as asked for, or 422 `invalid_model_inputs` for one that is not a model input id: an id is part
+    of the object key a read goes to."""
+    if ids is not None and not all(_MODEL_INPUT_ID.match(i) for i in ids):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_model_inputs", "message": "model_input_ids must be model input ids."},
+        )
+    return ids
+
+
+_DraftInputs = Query(
+    default=None,
+    description="The draft's own list of model inputs, in order (repeat the parameter); the snapshot's own when left out.",
+)
+
+
 @router.get("/datasets/{dataset_id}/model-parameters")
-async def get_dataset_model_parameters(dataset_id: str) -> dict:
+async def get_dataset_model_parameters(
+    dataset_id: str, model_input_ids: list[str] | None = _DraftInputs
+) -> dict:
     """The WBM parameter tree resolved for the snapshot's code version, with each field's
     value read from the snapshot's init (docs/architecture/model-parameters.md). Open, like
     ``get_dataset``: it holds nothing the published init does not. 404 when the id is not a
@@ -482,7 +507,9 @@ async def get_dataset_model_parameters(dataset_id: str) -> dict:
     the snapshot has off says whether it can be switched on (``switch_on``, ``switch_on_reason``)
     and a dataset field of one that can carries its ``candidates``: the datasets of the
     snapshot's model input. A model input that cannot be read is no failure: such a module is
-    then not offered, with that reason."""
+    then not offered, with that reason. A draft that has a list of model inputs of its own asks
+    with ``model_input_ids``: the datasets of those are the linked ones, and the rest of the
+    catalogue's are the ones a choice would add."""
     db = get_db()
     doc = await db["datasets"].find_one({"_id": dataset_id})
     if doc is None:
@@ -492,7 +519,7 @@ async def get_dataset_model_parameters(dataset_id: str) -> dict:
     except model_parameters.Unavailable as exc:
         raise HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
     loaded = await model_parameters.with_choices(
-        doc["document"], dataset_id, loaded, await model_parameters.read_catalogue(db)
+        doc["document"], dataset_id, loaded, await model_parameters.read_catalogue(db), _checked_input_ids(model_input_ids)
     )
     return {
         "code_version": loaded.code_version,
@@ -508,6 +535,7 @@ _DESCRIPTOR_KEYS = ("Code_Name", "Units", "Var_Scale", "Var_Offset", "Time_Serie
 async def get_dataset_init(
     dataset_id: str,
     path: str = Query(description="A data init the run reads, as a run init writes it: /wbm/data_init/..."),
+    model_input_ids: list[str] | None = _DraftInputs,
 ) -> dict:
     """The values of one data `.init` of the snapshot's model input, for the draft's Edit dataset
     panel to show beside the values a copy sets (docs/architecture/model-parameters.md, data `.init`
@@ -515,7 +543,8 @@ async def get_dataset_init(
     as text (empty when the file does not have the key). Open, like ``model-parameters``: it holds
     nothing the published model input does not. 404 when the id is not a snapshot or the file is not
     in its model input; 422 ``invalid_path`` for a path that is not a data init; 503
-    ``model_input_unavailable`` when the model input cannot be read."""
+    ``model_input_unavailable`` when the model input cannot be read. The file is looked up in the
+    draft's own list of model inputs when ``model_input_ids`` is given (ADR 0046)."""
     doc = await get_db()["datasets"].find_one({"_id": dataset_id})
     if doc is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
@@ -525,7 +554,7 @@ async def get_dataset_init(
             detail={"code": "invalid_path", "message": "The path must be a data .init under /wbm/data/ or /wbm/data_init/."},
         )
     try:
-        source = await model_input.source_of(dataset_id, doc["document"])
+        source = await model_input.source_of(dataset_id, doc["document"], _checked_input_ids(model_input_ids))
         init = await model_input.read_container_init(source, path)
     except model_input.NotFound:
         raise HTTPException(status_code=404, detail=f"{path} is not in the snapshot's model input")
@@ -550,7 +579,8 @@ async def get_draft_checks(
     because the draft on screen is not always the draft as saved, and a new draft has no id:
     the parameters are the body, as for ``published-answer``. Reads nothing a person could not
     read anonymously, so any signed-in user may ask. ``files_checked`` is false when the model
-    input could not be read: that is a warning, not an error. 404 when the id is not a
+    input could not be read: that is a warning, not an error. The files are read from the draft's
+    own list of model inputs when the body has ``model_input_ids`` (ADR 0046). 404 when the id is not a
     snapshot; 503 ``init_unavailable`` and ``model_code_version_missing`` as for
     ``model-parameters``."""
     doc = await get_db()["datasets"].find_one({"_id": dataset_id})
@@ -561,7 +591,12 @@ async def get_draft_checks(
     except model_parameters.Unavailable as exc:
         raise HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
     checks = await cross_rules.check(
-        dataset_id, doc["document"], loaded, body.parameters, await model_parameters.read_catalogue(get_db())
+        dataset_id,
+        doc["document"],
+        loaded,
+        body.parameters,
+        await model_parameters.read_catalogue(get_db()),
+        body.model_input_ids,
     )
     return DraftChecksResponse(
         errors=[dataclasses.asdict(f) for f in checks.errors],
@@ -640,7 +675,7 @@ async def get_published_answer(
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
     try:
         return await published_answer.answer(
-            dataset_id, doc["document"], body.parameters, body.model_input_id
+            dataset_id, doc["document"], body.parameters, body.model_input_ids
         )
     except published_answer.InvalidPeriod as exc:
         raise HTTPException(

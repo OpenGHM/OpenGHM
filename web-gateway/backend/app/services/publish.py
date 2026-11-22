@@ -30,7 +30,7 @@ import shlex
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, Mapping, Sequence
 
 from pydantic import ValidationError
 
@@ -45,6 +45,9 @@ from app.models.job import (
 )
 from app.services import job_script
 from app.services.job_verdict import slurm_state_head
+from app.wbm_init import choices as wbm_choices
+from app.wbm_init import forks as wbm_forks
+from app.wbm_init import model_input
 
 #: The record the publish job leaves in slurmly's job directory, which the
 #: sweep reads (`slurm.read_outcome`).
@@ -152,6 +155,7 @@ def compose_metadata(
     now: datetime,
     site_url: str,
     cores: int | None,
+    facts: Mapping[str, "DatasetFacts"] | None = None,
 ) -> dict:
     """The new snapshot's `metadata.json`, as a plain dict.
 
@@ -166,7 +170,13 @@ def compose_metadata(
     - `runtime`: generated now, its `execution` from the job (`_execution`).
       `cores` is what the job asked SLURM for (`slurm.resolve_compute`), or
       None when that cannot be told;
-    - `uses`: the base's.
+    - `uses`: the base's, except `modelInputs`, which is the run's list when the draft has one of its
+      own (ADR 0046: it must agree with what the run's `simulation.json` lists, which the toolkit's
+      publish checks);
+    - `simulation.inputVariables`: the base's, except the role of every field the draft changed or
+      forked, which is derived from the dataset the run read (`derive_input_variables`, from `facts`:
+      `read_facts` of the paths `touched_paths` names). A change that cannot be described fails the
+      compose rather than publishing the base's forcing under another dataset.
 
     Raises `ComposeError` for an `about` that fails the spec, a variable the base
     has no description of, or a result the generated `OpenGHMSnapshotMetadata`
@@ -195,6 +205,13 @@ def compose_metadata(
         "end": parameters.get("temporal_range_end"),
     }
     simulation["outputVariables"] = [copy.deepcopy(described[name]) for name in asked]
+    if simulation.get("inputVariables"):
+        simulation["inputVariables"] = derive_input_variables(
+            simulation["inputVariables"], parameters, facts or {}
+        )
+    own_inputs = job.get("model_input_ids")
+    if own_inputs:
+        document["uses"] = {**(document.get("uses") or {}), "modelInputs": [{"id": i} for i in own_inputs]}
 
     document["id"] = snapshot_id
     document["slug"] = slugify(validated.get("name", ""), snapshot_id)
@@ -222,6 +239,139 @@ def compose_metadata(
     except ValidationError as exc:
         raise ComposeError(_errors(exc)) from exc
     return document
+
+
+#: The init key of the field that drives each role of `simulation.inputVariables`
+#: (docs/reference/metadata-format.md, "Forcing roles"; a block-level key names its primary dataset).
+ROLE_FIELDS: dict[str, str] = {
+    "precipitation": "MT_Precip.Primary",
+    "precipitationFraction": "precipFraction",
+    "airTemperature": "MT_airT.Primary",
+    "windU": "MT_windU.Primary",
+    "windV": "MT_windV.Primary",
+    "cloudFraction": "MT_cloudFr.Primary",
+    "humidity": "MT_humidity.Primary",
+    "albedo": "MT_albedo.Primary",
+    "leafAreaIndex": "MT_LAI",
+}
+
+
+@dataclass(frozen=True)
+class DatasetFacts:
+    """What `inputVariables` records of a dataset: the `Code_Name` of the descriptor the run reads, and the name
+    and unit its model input's metadata gives it (None when it gives none)."""
+
+    code: str
+    name: str | None = None
+    unit: str | None = None
+
+
+def _forked(parameters: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    return {f["path"]: f for f in parameters.get("forks") or () if isinstance(f, Mapping) and f.get("path")}
+
+
+def touched_paths(base_variables: Sequence[Mapping[str, Any]], parameters: Mapping[str, Any]) -> list[str]:
+    """The dataset paths (as a run init writes them) whose facts `derive_input_variables` needs: for each role of the
+    base whose field the draft changed or forked, the dataset chosen for it, or the original of its fork."""
+    forks, custom = _forked(parameters), parameters.get("custom_params") or {}
+    paths: list[str] = []
+    for variable in base_variables:
+        field = ROLE_FIELDS.get(variable.get("role"))
+        if field in forks:
+            paths.append(forks[field]["original"])
+        elif field in custom:
+            paths.append(custom[field])
+    return paths
+
+
+def derive_input_variables(
+    base_variables: Sequence[Mapping[str, Any]],
+    parameters: Mapping[str, Any],
+    facts: Mapping[str, DatasetFacts],
+) -> list[dict[str, Any]]:
+    """`simulation.inputVariables` for a draft (ADR 0046 section 4): the base's entries, and for every role whose
+    field the draft changed (`custom_params`) or forked, a derived one: `dataset` the `Code_Name` of the file
+    the run reads (a fork's rewritten `<basename>__<8 hex>`, else the chosen descriptor's own), `fullName` and
+    `unit` from the dataset's model-input entry; a fork's `Units`, when it sets one, is the unit. A role the
+    draft did not touch is the base's, as is a forked role whose dataset the draft did not choose and whose entry is
+    not described (its name and unit are still the base's). Raises `ComposeError` for a chosen dataset that
+    was not described."""
+    forks, custom = _forked(parameters), parameters.get("custom_params") or {}
+    out: list[dict[str, Any]] = []
+    for variable in base_variables:
+        field = ROLE_FIELDS.get(variable.get("role"))
+        fork, chosen = forks.get(field), custom.get(field)
+        if field is None or (fork is None and chosen is None):
+            out.append(copy.deepcopy(dict(variable)))
+            continue
+        original = fork["original"] if fork is not None else chosen
+        found = facts.get(original)
+        if found is None and chosen is not None:
+            raise ComposeError(
+                [
+                    {
+                        "field": "simulation.inputVariables",
+                        "message": f"The dataset chosen for {field} ({original}) is not described by any of "
+                        "the draft's model inputs, so the forcing cannot be recorded.",
+                    }
+                ]
+            )
+        entry: dict[str, Any] = {"role": variable["role"]}
+        if fork is not None:
+            copy_name = wbm_forks.copy_path(original, fork.get("set") or {})
+            entry["dataset"] = copy_name.rsplit("/", 1)[-1].removesuffix(".init")
+        else:
+            entry["dataset"] = found.code
+        keep_base = found is None  # a fork of the base's own dataset, not described: its words stay
+        full_name = variable.get("fullName") if keep_base else found.name
+        unit = (fork.get("set") or {}).get("Units") if fork is not None else None
+        unit = unit or (variable.get("unit") if keep_base else found.unit)
+        if full_name:
+            entry["fullName"] = full_name
+        if unit:
+            entry["unit"] = unit
+        out.append(entry)
+    return out
+
+
+async def read_facts(
+    paths: Sequence[str], model_input_ids: Sequence[str], documents: Mapping[str, dict]
+) -> dict[str, DatasetFacts]:
+    """The `DatasetFacts` of each dataset path, found in the metadata `documents` of the run's model inputs (id ->
+    `metadata.json`, the catalogue's) in list order, its `Code_Name` read from the descriptor in the bucket. A path
+    no listed input describes, or a descriptor that cannot be read, is left out: `derive_input_variables` then
+    refuses a chosen dataset and keeps the base's words for a fork of its own."""
+    found: dict[str, DatasetFacts] = {}
+    for path in dict.fromkeys(paths):
+        for mi_id in model_input_ids:
+            entries = [
+                e for e in (documents.get(mi_id) or {}).get("datasets") or [] if isinstance(e, dict)
+            ]
+            entry = next(
+                (
+                    e
+                    for e in entries
+                    if isinstance(e.get("init"), str)
+                    and wbm_choices.same_dataset_path(
+                        model_input.container_path(model_input.Location("model-inputs", mi_id, e["init"])) or "",
+                        path,
+                    )
+                ),
+                None,
+            )
+            if entry is None:
+                continue
+            code = str(entry.get("code") or "")
+            try:
+                init = await model_input.read_init(model_input.Location("model-inputs", mi_id, entry["init"]))
+            except model_input.ModelInputError:
+                pass  # the metadata's own code stands
+            else:
+                code = init.get("Code_Name") or code
+            if code:
+                found[path] = DatasetFacts(code, entry.get("name") or None, entry.get("unit") or None)
+            break
+    return found
 
 
 def metadata_text(metadata: dict) -> str:

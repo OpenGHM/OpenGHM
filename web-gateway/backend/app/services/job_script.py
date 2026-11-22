@@ -358,6 +358,8 @@ def render_job_body(
     forks: Sequence[Mapping[str, object]] | None = None,
     code_version: str | None = None,
     walltime: str | None = None,
+    model_input_ids: Sequence[str] | None = None,
+    snapshot_model_input_ids: Sequence[str] = (),
 ) -> str:
     """The job's bash body. `changes` are the init edits the draft makes, init key
     path -> value (`RunOverrides.changes`): the caller gives only what differs from
@@ -385,6 +387,15 @@ def render_job_body(
     which links the days the cache holds and harvests the days the simulation built
     after it exits 0; the fetch brings no spool.
 
+    `model_input_ids` is the draft's effective list of model inputs (ADR 0046) and
+    `snapshot_model_input_ids` the snapshot's own `uses.modelInputs`. When the two differ (the list
+    differs as an ordered list: another order is another overlap precedence) the body fetches each
+    input of the list the snapshot does not link, under the same lock and in the same step as the
+    snapshot (`openghm model-input fetch`; the snapshot's fetch brings its own), and passes every id
+    of the list to `sim run` as `--model-input`, in order. When they are the same, or there is no
+    list, the body is what it was before the list existed: a run with the snapshot's own inputs, so a
+    draft that does not change them runs the script it always did, spool key included.
+
     `work_dir` is where `sim run` writes (`<output_base>/<sim_id>`, ADR 0023):
     the body reads WBM's log and lists the output there to write
     `outcome.json` (see the module docstring). Raises `SubmitInputError` on an
@@ -407,11 +418,20 @@ def render_job_body(
 
     changes_file = render_changes_file(changes, code_version, forks) if (changes or forks) else None
 
+    own = tuple(snapshot_model_input_ids)
+    listed = tuple(model_input_ids) if model_input_ids is not None else own
+    for mi_id in listed:
+        _check_id("model input id", mi_id)
+    own_list = listed == own
+    extra = [i for i in listed if i not in own] if not own_list else []
+
     run = [
         'step run "$OPENGHM" sim run --config "$CONFIG"',
         f'"$CACHE/snapshots/{snapshot_id}"',
         f"--id {sim_id}",
     ]
+    if not own_list:
+        run.extend(f"--model-input {mi_id}" for mi_id in listed)
     if changes_file is not None:
         run.append(f'--changes "$OG_WORK_DIR/{CHANGES_FILENAME}"')
     if walltime is not None:
@@ -439,8 +459,7 @@ def render_job_body(
             _REQUEUE_GUARD,
             f'echo "openghm $("$OPENGHM" --version) commit {commit}"',
             'mkdir -p "$CACHE/snapshots"',
-            f'step fetch flock {shlex.quote(lock)} "$OPENGHM" snapshot fetch --config "$CONFIG" '
-            f'{snapshot_id} --dest "$CACHE/snapshots/{snapshot_id}"',
+            _fetch_step(lock, snapshot_id, extra),
             *([_changes_heredoc(changes_file)] if changes_file is not None else []),
             " ".join(run),
             "OG_PHASE=check",
@@ -464,6 +483,26 @@ POST_PROCESSING_KEY = "PostProcessing.Run"
 # `post_processing` choice -> `PostProcessing.Run`, the toolkit's own mapping
 # (`POST_PROCESSING_CHOICES`): standard is Run 0, climatology is Run 1.
 _POST_PROCESSING_RUN = {"standard": 0, "climatology": 1}
+
+
+def _fetch_step(lock: str, snapshot_id: str, extra_model_inputs: Sequence[str]) -> str:
+    """The fetch step: the snapshot (with the model inputs it links) and, for a draft whose list adds
+    inputs, each of those, all under one `flock` so that no other job's fetch writes the shared caches
+    meanwhile. With none to add it is the single command; with some, one `bash -c` that runs the
+    fetches in turn and stops at the first that fails, taking its own arguments (`$0` the toolkit,
+    `$1` the config, `$2` the snapshot's folder) so that nothing but ids, which `_check_id` allows only
+    `[A-Za-z0-9._-]` of, is in its text."""
+    if not extra_model_inputs:
+        return (
+            f'step fetch flock {shlex.quote(lock)} "$OPENGHM" snapshot fetch --config "$CONFIG" '
+            f'{snapshot_id} --dest "$CACHE/snapshots/{snapshot_id}"'
+        )
+    commands = [f'"$0" snapshot fetch --config "$1" {snapshot_id} --dest "$2"']
+    commands += [f'"$0" model-input fetch --config "$1" {mi_id}' for mi_id in extra_model_inputs]
+    return (
+        f"step fetch flock {shlex.quote(lock)} bash -euc {shlex.quote(' && '.join(commands))} "
+        f'"$OPENGHM" "$CONFIG" "$CACHE/snapshots/{snapshot_id}"'
+    )
 
 
 def render_changes_file(
@@ -832,17 +871,13 @@ def run_overrides(
     )
 
 
-def unsupported_fields(
-    parameters: JobParameters, model_input_id: str | None, snapshot: dict
-) -> list[str]:
-    """The fields of a draft the changes file has no entry for yet (ADR 0025,
-    open item 9): a model-input override and a spatial domain other than the
-    snapshot's own. A submit that names any of them is refused rather than run
-    without them. Custom parameters are not here: the changes file carries them
-    (`app.wbm_init.validate.typed_changes`)."""
+def unsupported_fields(parameters: JobParameters, snapshot: dict) -> list[str]:
+    """The fields of a draft a run has no way to apply yet (ADR 0025, open item 9): a spatial
+    domain other than the snapshot's own. A submit that names it is refused rather than run
+    without it. Custom parameters are not here: the changes file carries them
+    (`app.wbm_init.validate.typed_changes`), and the draft's model inputs are not either: the job
+    fetches them and `sim run --model-input` reads them (ADR 0046)."""
     fields: list[str] = []
-    if model_input_id:
-        fields.append("model_input_id")
     if parameters.spatial_domain is not None and not _is_snapshot_domain(
         parameters.spatial_domain, snapshot
     ):

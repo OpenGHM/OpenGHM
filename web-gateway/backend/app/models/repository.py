@@ -42,7 +42,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from .generated.model_input import OpenGHMModelInputMetadata
 from .generated.model_input import Resolution as ModelInputResolution
 from .generated.snapshot import OpenGHMSnapshotMetadata, Resolution
-from .job import JobParameters
+from .job import JobParameters, ModelInputId
 from app.services.wbm_code import CodeState, Manifest, code_state
 
 
@@ -595,7 +595,8 @@ class PublishedAnswerRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     parameters: JobParameters
-    model_input_id: str | None = None
+    #: The draft's list of model inputs (ADR 0046), in order; `null` is the snapshot's own.
+    model_input_ids: list[ModelInputId] | None = None
 
 
 class PublishedAnswerReason(BaseModel):

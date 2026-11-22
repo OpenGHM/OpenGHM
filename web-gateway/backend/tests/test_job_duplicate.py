@@ -48,8 +48,8 @@ RUN_FACTS = {
     "completed_at": NOW,
 }
 
-#: The settings a copy does take. (`model_input_id` is not one: an override the
-#: source still carries is left behind, test below.)
+#: The settings a copy does take. (`model_input_ids` too, test below; a stored `model_input_id`, which was
+#: never settable, is left behind.)
 SETTINGS = {
     "slug": "my-run",
     "about": {"name": "River basin", "description": "d", "keywords": ["a", "b"]},
@@ -99,7 +99,7 @@ def test_a_copy_is_a_201_with_the_sources_settings(client, db, source):
     assert body["dataset_id"] == "ds-1" and body["dataset_title"] == "Dataset one"
     assert body["slug"] == "my-run"
     assert _set(body["about"]) == {"name": "River basin (copy)", "description": "d", "keywords": ["a", "b"]}
-    assert body["model_input_id"] is None
+    assert body["model_input_ids"] is None
     assert body["parameters"] == {**SETTINGS["parameters"], "post_processing": None, "forks": None}
     assert body["slurm_config"] == SETTINGS["slurm_config"]
     assert body["updated_at"] == body["created_at"]
@@ -107,16 +107,26 @@ def test_a_copy_is_a_201_with_the_sources_settings(client, db, source):
     assert body["completed_at"] is None and body["last_submit_error"] is None
 
 
-def test_a_copy_does_not_take_a_model_input_override(client, db, source):
-    """Choosing a model input is hidden (user decision 2026-10-06): a legacy
-    source that overrides one is copied without it."""
+def test_a_copy_takes_the_sources_list_of_model_inputs(client, db, source):
+    """The copy keeps the source's parameters, which choose datasets of those inputs, so it keeps the list
+    too; the source keeps its own."""
+    source["model_input_ids"] = ["a" * 64, "b" * 64]
+    response = client.post(DUPLICATE, headers=HEADERS)
+    assert response.status_code == 201, response.text
+    assert response.json()["model_input_ids"] == ["a" * 64, "b" * 64]
+    (stored,) = _copies(db)
+    assert stored["model_input_ids"] == ["a" * 64, "b" * 64]
+    stored["model_input_ids"].append("c" * 64)
+    assert source["model_input_ids"] == ["a" * 64, "b" * 64]
+
+
+def test_a_copy_of_a_source_with_the_old_single_override_has_the_snapshots_own_inputs(client, db, source):
     source["model_input_id"] = "mi-1"
     response = client.post(DUPLICATE, headers=HEADERS)
     assert response.status_code == 201, response.text
-    assert response.json()["model_input_id"] is None
+    assert response.json()["model_input_ids"] is None
     (stored,) = _copies(db)
-    assert stored["model_input_id"] is None
-    assert source["model_input_id"] == "mi-1"
+    assert "model_input_id" not in stored and stored["model_input_ids"] is None
 
 
 def test_the_stored_copy_carries_none_of_the_run(client, db, source):

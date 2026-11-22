@@ -132,13 +132,13 @@ export async function publishDraft(
 export async function publishedAnswer(
   datasetId: string,
   parameters: JobParameters,
-  modelInputId: string | null
+  modelInputIds: string[] | null
 ): Promise<ActionResult<PublishedAnswer>> {
   return run(
     async (client) => {
       const res = await client.post<PublishedAnswer>(
         `/api/v1/repository/datasets/${encodeURIComponent(datasetId)}/published-answer`,
-        { parameters, model_input_id: modelInputId }
+        { parameters, model_input_ids: modelInputIds }
       );
       return res.data;
     },
@@ -157,13 +157,14 @@ export async function publishedAnswer(
  */
 export async function draftChecks(
   datasetId: string,
-  parameters: JobParameters
+  parameters: JobParameters,
+  modelInputIds: string[] | null = null
 ): Promise<ActionResult<DraftChecks>> {
   return run(
     async (client) => {
       const res = await client.post<DraftChecks>(
         `/api/v1/repository/datasets/${encodeURIComponent(datasetId)}/checks`,
-        { parameters }
+        modelInputIds === null ? { parameters } : { parameters, model_input_ids: modelInputIds }
       );
       return res.data;
     },

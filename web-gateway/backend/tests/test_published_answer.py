@@ -29,6 +29,8 @@ from route_helpers import FakeDB, make_job, make_user, token_for
 
 V2 = Path(__file__).parents[3] / "schemas/snapshot-spec/examples/wbm_storage_v2.0.0.json"
 V2_ID = "fc66a2cdeee9d456f83bc0b0a6f00cd447b0194c124a3bb4008a02990779ec89"
+#: a model input id that is not the snapshot's
+OTHER_INPUT = "a" * 64
 BASE = f"https://s3.anvil.rcac.purdue.edu/openghm/snapshots/{V2_ID}/wbm_output/WBM_test"
 
 #: `wbm_output/` of the v2 tutorial as the public bucket listed it on
@@ -123,9 +125,9 @@ def params(**changes) -> JobParameters:
     return JobParameters(**{**base, **changes})
 
 
-def run(parameters: JobParameters, model_input_id: str | None = None, snapshot=None):
+def run(parameters: JobParameters, model_input_ids: list[str] | None = None, snapshot=None):
     return asyncio.run(
-        published_answer.answer(V2_ID, snapshot or v2_snapshot(), parameters, model_input_id)
+        published_answer.answer(V2_ID, snapshot or v2_snapshot(), parameters, model_input_ids)
     )
 
 
@@ -207,9 +209,9 @@ def test_a_spatial_domain_equal_to_the_snapshots_is_still_answered(bucket):
 
 
 @pytest.mark.parametrize(
-    "changes, model_input_id, code",
+    "changes, model_input_ids, code",
     [
-        ({}, "some-model-input", "model_input_override"),
+        ({}, [OTHER_INPUT], "model_input_override"),
         (
             {"spatial_domain": {"north": 10.0, "south": 0.0, "east": 10.0, "west": 0.0}},
             None,
@@ -221,8 +223,8 @@ def test_a_spatial_domain_equal_to_the_snapshots_is_still_answered(bucket):
         ({"variables": ["runoff", "snowpack"]}, None, "variables_not_published"),
     ],
 )
-def test_each_difference_gives_its_own_reason_and_no_files(bucket, changes, model_input_id, code):
-    answer = run(params(**changes), model_input_id)
+def test_each_difference_gives_its_own_reason_and_no_files(bucket, changes, model_input_ids, code):
+    answer = run(params(**changes), model_input_ids)
     assert not answer.answered
     assert codes(answer) == [code]
     assert answer.reasons[0].message
@@ -233,7 +235,7 @@ def test_each_difference_gives_its_own_reason_and_no_files(bucket, changes, mode
 def test_reasons_add_up(bucket):
     answer = run(
         params(temporal_range_start="1999-01-01", temporal_range_end="2003-01-01", variables=["nope"]),
-        "some-model-input",
+        [OTHER_INPUT],
     )
     assert codes(answer) == [
         "model_input_override",
@@ -386,8 +388,8 @@ def http(mongo) -> TestClient:
     return TestClient(app)
 
 
-def _ask(http, dataset_id=V2_ID, parameters=None, model_input_id=None, headers=None):
-    body = {"parameters": parameters or params().model_dump(), "model_input_id": model_input_id}
+def _ask(http, dataset_id=V2_ID, parameters=None, model_input_ids=None, headers=None):
+    body = {"parameters": parameters or params().model_dump(), "model_input_ids": model_input_ids}
     return http.post(
         f"/api/v1/repository/datasets/{dataset_id}/published-answer",
         json=body,
@@ -415,8 +417,14 @@ def test_the_endpoint_says_why_a_draft_is_not_answered(http, mongo, bucket):
 
 
 def test_the_endpoint_names_a_model_input(http, mongo, bucket):
-    body = _ask(http, model_input_id="mi-1").json()
+    body = _ask(http, model_input_ids=[OTHER_INPUT]).json()
     assert [r["code"] for r in body["reasons"]] == ["model_input_override"]
+    # the snapshot's own list, in its own order, is not a difference; the same ids in another order are
+    own = [e["id"] for e in v2_snapshot()["uses"]["modelInputs"]]
+    assert _ask(http, model_input_ids=own).json()["reasons"] == []
+    assert [r["code"] for r in _ask(http, model_input_ids=own[::-1]).json()["reasons"]] == ["model_input_override"]
+    # an id is part of an object key: a request that only reads takes model input ids and nothing else
+    assert _ask(http, model_input_ids=["../x"]).status_code == 422
 
 
 def test_an_unknown_dataset_is_404(http, mongo, bucket):

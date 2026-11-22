@@ -307,14 +307,17 @@ def test_a_value_that_is_not_one_of_the_fields_candidates_is_refused_at_the_fiel
     assert check(v2, {"MT_Precip.Primary": ""}) == {"MT_Precip.Primary": "Choose a dataset, or leave this one as it is."}
 
 
-def test_a_candidate_of_an_input_the_snapshot_does_not_link_is_refused_and_says_so(bucket):
+def test_a_candidate_of_an_input_the_list_lacks_passes_the_field_check_and_the_save_adds_the_input(bucket):
     def without_soil(doc):
         doc["uses"]["modelInputs"] = [m for m in doc["uses"]["modelInputs"] if m["id"] != SOIL]
 
     _, _, loaded = loaded_with_catalogue("v2", without_soil)
+    # only the repair of 23.9.0 is said of it now, not that its input is not linked
     (message,) = check(loaded, {"rootingDepth": ROOT_RENAMED}).values()
-    assert "in WBM Ancillary Data: Soil, which this snapshot does not link" in message
-    assert message.endswith("A dataset of another model input cannot be saved yet.")
+    assert "can only be used as a copy" in message and "does not link" not in message
+    copy_ = DatasetFork(path="rootingDepth", original=ROOT_RENAMED, set={})
+    assert check(loaded, {"rootingDepth": ROOT_RENAMED}, [copy_]) == {}
+    assert check(loaded, {"rootingDepth": ROOT_PLAIN}) == {}
 
 
 def test_a_disabled_candidate_is_refused_with_its_reason_and_a_repair_needs_its_copy(bucket):
@@ -363,7 +366,7 @@ def patch(client, db, custom, **parameters):
     return client.patch(JOB, headers=HEADERS, json={"parameters": {**stored, **parameters, "custom_params": custom}})
 
 
-def test_a_draft_saves_a_linked_candidate_and_refuses_an_unlinked_one_at_the_field(client, db, snapshots, catalogue):
+def test_a_draft_saves_a_linked_candidate_and_refuses_a_value_that_is_no_candidate_at_the_field(client, db, snapshots, catalogue):
     make_draft(db, snapshots, "v2")
     response = patch(client, db, {"MT_Precip.Primary": PRECIP_1980})
     assert response.status_code == 200, response.text
@@ -373,12 +376,6 @@ def test_a_draft_saves_a_linked_candidate_and_refuses_an_unlinked_one_at_the_fie
     response = patch(client, db, {"MT_Precip.Primary": "/wbm/data/climate/x.init"})
     assert response.status_code == 422
     assert list(response.json()["detail"]["errors"]) == ["MT_Precip.Primary"]
-    # Soil is not linked by this snapshot: its datasets are candidates, and cannot be saved yet
-    linked = db.datasets.docs[snapshots["v2"]]["document"]["uses"]
-    linked["modelInputs"] = [m for m in linked["modelInputs"] if m["id"] != SOIL]
-    response = patch(client, db, {"rootingDepth": ROOT_RENAMED})
-    assert response.status_code == 422
-    assert "which this snapshot does not link" in response.json()["detail"]["errors"]["rootingDepth"]
 
 
 # ---- a fork of a chosen dataset ---------------------------------------------------------------

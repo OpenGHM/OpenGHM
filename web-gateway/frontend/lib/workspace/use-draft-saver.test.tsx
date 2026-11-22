@@ -62,7 +62,7 @@ function fakeServer(initial: Job = JOB) {
         about,
         parameters: patch.parameters ?? current.parameters,
         slurm_config: patch.slurm_config ? { ...current.slurm_config, ...patch.slurm_config } : current.slurm_config,
-        model_input_id: "model_input_id" in patch ? (patch.model_input_id ?? null) : current.model_input_id,
+        model_input_ids: "model_input_ids" in patch ? (patch.model_input_ids ?? null) : current.model_input_ids,
         updated_at: new Date(Date.UTC(2026, 9, 1, 12, 0, n)).toISOString(),
       };
       return { ok: true, data: current };

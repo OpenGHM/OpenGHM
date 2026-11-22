@@ -31,11 +31,11 @@ const NOT_ANSWERED: PublishedAnswer = {
   files: [],
 };
 
-type Props = { parameters: JobParameters; modelInputId: string | null; enabled: boolean };
+type Props = { parameters: JobParameters; modelInputIds: string[] | null; enabled: boolean };
 const hook = (initial: Partial<Props> = {}) =>
   renderHook(
     (p: Props) => usePublishedAnswer({ datasetId: "snap-1", ...p }),
-    { initialProps: { parameters: PARAMS, modelInputId: null, enabled: true, ...initial } }
+    { initialProps: { parameters: PARAMS, modelInputIds: null, enabled: true, ...initial } }
   );
 
 beforeEach(() => {
@@ -45,11 +45,11 @@ beforeEach(() => {
 
 describe("usePublishedAnswer", () => {
   it("is loading, then answered, and asks with the parameters, the model input and the snapshot", async () => {
-    const { result } = hook({ modelInputId: "mi-1" });
+    const { result } = hook({ modelInputIds: ["mi-1"] });
     expect(result.current.state).toEqual({ status: "loading" });
     await waitFor(() => expect(result.current.state).toEqual({ status: "answered", answer: ANSWERED }));
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
-    expect(publishedAnswer).toHaveBeenCalledWith("snap-1", PARAMS, "mi-1");
+    expect(publishedAnswer).toHaveBeenCalledWith("snap-1", PARAMS, ["mi-1"]);
   });
 
   it("is none when the snapshot does not answer, and when it answers with no files", async () => {
@@ -83,7 +83,7 @@ describe("usePublishedAnswer", () => {
     const { result, rerender } = hook({ enabled: false });
     expect(result.current.state).toEqual({ status: "none" });
     expect(publishedAnswer).not.toHaveBeenCalled();
-    rerender({ parameters: PARAMS, modelInputId: null, enabled: true });
+    rerender({ parameters: PARAMS, modelInputIds: null, enabled: true });
     expect(result.current.state).toEqual({ status: "loading" });
     await waitFor(() => expect(result.current.state.status).toBe("answered"));
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
@@ -102,8 +102,8 @@ describe("usePublishedAnswer", () => {
   it("keeps the answer when the step is left and entered again with the same question", async () => {
     const { result, rerender } = hook();
     await waitFor(() => expect(result.current.state.status).toBe("answered"));
-    rerender({ parameters: { ...PARAMS }, modelInputId: null, enabled: false });
-    rerender({ parameters: { ...PARAMS }, modelInputId: null, enabled: true });
+    rerender({ parameters: { ...PARAMS }, modelInputIds: null, enabled: false });
+    rerender({ parameters: { ...PARAMS }, modelInputIds: null, enabled: true });
     expect(result.current.state.status).toBe("answered");
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
   });
@@ -112,7 +112,7 @@ describe("usePublishedAnswer", () => {
     const { result, rerender } = hook();
     await waitFor(() => expect(result.current.state.status).toBe("answered"));
     publishedAnswer.mockResolvedValue({ ok: true, data: NOT_ANSWERED });
-    rerender({ parameters: { ...PARAMS, temporal_range_end: "2001-06-30" }, modelInputId: null, enabled: true });
+    rerender({ parameters: { ...PARAMS, temporal_range_end: "2001-06-30" }, modelInputIds: null, enabled: true });
     expect(result.current.state).toEqual({ status: "loading" });
     await waitFor(() => expect(result.current.state).toEqual({ status: "none" }));
     expect(publishedAnswer).toHaveBeenCalledTimes(2);
@@ -124,7 +124,7 @@ describe("usePublishedAnswer", () => {
     publishedAnswer.mockReturnValueOnce(new Promise((resolve) => (first = resolve)));
     const { result, rerender } = hook();
     publishedAnswer.mockResolvedValueOnce({ ok: true, data: NOT_ANSWERED });
-    rerender({ parameters: { ...PARAMS, variables: ["runoff"] }, modelInputId: null, enabled: true });
+    rerender({ parameters: { ...PARAMS, variables: ["runoff"] }, modelInputIds: null, enabled: true });
     await waitFor(() => expect(result.current.state).toEqual({ status: "none" }));
     await act(async () => first({ ok: true, data: ANSWERED }));
     expect(result.current.state).toEqual({ status: "none" });

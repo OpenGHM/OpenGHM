@@ -43,7 +43,7 @@ describe("useDraftChecks", () => {
     expect(result.current).toEqual({ status: "loading" });
     await waitFor(() => expect(result.current).toEqual(READY));
     expect(draftChecks).toHaveBeenCalledTimes(1);
-    expect(draftChecks).toHaveBeenCalledWith("snap-1", PARAMS);
+    expect(draftChecks).toHaveBeenCalledWith("snap-1", PARAMS, null);
   });
 
   it("reports that the files were not read", async () => {

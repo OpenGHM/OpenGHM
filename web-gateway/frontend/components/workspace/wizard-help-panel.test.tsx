@@ -336,7 +336,7 @@ describe("the sections of Run settings", () => {
           parameters={parameters}
           slurm={{ cores: null }}
           recommended={dataset.simulation.recommendedCompute}
-          modelInputId={null}
+          modelInputIds={null}
           resolvedModelInput={undefined}
           name=""
           description=""
@@ -347,7 +347,6 @@ describe("the sections of Run settings", () => {
           startRefusal={null}
           onParametersChange={vi.fn()}
           onSlurmChange={vi.fn()}
-          onRevertModelInput={vi.fn()}
         />
       </WizardHelpProvider>
     );

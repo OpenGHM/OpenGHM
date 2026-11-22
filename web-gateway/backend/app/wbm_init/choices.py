@@ -136,3 +136,9 @@ def same_dataset_path(a: str, b: str) -> bool:
     def norm(p: str) -> str:
         return "/wbm/data_init/" + p[len("/wbm/data/data_init/"):] if p.startswith("/wbm/data/data_init/") else p
     return norm(a) == norm(b)
+
+
+def units_agree(a: str | None, b: str | None) -> bool:
+    """Whether two units can be the same quantity: they are spelt alike (`unit_matches`' rule), or one of them
+    is not declared. What a dataset repointed to another input's is judged by (ADR 0046 section 2)."""
+    return not (a or "").strip() or not (b or "").strip() or _unit_key(a or "") == _unit_key(b or "")

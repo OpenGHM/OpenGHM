@@ -40,6 +40,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date
 from posixpath import basename, splitext
+from typing import Sequence
 from urllib.parse import quote
 
 import httpx
@@ -54,6 +55,7 @@ from app.models.repository import (
     s3_url,
 )
 from app.services import job_script, run_start
+from app.wbm_init import model_input
 
 logger = logging.getLogger(__name__)
 
@@ -61,12 +63,13 @@ _LIST_TIMEOUT = 10.0
 _YEAR_FILE_RE = re.compile(r"^wbm_(\d{4})\.nc$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+_MODEL_INPUTS_REASON = (
+    "model_input_override",
+    "Different model inputs than the snapshot's own need a new simulation.",
+)
+
 # `job_script.unsupported_fields` (and the custom parameters) name fields; the page switches on codes.
 _UNSUPPORTED_REASONS = {
-    "model_input_id": (
-        "model_input_override",
-        "A different model input than the snapshot's own needs a new simulation.",
-    ),
     "parameters.spatial_domain": (
         "spatial_domain",
         "A spatial domain other than the snapshot's own needs a new simulation.",
@@ -171,14 +174,16 @@ def _parse_date(kind: str, value: str) -> date:
 
 def _reasons(
     parameters: JobParameters,
-    model_input_id: str | None,
+    model_input_ids: Sequence[str] | None,
     snapshot: dict,
     own_post_processing: str | None = None,
 ) -> list[PublishedAnswerReason]:
     """Every way the draft differs from the snapshot, without any network.
     `own_post_processing` is what the snapshot's init asks of post-processing
-    (`run_start.InitRules.post_processing`), or None when it could not be read."""
-    fields = job_script.unsupported_fields(parameters, model_input_id, snapshot)
+    (`run_start.InitRules.post_processing`), or None when it could not be read.
+    `model_input_ids` is the draft's list of model inputs: one that is not the snapshot's own
+    (the same ids in the same order) is never answered by the snapshot's published output."""
+    fields = job_script.unsupported_fields(parameters, snapshot)
     # Custom parameters run (the changes file carries them) but change the model,
     # so the published output does not answer a draft that has any.
     if parameters.custom_params or parameters.forks:
@@ -187,6 +192,8 @@ def _reasons(
         PublishedAnswerReason(code=code, message=message)
         for code, message in (_UNSUPPORTED_REASONS[field] for field in fields)
     ]
+    if model_input_ids is not None and tuple(model_input_ids) != model_input.linked_ids(snapshot):
+        reasons.insert(0, PublishedAnswerReason(code=_MODEL_INPUTS_REASON[0], message=_MODEL_INPUTS_REASON[1]))
     simulation = snapshot.get("simulation") or {}
     coverage = simulation.get("temporalCoverage") or {}
     start = _parse_date("period start", parameters.temporal_range_start)
@@ -297,7 +304,7 @@ async def answer(
     snapshot_id: str,
     snapshot: dict,
     parameters: JobParameters,
-    model_input_id: str | None,
+    model_input_ids: Sequence[str] | None = None,
 ) -> PublishedAnswerResponse:
     """`snapshot` is the catalogue document. Raises `InvalidPeriod` for a
     period that is not two real dates in order, and `ListingUnavailable` when
@@ -318,7 +325,7 @@ async def answer(
     if parameters.post_processing == "climatology":
         rules = await run_start.read_init_rules(snapshot, snapshot_id)
         own = rules.post_processing if rules else None
-    reasons = _reasons(parameters, model_input_id, snapshot, own)
+    reasons = _reasons(parameters, model_input_ids, snapshot, own)
     run = None
     files: list[PublishedFile] = []
     if not reasons:

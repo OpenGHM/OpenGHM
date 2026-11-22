@@ -64,6 +64,7 @@ from app.models.user import TokenPayload
 from app.services import (
     job_live,
     job_script,
+    draft_inputs,
     model_parameters,
     publish,
     published_answer,
@@ -116,17 +117,17 @@ def _resolve_model_input(
     a plain `set` standing in for a `model_inputs` existence check — so the
     states are tested directly with no Mongo (tests/test_jobs_drafts.py).
 
-    - `job_doc["model_input_id"]` set -> "chosen", that one id, regardless of
-      whether it happens to also be in the catalogue (a draft's own choice is
-      refused today, ADR 0045 section 8; the field stays).
+    - `job_doc["model_input_ids"]` set -> "chosen", that list as it is, regardless of
+      whether its ids are in the catalogue (a save only stores ids the catalogue holds, ADR 0046
+      section 2; a document stored before the list may hold a `model_input_id`, which is not read).
     - unset, and every input in the base snapshot's `uses.modelInputs` is in
       `catalogue_ids` -> "inherited", those ids in the snapshot's order.
     - unset, and one of them is not in `catalogue_ids` (or there is no base
       snapshot to read them from at all) -> "inherited-missing".
     """
-    override = job_doc.get("model_input_id")
-    if override:
-        return [override], "chosen"
+    own = job_doc.get("model_input_ids")
+    if own:
+        return list(own), "chosen"
 
     inherited = model_input.linked_ids(dataset_doc or {})
     if inherited and all(i in catalogue_ids for i in inherited):
@@ -146,7 +147,7 @@ async def _resolve_effective_model_input(doc: dict) -> tuple[list[str], ModelInp
     dataset_doc = (dataset_envelope or {}).get("document")
 
     catalogue_ids: set[str] = set()
-    if not doc.get("model_input_id"):
+    if not doc.get("model_input_ids"):
         for inherited_id in model_input.linked_ids(dataset_doc or {}):
             if await db.model_inputs.find_one({"_id": inherited_id}) is not None:
                 catalogue_ids.add(inherited_id)
@@ -168,7 +169,7 @@ def _doc_to_response(
         dataset_title=doc["dataset_title"],
         slug=doc.get("slug"),
         about=doc.get("about"),
-        model_input_id=doc.get("model_input_id"),
+        model_input_ids=doc.get("model_input_ids"),
         effective_model_input_ids=effective_ids,
         effective_model_input_state=effective_state,
         slurm_job_id=doc.get("slurm_job_id"),
@@ -268,7 +269,7 @@ def _new_draft_document(
     slug: str | None,
     user: TokenPayload,
     now: datetime,
-    model_input_id: str | None = None,
+    model_input_ids: Sequence[str] | None = None,
     about: dict | None = None,
     slurm_config: SlurmConfig | None = None,
 ) -> dict:
@@ -289,7 +290,7 @@ def _new_draft_document(
         "dataset_title": dataset_title,
         "slug": slug,
         "about": about,
-        "model_input_id": model_input_id,
+        "model_input_ids": list(model_input_ids) if model_input_ids else None,
         "slurm_job_id": None,
         "slurm_job_name": "",
         "status": "DRAFT",
@@ -338,8 +339,10 @@ def _duplicate_document(
         slug=source.get("slug"),
         user=user,
         now=now,
-        # No model input: a copy inherits the snapshot's own, whatever the
-        # source overrode (choosing another is hidden, user decision 2026-10-06).
+        # The source's list of model inputs goes with its parameters: they choose datasets of
+        # those inputs, and a copy that kept the choices and not the inputs would read files
+        # its list lacks. (An earlier rule copied no model input, when one could not be set.)
+        model_input_ids=source.get("model_input_ids"),
         about=about,
         slurm_config=SlurmConfig(**(source.get("slurm_config") or {})),
     )
@@ -387,7 +390,7 @@ def _job_scope_query(user: TokenPayload, user_id: str | None) -> dict:
 async def _derived_draft(
     dataset_id: str,
     slug: str | None,
-    model_input_id: str | None,
+    model_input_ids: Sequence[str] | None,
     user: TokenPayload,
     *,
     job_id: str,
@@ -395,7 +398,9 @@ async def _derived_draft(
     """The draft document that deriving from `dataset_id` creates. Reads the
     snapshot, writes nothing: the POST route inserts the result, the GET route
     only shows it, and both build it here so a default cannot drift between
-    the preview and what is stored."""
+    the preview and what is stored. A list of model inputs given at creation
+    goes through the rules of a save (`_settle`): a base input swapped for
+    another of its category has the fields that read it repointed."""
     db = get_db()
     # Envelope shape (mission 2026-09-23-catalogue-envelope) — unwrap to the
     # spec document.
@@ -407,15 +412,36 @@ async def _derived_draft(
     dataset_doc = dataset_envelope["document"]
     await _refuse_code_not_current(dataset_doc)
 
+    parameters = _derive_simulation_parameters(dataset_doc)
+    own_ids = None
+    if model_input_ids is not None:
+        settled = await _settle(
+            dataset_id,
+            dataset_doc,
+            custom_params=parameters.custom_params or {},
+            forks=parameters.forks or (),
+            variables=parameters.variables,
+            stored_ids=None,
+            sent_ids=list(model_input_ids),
+            has_sent=True,
+        )
+        parameters = parameters.model_copy(
+            update={
+                "custom_params": settled.kept or parameters.custom_params,
+                "forks": settled.forks or parameters.forks,
+            }
+        )
+        own_ids = settled.model_input_ids
+
     return _new_draft_document(
         job_id=job_id,
         dataset_id=dataset_id,
         dataset_title=dataset_doc.get("about", {}).get("name", dataset_id),
-        parameters=_derive_simulation_parameters(dataset_doc),
+        parameters=parameters,
         slug=slug,
         user=user,
         now=datetime.now(timezone.utc),
-        model_input_id=model_input_id,
+        model_input_ids=own_ids,
     )
 
 
@@ -430,14 +456,10 @@ async def derive_simulation(
     body: SimulationDeriveRequest = SimulationDeriveRequest(),
     user: TokenPayload = Depends(require_active_user),
 ):
-    # Choosing a model input other than the snapshot's own is hidden for now
-    # (user decision 2026-10-06); the field stays so existing drafts still read.
-    if body.model_input_id is not None:
-        raise _model_input_choice_unavailable()
     db = get_db()
     job_id = str(uuid.uuid4())
     doc = await _derived_draft(
-        dataset_id, body.slug, body.model_input_id, user, job_id=job_id
+        dataset_id, body.slug, body.model_input_ids, user, job_id=job_id
     )
     await db.jobs.insert_one(doc)
 
@@ -547,10 +569,6 @@ async def update_simulation(
         raise _not_a_draft(doc["status"])
 
     changes = body.model_dump(exclude_unset=True, mode="json")
-    # Setting an override is hidden for now (user decision 2026-10-06); `null`
-    # (revert to the snapshot's own) stays, so a draft that has one can lose it.
-    if changes.get("model_input_id") is not None:
-        raise _model_input_choice_unavailable()
     if not changes:
         effective = await _resolve_effective_model_input(doc)
         return _doc_to_response(doc, effective=effective)
@@ -574,6 +592,7 @@ async def update_simulation(
             )
         changes["about"] = validated.model_dump(exclude_none=True, mode="json") or None
 
+    envelope = None
     if "parameters" in changes:
         # Only a start that changes is checked: a draft whose stored start the
         # rule now refuses (saved before the rule, or the snapshot's own) can
@@ -587,26 +606,44 @@ async def update_simulation(
             await _refuse_unavailable_post_processing(
                 doc["dataset_id"], envelope["document"], changes["parameters"]["post_processing"]
             )
-        custom_params = changes["parameters"].get("custom_params")
-        forks = changes["parameters"].get("forks")
-        if envelope is not None and (custom_params or forks):
+
+    sent_list = "model_input_ids" in changes
+    if "parameters" in changes or sent_list:
+        # The parameters being saved, else the stored ones: a list sent alone swaps inputs, which
+        # repoints the fields of the stored parameters that read them.
+        parameters = changes["parameters"] if "parameters" in changes else copy.deepcopy(doc["parameters"])
+        custom_params = parameters.get("custom_params")
+        forks = parameters.get("forks")
+        stored_ids = doc.get("model_input_ids")
+        if envelope is None:
+            envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
+        if envelope is None and sent_list:
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "snapshot_not_found",
+                "The model snapshot this snapshot draft is based on is no longer in the repository, "
+                "so its model inputs cannot be changed.",
+            )
+        if envelope is not None and (custom_params or forks or sent_list or stored_ids):
             # What equals the snapshot's own value is not a change and is not kept.
             # The variables it is checked against are the ones being saved with it, else
             # the stored draft's.
-            variables = (
-                changes["parameters"]["variables"]
-                if "variables" in changes["parameters"]
-                else (doc.get("parameters") or {}).get("variables")
-            )
-            kept, _ = await _checked_custom_params(
+            settled = await _settle(
                 doc["dataset_id"],
                 envelope["document"],
-                custom_params or {},
-                variables or (),
-                [DatasetFork(**f) for f in forks or ()],
+                custom_params=custom_params or {},
+                forks=[DatasetFork(**f) for f in forks or ()],
+                variables=parameters.get("variables") or (),
+                stored_ids=stored_ids,
+                sent_ids=changes.get("model_input_ids"),
+                has_sent=sent_list,
             )
-            if custom_params:
-                changes["parameters"]["custom_params"] = kept
+            if custom_params or settled.kept:
+                parameters["custom_params"] = settled.kept
+            if forks:
+                parameters["forks"] = [f.model_dump(mode="json") for f in settled.forks]
+            changes["parameters"] = parameters
+            changes["model_input_ids"] = settled.model_input_ids
 
     if "slurm_config" in changes:
         # Only the fields the client sent change; `null` goes back to the
@@ -717,14 +754,6 @@ async def _refuse_withdrawn_or_mismatched_code(snapshot: dict) -> None:
     )
 
 
-def _model_input_choice_unavailable() -> HTTPException:
-    return _error(
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
-        "model_input_choice_unavailable",
-        "Choosing a model input other than the snapshot's own is not available yet.",
-    )
-
-
 def _not_a_draft(current: str) -> HTTPException:
     return _error(
         status.HTTP_409_CONFLICT,
@@ -733,23 +762,78 @@ def _not_a_draft(current: str) -> HTTPException:
     )
 
 
-async def _checked_custom_params(
+@dataclasses.dataclass
+class _Settled:
+    """What a save of a draft's parameters and list comes to (`_settle`)."""
+
+    #: `custom_params` without what equals the snapshot's own value, a swapped input's fields repointed.
+    kept: dict[str, str]
+    forks: list[DatasetFork]
+    #: The list to store: None when it is the base snapshot's own, in its order.
+    model_input_ids: list[str] | None
+    #: The snapshot's parameters, None when there was nothing to check them for (no choices, no copies and no
+    #: swap), so the init was not read.
+    loaded: model_parameters.Loaded | None
+
+
+def _refuse_list(message: str, field: str = draft_inputs.LIST_FIELD) -> HTTPException:
+    return _error(
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        "invalid_model_inputs",
+        f"This list of model inputs cannot be used: {message}",
+        errors={field: message},
+    )
+
+
+async def _settle(
     dataset_id: str,
     snapshot: dict,
+    *,
     custom_params: dict[str, str],
-    variables: Sequence[str] = (),
     forks: Sequence[DatasetFork] = (),
-) -> tuple[dict[str, str], model_parameters.Loaded]:
-    """A draft's `custom_params` without the entries that equal the snapshot's own value,
-    after checking the rest against the parameter tree resolved for the snapshot's WBM
-    version (`app.wbm_init.validate`). 422 `invalid_custom_params` with one message per
-    refused key; 503 `init_unavailable` when the snapshot's init cannot be read, since
-    nothing can be checked without it; 422 `model_code_version_missing` for a snapshot with
-    no WBM version the tree knows. `variables` is the draft's output list: a module is not
-    switched off while it still holds an output that needs it. A module the snapshot has off
-    is switched on with datasets of the draft's model input, which are read here only when
-    `custom_params` names such a module. The draft's dataset `forks` (ADR 0039) are checked with
-    them, their messages at the field's path in the same `errors`."""
+    variables: Sequence[str] = (),
+    stored_ids: Sequence[str] | None = None,
+    sent_ids: Sequence[str] | None = None,
+    has_sent: bool = False,
+) -> _Settled:
+    """A draft's `custom_params` and list of model inputs as a save keeps them (ADR 0046 section 2),
+    after checking the parameters against the parameter tree resolved for the snapshot's WBM
+    version (`app.wbm_init.validate`).
+
+    `stored_ids` is the list the draft has (None: its base snapshot's, `uses.modelInputs`); `sent_ids` is the
+    list the client sent when `has_sent` (None then means the base's again). The rules are
+    `app.services.draft_inputs`: a list that swaps a base input for another of its category repoints the
+    fields that read the old input, here, before anything is checked; a dataset chosen from an input the list
+    lacks adds it, and an input the draft added that no choice reads is dropped. 422 `invalid_model_inputs`
+    (errors at `model_input_ids`) for a list that cannot be (a repeat, an id the catalogue does not hold, a
+    base input removed rather than replaced, a replacement of another category); 422 `invalid_custom_params`
+    with one message per refused key, among them a choice whose input would hold a path another input
+    holds with different bytes, at the field of the choice; 503 `init_unavailable` when the snapshot's init
+    cannot be read, since nothing can be checked without it; 422 `model_code_version_missing` for a snapshot
+    with no WBM version the tree knows; 503 `model_input_unavailable` when a manifest cannot be read.
+    `variables` is the draft's output list: a module is not switched off while it still holds an output that
+    needs it. A module the snapshot has off is switched on with datasets of the draft's model inputs, which
+    are read here only when `custom_params` names such a module or a marked field. The draft's dataset `forks`
+    (ADR 0039) are checked with them, their messages at the field's path in the same `errors`."""
+    base = model_input.linked_ids(snapshot)
+    previous = tuple(stored_ids) if stored_ids else base
+    entries = await model_parameters.read_catalogue(get_db())
+    catalogue = draft_inputs.Catalogue.of(entries)
+
+    requested, swaps = previous, ()
+    try:
+        if has_sent and sent_ids is not None:
+            planned = draft_inputs.plan(base, previous, sent_ids, catalogue)
+            requested, swaps = planned.listed, planned.swaps
+        elif has_sent:
+            requested, swaps = base, draft_inputs.swaps_between(base, previous, base, catalogue)
+    except draft_inputs.ListError as exc:
+        raise _refuse_list(exc.message, exc.field)
+
+    if not (custom_params or forks or swaps):
+        # nothing to check or repoint: a list sent alone only drops what no choice reads, so the init is not read
+        final = draft_inputs.reconcile(base, requested, {}, catalogue)
+        return _Settled({}, [], draft_inputs.stored_form(base, final), None)
     try:
         loaded = await model_parameters.load(snapshot, dataset_id)
     except model_parameters.Unavailable as exc:
@@ -760,31 +844,60 @@ async def _checked_custom_params(
             exc.code,
             exc.message,
         )
-    kept = wbm_validate.drop_unchanged(custom_params, loaded.resolved, loaded.values)
+    custom = dict(custom_params)
+    if swaps:
+        moved = draft_inputs.repoint(swaps, custom, forks, loaded.resolved, loaded.values, catalogue)
+        custom, forks = moved.custom_params, moved.forks
+    kept = wbm_validate.drop_unchanged(custom, loaded.resolved, loaded.values)
     if wbm_tree.needs_choices(kept, loaded.resolved, loaded.values):
-        # a module the snapshot has off: only the draft's model input says what it can be given
-        loaded = await model_parameters.with_choices(
-            snapshot, dataset_id, loaded, await model_parameters.read_catalogue(get_db())
-        )
+        # a module the snapshot has off, or a marked field: only the model inputs say what it can be given
+        loaded = await model_parameters.with_choices(snapshot, dataset_id, loaded, entries, requested)
     errors = wbm_validate.validate(kept, loaded.resolved, loaded.values, variables, loaded.choices, forks)
     for path, message in wbm_forks.validate(forks, kept, loaded.resolved, loaded.values).items():
         errors.setdefault(path, message)
-    if forks and not errors:
+
+    candidates = loaded.choices.every() if loaded.choices is not None else ()
+    read = draft_inputs.reads(kept, forks, candidates, requested)
+    final = draft_inputs.reconcile(base, requested, read, catalogue)
+    if not errors and final != base:
         try:
-            source = await model_input.source_of(dataset_id, snapshot)
+            clashes = await draft_inputs.read_conflicts(final)
+        except model_input.ModelInputError:
+            raise _error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "model_input_unavailable",
+                "The model inputs could not be read right now, so the list cannot be checked. "
+                "Try again in a few minutes.",
+            )
+        for clash in clashes:
+            # a clash caused by a choice that added an input is that field's; one between inputs the list
+            # already held (as sent, or a swap's) is the list's
+            field = next(
+                (read[i] for i in (clash.first, clash.second) if i in read and i not in requested),
+                draft_inputs.LIST_FIELD,
+            )
+            errors.setdefault(field, draft_inputs.conflict_message(clash, catalogue))
+    if not errors and forks:
+        try:
+            source = await model_input.source_of(dataset_id, snapshot, final)
         except model_input.ModelInputError:
             pass  # a model input that cannot be read refuses nothing here; the toolkit checks again
         else:
             errors = await wbm_forks.check_originals(source, forks)
     if errors:
+        code = (
+            "invalid_model_inputs"
+            if set(errors) == {draft_inputs.LIST_FIELD}
+            else "invalid_custom_params"
+        )
         raise _error(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "invalid_custom_params",
+            code,
             "These model parameters cannot be used: "
             + "; ".join(f"{path}: {message}" for path, message in errors.items()),
             errors=errors,
         )
-    return kept, loaded
+    return _Settled(kept, list(forks), draft_inputs.stored_form(base, final), loaded)
 
 
 async def _refuse_unaligned_start(dataset_id: str, snapshot: dict, start: str) -> None:
@@ -925,7 +1038,12 @@ async def _cross_rule_checks(job: JobDB, snapshot: dict) -> cross_rules.Checks |
     except model_parameters.Unavailable:
         return None
     return await cross_rules.check(
-        job.dataset_id, snapshot, loaded, job.parameters, await model_parameters.read_catalogue(get_db())
+        job.dataset_id,
+        snapshot,
+        loaded,
+        job.parameters,
+        await model_parameters.read_catalogue(get_db()),
+        job.model_input_ids,
     )
 
 
@@ -1057,7 +1175,7 @@ async def submit_simulation(
         if not rerun:
             try:
                 answered = await published_answer.answer(
-                    job.dataset_id, snapshot, job.parameters, job.model_input_id
+                    job.dataset_id, snapshot, job.parameters, job.model_input_ids
                 )
             except (published_answer.InvalidPeriod, published_answer.ListingUnavailable):
                 answered = None  # the checks below say what is wrong with the dates
@@ -1078,7 +1196,7 @@ async def submit_simulation(
                 _ANVIL_NOT_CONFIGURED,
             )
 
-        fields = job_script.unsupported_fields(job.parameters, job.model_input_id, snapshot)
+        fields = job_script.unsupported_fields(job.parameters, snapshot)
         if fields:
             raise _error(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1094,18 +1212,28 @@ async def submit_simulation(
         # stored draft. Typed for the changes file.
         custom_changes: dict[str, job_script.ChangeValue] = {}
         fork_entries: list[dict] = []
-        if job.parameters.custom_params or job.parameters.forks:
-            kept, loaded = await _checked_custom_params(
+        if job.parameters.custom_params or job.parameters.forks or job.model_input_ids:
+            settled = await _settle(
                 job.dataset_id,
                 snapshot,
-                job.parameters.custom_params or {},
-                job.parameters.variables,
-                job.parameters.forks or (),
+                custom_params=job.parameters.custom_params or {},
+                forks=job.parameters.forks or (),
+                variables=job.parameters.variables,
+                stored_ids=job.model_input_ids,
             )
-            custom_changes = wbm_validate.typed_changes(kept, loaded.resolved, loaded.values)
-            # A fork does not repoint the run init by itself: the field's key is set to the copy.
-            fork_entries, repointed = wbm_forks.plan(job.parameters.forks, loaded.resolved, loaded.values)
-            custom_changes.update(repointed)
+            if settled.model_input_ids != (list(job.model_input_ids) if job.model_input_ids else None):
+                # a save keeps the list in step with the choices: one that is not was not saved by this
+                # version, and the run would read other inputs than the draft shows
+                raise _refuse_list(
+                    "it does not match the datasets chosen for this draft. Save the draft again, "
+                    "then submit it."
+                )
+            kept, loaded = settled.kept, settled.loaded
+            if loaded is not None:
+                custom_changes = wbm_validate.typed_changes(kept, loaded.resolved, loaded.values)
+                # A fork does not repoint the run init by itself: the field's key is set to the copy.
+                fork_entries, repointed = wbm_forks.plan(job.parameters.forks, loaded.resolved, loaded.values)
+                custom_changes.update(repointed)
 
         await _refuse_unavailable_post_processing(
             job.dataset_id, snapshot, job.parameters.post_processing
@@ -1166,6 +1294,8 @@ async def submit_simulation(
                 forks=fork_entries,
                 code_version=code_version,
                 walltime=walltime,
+                model_input_ids=job.model_input_ids,
+                snapshot_model_input_ids=model_input.linked_ids(snapshot),
             )
             toolkit = {"home": home, "commit": job_script.toolkit_commit(home)}
         except job_script.SubmitInputError as exc:
@@ -1469,6 +1599,17 @@ async def publish_simulation(
             )[0]
         except job_script.SubmitInputError:
             cores = None
+        # What the run read for the roles the draft changed or forked (ADR 0046 section 4), from the
+        # metadata of the model inputs it ran with.
+        base_forcing = (envelope["document"].get("simulation") or {}).get("inputVariables") or []
+        touched = publish.touched_paths(base_forcing, doc.get("parameters") or {})
+        facts: dict[str, publish.DatasetFacts] = {}
+        if touched:
+            run_inputs = list(doc.get("model_input_ids") or model_input.linked_ids(envelope["document"]))
+            found_inputs = {i: await db.model_inputs.find_one({"_id": i}) for i in run_inputs}
+            facts = await publish.read_facts(
+                touched, run_inputs, {i: m["document"] for i, m in found_inputs.items() if m}
+            )
         try:
             metadata = publish.compose_metadata(
                 base=envelope["document"],
@@ -1478,6 +1619,7 @@ async def publish_simulation(
                 now=datetime.now(timezone.utc),
                 site_url=settings.PUBLIC_SITE_URL,
                 cores=cores,
+                facts=facts,
             )
         except publish.ComposeError as exc:
             raise _invalid_about(exc.errors)

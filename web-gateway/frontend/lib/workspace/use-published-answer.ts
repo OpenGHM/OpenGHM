@@ -40,7 +40,7 @@ function askable(parameters: JobParameters): boolean {
  * One request per distinct question while `enabled` (the Review step is
  * showing): the answer is kept for as long as the wizard lives, so going back to
  * Run settings and returning with the same parameters does not ask again, and a
- * change of period, variables or model input does. There is no debounce because
+ * change of period, variables or model inputs does. There is no debounce because
  * nothing is typed on Review. An answer that arrives after the question has
  * changed is dropped. `refresh()` asks again (after a submit was refused as
  * answered, which means the page was out of step).
@@ -48,17 +48,18 @@ function askable(parameters: JobParameters): boolean {
 export function usePublishedAnswer({
   datasetId,
   parameters,
-  modelInputId,
+  modelInputIds,
   enabled,
 }: {
   datasetId: string;
   parameters: JobParameters;
-  modelInputId: string | null;
+  /** The draft's own list of model inputs; null is the snapshot's. */
+  modelInputIds: string[] | null;
   enabled: boolean;
 }): { state: PublishedAnswerState; refresh: () => void } {
   // The question as one string: the effect depends on what is asked, not on the
   // identity of an object that is rebuilt on every keystroke elsewhere.
-  const key = enabled && askable(parameters) ? JSON.stringify({ datasetId, parameters, modelInputId }) : null;
+  const key = enabled && askable(parameters) ? JSON.stringify({ datasetId, parameters, modelInputIds }) : null;
   const [round, setRound] = useState(0);
   const [settled, setSettled] = useState<{ key: string; round: number; state: Settled } | null>(null);
 
@@ -70,14 +71,14 @@ export function usePublishedAnswer({
     const asked = JSON.parse(key) as {
       datasetId: string;
       parameters: JobParameters;
-      modelInputId: string | null;
+      modelInputIds: string[] | null;
     };
     const finish = (state: Settled) => {
       if (live) setSettled({ key, round, state });
     };
     (async () => {
       try {
-        const result = await publishedAnswer(asked.datasetId, asked.parameters, asked.modelInputId);
+        const result = await publishedAnswer(asked.datasetId, asked.parameters, asked.modelInputIds);
         if (!result.ok) {
           // A draft the backend refuses as invalid is not a failed check: the
           // wizard already says what is wrong with it.

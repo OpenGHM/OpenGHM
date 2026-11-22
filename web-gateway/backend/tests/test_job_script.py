@@ -497,7 +497,7 @@ def test_a_run_post_processes_when_the_draft_asks_or_asks_nothing_and_the_snapsh
 
 
 def test_the_snapshots_own_defaults_have_no_unsupported_fields(v2):
-    assert job_script.unsupported_fields(_params(v2), None, v2) == []
+    assert job_script.unsupported_fields(_params(v2), v2) == []
 
 
 def test_each_unsupported_field_is_named(v2):
@@ -509,15 +509,12 @@ def test_each_unsupported_field_is_named(v2):
         west=coverage["westlimit"],
     )
     smaller = same.model_copy(update={"north": coverage["northlimit"] - 1})
-    assert job_script.unsupported_fields(_params(v2, spatial_domain=same), None, v2) == []
-    assert job_script.unsupported_fields(_params(v2, spatial_domain=smaller), None, v2) == [
+    assert job_script.unsupported_fields(_params(v2, spatial_domain=same), v2) == []
+    assert job_script.unsupported_fields(_params(v2, spatial_domain=smaller), v2) == [
         "parameters.spatial_domain"
     ]
-    assert job_script.unsupported_fields(_params(v2), "some-model-input", v2) == [
-        "model_input_id"
-    ]
     # Custom parameters ride in the changes file (app.wbm_init), so they are not refused here.
-    assert job_script.unsupported_fields(_params(v2, custom_params={"a": "1"}), None, v2) == []
+    assert job_script.unsupported_fields(_params(v2, custom_params={"a": "1"}), v2) == []
 
 
 # ---- the walltime the toolkit's spool lease lasts for ------------------------
@@ -558,3 +555,118 @@ def test_the_flag_carries_the_value_the_submit_gives_sbatch(v2):
     _, stored = slurm.resolve_compute(SlurmConfig(walltime="02:00:00"), v2)
     assert stored == from_snapshot
     assert f"--walltime {from_snapshot} " in _body(walltime=from_snapshot)
+
+
+# ---- a draft with its own list of model inputs (ADR 0046) --------------------
+
+
+OTHER_A, OTHER_B = "a" * 64, "b" * 64
+
+
+def _own_inputs(v2: dict) -> list[str]:
+    return [e["id"] for e in v2["uses"]["modelInputs"]]
+
+
+def _fetch_line(body: str) -> str:
+    return next(line for line in body.splitlines() if line.startswith("step fetch "))
+
+
+def test_a_draft_that_keeps_the_snapshots_own_inputs_renders_the_body_it_always_did(v2):
+    own = _own_inputs(v2)
+    plain = _body()
+    assert _body(model_input_ids=None, snapshot_model_input_ids=own) == plain
+    assert _body(model_input_ids=own, snapshot_model_input_ids=own) == plain
+    assert "--model-input" not in plain and "model-input fetch" not in plain
+
+
+def test_an_added_input_is_fetched_with_the_snapshot_under_one_lock_and_passed_to_sim_run(v2):
+    own = _own_inputs(v2)
+    body = _body(model_input_ids=[*own, OTHER_A], snapshot_model_input_ids=own)
+    quoted = (
+        f'"$0" snapshot fetch --config "$1" {SNAPSHOT_ID} --dest "$2" '
+        f'&& "$0" model-input fetch --config "$1" {OTHER_A}'
+    )
+    assert _fetch_line(body) == (
+        f"step fetch flock {LOCK} bash -euc {shlex.quote(quoted)} "
+        f'"$OPENGHM" "$CONFIG" "$CACHE/snapshots/{SNAPSHOT_ID}"'
+    )
+    run = next(line for line in body.splitlines() if line.startswith("step run "))
+    assert run == (
+        f'step run "$OPENGHM" sim run --config "$CONFIG" "$CACHE/snapshots/{SNAPSHOT_ID}" --id {SIM_ID} '
+        + " ".join(f"--model-input {i}" for i in [*own, OTHER_A])
+        + " --spool cache"
+    )
+    # the snapshot's own inputs come with its fetch, so only the added one has a line of its own
+    assert body.count("model-input fetch") == 1
+
+
+def test_a_swapped_input_is_fetched_and_the_one_it_replaced_is_not_named_again(v2):
+    own = _own_inputs(v2)
+    swapped = [OTHER_A, *own[1:]]
+    body = _body(model_input_ids=swapped, snapshot_model_input_ids=own)
+    assert body.count(f"model-input fetch --config \"$1\" {OTHER_A}") == 1
+    assert f"model-input fetch --config \"$1\" {own[0]}" not in body
+    assert f"--model-input {OTHER_A} --model-input {own[1]}" in body and f"--model-input {own[0]}" not in body
+
+
+def test_a_list_that_only_reorders_the_snapshots_inputs_is_passed_and_fetches_nothing_more(v2):
+    own = _own_inputs(v2)
+    body = _body(model_input_ids=own[::-1], snapshot_model_input_ids=own)
+    assert "model-input fetch" not in body
+    assert _fetch_line(body).endswith(f'--dest "$CACHE/snapshots/{SNAPSHOT_ID}"')
+    assert "--model-input " + own[-1] in body  # order is the overlap precedence, so it is the run's
+
+
+def test_the_list_goes_before_the_changes_flag_and_the_spool_and_the_body_is_valid_bash(v2):
+    own = _own_inputs(v2)
+    body = _body(
+        model_input_ids=[*own, OTHER_A],
+        snapshot_model_input_ids=own,
+        changes={"MT_Precip.Primary": "/wbm/data_init/x.init"},
+        code_version=CODE_VERSION,
+        walltime="01:00:00",
+    )
+    run = next(line for line in body.splitlines() if line.startswith("step run "))
+    assert run.index("--model-input") < run.index("--changes") < run.index("--walltime") < run.index("--spool")
+    subprocess.run(["bash", "-n"], input=body, text=True, check=True)
+
+
+@pytest.mark.parametrize("bad", ["x y", "a;rm -rf /", "$(id)", "a'b", "", "../x", "a\nb"])
+def test_a_model_input_id_that_is_not_an_id_is_refused(v2, bad):
+    own = _own_inputs(v2)
+    with pytest.raises(SubmitInputError, match="not a valid id"):
+        _body(model_input_ids=[*own, bad], snapshot_model_input_ids=own)
+
+
+def test_the_fetch_step_runs_every_fetch_in_turn_and_stops_at_the_first_that_fails(v2, tmp_path):
+    """Run the step against a stand-in `openghm` and `flock`: each fetch gets its own arguments, in order,
+    and a failing one ends the step with its code."""
+    own = _own_inputs(v2)
+    body = _body(model_input_ids=[*own, OTHER_A, OTHER_B], snapshot_model_input_ids=own)
+    (tmp_path / "flock").write_text('#!/bin/bash\nshift\nexec "$@"\n')
+    (tmp_path / "openghm").write_text(
+        '#!/bin/bash\necho "$@" >> "$LOG"\n[ "${FAIL_ON:-}" != "$3 $4 $5" ] || exit 7\n'
+    )
+    for name in ("flock", "openghm"):
+        (tmp_path / name).chmod(0o755)
+
+    def run(fail_on: str = "") -> tuple[int, list[str]]:
+        log = tmp_path / "log"
+        log.write_text("")
+        script = (
+            f'step() {{ shift; "$@"; }}\nOPENGHM={tmp_path}/openghm\nCONFIG=/cfg.toml\nCACHE=/cache\n'
+            + _fetch_line(body)
+        )
+        env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "LOG": str(log), "FAIL_ON": fail_on}
+        done = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+        return done.returncode, log.read_text().splitlines()
+
+    code, lines = run()
+    assert code == 0
+    assert lines == [
+        f"snapshot fetch --config /cfg.toml {SNAPSHOT_ID} --dest /cache/snapshots/{SNAPSHOT_ID}",
+        f"model-input fetch --config /cfg.toml {OTHER_A}",
+        f"model-input fetch --config /cfg.toml {OTHER_B}",
+    ]
+    code, lines = run(fail_on=f"--config /cfg.toml {OTHER_A}")
+    assert code == 7 and len(lines) == 2  # the third fetch did not run

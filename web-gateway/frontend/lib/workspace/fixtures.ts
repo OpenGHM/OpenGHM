@@ -74,7 +74,7 @@ export function fakeDraft(status: JobStatus, overrides: Partial<Job> = {}): Job 
     dataset_title: "WBM v2.0.0 simulation as tutorial: [Global] [2001]",
     slug: null,
     about: null,
-    model_input_id: null,
+    model_input_ids: null,
     effective_model_input_ids: null,
     effective_model_input_state: "inherited",
     slurm_job_id: status === "DRAFT" ? null : "12345680",

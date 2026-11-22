@@ -10,9 +10,9 @@ three").
 
 import math
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, create_model, field_validator
 
 from app.models.generated.snapshot import OpenGHMCitationBlock
 from app.models.partial import _partial_model
@@ -111,13 +111,14 @@ PublishFailureCause = Literal[
 #: `purged`: Anvil's 30-day scratch purge removed the work directory (ADR 0026).
 FilesState = Literal["present", "purged"]
 
-#: The three states `app.api.v1.jobs._resolve_model_input` (T1) can produce
-#: for "which model input does this snapshot draft use" — distinguished at the
+#: The three states `app.api.v1.jobs._resolve_model_input` can produce
+#: for "which model inputs does this snapshot draft use" — distinguished at the
 #: source rather than reconstructed in the UI (mission 2026-09-21, plan.md):
-#:   - "chosen": the snapshot draft carries its own `model_input_id` override.
-#:   - "inherited": no override; every id of the base snapshot's
+#:   - "chosen": the snapshot draft carries its own `model_input_ids` list (ADR 0046:
+#:     the base's inputs, with the ones a choice added or a replacement swapped in).
+#:   - "inherited": no list; every id of the base snapshot's
 #:     `uses.modelInputs` resolves to a `model_inputs` catalogue entry.
-#:   - "inherited-missing": no override; one of them is not in the catalogue.
+#:   - "inherited-missing": no list; one of them is not in the catalogue.
 ModelInputState = Literal["inherited", "chosen", "inherited-missing"]
 
 
@@ -376,14 +377,16 @@ class JobDB(BaseModel):
     slug: str | None = None
     about: PartialAbout | None = None
 
-    # Which published model input this snapshot draft runs against, overriding
-    # the one its base snapshot (`dataset_id`) cites. Absent/None means
-    # "inherit from the base snapshot" — every snapshot draft created before
-    # this mission is exactly that, so no migration and no behaviour change
-    # for anything already stored. Resolving the *effective* id (and which
-    # of the three states produced it) is `app.api.v1.jobs._resolve_model_input`
-    # — this field is only ever the raw override, never the resolved value.
-    model_input_id: str | None = None
+    # The draft's own list of model inputs, in order (ADR 0046 section 2), when it differs
+    # from its base snapshot's `uses.modelInputs`. Absent/None means "the base's list" — every
+    # snapshot draft created before this field is exactly that. The server keeps it: a dataset
+    # chosen from another input adds that input, an input no choice reads any more is dropped, and
+    # a base input is swapped only for another of its category (`app.services.draft_inputs`).
+    # Resolving the *effective* list (and which of the three states produced it) is
+    # `app.api.v1.jobs._resolve_model_input` — this field is only ever the stored list.
+    # A document stored before it may hold a `model_input_id`, which was never settable; it is
+    # not read.
+    model_input_ids: list[str] | None = None
 
     # Slurm identifiers (slurm_job_id stored as str — slurmly returns string ids)
     slurm_job_id: str | None = None
@@ -465,7 +468,7 @@ class JobDB(BaseModel):
     updated_at: datetime
 
     # protected_namespaces=() — pydantic reserves the "model_" prefix for
-    # its own config namespace by default; `model_input_id` is a real field
+    # its own config namespace by default; `model_input_ids` is a real field
     # name from the domain (not ours to rename to dodge the warning), so it
     # is opted out here and on every other model below that carries it.
     model_config = {"populate_by_name": True, "protected_namespaces": ()}
@@ -484,10 +487,10 @@ class SimulationDeriveRequest(BaseModel):
     model_config = {"protected_namespaces": ()}
 
     slug: str | None = None
-    #: Optional model-input override, set at creation time instead of only
-    #: by a later PATCH. Absent means inherit from the base snapshot, same
-    #: as everywhere else this field appears.
-    model_input_id: str | None = None
+    #: Optional list of model inputs, set at creation time instead of only by a later PATCH
+    #: (it may swap a base input for another of its category, ADR 0046). Absent or `null` means the
+    #: base snapshot's own, same as everywhere else this field appears.
+    model_input_ids: list[str] | None = None
 
 
 class SimulationUpdateRequest(BaseModel):
@@ -508,12 +511,13 @@ class SimulationUpdateRequest(BaseModel):
     #: Cores to ask SLURM for. Only the fields sent change; `null` goes back to
     #: the snapshot's recommended cores.
     slurm_config: SlurmConfigUpdate | None = None
-    #: Set to override the base snapshot's model input, or explicitly to
-    #: `null` to clear an override and go back to inheriting — `exclude_unset`
-    #: in `update_simulation` means only a field actually present in the
-    #: PATCH body changes anything, so omitting this key leaves whatever
-    #: was there untouched, same as every other field here.
-    model_input_id: str | None = None
+    #: The draft's list of model inputs, or explicitly `null` to go back to the base snapshot's
+    #: — `exclude_unset` in `update_simulation` means only a field actually present in the PATCH
+    #: body changes anything, so omitting this key leaves whatever was there untouched, same as
+    #: every other field here. The server adds the inputs the saved choices read and drops the
+    #: ones it added that none reads; what the client may change is to swap a base input for
+    #: another of the same category (the fields that read the old one are repointed).
+    model_input_ids: list[str] | None = None
 
     @field_validator("parameters")
     @classmethod
@@ -656,13 +660,13 @@ class JobResponse(JobVerdictFields, JobRunFields):
     dataset_title: str
     slug: str | None = None
     about: PartialAbout | None = None
-    #: The raw override, if any — never the resolved value. `None` here
-    #: means "inherits from the base snapshot", regardless of what
+    #: The stored list, if any — never the resolved value. `None` here
+    #: means "the base snapshot's list", regardless of what
     #: `effective_model_input_state` below says.
-    model_input_id: str | None = None
-    #: The model inputs this snapshot draft actually uses (the override alone, or the base
-    #: snapshot's list in its order), resolved by
-    #: `app.api.v1.jobs._resolve_model_input` (T1) — and which of the three
+    model_input_ids: list[str] | None = None
+    #: The model inputs this snapshot draft actually uses (its own list, or the base
+    #: snapshot's in its order), resolved by
+    #: `app.api.v1.jobs._resolve_model_input` — and which of the three
     #: states produced it. Only resolved on single-draft routes
     #: (derive, get, patch); `None` on the list route, which does not fan
     #: out a per-row resolve (plan.md's second risk).
@@ -792,13 +796,20 @@ class CheckFinding(BaseModel):
     paths: list[str] = Field(default_factory=list)
 
 
+#: A published model input's id (ADR 0014): what a request that only reads names is held to, since an id
+#: is part of the object key it is read from.
+ModelInputId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
 class DraftChecksRequest(BaseModel):
     """What a draft asks of its snapshot, as the editor holds it: the parameters on screen, saved
     or not (a new draft has no id), as `PublishedAnswerRequest` does."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     parameters: JobParameters
+    #: The draft's list of model inputs (ADR 0046), in order; `null` is the snapshot's own.
+    model_input_ids: list[ModelInputId] | None = None
 
 
 class DraftChecksResponse(BaseModel):

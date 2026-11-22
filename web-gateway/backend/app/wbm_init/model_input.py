@@ -14,7 +14,9 @@ This module maps a container path to its object and answers what the checks befo
                 over the linked model inputs);
 * `file_exists` whether one file is there, from the listing of its folder;
 * `metadata` / `datasets`  a model input's `metadata.json` and its `datasets[]`
-                (`source_datasets`: the union over the linked model inputs).
+                (`source_datasets`: the union over the linked model inputs);
+* `conflicts`   the paths two inputs of a list hold with different bytes (their `SHA256SUMS` disagree),
+                which a run refuses (ADR 0045 section 4, ADR 0046 section 2).
 
 A snapshot links one or more model inputs (`uses.modelInputs`, ADR 0045). A path under
 `/wbm/data/` or `/wbm/data_init/` is in whichever linked input holds it, decided by each input's
@@ -42,7 +44,7 @@ import re
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Awaitable, Iterable, NamedTuple, TypeVar
+from typing import Awaitable, Iterable, Mapping, NamedTuple, Sequence, TypeVar
 
 from app.services import tree_browse
 from app.wbm_init import reader
@@ -80,12 +82,12 @@ class BadInit(ModelInputError):
 class Source(NamedTuple):
     """Where a run's files are published: the snapshot (its `wbm_init/`) and the model inputs
     (everything else it reads), in the snapshot's list order; none for a snapshot that names
-    none. `index` is, per model input, the paths its `SHA256SUMS` lists: set by `resolve`, and
-    needed by `locate` only when there are several inputs."""
+    none. `index` is, per model input, the paths its `SHA256SUMS` lists (path -> sha256): set by
+    `resolve`, and needed by `locate` only when there are several inputs."""
 
     snapshot_id: str
     model_input_ids: tuple[str, ...]
-    index: tuple[frozenset[str], ...] | None = None
+    index: tuple[Mapping[str, str], ...] | None = None
 
 
 class Location(NamedTuple):
@@ -109,10 +111,14 @@ def linked_ids(snapshot: dict) -> tuple[str, ...]:
     return tuple(ids)
 
 
-async def source_of(snapshot_id: str, snapshot: dict) -> Source:
-    """The resolved `Source` of a snapshot's catalogue document. Raises `Unavailable` when
-    several inputs are linked and a `SHA256SUMS` cannot be read."""
-    return await resolve(Source(snapshot_id, linked_ids(snapshot)))
+async def source_of(
+    snapshot_id: str, snapshot: dict, model_input_ids: Sequence[str] | None = None
+) -> Source:
+    """The resolved `Source` of a snapshot's catalogue document, with the snapshot's own model inputs or,
+    for a draft that has a list of its own (ADR 0046), `model_input_ids`. Raises `Unavailable` when
+    several inputs are listed and a `SHA256SUMS` cannot be read."""
+    ids = linked_ids(snapshot) if model_input_ids is None else tuple(model_input_ids)
+    return await resolve(Source(snapshot_id, ids))
 
 
 #: SHA256SUMS of a model input is read whole; the largest published one is about 3 MB.
@@ -121,27 +127,28 @@ _SUMS_MAX_BYTES = 32 * 1024 * 1024
 _SUMS_CACHE_SIZE = 16
 _SUMS_LINE = re.compile(r"^[0-9a-fA-F]{64} [ *](?:\./)?(.+)$")
 
-#: Model input id -> the paths its `SHA256SUMS` lists. Only successful reads.
-_sums: OrderedDict[str, frozenset[str]] = OrderedDict()
+#: Model input id -> the paths its `SHA256SUMS` lists, each with its sha256. Only successful reads.
+_sums: OrderedDict[str, Mapping[str, str]] = OrderedDict()
 
 
-def parse_sums(text: str) -> frozenset[str]:
-    """The paths of a `sha256sum` manifest."""
-    paths = set()
+def parse_sums(text: str) -> dict[str, str]:
+    """The `{path: sha256}` of a `sha256sum` manifest (the hash lower-cased; a path listed twice
+    keeps its last line)."""
+    sums: dict[str, str] = {}
     for line in text.splitlines():
         found = _SUMS_LINE.match(line)
         if found:
-            paths.add(found.group(1))
-    return frozenset(paths)
+            sums[found.group(1)] = line[:64].lower()
+    return sums
 
 
 #: Model input id -> the read of its `SHA256SUMS` that is under way, shared by every caller.
-_reading: dict[str, asyncio.Task[frozenset[str]]] = {}
+_reading: dict[str, asyncio.Task[Mapping[str, str]]] = {}
 
 
-async def paths_of(model_input_id: str) -> frozenset[str]:
-    """Every path a model input's `SHA256SUMS` lists (inputs are immutable by id, so it is read
-    once, and callers that arrive during the read wait for it). Raises `Unavailable` for an
+async def paths_of(model_input_id: str) -> Mapping[str, str]:
+    """Every path a model input's `SHA256SUMS` lists, with its sha256 (inputs are immutable by id, so
+    it is read once, and callers that arrive during the read wait for it). Raises `Unavailable` for an
     input with no manifest or one that cannot be read."""
     if model_input_id in _sums:
         _sums.move_to_end(model_input_id)
@@ -160,7 +167,7 @@ async def paths_of(model_input_id: str) -> frozenset[str]:
     return await asyncio.shield(task)
 
 
-async def _read_sums(model_input_id: str) -> frozenset[str]:
+async def _read_sums(model_input_id: str) -> Mapping[str, str]:
     key = ("model-inputs", model_input_id, "SHA256SUMS")
     try:
         data = await tree_browse.read_object(
@@ -179,6 +186,44 @@ async def _read_sums(model_input_id: str) -> frozenset[str]:
     if len(_sums) > _SUMS_CACHE_SIZE:
         _sums.popitem(last=False)
     return paths
+
+
+#: Root-level files of a model input that are not part of what a run sees (the toolkit's view leaves them
+#: out: every input has its own).
+_ROOT_EXCLUDED = ("metadata.json", "SHA256SUMS")
+
+
+def _not_in_view(path: str) -> bool:
+    return "/" not in path and (path in _ROOT_EXCLUDED or "readme" in path.lower())
+
+
+@dataclass(frozen=True)
+class Conflict:
+    """A path that two inputs of a list hold with different bytes."""
+
+    path: str
+    first: str
+    second: str
+
+
+async def conflicts(model_input_ids: Sequence[str]) -> list[Conflict]:
+    """The paths two of the listed inputs hold with different bytes, as the toolkit's view refuses them (a
+    root-level `metadata.json`, `SHA256SUMS` and readme are not part of the view). Each pair is reported
+    once per path, the earlier input first, in the order of the earlier input's manifest. Raises
+    `Unavailable` when a `SHA256SUMS` cannot be read."""
+    ids = list(dict.fromkeys(model_input_ids))
+    if len(ids) < 2:
+        return []
+    sums = dict(zip(ids, await gather(paths_of(i) for i in ids)))
+    found: list[Conflict] = []
+    for n, first in enumerate(ids):
+        for second in ids[n + 1 :]:
+            other = sums[second]
+            for path, digest in sums[first].items():
+                theirs = other.get(path)
+                if theirs is not None and theirs != digest and not _not_in_view(path):
+                    found.append(Conflict(path, first, second))
+    return found
 
 
 async def resolve(source: Source) -> Source:

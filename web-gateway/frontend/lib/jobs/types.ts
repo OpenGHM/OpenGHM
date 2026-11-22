@@ -380,9 +380,10 @@ export interface Job extends JobVerdictFields, JobRunFields {
   dataset_title: string;
   slug: string | null;
   about: PartialAbout | null;
-  /** Set to run against an input other than the base snapshot's. Null means
-   *  inherit — see `effective_model_input_state` for which case applies. */
-  model_input_id: string | null;
+  /** The draft's own list of model inputs, in order (ADR 0046), kept by the server: the inputs a
+   *  chosen dataset adds, and a base input swapped for another of its category. Null means the
+   *  base snapshot's list — see `effective_model_input_state` for which case applies. */
+  model_input_ids: string[] | null;
   effective_model_input_ids: string[] | null;
   /** `inherited-missing` means the base snapshot links an input the
    *  catalogue does not hold, which is common in the shipped examples. */
@@ -432,11 +433,10 @@ export interface DraftUpdateRequest {
   /** Cores. Only the fields sent change; `null` goes back to the snapshot's
    *  recommended compute. */
   slurm_config?: Partial<SlurmConfig> | null;
-  /** `null` clears an override and goes back to the snapshot's own model
-   *  input. The API refuses to set one (`model_input_choice_unavailable`,
-   *  user decision 2026-10-06), so no other value is sent. Omitting the key
-   *  leaves whatever was there untouched. */
-  model_input_id?: null;
+  /** The list of model inputs, or `null` to go back to the snapshot's own. The server keeps the list
+   *  in step with the datasets chosen (it adds the input a choice reads and drops one nothing reads),
+   *  so the wizard does not send one yet. Omitting the key leaves whatever was there untouched. */
+  model_input_ids?: string[] | null;
 }
 
 /** Where a running WBM has got to, read from the last progress line of its

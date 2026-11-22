@@ -1588,20 +1588,22 @@ async def check(
     loaded: model_parameters.Loaded,
     parameters: JobParameters,
     catalogue: Sequence[tuple[str, dict]] | None = None,
+    model_input_ids: Sequence[str] | None = None,
 ) -> Checks:
     """Every rule of the tree for the draft's run: the failed ones, each once with all its
     messages. When the model input cannot be read the rules that need no file still run, and the
     ones that do are not judged (`Checks.files_checked`). A draft that switches a module on is
     judged with the datasets it chose, which are read from the model input first (`catalogue`: the
-    published model inputs, for a dataset chosen for a field the tree marks `subcategory`)."""
+    published model inputs, for a dataset chosen for a field the tree marks `subcategory`). The files are read
+    from `model_input_ids`, the draft's own list of model inputs (ADR 0046), else the snapshot's."""
     kept = validate.drop_unchanged(parameters.custom_params or {}, loaded.resolved, loaded.values)
     if tree.needs_choices(kept, loaded.resolved, loaded.values):
-        loaded = await model_parameters.with_choices(snapshot, snapshot_id, loaded, catalogue)
+        loaded = await model_parameters.with_choices(snapshot, snapshot_id, loaded, catalogue, model_input_ids)
     run = effective_run(snapshot, loaded, parameters)
     checked = True
     found: dict[str, list[Issue]] = {}
     try:
-        source = await model_input.source_of(snapshot_id, snapshot)
+        source = await model_input.source_of(snapshot_id, snapshot, model_input_ids)
         ctx = await gather_files(source, run)
         for rule_id, file_rule in FILE_RULES.items():
             found[rule_id] = await file_rule(source, ctx)

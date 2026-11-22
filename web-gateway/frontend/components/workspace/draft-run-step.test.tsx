@@ -79,7 +79,7 @@ function step(props: Partial<React.ComponentProps<typeof DraftRunStep>> = {}) {
       parameters={PARAMETERS}
       slurm={{ cores: null }}
       recommended={dataset.simulation.recommendedCompute}
-      modelInputId={null}
+      modelInputIds={null}
       resolvedModelInput={undefined}
       name=""
       description=""
@@ -89,7 +89,6 @@ function step(props: Partial<React.ComponentProps<typeof DraftRunStep>> = {}) {
       startRefusal={null}
       onParametersChange={onParametersChange}
       onSlurmChange={onSlurmChange}
-      onRevertModelInput={vi.fn()}
       {...props}
     />
   );
@@ -181,16 +180,14 @@ describe("the draft run step: fields the wizard can focus", () => {
     expect(marked("variables").querySelector("input")).toBe(checkbox("discharge"));
   });
 
-  it("sends focus to the search box of a long list, and to Revert for a model input of its own", () => {
+  it("sends focus to the search box of a long list", () => {
     step({
-      modelInputId: "mi-9",
       ctx: { dataset: manyVariables(), snapshotState: "found" },
       parameters: { ...PARAMETERS, variables: [] },
     });
     openVariables();
     const marked = (field: string) => document.querySelector(`[data-draft-field="${field}"]`) as HTMLElement;
     expect(marked("variables")).toBe(screen.getByRole("searchbox", { name: "Search output variables" }));
-    expect(marked("modelInput")).toBe(screen.getByRole("button", { name: "Revert" }));
   });
 });
 
@@ -788,7 +785,7 @@ describe("the draft run step: cores below the recommended count", () => {
         parameters={PARAMETERS}
         slurm={{ cores }}
         recommended={BIG}
-        modelInputId={null}
+        modelInputIds={null}
         resolvedModelInput={undefined}
         name=""
         description=""
@@ -798,7 +795,6 @@ describe("the draft run step: cores below the recommended count", () => {
         startRefusal={null}
         onParametersChange={vi.fn()}
         onSlurmChange={vi.fn()}
-        onRevertModelInput={vi.fn()}
       />
     );
     rerender(props(1));
@@ -950,22 +946,27 @@ describe("the draft run step: what the draft is based on", () => {
     expect(screen.getByRole("link", { name: /View in repository/ })).toBeTruthy();
   });
 
-  it("offers to revert a model input of the draft's own, and says what the server said about it", () => {
-    const onRevertModelInput = vi.fn();
+  it("names the model inputs of the draft's own list, marks one the snapshot does not link, and says what the server said", () => {
     step({
-      modelInputId: "mi-9",
-      onRevertModelInput,
+      modelInputIds: ["fake-model-input-id", "mi-9"],
+      resolvedModelInput: undefined,
       serverErrors: { modelInput: "No such model input." },
     });
-    expect(screen.getByText(/uses a different model input/)).toBeTruthy();
+    expect(screen.getByText(/Model inputs: checking/)).toBeTruthy();
     expect(screen.getByText("No such model input.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
-    expect(onRevertModelInput).toHaveBeenCalled();
+    // nothing to revert: the list is the server's, kept from the datasets chosen
+    expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
+    expect(screen.queryByText(/can't run yet/)).toBeNull();
   });
 
-  it("has no revert when the draft inherits the snapshot's model input", () => {
-    step();
-    expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
+  it("marks an input the draft added when the catalogue has it", () => {
+    const found = (name: string) => ({ about: { name } }) as never;
+    step({
+      modelInputIds: ["fake-model-input-id", "mi-9"],
+      resolvedModelInput: [found("Climate A"), found("Glaciers")],
+    });
+    expect(screen.getByRole("link", { name: "Climate A" })).toBeTruthy();
+    expect(screen.getByText(/Glaciers/).parentElement?.textContent).toMatch(/Glaciers.*\(this draft's\)/);
   });
 });
 

@@ -270,7 +270,7 @@ function WizardBody({
   // sends, from a button. A new snapshot draft is not stored, so the hook is off for it.
   const saver = useDraftSaver({ jobId, initialSaved: initialJob, local, ctx, disabled: isNew });
   const { flush, suspend, resume } = saver;
-  const modelInput = useCatalogueModelInputs(effectiveModelInputIds(local.modelInputId, ctx.dataset));
+  const modelInput = useCatalogueModelInputs(effectiveModelInputIds(saver.saved.model_input_ids, ctx.dataset));
   // The snapshot's parameter tree: the Model parameters section renders it, and
   // Review names the changed parameters with it. Nothing else waits for it.
   const { state: modelParameters, retry: retryModelParameters } = useModelParameters(datasetId);
@@ -303,7 +303,7 @@ function WizardBody({
   const { state: publishedState, refresh: refreshAnswer } = usePublishedAnswer({
     datasetId,
     parameters: local.parameters,
-    modelInputId: local.modelInputId,
+    modelInputIds: saver.saved.model_input_ids,
     enabled: step === "review",
   });
 
@@ -313,6 +313,7 @@ function WizardBody({
   const checks = useDraftChecks({
     datasetId,
     parameters: local.parameters,
+    modelInputIds: saver.saved.model_input_ids,
     enabled: step === "review",
   });
 
@@ -820,7 +821,7 @@ function WizardBody({
                 parameters={local.parameters}
                 slurm={local.slurm}
                 recommended={recommended}
-                modelInputId={local.modelInputId}
+                modelInputIds={saver.saved.model_input_ids}
                 resolvedModelInput={modelInput}
                 name={local.name}
                 description={local.description}
@@ -835,7 +836,6 @@ function WizardBody({
                 checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
                 onParametersChange={(parameters) => setLocal((l) => ({ ...l, parameters }))}
                 onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
-                onRevertModelInput={() => setLocal((l) => ({ ...l, modelInputId: null }))}
                 disabled={submitting}
               />
             )}

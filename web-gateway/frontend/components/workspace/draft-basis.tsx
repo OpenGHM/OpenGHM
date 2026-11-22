@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import { CoverageThumbnail } from "@/components/repository/coverage-thumbnail";
-import { draftField } from "@/components/workspace/draft-field";
 import { snapshotBox, snapshotFacts } from "@/components/workspace/snapshot-facts";
 import { ClampedName, clampClass } from "@/components/common/clamped-name";
 import { cn } from "@/lib/utils";
@@ -33,11 +31,10 @@ export const snapshotHref = (datasetId: string) => `/repository/${encodeURICompo
  * - `unavailable`: the fetch failed, so nothing is known about it and the checks
  *   that need it are off (the backend still makes them).
  *
- * With `modelInput` the facts end with the model input the simulation uses, by name
- * when the catalogue has it. A model input the draft carries of its own (only
- * the API can set one: the toolkit has no option for it, so a submit refuses
- * it) is a warning with a way back, `onRevert`; its button is the field the
- * wizard sends focus to for a problem with the model input.
+ * With `modelInput` the facts end with the model inputs the simulation uses, by name
+ * when the catalogue has them; one the draft added (a dataset of it was chosen) or swapped in
+ * is marked, since the snapshot does not link it. The list is the server's (ADR 0046): there
+ * is nothing to revert here.
  */
 export function DraftBasis({
   ctx,
@@ -53,13 +50,12 @@ export function DraftBasis({
   fallbackTitle: string;
   /** Run settings only; Review leaves it out. */
   modelInput?: {
-    /** The draft's own override; null inherits the snapshot's. */
-    id: string | null;
-    /** The catalogue's answer for each input that applies (the override, else the
-     *  snapshot's list), in order: undefined while looking, null for one it does not
+    /** The draft's own list of model inputs (ADR 0046); null is the snapshot's. */
+    ids: string[] | null;
+    /** The catalogue's answer for each input that applies (the draft's list, else the
+     *  snapshot's), in order: undefined while looking, null for one it does not
      *  hold. */
     resolved: (ModelInput | null)[] | undefined;
-    onRevert: () => void;
     /** What the server said about a model input it refused. */
     error?: string;
   };
@@ -71,20 +67,23 @@ export function DraftBasis({
   const dataset = ctx.snapshotState === "found" ? ctx.dataset : null;
   const title = basisTitle(ctx, fallbackTitle);
   const inheritedIds = dataset?.uses.modelInputs.map((m) => m.id) ?? [];
-  const chosen = modelInput?.id ?? null;
+  const own = modelInput?.ids ?? null;
+  const effective = own && own.length > 0 ? own : inheritedIds;
 
   const facts = dataset ? snapshotFacts(dataset) : [];
   let modelInputText: React.ReactNode = null;
-  if (modelInput && chosen === null && inheritedIds.length > 0) {
-    const label = inheritedIds.length > 1 ? "Model inputs" : "Model input";
+  if (modelInput && effective.length > 0) {
+    const label = effective.length > 1 ? "Model inputs" : "Model input";
     modelInputText =
       modelInput.resolved === undefined ? (
         `${label}: checking…`
       ) : (
         <>
           {label}:{" "}
-          {inheritedIds.map((id, i) => {
+          {effective.map((id, i) => {
             const found = modelInput.resolved?.[i] ?? null;
+            // an input the snapshot does not link: a dataset chosen from it added it, or it replaced one
+            const added = own !== null && !inheritedIds.includes(id);
             return (
               <span key={id}>
                 {i > 0 && ", "}
@@ -99,6 +98,7 @@ export function DraftBasis({
                 ) : (
                   <code className="font-mono">{shortId(id)}</code>
                 )}
+                {added && " (this draft's)"}
               </span>
             );
           })}
@@ -165,30 +165,6 @@ export function DraftBasis({
         </p>
       )}
 
-      {modelInput && chosen !== null && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="flex min-w-0 items-start gap-2 text-xs text-warning">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">
-              This draft uses a different model input
-              {modelInput.resolved?.[0] ? `: ${modelInput.resolved[0].about.name}` : ` (${shortId(chosen)})`}
-              . It can&apos;t run yet; revert to the snapshot&apos;s own to submit.
-            </span>
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={modelInput.onRevert}
-            {...draftField("modelInput")}
-            className="min-h-10 shrink-0 sm:min-h-8"
-          >
-            <RotateCcw className="size-3.5" aria-hidden="true" />
-            Revert
-          </Button>
-        </div>
-      )}
       {modelInput?.error && <p className="text-xs text-destructive">{modelInput.error}</p>}
     </div>
   );

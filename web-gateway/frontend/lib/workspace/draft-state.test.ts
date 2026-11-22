@@ -72,7 +72,7 @@ describe("fromJob", () => {
       },
       // A walltime stored before it went is dropped.
       slurm_config: { cores: 8, walltime: "01:00:00" } as { cores: number | null },
-      model_input_id: "other-input",
+      model_input_ids: ["other-input"],
     });
     const local = fromJob(job);
     expect(local).toEqual({
@@ -80,17 +80,16 @@ describe("fromJob", () => {
       description: "why",
       parameters: job.parameters,
       slurm: { cores: 8 },
-      modelInputId: "other-input",
     });
     expect(local.parameters).not.toBe(job.parameters);
   });
 
-  it("is empty strings and nulls for a draft with no name, compute or override", () => {
+  it("is empty strings and nulls for a draft with no name or compute, and holds no list of model inputs", () => {
     const local = fromJob(draft());
     expect(local.name).toBe("");
     expect(local.description).toBe("");
     expect(local.slurm).toEqual({ cores: null });
-    expect(local.modelInputId).toBeNull();
+    expect(local).not.toHaveProperty("modelInputIds");
   });
 });
 
@@ -171,7 +170,7 @@ describe("buildDraftPatch: nothing to save", () => {
     "a cleared date": draft({ parameters: { ...draft().parameters, temporal_range_end: "" } }),
     "cores": draft({ slurm_config: { cores: 8 } }),
     "no cores": draft({ slurm_config: { cores: null } }),
-    "a model input override": draft({ model_input_id: "other-input" }),
+    "a list of model inputs the server kept": draft({ model_input_ids: ["other-input"] }),
     "a null about": draft({ about: null }),
   };
 
@@ -193,16 +192,12 @@ describe("buildDraftPatch: nothing to save", () => {
 describe("buildDraftPatch: each group sends only its own keys", () => {
   const job = draft({ about: { name: "Run A", creator: [{ name: "Kim" }] }, slurm_config: { cores: 8 } });
 
-  it("model input: only model_input_id, null to inherit again", () => {
-    const stored = { ...job, model_input_id: "override" };
-    const { patch } = buildDraftPatch(edited(stored, { modelInputId: null }), stored, FOUND);
-    expect(patch).toEqual({ model_input_id: null });
-    expect(patch).toHaveProperty("model_input_id", null);
-  });
-
-  it("model input: a value is never sent, the API refuses to set one", () => {
-    const { patch } = buildDraftPatch(edited(job, { modelInputId: "other" }), job, FOUND);
-    expect(patch).toBeNull();
+  it("model inputs: the list is the server's, so it is never sent and a saved one is no difference", () => {
+    const stored = { ...job, model_input_ids: ["a", "b"] };
+    expect(buildDraftPatch(fromJob(stored), stored, FOUND).patch).toBeNull();
+    const { patch } = buildDraftPatch(edited(stored, { slurm: { cores: 4 } }), stored, FOUND);
+    expect(patch).toEqual({ slurm_config: { cores: 4 } });
+    expect(patch).not.toHaveProperty("model_input_ids");
   });
 
   it("run settings, parameters: the whole object and nothing else", () => {
@@ -590,7 +585,7 @@ describe("fieldsForPaths", () => {
     expect(fieldsForPaths(["slurm_config.cores"])).toEqual(["cores"]);
     expect(fieldsForPaths(["parameters.temporal_range_end"])).toEqual(["end"]);
     expect(fieldsForPaths(["parameters.variables.0"])).toEqual(["variables"]);
-    expect(fieldsForPaths(["about.name", "model_input_id"])).toEqual(["modelInput", "name"]);
+    expect(fieldsForPaths(["about.name", "model_input_ids"])).toEqual(["modelInput", "name"]);
     expect(fieldsForPaths(["parameters.post_processing"])).toEqual(["postProcessing"]);
   });
 
@@ -781,9 +776,9 @@ describe("submitProblems", () => {
     expect(out[0].message).toMatch(/January 1/);
   });
 
-  it("a different model input", () => {
-    const [problem] = problems(edited(ok, { modelInputId: "other" }));
-    expect(problem).toMatchObject({ field: "modelInput", step: "run" });
+  it("a list of model inputs of the draft's own is no problem: the run fetches and reads it", () => {
+    const own = { ...ok, model_input_ids: ["other"] } as Job;
+    expect(problems(fromJob(own)).filter((p) => p.field === "modelInput")).toEqual([]);
   });
 
   it("a spatial subset, unless it is the snapshot's own domain", () => {
@@ -880,10 +875,8 @@ describe("unsavedFields", () => {
         custom_params: { A: "1" },
         post_processing: "climatology",
       },
-      modelInputId: "other",
     });
     expect(unsavedFields(local, saved, FOUND)).toEqual([
-      "modelInput",
       "start",
       "end",
       "variables",

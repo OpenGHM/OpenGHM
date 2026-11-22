@@ -208,8 +208,8 @@ def _check_chosen(
     node: tree.Node, value: str, values: dict, choices: Choices | None, copies: Mapping[str, str]
 ) -> str | None:
     """A dataset given to a field the tree marks `subcategory` whose modules are on: one of the datasets the field
-    is offered (`tree.field_choices`) that WBM can read and its own rule allows. Only a dataset of an input
-    the snapshot links can be saved yet: another input has to be added to the draft's list first."""
+    is offered (`tree.field_choices`) that WBM can read and its own rule allows. One of an input the draft's list
+    lacks is saved too: the save adds that input to the list (`app.services.draft_inputs`)."""
     if value == "":
         return "Choose a dataset, or leave this one as it is."
     if choices is None:
@@ -225,11 +225,6 @@ def _check_chosen(
             + ")."
         )
     candidate = next((c for c in found if c.linked), found[0])
-    if not candidate.linked:
-        return (
-            f"{candidate.name} is in {candidate.input_name or 'a model input'}, which this snapshot does not link. "
-            "A dataset of another model input cannot be saved yet."
-        )
     reason = tree.candidate_reason(candidate, node)
     if reason:
         return f"{candidate.name} cannot be used here. {reason}"

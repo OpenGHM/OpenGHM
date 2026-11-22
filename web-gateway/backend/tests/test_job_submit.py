@@ -256,7 +256,6 @@ def test_the_active_job_limit_answers_429_and_leaves_the_draft(client, db, draft
 @pytest.mark.parametrize(
     "edit, fields",
     [
-        ({"model_input_id": "some-model-input"}, ["model_input_id"]),
         (
             {
                 "parameters": {
@@ -271,12 +270,7 @@ def test_the_active_job_limit_answers_429_and_leaves_the_draft(client, db, draft
     ],
 )
 def test_each_unsupported_field_is_a_422_naming_it(client, db, draft, sent, edit, fields):
-    if "model_input_id" in edit:
-        # The API no longer sets an override (user decision 2026-10-06); a legacy
-        # draft that has one is written straight to the store.
-        draft.update(edit)
-    else:
-        assert _patch(client, **edit).status_code == 200
+    assert _patch(client, **edit).status_code == 200
     response = client.post(SUBMIT, headers=HEADERS)
     assert response.status_code == 422
     detail = response.json()["detail"]
@@ -956,7 +950,7 @@ def _assert_error_is(db, code: str, status: str = "DRAFT"):
 
 def test_unsupported_fields_replaces_the_stale_reason(client, db, draft):
     _stale(db)
-    db.jobs.docs["job-1"]["model_input_id"] = "other-input"
+    db.jobs.docs["job-1"]["parameters"]["spatial_domain"] = {"north": 40, "south": 30, "east": -80, "west": -90}
     assert client.post(SUBMIT, headers=HEADERS).status_code == 422
     _assert_error_is(db, "unsupported_fields")
 

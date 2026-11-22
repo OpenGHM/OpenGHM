@@ -44,15 +44,18 @@ function askable(parameters: JobParameters): boolean {
 export function useDraftChecks({
   datasetId,
   parameters,
+  modelInputIds = null,
   enabled,
 }: {
   datasetId: string;
   parameters: JobParameters;
+  /** The draft's own list of model inputs, whose files the rules read; null is the snapshot's. */
+  modelInputIds?: string[] | null;
   enabled: boolean;
 }): DraftChecksState {
   // The question as one string: the effect depends on what is asked, not on the identity of an
   // object that is rebuilt on every keystroke elsewhere.
-  const key = askable(parameters) ? JSON.stringify({ datasetId, parameters }) : null;
+  const key = askable(parameters) ? JSON.stringify({ datasetId, parameters, modelInputIds }) : null;
   const [settled, setSettled] = useState<{ key: string; state: Settled } | null>(null);
 
   useEffect(() => {
@@ -61,13 +64,17 @@ export function useDraftChecks({
     // Review shows.
     if (settled && settled.key === key && settled.state.status !== "error") return;
     let live = true;
-    const asked = JSON.parse(key) as { datasetId: string; parameters: JobParameters };
+    const asked = JSON.parse(key) as {
+      datasetId: string;
+      parameters: JobParameters;
+      modelInputIds: string[] | null;
+    };
     const finish = (state: Settled) => {
       if (live) setSettled({ key, state });
     };
     (async () => {
       try {
-        const result = await draftChecks(asked.datasetId, asked.parameters);
+        const result = await draftChecks(asked.datasetId, asked.parameters, asked.modelInputIds);
         if (!result.ok) {
           // A draft the backend refuses as invalid is not a failed check: the wizard says what
           // is wrong with it.

@@ -63,9 +63,10 @@ describe("useCatalogueModelInputs", () => {
 });
 
 describe("effectiveModelInputIds", () => {
-  it("is the override, else the snapshot's own list, else none", () => {
+  it("is the draft's own list, else the snapshot's own list, else none", () => {
     const snapshot = fakeDataset();
-    expect(effectiveModelInputIds("mine", snapshot)).toEqual(["mine"]);
+    expect(effectiveModelInputIds(["mine", "yours"], snapshot)).toEqual(["mine", "yours"]);
+    expect(effectiveModelInputIds([], snapshot)).toEqual(["fake-model-input-id"]);
     expect(effectiveModelInputIds(null, snapshot)).toEqual(["fake-model-input-id"]);
     expect(effectiveModelInputIds(null, null)).toEqual([]);
   });
