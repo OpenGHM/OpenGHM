@@ -414,6 +414,18 @@ class InitFile:
         value = self.values.get(key)
         return value if isinstance(value, str) else ""
 
+    def has(self, key: str) -> bool:
+        """Whether a top-level key is there, even empty."""
+        return key in self.values
+
+
+#: The keys WBM requires a data init to have (`MT_reqParams()`; an empty value is accepted):
+#: docs/reference/wbm-init.md, "Required keys". A file without them describes data for the
+#: catalogue but aborts a run ("MT parameter ... is required").
+WBM_REQUIRED_KEYS = (
+    "Code_Name", "Time_Series", "Start_Date", "End_Date", "Var_Name", "Bands", "Projection", "File_Path",
+)
+
 
 async def read_init(location: Location) -> InitFile:
     """The init at `location`, parsed. Raises `NotFound`, `Unavailable`, `BadInit`."""

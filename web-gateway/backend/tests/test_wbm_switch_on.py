@@ -168,7 +168,8 @@ def test_a_dataset_whose_data_file_is_not_in_the_model_input_is_disabled_with_th
     # the datasets that have no dates and no file: the two above only. The CDF climatologies (in
     # `crops/CDF_av/` now) and the soil's `harmonized_AWC_5min` had no data file in the combined input
     # these tests were first written on; the Crops and Soil inputs hold theirs.
-    assert sorted(p.rsplit("/", 1)[1] for p, c in found.items() if c.reason) == [
+    # (the recorded catalogue-only stubs, which lack keys WBM requires, are disabled for that instead)
+    assert sorted(p.rsplit("/", 1)[1] for p, c in found.items() if c.reason and not c.reason.startswith("Its init lacks")) == [
         "irrEfficiency.init", "mirca_cropAreaFraction.init",
     ]
     # a dated dataset is not disabled for the file of its own first date: a run reads the files of its own dates
@@ -219,7 +220,9 @@ def test_wbm_22_1_1_reads_what_23_9_0_refuses(bucket):
     _, _, loaded = loaded_with_choices(bucket, "wyoming")
     assert loaded.code_version == "22.1.1"
     assert next(c for c in loaded.choices.candidates if c.path == ROOTING).reason is None  # Code_Name root_depth
-    assert [c.path for c in loaded.choices.candidates if c.reason] == []
+    # what is refused is refused for lacking keys WBM requires (catalogue-only stubs), not for a Code_Name
+    refused = [c for c in loaded.choices.candidates if c.reason]
+    assert refused and all(c.reason.startswith("Its init lacks Time_Series") for c in refused)
 
 
 def test_a_datasets_entry_whose_init_is_not_in_the_model_input_is_listed_with_the_reason(bucket):

@@ -69,7 +69,7 @@ def _descriptor(code: str, name: str, units: str, scale: str, folder: str, stem:
         "{\n"
         f"Code_Name\t=> '{code}',\nTime_Series\t=> 'daily',\nStart_Date\t=> '2000-01-01',\n"
         f"End_Date\t=> '2001-12-31',\nName\t=> '{name}',\nUnits\t=> '{units}',\nVar_Scale\t=> {scale},\n"
-        f"Var_Offset\t=> 0,\nProjection\t=> 'epsg:4326',\n"
+        f"Var_Offset\t=> 0,\nVar_Name\t=> 'x',\nBands\t=> 1,\nProjection\t=> 'epsg:4326',\n"
         f"File_Path\t=> '/wbm/data/{folder}/_YEAR_/{stem}._YEAR_-_MONTH_-_DAY_.nc;',\n"
         "}\n"
     )

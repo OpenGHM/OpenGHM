@@ -86,11 +86,19 @@ async def load(snapshot: dict, snapshot_id: str) -> Loaded:
 
 def _unreadable_by(version: str, init: model_input.InitFile) -> tuple[str | None, str | None]:
     """`(reason, repair)` for the data init under WBM `version`. `reason` is why it cannot be used at
-    all: it is no descriptor (no `Code_Name`). `repair` is what a copy of it fixes, when that is all that
+    all: it is no descriptor (no `Code_Name`), or it lacks a key WBM requires of a data init (a
+    descriptor written only for the catalogue). `repair` is what a copy of it fixes, when that is all that
     is wrong: on 23.9.0 a `Code_Name` that differs from its file name, or a non-ASCII byte, which WBM
     refuses (docs/reference/wbm-init.md section 8) and a fork rewrites (ADR 0039)."""
     if not init.get("Code_Name"):
         return "It has no Code_Name, so it is not a dataset.", None
+    missing = [k for k in model_input.WBM_REQUIRED_KEYS if not init.has(k)]
+    if missing:
+        return (
+            f"Its init lacks {', '.join(missing)}, which WBM requires of a data init: it describes the "
+            "files for the catalogue but WBM cannot read it.",
+            None,
+        )
     faults = []
     if version == "23.9.0":
         if init.get("Code_Name") != init.name:

@@ -257,8 +257,9 @@ input's `datasets[]`, read once and kept (`web-gateway/backend/app/services/mode
 `web-gateway/backend/app/wbm_init/choices.py`), and an entry is usable when its init is in a linked model input, WBM can
 read it, and the data files it names are there (below). A field is offered the entries whose unit is the field's (`unit_matches`: spelling-insensitive,
 m3/sec is m3/s) and no others; the tree says nothing else about what data fits a field, so a field
-with no `unit` is offered none. An init that is not there or is not a dataset (no `Code_Name`) is listed with that reason and
-cannot be chosen. One that on 23.9.0 has a `Code_Name` that is not its file name, or a non-ASCII byte, is
+with no `unit` is offered none. An init that is not there, is not a dataset (no `Code_Name`), or lacks a key WBM requires of a data init
+(`Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path`; a descriptor written only for the
+catalogue, which aborts a run) is listed with that reason and cannot be chosen. One that on 23.9.0 has a `Code_Name` that is not its file name, or a non-ASCII byte, is
 offered as **repaired by a copy** (`repair` on the candidate, `disabled` null): choosing it makes a fork
 that sets nothing, and a save refuses the choice without it (`Data .init forks`, below).
 

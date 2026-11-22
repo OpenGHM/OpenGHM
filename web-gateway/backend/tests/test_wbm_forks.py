@@ -200,7 +200,11 @@ def test_a_repaired_candidate_is_chosen_as_a_copy_with_nothing_to_set(v2, bucket
 def test_a_candidate_that_wbm_22_1_1_reads_needs_no_copy(bucket):
     _, doc, loaded = snapshot_of("wyoming")
     loaded = run(model_parameters.with_choices(doc, doc["id"], loaded))
-    assert all(c.repair is None and c.reason is None for c in loaded.choices.candidates)
+    assert all(c.repair is None for c in loaded.choices.candidates)
+    # the only ones refused are descriptors written for the catalogue, which lack keys WBM requires
+    # (the recorded inputs hold such stubs); none is refused for a Code_Name or a byte
+    refused = [c for c in loaded.choices.candidates if c.reason]
+    assert refused and all(c.reason.startswith("Its init lacks Time_Series") for c in refused)
 
 
 # ---- the originals --------------------------------------------------------------------------------
