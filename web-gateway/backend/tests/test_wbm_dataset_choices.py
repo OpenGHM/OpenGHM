@@ -191,13 +191,8 @@ def test_wyomings_available_water_capacity_is_offered_the_three_datasets_of_the_
     assert [c["value"] for c in found] == [AWC_30MIN, AWC_5MIN, AWC_5MIN_MER]
     assert [c["current"] for c in found] == [False, True, False]
     assert {c["model_input"]["id"] for c in found} == {SOIL} and {c["model_input"]["category"] for c in found} == {"Soil"}
-    assert all(c["subcategory"] == "Soil available water capacity" for c in found)
-    # the published 30 arc-minute init is a catalogue-only stub (no Time_Series, Start_Date, ...): WBM cannot
-    # read it, so it is listed and disabled; the other two are usable
-    assert [c["disabled"] is None for c in found] == [False, True, True]
-    assert "lacks Time_Series, Start_Date, End_Date, Var_Name, Bands, Projection" in found[0]["disabled"]
-    # the 30 arc-minute descriptor declares no Units, so it fits whatever unit the field has
-    assert [c["unit"] for c in found] == ["", "mm", "mm"]
+    assert all(c["subcategory"] == "Soil available water capacity" and c["disabled"] is None for c in found)
+    assert [c["unit"] for c in found] == ["mm", "mm", "mm"]
 
 
 def test_root_depth_is_offered_both_descriptors_and_a_copy_repairs_the_one_23_9_0_refuses(api, snapshots, catalogue):
@@ -243,9 +238,7 @@ def test_a_dataset_whose_data_is_missing_is_disabled_with_the_file_named(bucket)
     _, _, loaded = loaded_with_catalogue("wyoming")
     rendered = tree._choices_json(loaded.resolved.fields["soilAWCapacity"], loaded.values, loaded.choices)
     assert [c["value"] for c in rendered] == [AWC_30MIN, AWC_5MIN, AWC_5MIN_MER]
-    assert all(c["disabled"].startswith("Its data file is not in the snapshot's model inputs:") for c in rendered[1:])
-    # the stub 30 arc-minute init is refused for what it lacks, before its data is looked at
-    assert rendered[0]["disabled"].startswith("Its init lacks Time_Series")
+    assert all(c["disabled"].startswith("Its data file is not in the snapshot's model inputs:") for c in rendered)
     assert "Harmonized-SoilMap_AWC-mm_5min.nc" in rendered[1]["disabled"]
 
 
@@ -302,10 +295,21 @@ def test_a_linked_candidate_is_accepted_for_the_field(bucket):
     assert check(v2, {"MT_Precip.Primary": PRECIP_1980}) == {}
     _, _, wyoming = loaded_with_catalogue("wyoming")
     assert check(wyoming, {"soilAWCapacity": AWC_5MIN_MER}) == {}
-    assert check(wyoming, {"soilAWCapacity": AWC_5MIN_MER, "rootingDepth": ROOT_PLAIN}) == {}
+    assert check(wyoming, {"soilAWCapacity": AWC_30MIN, "rootingDepth": ROOT_PLAIN}) == {}
 
 
 def test_a_candidate_whose_init_lacks_keys_wbm_requires_is_disabled_and_a_save_refuses_it(bucket):
+    # a descriptor written only for the catalogue: no Time_Series, Start_Date, End_Date, Var_Name, Bands, Projection
+    bucket.put(
+        f"model-inputs/{SOIL}/data_init/soil/harmonized_AWC_30min.init",
+        (
+            "{\nCode_Name\t=> 'harmonized_AWC_30min',\nName\t=> 'Harmonized AWC, 30 arc-minute',\n"
+            "File_Path\t=> '/wbm/data/soil/Harmonized-SoilMap_AWC-mm_30min.nc',\n"
+            "category\t=> 'Soil',\nsubcategory\t=> 'Soil available water capacity',\ncitation\t=> 'x'\n}\n"
+        ).encode(),
+    )
+    model_input.reset()  # what was read of the bucket is kept for the life of the process
+    tree_browse.reset()
     _, _, wyoming = loaded_with_catalogue("wyoming")
     rendered = tree._choices_json(wyoming.resolved.fields["soilAWCapacity"], wyoming.values, wyoming.choices)
     stub = next(c for c in rendered if c["value"] == AWC_30MIN)
@@ -313,11 +317,14 @@ def test_a_candidate_whose_init_lacks_keys_wbm_requires_is_disabled_and_a_save_r
         assert key in stub["disabled"]
     assert "Code_Name" not in stub["disabled"] and "File_Path" not in stub["disabled"]  # these it has
     assert stub["repair"] is None
+    # the other two datasets of the input are still usable
+    assert [c["disabled"] for c in rendered if c["value"] != AWC_30MIN] == [None, None]
     message = check(wyoming, {"soilAWCapacity": AWC_30MIN})["soilAWCapacity"]
     assert message.endswith(stub["disabled"]) and "cannot be used here" in message
     # not even as a copy: there is nothing a copy of it repairs
     copy_ = DatasetFork(path="soilAWCapacity", original=AWC_30MIN, set={})
     assert "soilAWCapacity" in check(wyoming, {"soilAWCapacity": AWC_30MIN}, [copy_])
+    assert check(wyoming, {"soilAWCapacity": AWC_5MIN_MER}) == {}
 
 
 def test_a_value_that_is_not_one_of_the_fields_candidates_is_refused_at_the_field(bucket):
@@ -434,7 +441,7 @@ def test_wyoming_with_another_root_depth_or_water_capacity_passes_the_checks(buc
     assert checks_of("wyoming", {}).errors == []
     assert checks_of("wyoming", {"rootingDepth": ROOT_PLAIN}).errors == []
     assert checks_of("wyoming", {"soilAWCapacity": AWC_5MIN_MER}).errors == []
-    both = checks_of("wyoming", {"soilAWCapacity": AWC_5MIN_MER, "rootingDepth": ROOT_PLAIN})
+    both = checks_of("wyoming", {"soilAWCapacity": AWC_30MIN, "rootingDepth": ROOT_PLAIN})
     assert both.errors == [] and both.files_checked is True
 
 
