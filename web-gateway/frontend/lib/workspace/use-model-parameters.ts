@@ -29,18 +29,26 @@ type Settled = Exclude<ModelParametersState, { status: "loading" }>;
  *  opening another draft of the same snapshot, does not ask again. */
 const kept = new Map<string, ModelParameters>();
 
+/** What a tree is a fact about: the snapshot, and the list of model inputs asked with (ADR 0046;
+ *  none is the snapshot's own). */
+const keyOf = (datasetId: string, inputIds: readonly string[] | null): string =>
+  inputIds && inputIds.length > 0 ? `${datasetId}\u0000${inputIds.join(",")}` : datasetId;
+
 /** For tests. */
 export function forgetModelParameters(): void {
   kept.clear();
 }
 
-async function load(datasetId: string): Promise<Settled> {
-  const hit = kept.get(datasetId);
+async function load(datasetId: string, inputIds: readonly string[] | null): Promise<Settled> {
+  const key = keyOf(datasetId, inputIds);
+  const hit = kept.get(key);
   if (hit) return { status: "ready", tree: hit };
   try {
-    const result = await fetchModelParameters(datasetId);
+    const result = await (inputIds && inputIds.length > 0
+      ? fetchModelParameters(datasetId, inputIds)
+      : fetchModelParameters(datasetId));
     if (result.ok) {
-      kept.set(datasetId, result.data);
+      kept.set(key, result.data);
       return { status: "ready", tree: result.data };
     }
     if (result.reason === "not_found") return { status: "unavailable" };
@@ -58,32 +66,42 @@ async function load(datasetId: string): Promise<Settled> {
  * Loads the parameter tree for a snapshot once, as the wizard opens, and again
  * on `retry()`. An answer that arrives after the id changed is dropped.
  */
-export function useModelParameters(datasetId: string): {
+export function useModelParameters(
+  datasetId: string,
+  /** The draft's own list of model inputs that the tree's datasets are the linked ones of (ADR 0046);
+   *  null is the snapshot's own. */
+  inputIds: readonly string[] | null = null
+): {
   state: ModelParametersState;
   retry: () => void;
 } {
   const [round, setRound] = useState(0);
+  const key = keyOf(datasetId, inputIds);
   // Kept with the question it answers, so a different id or a retry reads as
   // "loading" without resetting state inside the effect.
-  const [settled, setSettled] = useState<{ datasetId: string; round: number; state: Settled } | null>(null);
+  const [settled, setSettled] = useState<{ datasetId: string; key: string; round: number; state: Settled } | null>(null);
 
   useEffect(() => {
     let live = true;
-    void load(datasetId).then((state) => {
-      if (live) setSettled({ datasetId, round, state });
+    const ids = key === datasetId ? null : key.slice(datasetId.length + 1).split(",");
+    void load(datasetId, ids).then((state) => {
+      if (live) setSettled({ datasetId, key, round, state });
     });
     return () => {
       live = false;
     };
-  }, [datasetId, round]);
+  }, [datasetId, key, round]);
 
   const retry = useCallback(() => setRound((n) => n + 1), []);
-  const state: ModelParametersState =
-    settled && settled.datasetId === datasetId && settled.round === round
-      ? settled.state
-      : (() => {
-          const hit = kept.get(datasetId);
-          return hit ? { status: "ready" as const, tree: hit } : { status: "loading" as const };
-        })();
+  let state: ModelParametersState;
+  if (settled && settled.key === key && settled.round === round) state = settled.state;
+  else {
+    const hit = kept.get(key);
+    if (hit) state = { status: "ready", tree: hit };
+    // A list that changed asks again: what was on screen for the same snapshot stays until the
+    // answer comes, instead of the section blinking to a skeleton at every swap.
+    else if (settled && settled.datasetId === datasetId && settled.state.status === "ready") state = settled.state;
+    else state = { status: "loading" };
+  }
   return { state, retry };
 }

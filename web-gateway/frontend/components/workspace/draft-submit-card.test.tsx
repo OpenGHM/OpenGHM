@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { ActionResult, Job } from "@/lib/jobs/types";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/workspace/job-1" }));
+vi.mock("@/lib/repository/actions", () => ({ fetchDatasetById: vi.fn(async () => null), fetchModelInputById: vi.fn(async () => null) }));
 
 import { DraftSubmitCard } from "@/components/workspace/draft-submit-card";
 import type { SubmitProblem } from "@/lib/workspace/draft-state";

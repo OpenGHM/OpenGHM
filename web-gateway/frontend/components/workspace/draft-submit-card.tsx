@@ -381,6 +381,8 @@ export function DraftSubmitCard({
                 modelParameters?.status === "ready" ? modelParameters.tree : null,
                 saved.parameters.forks
               )}
+              modelInputs={saved.model_input_ids}
+              datasetId={saved.dataset_id}
               cores={compute.cores}
               coresFromSnapshot={compute.coresSource === "snapshot"}
               estimatedSeconds={estimatedRunSeconds(recommended, postProcessing)}

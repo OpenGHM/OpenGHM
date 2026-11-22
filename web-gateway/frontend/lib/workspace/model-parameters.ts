@@ -411,6 +411,23 @@ export interface ChangedEntry {
   shown: string;
 }
 
+/** What a choice among the datasets of every model input changes, as the Review step says it:
+ *  "<snapshot's dataset> → <chosen dataset> (<its model input>)". */
+function describeDatasetChange(field: ParamField, chosen: DatasetCandidate): string {
+  const own = field.candidates?.find((c) => c.current === true && c.model_input !== undefined);
+  let was = own?.name ?? (field.current ? field.current.slice(field.current.lastIndexOf("/") + 1) : "not set");
+  let now = chosen.name;
+  // Two descriptors of one dataset differ in their dates alone: say them.
+  const years = (c: DatasetCandidate | undefined) =>
+    c?.temporal_coverage ? ` (${c.temporal_coverage.start.slice(0, 4)}–${c.temporal_coverage.end.slice(0, 4)})` : "";
+  if (was === now) {
+    was += years(own);
+    now += years(chosen);
+  }
+  const input = chosen.model_input ? ` (${chosen.model_input.name})` : "";
+  return `${was} → ${now}${input}`;
+}
+
 /** What the draft changes, one entry per key, in key order. With the tree, a
  *  key has its label and a readable value (a dataset by its name), and a module
  *  the draft switches on has a line of its own before its keys. */
@@ -437,6 +454,11 @@ export function describeChanges(
     if (node.kind === "module") {
       const dataset = node.candidates?.find((c) => c.value === value);
       return { kind: "change", path, label: node.name, value, shown: value === "" ? "switched off" : (dataset?.name ?? value) };
+    }
+    const chosen = node.candidates?.find((c) => c.value === value && c.model_input !== undefined);
+    if (chosen) {
+      // named by what the dataset is ("Precipitation"), as the Datasets card does, not by the tree's "Primary dataset"
+      return { kind: "change", path, label: chosen.subcategory ?? node.label, value, shown: describeDatasetChange(node, chosen) };
     }
     return { kind: "change", path, label: node.label, value, shown: displayValue(node, value) };
   });

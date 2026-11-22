@@ -26,6 +26,8 @@ import { cn } from "@/lib/utils";
 import { dateMessages } from "@/lib/workspace/draft-checks";
 import { describeChanges } from "@/lib/workspace/model-parameters";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
+import { ModelInputChanges } from "@/components/workspace/model-input-changes";
+import { listDiffers } from "@/lib/workspace/dataset-choices";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer";
@@ -368,6 +370,14 @@ export function DraftReviewStep({
                 <span className="font-mono text-xs">
                   N{spatial.north} S{spatial.south} E{spatial.east} W{spatial.west}
                 </span>
+              </Row>
+            )}
+            {local.modelInputIds && found && listDiffers(found.uses.modelInputs.map((m) => m.id), local.modelInputIds) && (
+              <Row
+                label="Model inputs"
+                edit={<EditLink step="run" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
+              >
+                <ModelInputChanges ids={local.modelInputIds} base={found.uses.modelInputs.map((m) => m.id)} />
               </Row>
             )}
             {changes.length > 0 && (

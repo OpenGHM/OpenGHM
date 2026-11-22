@@ -87,4 +87,21 @@ describe("useModelParameters", () => {
     await waitFor(() => expect(result.current.state.status).toBe("ready"));
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("asks again for a list of model inputs of its own, keeps the tree on screen meanwhile, and keeps each answer", async () => {
+    const other = { ...tree, code_version: "other" };
+    fetchMock.mockImplementation(async (_id, ids) => ok(ids ? other : tree));
+    const { result, rerender } = renderHook(({ ids }: { ids: string[] | null }) => useModelParameters("snap-1", ids), {
+      initialProps: { ids: null as string[] | null },
+    });
+    await waitFor(() => expect(result.current.state).toEqual({ status: "ready", tree }));
+    rerender({ ids: ["a", "b"] });
+    // the tree that was on screen stays until the new one arrives
+    expect(result.current.state).toEqual({ status: "ready", tree });
+    await waitFor(() => expect(result.current.state).toEqual({ status: "ready", tree: other }));
+    expect(fetchMock).toHaveBeenLastCalledWith("snap-1", ["a", "b"]);
+    rerender({ ids: null });
+    expect(result.current.state).toEqual({ status: "ready", tree });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

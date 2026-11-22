@@ -1081,3 +1081,96 @@ export function fakeSwitchOnTree(): ModelParameters {
     ],
   };
 }
+
+// ─── Dataset choices (ADR 0046) ──────────────────────────────────────────────
+
+export const CLIMATE_A = { id: "a".repeat(64), name: "Climate A", category: "Climate" };
+export const CLIMATE_B = { id: "b".repeat(64), name: "Climate B", category: "Climate" };
+export const SOIL_S = { id: "5".repeat(64), name: "Soil S", category: "Soil" };
+export const GLACIERS_G = { id: "9".repeat(64), name: "Glaciers G", category: "Glaciers" };
+export const PRECIP_A = "/wbm/data/climate/precip/a_precip.init";
+export const PRECIP_A_WIDE = "/wbm/data_init/climate/a_precip.init";
+export const PRECIP_B = "/wbm/data/climate/precip/b_precip.init";
+export const TEMP_A = "/wbm/data/climate/airTemp/a_temp.init";
+export const TEMP_B = "/wbm/data/climate/airTemp/b_temp.init";
+export const AWC_S = "/wbm/data_init/soil/awc_30min.init";
+export const AWC_S_FINE = "/wbm/data_init/soil/awc_5min.init";
+
+/** A catalogue-wide choice: `fakeCandidate` with the input, subcategory and coverage ADR 0046 adds. */
+export function fakeChoice(
+  value: string,
+  input: { id: string; name: string; category: string },
+  subcategory: string,
+  overrides: Partial<DatasetCandidate> = {}
+): DatasetCandidate {
+  return fakeCandidate(value, {
+    name: `${input.name}: ${value.split("/").pop()!.replace(/\.init$/, "")}`,
+    time_series: "daily",
+    unit: "mm/day",
+    model_input: input,
+    subcategory,
+    temporal_coverage: { start: "2000-01-01", end: "2015-12-31" },
+    current: false,
+    linked: true,
+    ...overrides,
+  });
+}
+
+/**
+ * A v2-like tree (WBM 23.9.0) whose data fields are marked (ADR 0046): precipitation and air
+ * temperature read Climate A and are offered Climate B's too (an input the snapshot does not link),
+ * two descriptors of Climate A's precipitation differ only in their dates, and the soil's available
+ * water capacity reads a file the catalogue does not list.
+ */
+export function fakeChoiceTree(): ModelParameters {
+  const precip = [
+    fakeChoice(PRECIP_A, CLIMATE_A, "Precipitation", { current: true, name: "A precipitation" }),
+    fakeChoice(PRECIP_A_WIDE, CLIMATE_A, "Precipitation", {
+      name: "A precipitation",
+      temporal_coverage: { start: "1980-01-01", end: "2018-12-31" },
+    }),
+    fakeChoice(PRECIP_B, CLIMATE_B, "Precipitation", { name: "B precipitation", linked: false }),
+  ];
+  const temp = [
+    fakeChoice(TEMP_A, CLIMATE_A, "Mean daily air temperature", { current: true, name: "A air temperature", unit: "C" }),
+    fakeChoice(TEMP_B, CLIMATE_B, "Mean daily air temperature", { name: "B air temperature", unit: "C", linked: false }),
+  ];
+  const awc = [
+    fakeChoice(AWC_S, SOIL_S, "Soil available water capacity", { name: "Soil AWC 30 arc-minute", time_series: "", unit: "", temporal_coverage: null }),
+    fakeChoice(AWC_S_FINE, SOIL_S, "Soil available water capacity", { name: "Soil AWC 5 arc-minute", time_series: "", unit: "", temporal_coverage: null }),
+  ];
+  return {
+    code_version: "23.9.0",
+    groups: [
+      {
+        kind: "group",
+        key: "climate",
+        label: "Climate forcing",
+        doc: null,
+        tier: "basic",
+        children: [
+          fakeParamField("MT_Precip.Primary", { key: "primary", label: "Precipitation", type: "dataset", editable: true, candidates: precip, current: PRECIP_A, unit: null }),
+          fakeParamField("MT_airT.Primary", { key: "primary", label: "Mean daily air temperature", type: "dataset", editable: true, candidates: temp, current: TEMP_A, unit: null }),
+        ],
+      },
+      {
+        kind: "group",
+        key: "land",
+        label: "Land",
+        doc: null,
+        tier: "basic",
+        children: [
+          fakeParamField("soilAWCapacity", {
+            key: "awc",
+            label: "Soil available water capacity",
+            type: "dataset",
+            editable: true,
+            candidates: awc,
+            current: "NETCDF:/wbm/data/soil/AWC.nc:layer",
+            unit: "mm/m",
+          }),
+        ],
+      },
+    ],
+  };
+}

@@ -80,16 +80,18 @@ describe("fromJob", () => {
       description: "why",
       parameters: job.parameters,
       slurm: { cores: 8 },
+      // the draft's own list of model inputs (ADR 0046) is part of what the wizard previews
+      modelInputIds: ["other-input"],
     });
     expect(local.parameters).not.toBe(job.parameters);
   });
 
-  it("is empty strings and nulls for a draft with no name or compute, and holds no list of model inputs", () => {
+  it("is empty strings and nulls for a draft with no name or compute, and the snapshot's own list of model inputs", () => {
     const local = fromJob(draft());
     expect(local.name).toBe("");
     expect(local.description).toBe("");
     expect(local.slurm).toEqual({ cores: null });
-    expect(local).not.toHaveProperty("modelInputIds");
+    expect(local.modelInputIds).toBeNull();
   });
 });
 
@@ -192,12 +194,28 @@ describe("buildDraftPatch: nothing to save", () => {
 describe("buildDraftPatch: each group sends only its own keys", () => {
   const job = draft({ about: { name: "Run A", creator: [{ name: "Kim" }] }, slurm_config: { cores: 8 } });
 
-  it("model inputs: the list is the server's, so it is never sent and a saved one is no difference", () => {
+  it("model inputs: a saved list is no difference, and a different one is sent on its own", () => {
     const stored = { ...job, model_input_ids: ["a", "b"] };
     expect(buildDraftPatch(fromJob(stored), stored, FOUND).patch).toBeNull();
     const { patch } = buildDraftPatch(edited(stored, { slurm: { cores: 4 } }), stored, FOUND);
     expect(patch).toEqual({ slurm_config: { cores: 4 } });
     expect(patch).not.toHaveProperty("model_input_ids");
+    // a swap, or an input a choice adds
+    expect(buildDraftPatch(edited(job, { modelInputIds: ["a", "x"] }), job, FOUND).patch).toEqual({ model_input_ids: ["a", "x"] });
+    // back to the snapshot's own is `null`, which the server reads as such
+    expect(buildDraftPatch(edited(stored, { modelInputIds: null }), stored, FOUND).patch).toEqual({ model_input_ids: null });
+    // the order is the server's: the same inputs in another order are nothing to send
+    expect(buildDraftPatch(edited(stored, { modelInputIds: ["b", "a"] }), stored, FOUND).patch).toBeNull();
+  });
+
+  it("model inputs: a list the server refused is withheld until it changes", () => {
+    const local = edited(job, { modelInputIds: ["a", "x"] });
+    const { patch } = buildDraftPatch(local, job, FOUND);
+    const refusals = refuseGroups({}, patch!, { message: "no", code: "invalid_model_inputs", paths: ["model_input_ids"] });
+    const again = buildDraftPatch(local, job, FOUND, refusals);
+    expect(again.patch).toBeNull();
+    expect(again.withheld).toEqual(["modelInput"]);
+    expect(buildDraftPatch(edited(job, { modelInputIds: ["a", "y"] }), job, FOUND, refusals).patch).toEqual({ model_input_ids: ["a", "y"] });
   });
 
   it("run settings, parameters: the whole object and nothing else", () => {

@@ -8,6 +8,7 @@ import { ClampedName } from "@/components/common/clamped-name";
 import { describeOutput } from "@/components/workspace/output-choice-field";
 import type { ActionFailure, PostProcessingChoice } from "@/lib/jobs/types";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
+import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import type { ChangedEntry } from "@/lib/workspace/model-parameters";
 
 /** The words a person reads when a submit does not go through. The backend's
@@ -78,6 +79,9 @@ export function SubmitSummary({
   variables,
   output = "standard",
   changes = [],
+  modelInputs = null,
+  baseModelInputs,
+  datasetId,
   cores,
   coresFromSnapshot,
   estimatedSeconds,
@@ -92,6 +96,12 @@ export function SubmitSummary({
   output?: PostProcessingChoice;
   /** `describeChanges` of the draft's `custom_params` and dataset copies; empty, no row. */
   changes?: readonly ChangedEntry[];
+  /** The run's own list of model inputs (ADR 0046), drawn when it differs from `baseModelInputs`. */
+  modelInputs?: readonly string[] | null;
+  /** The snapshot's own list, to tell what the draft changed. */
+  baseModelInputs?: readonly string[];
+  /** The snapshot, read for its own list when `baseModelInputs` is not given. */
+  datasetId?: string;
   cores: number | null;
   coresFromSnapshot: boolean;
   /** How long the run is estimated to take (`estimatedRunSeconds`); null when
@@ -116,6 +126,11 @@ export function SubmitSummary({
           {variables.length > 0 ? variables.join(", ") : "None chosen"}
         </SummaryRow>
         <SummaryRow label="Post-processing">{describeOutput(output)}</SummaryRow>
+        {modelInputs && modelInputs.length > 0 && (
+          <SummaryRow label="Model inputs">
+            <ModelInputChanges ids={modelInputs} base={baseModelInputs} datasetId={datasetId} />
+          </SummaryRow>
+        )}
         {changes.length > 0 && (
           <SummaryRow label="Model parameters">
             {changes.length} changed

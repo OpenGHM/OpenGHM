@@ -8,6 +8,7 @@ import { CopyButton } from "@/components/workspace/copy-button";
 import { periodBarLayout } from "@/components/workspace/run-period-bar";
 import { describeOutput } from "@/components/workspace/output-choice-field";
 import { RunModelParameters } from "@/components/workspace/model-parameters/run-model-parameters";
+import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import { useLiveJobContext } from "@/components/workspace/live-job-provider";
 import {
   automaticWalltimeLabel,
@@ -287,6 +288,12 @@ export function RunDetailsCard({
           {/* Only when the draft chose: the snapshot's own is not known here. */}
           {parameters.post_processing && (
             <InfoRow label="Post-processing">{describeOutput(parameters.post_processing)}</InfoRow>
+          )}
+          {/* Only when the run used other model inputs than the snapshot's (ADR 0046). */}
+          {job.model_input_ids && job.model_input_ids.length > 0 && (
+            <InfoRow label="Model inputs">
+              <ModelInputChanges ids={job.model_input_ids} datasetId={job.dataset_id} />
+            </InfoRow>
           )}
           {/* Only what the draft changed: the snapshot's own init is not listed. */}
           {((customParams && Object.keys(customParams).length > 0) || (parameters.forks?.length ?? 0) > 0) && (

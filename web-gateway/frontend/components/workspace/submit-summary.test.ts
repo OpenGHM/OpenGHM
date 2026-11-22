@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/repository/actions", () => ({ fetchDatasetById: vi.fn(async () => null), fetchModelInputById: vi.fn(async () => null) }));
+
 import { describeSubmitFailure } from "./submit-summary";
 import type { ActionFailure } from "@/lib/jobs/types";
 

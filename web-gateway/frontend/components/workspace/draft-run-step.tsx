@@ -18,6 +18,7 @@ import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
 import { RunPeriodBar } from "@/components/workspace/run-period-bar";
 import { useWizardHelp } from "@/components/workspace/wizard-help-context";
 import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
+import { DatasetsCard } from "@/components/workspace/datasets-card";
 import { ModelParametersSection } from "@/components/workspace/model-parameters/model-parameters-section";
 import { OutputChoiceSection } from "@/components/workspace/output-choice-field";
 import {
@@ -36,6 +37,7 @@ import {
   type DraftContext,
   type DraftField,
 } from "@/lib/workspace/draft-state";
+import type { InputInfo } from "@/lib/workspace/dataset-choices";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 /**
@@ -92,6 +94,7 @@ export function DraftRunStep({
   slurm,
   recommended,
   modelInputIds,
+  inputCatalogue = [],
   resolvedModelInput,
   name,
   description,
@@ -105,6 +108,7 @@ export function DraftRunStep({
   onNameChange,
   onDescriptionChange,
   onParametersChange,
+  onSwapModelInput,
   onSlurmChange,
   disabled = false,
 }: {
@@ -115,8 +119,10 @@ export function DraftRunStep({
   slurm: SlurmConfig;
   /** The snapshot's own `recommendedCompute`; null when it could not be loaded. */
   recommended: Recommended | null;
-  /** The draft's own list of model inputs (the server's, ADR 0046); null is the snapshot's. */
+  /** The run's list of model inputs as the wizard previews it (ADR 0046); null is the snapshot's. */
   modelInputIds: string[] | null;
+  /** Every published model input, for the swaps the Datasets card offers. */
+  inputCatalogue?: InputInfo[];
   resolvedModelInput: (ModelInput | null)[] | undefined;
   /** What the Name input holds: empty until the user names the snapshot draft. */
   name: string;
@@ -140,6 +146,9 @@ export function DraftRunStep({
   onNameChange: (name: string) => void;
   onDescriptionChange: (description: string) => void;
   onParametersChange: (parameters: JobParameters) => void;
+  /** A model input of the snapshot was swapped for another of its category: the new list, with the
+   *  parameters repointed to it. */
+  onSwapModelInput?: (parameters: JobParameters, modelInputIds: string[]) => void;
   onSlurmChange: (slurm: SlurmConfig) => void;
   /** Everything off, while a submit is under way. */
   disabled?: boolean;
@@ -352,6 +361,23 @@ export function DraftRunStep({
           error={serverErrors.postProcessing ?? null}
           onChange={(post_processing) => set({ post_processing })}
         />
+
+        {modelParameters?.status === "ready" && (
+          <DatasetsCard
+            tree={modelParameters.tree}
+            base={dataset?.uses.modelInputs.map((m) => m.id) ?? []}
+            listed={modelInputIds ?? dataset?.uses.modelInputs.map((m) => m.id) ?? []}
+            catalogue={inputCatalogue}
+            custom={parameters.custom_params}
+            forks={parameters.forks ?? null}
+            errors={customErrors}
+            onChange={({ custom, forks, modelInputIds: swapped }) => {
+              const next = forks === undefined ? { ...parameters, custom_params: custom } : { ...parameters, custom_params: custom, forks };
+              if (swapped && onSwapModelInput) onSwapModelInput(next, swapped);
+              else onParametersChange(next);
+            }}
+          />
+        )}
 
         {modelParameters && (
           <ModelParametersSection

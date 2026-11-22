@@ -35,6 +35,7 @@ import {
   type DraftStep,
 } from "@/lib/workspace/draft-wizard";
 import type { Dataset } from "@/lib/repository/types";
+import { sameInputs } from "@/lib/workspace/dataset-choices";
 import { canonicalForks, forkAt } from "@/lib/workspace/dataset-forks";
 
 export type { DraftField } from "@/lib/workspace/draft-wizard";
@@ -55,6 +56,11 @@ export interface DraftLocal {
    *  wizard cannot set but must be able to remove. */
   parameters: JobParameters;
   slurm: SlurmConfig;
+  /** The run's list of model inputs as the wizard previews it (ADR 0046): the server's list, kept in
+   *  step with the datasets chosen (`effectiveList`) and with an input swapped for another of its
+   *  category. Null is the snapshot's own. The server keeps its own copy by the same rules on every
+   *  save, so what is sent is only a swap and what the choices add. */
+  modelInputIds: string[] | null;
 }
 
 /** A draft in the form it is compared and sent in. */
@@ -63,13 +69,14 @@ interface CanonicalDraft {
   description: string | null;
   parameters: JobParameters;
   slurm: SlurmConfig;
+  modelInputIds: string[] | null;
 }
 
-/** The parts of a PATCH. They are saved, and can be refused, independently. (The draft's list of
- *  model inputs is not one: the server keeps it from the datasets chosen, ADR 0046.) */
-type DraftGroup = "parameters" | "slurm" | "about";
+/** The parts of a PATCH. They are saved, and can be refused, independently. */
+type DraftGroup = "modelInput" | "parameters" | "slurm" | "about";
 
 const GROUP_FIELDS: Record<DraftGroup, readonly DraftField[]> = {
+  modelInput: ["modelInput"],
   parameters: ["start", "end", "variables", "spatial", "custom", "postProcessing"],
   slurm: ["cores"],
   about: ["name", "description"],
@@ -108,6 +115,7 @@ export function fromJob(job: Job): DraftLocal {
     description: job.about?.description ?? "",
     parameters: clone(job.parameters),
     slurm: { cores: job.slurm_config?.cores ?? null },
+    modelInputIds: job.model_input_ids && job.model_input_ids.length > 0 ? [...job.model_input_ids] : null,
   };
 }
 
@@ -169,6 +177,7 @@ export function canonical(local: DraftLocal, order: readonly string[] = []): Can
     description: blankToNull(local.description),
     parameters: canonicalParameters(local.parameters, order),
     slurm: { cores: local.slurm.cores },
+    modelInputIds: local.modelInputIds && local.modelInputIds.length > 0 ? [...local.modelInputIds] : null,
   };
 }
 
@@ -192,7 +201,7 @@ export function unsavedFields(local: DraftLocal, saved: Job, ctx: DraftContext):
   const want = canonical(local, order);
   const have = canonical(fromJob(saved), order);
   const differs: Record<DraftField, boolean> = {
-    modelInput: false, // the server's, never edited on screen
+    modelInput: !sameInputs(want.modelInputIds, have.modelInputIds),
     start: want.parameters.temporal_range_start !== have.parameters.temporal_range_start,
     end: want.parameters.temporal_range_end !== have.parameters.temporal_range_end,
     variables: fingerprint(want.parameters.variables) !== fingerprint(have.parameters.variables),
@@ -264,6 +273,14 @@ export function buildDraftPatch(
     }
   };
 
+  // The list of model inputs: sent when it holds other inputs than the server's (the server keeps
+  // the order and the inputs the choices add itself, so a different order alone is nothing).
+  if (!sameInputs(want.modelInputIds, have.modelInputIds)) {
+    const refusal = refusedGroup(refusals, "modelInput", want.modelInputIds);
+    if (refusal) withhold(refusal.fields, refusal.message);
+    else patch.model_input_ids = want.modelInputIds;
+  }
+
   // Run settings: parameters.
   let parameters = want.parameters;
   if (parameters.temporal_range_start !== have.parameters.temporal_range_start) {
@@ -332,6 +349,7 @@ export function buildDraftPatch(
 /** The groups a patch carries. */
 function groupsOf(patch: DraftUpdateRequest): DraftGroup[] {
   const groups: DraftGroup[] = [];
+  if ("model_input_ids" in patch) groups.push("modelInput");
   if (patch.parameters) groups.push("parameters");
   if (patch.slurm_config) groups.push("slurm");
   if (patch.about) groups.push("about");
@@ -340,6 +358,8 @@ function groupsOf(patch: DraftUpdateRequest): DraftGroup[] {
 
 function groupValue(patch: DraftUpdateRequest, group: DraftGroup): unknown {
   switch (group) {
+    case "modelInput":
+      return patch.model_input_ids;
     case "parameters":
       return patch.parameters;
     case "slurm":

@@ -145,14 +145,19 @@ export async function fetchWbmCode(): Promise<WbmCodeResponse | null> {
  * parameters section renders it. Anyone who may read the snapshot may ask.
  * Failures come back as data: `not_found` is a dataset that is not a snapshot,
  * a 503 `init_unavailable` an init that could not be read. A 20 s timeout: the
- * first read of an init goes to the public bucket.
+ * first read of an init goes to the public bucket. A draft that has a list of model inputs of its
+ * own asks with it (ADR 0046): the datasets of those are the linked ones.
  */
-export async function fetchModelParameters(id: string): Promise<ActionResult<ModelParameters>> {
+export async function fetchModelParameters(
+  id: string,
+  modelInputIds: readonly string[] | null = null
+): Promise<ActionResult<ModelParameters>> {
   try {
     const client = await getApiClient({ allowAnonymous: true, timeoutMs: 20_000 });
-    const response = await client.get<ModelParameters>(
-      `/api/v1/repository/datasets/${encodeURIComponent(id)}/model-parameters`
-    );
+    const url = `/api/v1/repository/datasets/${encodeURIComponent(id)}/model-parameters`;
+    const response = modelInputIds
+      ? await client.get<ModelParameters>(url, { params: { model_input_ids: modelInputIds } })
+      : await client.get<ModelParameters>(url);
     return { ok: true, data: response.data };
   } catch (error: unknown) {
     return describeFailure(error, [404]);

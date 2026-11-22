@@ -55,6 +55,14 @@ import { describeNotSaved } from "@/lib/workspace/save-new-draft";
 import { effectiveModelInputIds, useCatalogueModelInputs } from "@/lib/workspace/use-catalogue-model-input";
 import { checkProblems, dateMessages } from "@/lib/workspace/draft-checks";
 import { changedPaths } from "@/lib/workspace/model-parameters";
+import {
+  categoryOfInputs,
+  effectiveList,
+  knownInputs,
+  standingReplacements,
+  storedList,
+} from "@/lib/workspace/dataset-choices";
+import { useInputCatalogue } from "@/lib/workspace/use-input-catalogue";
 import { useModelParameters } from "@/lib/workspace/use-model-parameters";
 import { type FlushResult, type SaveState, useDraftSaver } from "@/lib/workspace/use-draft-saver";
 import { useDraftChecks } from "@/lib/workspace/use-draft-checks";
@@ -270,10 +278,37 @@ function WizardBody({
   // sends, from a button. A new snapshot draft is not stored, so the hook is off for it.
   const saver = useDraftSaver({ jobId, initialSaved: initialJob, local, ctx, disabled: isNew });
   const { flush, suspend, resume } = saver;
-  const modelInput = useCatalogueModelInputs(effectiveModelInputIds(saver.saved.model_input_ids, ctx.dataset));
+  const modelInput = useCatalogueModelInputs(effectiveModelInputIds(local.modelInputIds, ctx.dataset));
+  // The model inputs the run reads (ADR 0046): the snapshot's, the ones a chosen dataset adds and an
+  // input swapped for another of its category. `local.modelInputIds` is the wizard's preview of the
+  // server's list (null: the snapshot's own); the checks, the published answer and the parameter tree
+  // are asked about it before anything is saved.
+  const baseInputIds = useMemo(() => ctx.dataset?.uses.modelInputs.map((m) => m.id) ?? [], [ctx.dataset]);
+  const inputCatalogue = useInputCatalogue(true);
+  const catalogueCategory = useMemo(
+    () => (id: string) => inputCatalogue.find((i) => i.id === id)?.category ?? "",
+    [inputCatalogue]
+  );
+  // The tree's datasets are "linked" or not by the run's inputs: only a swap changes which, so the
+  // tree is asked again for a swap and not for each dataset a choice adds.
+  const treeInputIds = useMemo(() => {
+    if (!local.modelInputIds) return null;
+    const stands = standingReplacements(baseInputIds, local.modelInputIds, catalogueCategory);
+    return stands.size === 0 ? null : baseInputIds.map((b) => stands.get(b) ?? b);
+  }, [local.modelInputIds, baseInputIds, catalogueCategory]);
   // The snapshot's parameter tree: the Model parameters section renders it, and
   // Review names the changed parameters with it. Nothing else waits for it.
-  const { state: modelParameters, retry: retryModelParameters } = useModelParameters(datasetId);
+  const { state: modelParameters, retry: retryModelParameters } = useModelParameters(datasetId, treeInputIds);
+  const tree = modelParameters.status === "ready" ? modelParameters.tree : null;
+  // New parameters for the draft, and the list of model inputs that follows them.
+  const withParameters = useCallback(
+    (l: DraftLocal, parameters: DraftLocal["parameters"], own: string[] | null = l.modelInputIds): DraftLocal => {
+      const known = knownInputs(tree, inputCatalogue);
+      const list = effectiveList(baseInputIds, own, tree, parameters.custom_params, parameters.forks, categoryOfInputs(known));
+      return { ...l, parameters, modelInputIds: storedList(baseInputIds, list) };
+    },
+    [tree, inputCatalogue, baseInputIds]
+  );
 
   // ── The step ──────────────────────────────────────────────────────────────
   // The server's reading first. Afterwards the URL is the truth: our own pushes
@@ -303,7 +338,7 @@ function WizardBody({
   const { state: publishedState, refresh: refreshAnswer } = usePublishedAnswer({
     datasetId,
     parameters: local.parameters,
-    modelInputIds: saver.saved.model_input_ids,
+    modelInputIds: local.modelInputIds,
     enabled: step === "review",
   });
 
@@ -313,7 +348,7 @@ function WizardBody({
   const checks = useDraftChecks({
     datasetId,
     parameters: local.parameters,
-    modelInputIds: saver.saved.model_input_ids,
+    modelInputIds: local.modelInputIds,
     enabled: step === "review",
   });
 
@@ -821,7 +856,8 @@ function WizardBody({
                 parameters={local.parameters}
                 slurm={local.slurm}
                 recommended={recommended}
-                modelInputIds={saver.saved.model_input_ids}
+                modelInputIds={local.modelInputIds}
+                inputCatalogue={inputCatalogue}
                 resolvedModelInput={modelInput}
                 name={local.name}
                 description={local.description}
@@ -834,7 +870,10 @@ function WizardBody({
                 onRetryModelParameters={retryModelParameters}
                 startRefusal={isNew ? null : saver.startRefusal}
                 checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
-                onParametersChange={(parameters) => setLocal((l) => ({ ...l, parameters }))}
+                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
+                onSwapModelInput={(parameters, list) =>
+                  setLocal((l) => withParameters(l, parameters, storedList(baseInputIds, list)))
+                }
                 onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
                 disabled={submitting}
               />

@@ -1,0 +1,455 @@
+/**
+ * A draft chooses its datasets, and its model inputs follow (ADR 0046): the pure rules the wizard's
+ * Datasets card needs. Nothing here touches React or the network.
+ *
+ * The parameter tree offers a field it marks (`fit: subcategory`) the published datasets of its
+ * subcategory from every model input of the catalogue (`DatasetCandidate.model_input`, `.linked`,
+ * `.current`). A choice writes `custom_params[field path]` like any other edit, so the Model
+ * parameters section shows the same value; what is added here is the draft's list of model inputs
+ * (`model_input_ids`), which the server keeps in step on every save and which the wizard previews so
+ * that the checks, the published answer and the model parameters are asked about the right inputs
+ * before anything is saved. The preview mirrors `app/services/draft_inputs.py`:
+ *
+ * - **Add.** A dataset chosen from an input the list lacks adds that input, at the end.
+ * - **Remove.** An input the draft added that no choice reads any more is dropped. An input of the
+ *   snapshot is never dropped, only replaced.
+ * - **Replace.** An input of the snapshot may be swapped for another of its category; every field
+ *   that read a dataset of the old one moves to the dataset of the same subcategory in the new one
+ *   when exactly one has it, and is left for the person to choose otherwise.
+ */
+import type { DatasetFork } from "@/lib/jobs/types";
+import { canonicalForks, forkAt } from "@/lib/workspace/dataset-forks";
+import {
+  effectiveValue,
+  hasCandidates,
+  moduleIsOn,
+  setFieldValue,
+  type CustomParams,
+  type DatasetCandidate,
+  type ModelParameters,
+  type ParamField,
+  type ParamNode,
+} from "@/lib/workspace/model-parameters";
+
+/** A published model input as the wizard names it. */
+export interface InputInfo {
+  id: string;
+  name: string;
+  /** The model input's one category (ADR 0045); empty when unknown. */
+  category: string;
+}
+
+export type CategoryOf = (id: string) => string;
+
+/** A candidate that belongs to the catalogue-wide choice of a marked field. */
+const isChoice = (c: DatasetCandidate): boolean => c.model_input !== undefined;
+
+/** Whether the tree marks this field: it is offered datasets of its subcategory. */
+export const isMarked = (field: ParamField): boolean => (field.candidates ?? []).some(isChoice);
+
+/** What a marked field is called in the Datasets card: the subcategory of its datasets
+ *  ("Precipitation"), which tells `MT_Precip.Primary` from `MT_airT.Primary` where both are labelled
+ *  "Primary dataset"; the tree's label where the candidates name none. */
+export const fieldTitle = (field: ParamField): string =>
+  (field.candidates ?? []).find((c) => isChoice(c) && c.subcategory)?.subcategory ?? field.label;
+
+/** The path a candidate is read by, as the final component: for a small mono line that tells two
+ *  descriptors of the same file apart. */
+export const initName = (value: string): string => value.slice(value.lastIndexOf("/") + 1);
+
+// ─── The model inputs the tree names ─────────────────────────────────────────
+
+/** The inputs the candidates of the tree come from, by id. */
+export function inputsOfTree(tree: ModelParameters | null): Map<string, InputInfo> {
+  const found = new Map<string, InputInfo>();
+  if (!tree) return found;
+  const visit = (nodes: readonly ParamNode[]) => {
+    for (const node of nodes) {
+      if (node.kind === "field") {
+        for (const c of node.candidates ?? []) {
+          if (c.model_input && !found.has(c.model_input.id)) {
+            found.set(c.model_input.id, { id: c.model_input.id, name: c.model_input.name, category: c.model_input.category });
+          }
+        }
+      } else visit(node.children);
+    }
+  };
+  visit(tree.groups);
+  return found;
+}
+
+/** The inputs known by id: the tree's candidates and the catalogue's listing, the listing winning. */
+export function knownInputs(tree: ModelParameters | null, listed: readonly InputInfo[]): Map<string, InputInfo> {
+  const found = inputsOfTree(tree);
+  for (const info of listed) found.set(info.id, info);
+  return found;
+}
+
+export const categoryOfInputs =
+  (known: ReadonlyMap<string, InputInfo>): CategoryOf =>
+  (id) =>
+    known.get(id)?.category ?? "";
+
+// ─── The fields that are chosen ──────────────────────────────────────────────
+
+/** The marked fields of the modules that are on in this draft (the backend offers choices only for
+ *  those), in the tree's order. */
+export function markedFields(tree: ModelParameters | null, custom: CustomParams | null): ParamField[] {
+  const found: ParamField[] = [];
+  const visit = (nodes: readonly ParamNode[]) => {
+    for (const node of nodes) {
+      if (node.kind === "field") {
+        if (isMarked(node) && hasCandidates(node)) found.push(node);
+      } else if (node.kind === "module") {
+        if (moduleIsOn(node, custom)) visit(node.children);
+      } else visit(node.children);
+    }
+  };
+  if (tree) visit(tree.groups);
+  return found;
+}
+
+export interface DatasetRow {
+  field: ParamField;
+  /** What the field reads in this draft: the draft's own, else the snapshot's. */
+  value: string;
+  /** The catalogue's dataset for `value`; null for one it does not list (a constant, a file the
+   *  snapshot's own init names). */
+  candidate: DatasetCandidate | null;
+  /** The group the row sits in: the category of the dataset's model input. */
+  category: string;
+  /** The draft changes it. */
+  changed: boolean;
+  /** It reads a dataset of a model input this run no longer uses (an input was replaced and the
+   *  field had no single match): it needs a choice. */
+  orphan: boolean;
+}
+
+/** One row per marked field that reads a dataset now. `listed` is the run's list of model inputs. */
+export function datasetRows(
+  tree: ModelParameters | null,
+  custom: CustomParams | null,
+  listed: readonly string[]
+): DatasetRow[] {
+  const rows: DatasetRow[] = [];
+  for (const field of markedFields(tree, custom)) {
+    const value = effectiveValue(field, custom);
+    if (value === null || value.trim() === "") continue;
+    const candidate = (field.candidates ?? []).find((c) => c.value === value && isChoice(c)) ?? null;
+    const category =
+      candidate?.model_input?.category ??
+      (field.candidates ?? []).find(isChoice)?.model_input?.category ??
+      "Other";
+    const own = candidate?.model_input;
+    rows.push({
+      field,
+      value,
+      candidate,
+      category,
+      changed: custom !== null && Object.prototype.hasOwnProperty.call(custom, field.path),
+      orphan: own !== undefined && listed.length > 0 && !listed.includes(own.id),
+    });
+  }
+  return rows;
+}
+
+/** The rows grouped by category, in the order the categories first appear. */
+export function groupRows(rows: readonly DatasetRow[]): { category: string; rows: DatasetRow[] }[] {
+  const groups: { category: string; rows: DatasetRow[] }[] = [];
+  for (const row of rows) {
+    const group = groups.find((g) => g.category === row.category);
+    if (group) group.rows.push(row);
+    else groups.push({ category: row.category, rows: [row] });
+  }
+  return groups;
+}
+
+/** The dataset a field of the snapshot reads, as a person names it: the catalogue's name, else the
+ *  file's name. */
+export function snapshotDatasetName(field: ParamField): string {
+  const own = (field.candidates ?? []).find((c) => c.current === true && isChoice(c));
+  if (own) return own.name;
+  const byValue = (field.candidates ?? []).find((c) => c.value === field.current && isChoice(c));
+  if (byValue) return byValue.name;
+  return field.current ? initName(field.current) : "not set";
+}
+
+// ─── The candidates of a field, as the picker groups them ─────────────────────
+
+export interface CandidateGroup {
+  input: InputInfo;
+  /** The run uses this input (or the choice of one of its datasets would not add anything). */
+  linked: boolean;
+  candidates: DatasetCandidate[];
+}
+
+/** The choice candidates of a field grouped by model input: the inputs the run uses first, each
+ *  group in the order the backend sent. */
+export function candidateGroups(field: ParamField, listed: readonly string[]): CandidateGroup[] {
+  const groups = new Map<string, CandidateGroup>();
+  for (const c of field.candidates ?? []) {
+    if (!c.model_input) continue;
+    const input = c.model_input;
+    let group = groups.get(input.id);
+    if (!group) {
+      group = { input: { id: input.id, name: input.name, category: input.category }, linked: listed.includes(input.id), candidates: [] };
+      groups.set(input.id, group);
+    }
+    group.candidates.push(c);
+  }
+  return [...groups.values()].sort((a, b) => Number(b.linked) - Number(a.linked));
+}
+
+/** The note on a candidate whose input the run does not use yet. */
+export function addsNote(input: InputInfo): string {
+  return `adds ${input.name}${input.category ? ` (${input.category})` : ""} to this run's model inputs`;
+}
+
+// ─── The list of model inputs ────────────────────────────────────────────────
+
+/** `{base input absent from `listed`: the non-base input of its category that stands in its place}`,
+ *  each stand-in used once (`draft_inputs.standing_replacements`). */
+export function standingReplacements(
+  base: readonly string[],
+  listed: readonly string[],
+  categoryOf: CategoryOf
+): Map<string, string> {
+  const standing = new Map<string, string>();
+  const used = new Set<string>();
+  for (const old of base) {
+    if (listed.includes(old)) continue;
+    const category = categoryOf(old);
+    const stand = listed.find((n) => !base.includes(n) && !used.has(n) && categoryOf(n) === category);
+    if (stand !== undefined) {
+      standing.set(old, stand);
+      used.add(stand);
+    }
+  }
+  return standing;
+}
+
+/** The model inputs the datasets this draft sets (and the originals of its copies) come from, in the
+ *  order a save reads them: the keys of `custom_params` sorted, then the copies. A path two inputs
+ *  hold is read from the one already in `listed`. */
+export function readsOf(
+  tree: ModelParameters | null,
+  custom: CustomParams | null,
+  forks: readonly DatasetFork[] | null | undefined,
+  listed: readonly string[]
+): string[] {
+  if (!tree) return [];
+  const holders = new Map<string, string[]>();
+  for (const field of markedFields(tree, null)) {
+    for (const c of field.candidates ?? []) {
+      if (!c.model_input) continue;
+      const ids = holders.get(c.value) ?? [];
+      if (!ids.includes(c.model_input.id)) ids.push(c.model_input.id);
+      holders.set(c.value, ids);
+    }
+  }
+  const values: string[] = [
+    ...Object.keys(custom ?? {})
+      .sort()
+      .map((path) => (custom as CustomParams)[path]),
+    ...(canonicalForks(forks) ?? []).map((f) => f.original),
+  ];
+  const read: string[] = [];
+  for (const value of values) {
+    const owners = holders.get(value);
+    if (!owners) continue;
+    const owner = owners.find((o) => listed.includes(o)) ?? owners[0];
+    if (!read.includes(owner)) read.push(owner);
+  }
+  return read;
+}
+
+/** The list after a save (`draft_inputs.reconcile`): `listed` with the inputs the choices read added
+ *  at its end, and each input the draft added that nothing reads, and that stands in no base input's
+ *  place, dropped. The inputs of the snapshot are never dropped. */
+export function reconcileList(
+  base: readonly string[],
+  listed: readonly string[],
+  read: readonly string[],
+  categoryOf: CategoryOf
+): string[] {
+  const grown = [...listed, ...read.filter((i) => !listed.includes(i))];
+  const stands = new Set(standingReplacements(base, grown, categoryOf).values());
+  return grown.filter((i) => base.includes(i) || stands.has(i) || read.includes(i));
+}
+
+/** The run's list of model inputs for a draft: `own` (the draft's stored list, or null for the
+ *  snapshot's) kept in step with what the choices read. */
+export function effectiveList(
+  base: readonly string[],
+  own: readonly string[] | null,
+  tree: ModelParameters | null,
+  custom: CustomParams | null,
+  forks: readonly DatasetFork[] | null | undefined,
+  categoryOf: CategoryOf
+): string[] {
+  const listed = own && own.length > 0 ? own : base;
+  return reconcileList(base, listed, readsOf(tree, custom, forks, listed), categoryOf);
+}
+
+/** What a draft stores: null when the list is its snapshot's own, in its order. */
+export const storedList = (base: readonly string[], list: readonly string[]): string[] | null =>
+  list.length === base.length && list.every((id, i) => id === base[i]) ? null : [...list];
+
+/** Two lists of model inputs hold the same inputs, whatever their order: what decides whether a
+ *  save has anything to send for the list. */
+export const sameInputs = (a: readonly string[] | null, b: readonly string[] | null): boolean => {
+  const x = [...(a ?? [])].sort();
+  const y = [...(b ?? [])].sort();
+  return x.length === y.length && x.every((id, i) => id === y[i]);
+};
+
+/** The inputs of `list` the snapshot does not link and that stand in no base input's place: the ones a
+ *  choice added. */
+export function addedInputs(base: readonly string[], list: readonly string[], categoryOf: CategoryOf): string[] {
+  const stands = new Set(standingReplacements(base, list, categoryOf).values());
+  return list.filter((i) => !base.includes(i) && !stands.has(i));
+}
+
+// ─── Replacing an input of the snapshot ──────────────────────────────────────
+
+export interface SwapSlot {
+  /** The input of the snapshot the slot belongs to. */
+  base: string;
+  /** The input in the slot now: `base`, or the one standing in its place. */
+  occupant: InputInfo;
+  /** The other inputs of the occupant's category it can be swapped for, the snapshot's own first. */
+  others: InputInfo[];
+}
+
+/** For each input the snapshot links, the other published inputs of its category that could take its
+ *  place. A slot with none offers nothing. */
+export function swapSlots(
+  base: readonly string[],
+  listed: readonly string[],
+  catalogue: ReadonlyMap<string, InputInfo>,
+  categoryOf: CategoryOf
+): SwapSlot[] {
+  const stands = standingReplacements(base, listed, categoryOf);
+  const slots: SwapSlot[] = [];
+  for (const b of base) {
+    const occupantId = stands.get(b) ?? b;
+    if (!listed.includes(occupantId)) continue;
+    const occupant = catalogue.get(occupantId);
+    if (!occupant || occupant.category === "") continue;
+    const others = [...catalogue.values()].filter(
+      (i) => i.id !== occupantId && i.category === occupant.category && !listed.includes(i.id)
+    );
+    const own = catalogue.get(b);
+    if (occupantId !== b && own && !others.some((i) => i.id === b)) others.unshift(own);
+    others.sort((x, y) => Number(y.id === b) - Number(x.id === b));
+    if (others.length > 0) slots.push({ base: b, occupant, others });
+  }
+  return slots;
+}
+
+export interface Swapped {
+  listed: string[];
+  custom: CustomParams | null;
+  forks: DatasetFork[] | null;
+  /** The fields that read a dataset of the old input and have no single match in the new one. */
+  unmatched: string[];
+}
+
+/** Units spelled differently (`mm/day`, `mm day-1`) are not told apart for a swap's match. */
+const unitKey = (unit: string): string => unit.toLowerCase().replace(/\s+/g, "");
+
+/**
+ * Put `next` in the place of `old` in the list and repoint the fields as the server will
+ * (`draft_inputs.repoint`): a marked field that reads a dataset of `old` is given the dataset of the
+ * same subcategory in `next` when exactly one has that subcategory and a unit that agrees (or, of
+ * several, the one the snapshot itself reads: the way back to an input of the snapshot); its copy
+ * follows with the values it sets. A field with no single match is left as it is.
+ */
+export function swapInput(
+  tree: ModelParameters | null,
+  listed: readonly string[],
+  custom: CustomParams | null,
+  forks: readonly DatasetFork[] | null | undefined,
+  old: string,
+  next: string
+): Swapped {
+  const after = listed.map((id) => (id === old ? next : id));
+  let nextCustom: CustomParams | null = custom;
+  let nextForks: DatasetFork[] = [...(forks ?? [])];
+  const unmatched: string[] = [];
+  for (const field of markedFields(tree, custom)) {
+    const value = effectiveValue(field, nextCustom);
+    if (value === null || value === "") continue;
+    const read = (field.candidates ?? []).find((c) => c.value === value && c.model_input?.id === old);
+    if (!read) continue;
+    const matches = (field.candidates ?? []).filter(
+      (c) =>
+        c.model_input?.id === next &&
+        read.subcategory !== undefined &&
+        c.subcategory === read.subcategory &&
+        (!read.unit || !c.unit || unitKey(read.unit) === unitKey(c.unit))
+    );
+    // Two datasets of the subcategory is no match, unless one of them is the dataset the snapshot itself
+    // reads (going back to an input of the snapshot): that one is the person's own starting point.
+    const own = matches.length > 1 ? matches.filter((c) => c.current === true) : matches;
+    if (own.length !== 1) {
+      unmatched.push(field.path);
+      continue;
+    }
+    const target = own[0].value;
+    nextCustom = setFieldValue(nextCustom, field, target);
+    nextForks = nextForks.map((f) => (f.path === field.path && f.original === value ? { ...f, original: target } : f));
+  }
+  return { listed: after, custom: nextCustom, forks: canonicalForks(nextForks), unmatched };
+}
+
+/** A copy of the field's dataset the run makes (Edit dataset): a choice of another dataset drops it. */
+export const hasCopy = (forks: readonly DatasetFork[] | null | undefined, field: ParamField): boolean =>
+  forkAt(forks, field.path) !== null;
+
+// ─── What to tell the person ─────────────────────────────────────────────────
+
+/** Precipitation and air temperature that come from different model inputs: a run usually takes both
+ *  from one climate product. Null when they agree or one is not read. */
+export function mixedProducts(rows: readonly DatasetRow[]): { precipitation: string; temperature: string } | null {
+  const of = (label: string) =>
+    rows.find((r) => r.candidate?.subcategory === label && r.candidate.model_input !== undefined)?.candidate ?? null;
+  const rain = of("Precipitation");
+  const temp = of("Mean daily air temperature");
+  if (!rain?.model_input || !temp?.model_input) return null;
+  if (rain.model_input.id === temp.model_input.id) return null;
+  return { precipitation: rain.model_input.name, temperature: temp.model_input.name };
+}
+
+/** One line for a model input of the run: its name, category, and how the draft came by it. */
+export interface InputLine {
+  id: string;
+  name: string;
+  category: string;
+  /** `added`: a chosen dataset needs it. `replaces`: it stands in for an input of the snapshot. */
+  kind: "same" | "added" | "replaces";
+  replaces?: string;
+}
+
+/** The run's model inputs as lines, naming what the draft added and what it replaces. */
+export function describeInputs(
+  base: readonly string[],
+  list: readonly string[],
+  known: ReadonlyMap<string, InputInfo>,
+  categoryOf: CategoryOf
+): InputLine[] {
+  const stands = standingReplacements(base, list, categoryOf);
+  const replaced = new Map([...stands].map(([old, now]) => [now, old]));
+  return list.map((id) => {
+    const info = known.get(id);
+    const name = info?.name ?? id.slice(0, 8);
+    const category = info?.category ?? "";
+    const old = replaced.get(id);
+    if (old !== undefined) return { id, name, category, kind: "replaces", replaces: known.get(old)?.name ?? old.slice(0, 8) };
+    if (!base.includes(id)) return { id, name, category, kind: "added" };
+    return { id, name, category, kind: "same" };
+  });
+}
+
+/** The run uses other model inputs than the snapshot's. */
+export const listDiffers = (base: readonly string[], list: readonly string[]): boolean => !sameInputs(base, list);
