@@ -91,5 +91,3 @@ rest of the role as the base's. A role the draft did not touch stays the base's.
 - Only maintainers publish model inputs (ADR 0045), so what a person can choose is what they put
   in the catalogue: today one input per category, which makes adding a category the first real
   use and comparing forcings a matter of publishing another Climate input.
-</content>
-</invoke>
