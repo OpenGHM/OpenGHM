@@ -370,6 +370,15 @@ def test_the_inputs_of_the_run_and_the_metadata_are_compared_as_sets(tmp_path, s
     assert result is not None
 
 
+def test_a_run_with_model_inputs_given_publishes_when_the_metadata_lists_the_same(tmp_path, store):
+    # `sim run --model-input` records the list it ran with in simulation.json; the new metadata links it
+    run = make_run(tmp_path, model_inputs=[OTHER_MI, *MI])
+    meta = make_metadata(
+        tmp_path, lambda m: m["uses"].__setitem__("modelInputs", [{"id": i} for i in [OTHER_MI, *MI]]))
+    result, _lines = go(run, meta, store, dry_run=True)
+    assert result is not None
+
+
 def test_a_metadata_that_links_fewer_or_more_inputs_than_the_run_read_is_bad_input(tmp_path, store):
     run = make_run(tmp_path, model_inputs=[*MI, OTHER_MI])
     assert code_of(run, make_metadata(tmp_path), store) == pub.EXIT_BAD_INPUT          # the run read two

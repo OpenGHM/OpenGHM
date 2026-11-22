@@ -134,6 +134,17 @@ def changes_option(f):
     )(f)
 
 
+def _model_input_option(f):
+    """``--model-input ID`` (repeatable), for ``sim run``: the model inputs this run reads."""
+    return click.option(
+        "--model-input", "model_input_ids", multiple=True, metavar="ID",
+        help="a model input (64 hexadecimal digits) to run with, instead of the snapshot's "
+             "uses.modelInputs; repeat it for several, in order (the first holds a file two share). "
+             "Each is looked up in model_input_dir, and the same checks apply: every path the init names "
+             "is in one of them and overlaps agree",
+    )(f)
+
+
 def _load_changes(path: Optional[str]) -> Optional[Changes]:
     """The ``--changes`` file, or ``None`` when the option was not given."""
     return load_changes(path) if path else None
@@ -382,6 +393,7 @@ def sim_submit_cmd(**p) -> None:
                    "(default: the metadata's recommendedCompute.walltime, plus its postProcessingWalltime "
                    "when the run post-processes)")
 @changes_option
+@_model_input_option
 @click.option("--user-info", "user_info", default=None,
               help="submitter info recorded in simulation.json (provenance only)")
 @output_options
@@ -394,6 +406,7 @@ def sim_run_cmd(**p) -> None:
     opts = SubmitOptions(
         snapshot_dir=p["path"], simulation_id=p["sim_id"], output_base=p["output_base"],
         walltime=p["walltime"], spool=p["spool"], user_info=p["user_info"], verbose=p["verbose"],
+        model_inputs=list(p["model_input_ids"]) or None,
     )
     now = None if p["dry_run"] else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     layout = None

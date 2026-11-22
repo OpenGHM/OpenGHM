@@ -105,6 +105,9 @@ class SubmitOptions:
     #: The edits to the snapshot's init (``--changes``): key paths set and unset, for one WBM
     #: version (see :mod:`openghm.wbm_init`). Checked against ``uses.modelCode.version``.
     changes: Optional[Changes] = None
+    #: ``--model-input``: the model input ids this run reads, in order, instead of the snapshot's
+    #: ``uses.modelInputs`` (ADR 0046). ``None`` keeps the snapshot's.
+    model_inputs: Optional[List[str]] = None
     # provenance only (recorded in simulation.json, not used for submission)
     user_info: Optional[str] = None
     verbose: Optional[bool] = None
@@ -200,30 +203,51 @@ def _pinned_image(config, meta: dict, snap: str, *, check: bool) -> str:
     return path
 
 
-def _model_inputs(config, meta: dict, snap: str, *, check: bool) -> List[Tuple[str, str]]:
+_MODEL_INPUT_ID_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _given_model_inputs(ids: List[str]) -> List[str]:
+    """The ``--model-input`` ids, checked: at least one, each 64 lowercase hex digits, none twice."""
+    if not ids:
+        raise OpenghmError("--model-input given with no model input id")
+    for mid in ids:
+        if not _MODEL_INPUT_ID_RE.match(str(mid)):
+            raise OpenghmError(
+                f"--model-input {mid!r} is not a model input id (64 lowercase hexadecimal digits)")
+    if len(set(ids)) != len(ids):
+        raise OpenghmError("--model-input names a model input twice")
+    return list(ids)
+
+
+def _model_inputs(config, meta: dict, snap: str, *, check: bool,
+                  given: Optional[List[str]] = None) -> List[Tuple[str, str]]:
     """``[(id, cached path)]`` of the model inputs the snapshot links (``uses.modelInputs``), in its
-    order.
+    order, or of ``given`` (``--model-input``, ADR 0046) in place of them.
 
     With ``check``, every directory must exist: the message names the two commands that put them
     there.
     """
-    linked = (meta.get("uses") or {}).get("modelInputs")
-    ids = [str(m.get("id")) for m in linked if isinstance(m, dict) and m.get("id")] \
-        if isinstance(linked, list) else []
-    if not ids:
-        raise OpenghmError(
-            "uses.modelInputs is missing or empty in metadata.json "
-            "(run `openghm snapshot validate` on this folder)"
-        )
-    if len(set(ids)) != len(ids):
-        raise OpenghmError("uses.modelInputs lists a model input twice")
+    if given is not None:
+        ids = _given_model_inputs(given)
+    else:
+        linked = (meta.get("uses") or {}).get("modelInputs")
+        ids = [str(m.get("id")) for m in linked if isinstance(m, dict) and m.get("id")] \
+            if isinstance(linked, list) else []
+        if not ids:
+            raise OpenghmError(
+                "uses.modelInputs is missing or empty in metadata.json "
+                "(run `openghm snapshot validate` on this folder)"
+            )
+        if len(set(ids)) != len(ids):
+            raise OpenghmError("uses.modelInputs lists a model input twice")
     inputs = [(mid, os.path.abspath(config.model_input_path(mid))) for mid in ids]
     missing = [(mid, path) for mid, path in inputs if not os.path.isdir(path)]
     if check and missing:
         snap_id = meta.get("id") or os.path.basename(snap)
         raise OpenghmError(
             "model input not found: " + ", ".join(path for _mid, path in missing) + "\n"
-            f"  this snapshot links model input {', '.join(mid for mid, _p in missing)}. "
+            f"  this {'run names' if given is not None else 'snapshot links'} model input "
+            f"{', '.join(mid for mid, _p in missing)}. "
             f"Get {'them' if len(missing) > 1 else 'it'} with `openghm snapshot fetch {snap_id}` "
             f"(the snapshot and its model inputs) or `openghm model-input fetch {missing[0][0]}` "
             "(one model input alone)"
@@ -770,7 +794,7 @@ def _resolve_run(
     output_base = opts.output_base or config.resolve_output_base()
 
     image = sif or _pinned_image(config, meta, snap, check=check_assets)
-    model_inputs = _model_inputs(config, meta, snap, check=check_assets)
+    model_inputs = _model_inputs(config, meta, snap, check=check_assets, given=opts.model_inputs)
     ctx = RuntimeContext(runtime=runtime or config.runtime, image=image)
 
     # per-sim host paths

@@ -165,7 +165,7 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm model-input validate [PATH]` | — | check a folder's `metadata.json` and layout against the model-input spec, and its tree against ADR 0045: every `.init` ASCII with `Code_Name`, `category`, a valid `subcategory` and a citation, one category throughout, every file described by at least one `.init` |
 | `openghm model-input derive <folder> --manifest FILE [-o FILE]` | — | write the folder's `metadata.json` (category, datasets, temporal coverage) from its `.init` files and a manifest (`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); refuses a tree `validate` refuses; stdout by default |
 | `openghm model-input publish <folder> --manifest FILE` | `s3cmd`, anonymous HTTPS | publish a folder as `model-inputs/<id>/` (ADR 0045): the folder's files uploaded, `--copy FILE` (`[{path, from, sha256}]`) files copied server-side from published inputs after checking their `SHA256SUMS`, then `SHA256SUMS` and the derived `metadata.json` last; refuses what `validate` refuses before the first write; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`. Exit codes as `snapshot publish` (no 3); module docstring of `openghm.model_input_publish` |
-| `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit` |
+| `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit`; `--model-input ID` (repeatable, ordered) runs with those model inputs instead of the snapshot's |
 | `openghm sim submit [PATH]` | `sbatch` + `singularity` WBM run | snapshot folder (default cwd) w/ `metadata.json`; split-mount; `--spool cache\|fresh` (default `cache`); writes `simulation.json` |
 | `openghm spool variant [PATH]` | `perl` in the pinned image | print a snapshot's spool variant and what it is made of, as JSON (`--init`, `--changes`) |
 | `openghm spool prune [--dry-run]` | `myquota` | delete the least recently used years of the spool cache when scratch is nearly full (`--high`, `--low`, `--json`); `--all` deletes every unit no running simulation holds, whatever the quota says |
@@ -582,7 +582,10 @@ file (`_YEAR_`, `_MONTH_`, `_DAY_` match anything); what is missing is listed. I
 there the command stops and names `openghm snapshot fetch <id>` and
 `openghm model-input fetch <model-input-id>`; a `--dry-run` prints the plan without them (and so
 without the checks). `simulation.json` records `model_inputs` and `model_input_paths`, lists in
-the snapshot's order.
+the snapshot's order. `sim run --model-input <id>` (repeat it, order kept) replaces the snapshot's
+`uses.modelInputs` for that run (ADR 0046): each id (64 lowercase hex digits, none twice) is looked up
+at `<model_input_dir>/<id>` and everything above applies to the given list, including the spool key
+and what `simulation.json` records; `snapshot publish` then needs the new metadata to link the same ids.
 
 ### Changes file (`--changes`)
 

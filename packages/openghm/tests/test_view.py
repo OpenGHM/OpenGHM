@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -327,3 +328,118 @@ def test_a_fork_of_a_file_no_input_has_is_refused(tmp_path):
                       forks=[Fork("/wbm/data_init/soil/none.init", "/wbm/wbm_init/datasets/n.init")])
     with pytest.raises(OpenghmError, match="not a file of the linked model inputs"):
         build_run(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", changes=changes), cfg)
+
+
+# ── sim run --model-input (ADR 0046 section 3) ────────────────────────────────
+
+C = "c3" * 32
+
+
+def _add_input(cfg, mid, files):
+    root = Path(cfg.model_input_path(mid))
+    root.mkdir(parents=True, exist_ok=True)
+    for rel, body in files.items():
+        _put(root, rel, body)
+    _put(root, "metadata.json", mid)
+    _sums(root)
+
+
+def _run(snap, cfg, *ids, **kw):
+    return build_run(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", spool="cache",
+                                   model_inputs=list(ids) or None, **kw), cfg)
+
+
+def _sidecar(built):
+    return json.loads(next(f for f in built.generated_files if f.host_path.endswith("simulation.json")).content)
+
+
+def test_model_inputs_given_replace_the_snapshots_in_the_run_and_its_spool_key(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    _add_input(cfg, C, {"soil/other.nc": "o"})
+    _c, same = _run(snap, cfg)
+    _c, over = _run(snap, cfg, A, C)
+    assert _sidecar(same)["model_inputs"] == [A, B]
+    side = _sidecar(over)
+    assert side["model_inputs"] == [A, C]
+    assert side["model_input_paths"] == [cfg.model_input_path(A), cfg.model_input_path(C)]
+    assert over.spool.model_input_ids == [A, C]
+    assert spool.input_set_id(over.spool.model_input_ids) != spool.input_set_id(same.spool.model_input_ids)
+    [tree] = over.staged_trees
+    assert dict(tree.links)["soil"] == f"{cfg.model_input_path(C)}/soil"      # C's soil, not B's
+
+
+def test_the_given_order_is_kept(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    _c, built = _run(snap, cfg, B, A)
+    assert _sidecar(built)["model_inputs"] == [B, A]
+
+
+def test_no_option_is_the_snapshots_list(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    _c, built = _run(snap, cfg)
+    assert _sidecar(built)["model_inputs"] == [A, B]
+    assert built.spool.model_input_ids == [A, B]
+
+
+def test_a_given_list_need_not_match_the_snapshot_metadata_list(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    (snap / "metadata.json").write_text(json.dumps({**_METADATA, "uses": {"container": _METADATA["uses"]["container"]}}))
+    _c, built = _run(snap, cfg, A, B)
+    assert _sidecar(built)["model_inputs"] == [A, B]
+
+
+def test_a_given_list_that_leaves_out_a_path_the_init_names_is_refused(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    with pytest.raises(OpenghmError, match="/wbm/data/network/net.asc"):
+        _run(snap, cfg, B)                       # the network is in A only
+
+
+def test_given_inputs_that_disagree_on_a_path_are_refused_naming_both(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    _add_input(cfg, C, {"network/net.asc": "a different network"})
+    with pytest.raises(OpenghmError) as e:
+        _run(snap, cfg, A, C)
+    assert "network/net.asc" in str(e.value) and A in str(e.value) and C in str(e.value)
+
+
+def test_a_given_input_that_is_not_cached_is_named_with_the_fetch_command(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    with pytest.raises(OpenghmError) as e:
+        _run(snap, cfg, A, C)
+    assert f"openghm model-input fetch {C}" in str(e.value) and cfg.model_input_path(C) in str(e.value)
+
+
+def test_a_given_input_that_is_not_cached_is_fine_in_a_dry_run(tmp_path):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    _c, built = build_run(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", model_inputs=[A, C]),
+                          cfg, check_assets=False)
+    assert _sidecar(built)["model_inputs"] == [A, C] and built.staged_trees == []
+
+
+@pytest.mark.parametrize("ids, match", [
+    ([A, A], "twice"),
+    (["nope"], "not a model input id"),
+    ([A.upper()], "not a model input id"),
+    ([A[:-1]], "not a model input id"),
+    ([], "no model input id"),
+])
+def test_given_ids_that_repeat_or_are_not_ids_are_refused(tmp_path, ids, match):
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    with pytest.raises(OpenghmError, match=match):
+        build_run(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", model_inputs=ids), cfg)
+
+
+def test_the_cli_option_repeats_and_a_bad_id_exits_2(tmp_path):
+    from click.testing import CliRunner
+    from openghm.cli.main import cli
+    snap, cfg = _two_input_snapshot(tmp_path, *_files())
+    conf = tmp_path / "config.toml"
+    conf.write_text(f'output_base = "{tmp_path / "out"}"\nsif_dir = "{tmp_path / "sif"}"\n'
+                    f'model_input_dir = "{tmp_path / "model-inputs"}"\n')
+    base = ["sim", "run", str(snap), "--id", "sim1", "--config", str(conf), "--dry-run", "--json"]
+    ok = CliRunner().invoke(cli, [*base, "--model-input", B, "--model-input", A])
+    assert ok.exit_code == 0, ok.output
+    files = {Path(f["hostPath"]).name: f["content"] for f in json.loads(ok.stdout)["generatedFiles"]}
+    assert json.loads(files["simulation.json"])["model_inputs"] == [B, A]
+    bad = CliRunner().invoke(cli, [*base, "--model-input", "xyz"])
+    assert bad.exit_code == 2
