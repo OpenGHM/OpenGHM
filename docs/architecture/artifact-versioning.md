@@ -4,13 +4,14 @@ How a WBM simulation is identified, stored, and reproduced.
 
 **Status: target**, with most of it built. Where something exists, the text
 says so; where it does not, it is target. Built: the five axes and their pins in
-`metadata.json`, three published snapshots and two published model inputs, the
-`wbm-code/` and `containers/` prefixes, the published spools, and publishing
-a finished run as a snapshot (`openghm snapshot publish`, [ADR 0031](../decisions/0031-a-snapshot-draft-is-published-by-a-job.md)).
+`metadata.json`, three published snapshots and seven published model inputs (one per
+category, [ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)), the
+`wbm-code/` and `containers/` prefixes, the published spools, publishing
+a finished run as a snapshot (`openghm snapshot publish`, [ADR 0031](../decisions/0031-a-snapshot-draft-is-published-by-a-job.md)),
+and publishing a model input (`openghm model-input publish`).
 Not built: enforcement of immutability beyond the publisher's own check
 ([Upload and lock](../reference/s3-layout.md#upload-and-lock)), a CI-driven
-publish, the `-s3` image variants' publication, a toolkit command that publishes
-a model input, and fetching a snapshot's code from `wbm-code/` instead of from the
+publish, the `-s3` image variants' publication, and fetching a snapshot's code from `wbm-code/` instead of from the
 snapshot ([open items](../reference/open-items.md)). A WBM code
 version is published with `openghm code publish` from UNH's release archive or
 repository. Read it as a description of the
@@ -58,10 +59,13 @@ cache after it exits 0
 ([ADR 0029](../decisions/0029-a-run-computes-only-what-is-not-published.md),
 [simulation-reuse.md](simulation-reuse.md) §4).
 
-Input data is **not** in the folder. It is a separately published artifact that
-`metadata.json` links by id, and the run binds it from a shared cache
-(`<model_input_dir>/<id>/`) at `/wbm/data` and `/wbm/data_init`
-([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md)).
+Input data is **not** in the folder. It is published separately as model inputs,
+one per category of datasets (Climate, Crops, Soil, ...), and `metadata.json` links
+the ones the run reads by id, in `uses.modelInputs`. Each is cached once
+(`<model_input_dir>/<id>/`), and the run sees them as one tree of read-only links
+bound at `/wbm/data` and `/wbm/data_init`
+([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md),
+[ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)).
 Bundling it meant every snapshot stored its own copy of the same 49 GB.
 
 Exact tree and sizes: [`../reference/snapshot-layout.md`](../reference/snapshot-layout.md).
@@ -69,7 +73,9 @@ Exact tree and sizes: [`../reference/snapshot-layout.md`](../reference/snapshot-
 ## 2. Five axes
 
 Five artifacts version independently. One snapshot's `metadata.json` pins all
-five ([ADR 0002](../decisions/0002-five-versioned-axes.md)).
+five ([ADR 0002](../decisions/0002-five-versioned-axes.md)); axis 3 is a list,
+one model input per category the run reads
+([ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)).
 
 | # | Artifact | Identifier — what a pin cites | Assigned by | Verifiable against |
 |---|---|---|---|---|
@@ -186,8 +192,8 @@ publish is a script or a job that runs on Anvil and writes to the bucket with
 is published by a SLURM job the gateway submits
 ([ADR 0031](../decisions/0031-a-snapshot-draft-is-published-by-a-job.md)); an
 image by `ops/anvil/publish_container.sh`, which pushes it to zot with `oras`
-and mirrors it to `containers/`; model inputs and spools by the scripts under
-`ops/anvil/`, run as batch jobs. All of the private scripts are started from a
+and mirrors it to `containers/`; a model input by `openghm model-input publish`,
+and spools by hand from Anvil, as batch jobs. All of the private scripts are started from a
 maintainer's workstation over ssh.
 
 **Still target:**

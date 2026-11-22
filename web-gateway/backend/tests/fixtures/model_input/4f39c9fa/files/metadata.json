@@ -1,0 +1,142 @@
+{
+  "$schema": "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
+  "id": "4f39c9fa374dce7023f563c242fa0a01e8385037fae2ab64bd52329e1b2193f3",
+  "slug": "wbm_ancillary_river_network",
+  "category": "Digital river network",
+  "about": {
+    "name": "WBM Ancillary Data: River network",
+    "description": "5 arc-minute flow-direction networks (global, Wyoming, CONUS with the Mississippi patched, a Merrimack subset) and global basin IDs, from the University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release.",
+    "datePublished": "2022-02-23",
+    "tags": [
+      "ancillary-data",
+      "river-network"
+    ],
+    "creator": [
+      {
+        "name": "Danielle S. Grogan",
+        "email": "danielle.grogan@unh.edu"
+      },
+      {
+        "name": "Shan Zuidema",
+        "email": "shan.zuidema@unh.edu"
+      },
+      {
+        "name": "Stanley Glidden",
+        "email": "stanley.glidden@unh.edu"
+      }
+    ],
+    "license": "GPL-3.0-only",
+    "keywords": [
+      "Water Balance Model",
+      "ancillary data",
+      "river network",
+      "flow direction"
+    ],
+    "url": "https://openghm.org/model-inputs/4f39c9fa374dce7023f563c242fa0a01e8385037fae2ab64bd52329e1b2193f3"
+  },
+  "coverage": {
+    "spatialCoverage": {
+      "northlimit": 85.0,
+      "southlimit": -60.0,
+      "eastlimit": 180.0,
+      "westlimit": -180.0,
+      "units": "Decimal degrees",
+      "projection": "EPSG:4326"
+    }
+  },
+  "networks": [
+    {
+      "file": "network/05min_flwdir.tif"
+    },
+    {
+      "file": "network/05min_flwdir_IDs.asc",
+      "spatialCoverage": {
+        "northlimit": 85.0,
+        "southlimit": -60.0,
+        "eastlimit": 180.0,
+        "westlimit": -180.0,
+        "units": "Decimal degrees",
+        "projection": "EPSG:4326"
+      },
+      "resolution": {
+        "value": 5,
+        "unit": "arc-minute"
+      }
+    },
+    {
+      "file": "network/Merrimack_stn210_Subset.tif"
+    },
+    {
+      "file": "network/Wyoming_05min_flwdir.asc",
+      "spatialCoverage": {
+        "northlimit": 52.9167,
+        "southlimit": 28.9167,
+        "eastlimit": -77.8333,
+        "westlimit": -123.75,
+        "units": "Decimal degrees",
+        "projection": "EPSG:4326"
+      },
+      "resolution": {
+        "value": 5,
+        "unit": "arc-minute"
+      }
+    },
+    {
+      "file": "network/hyd_5m_CONUS_mississippi_patched.asc",
+      "spatialCoverage": {
+        "northlimit": 57.1667,
+        "southlimit": 21.75,
+        "eastlimit": -60.5833,
+        "westlimit": -127.8333,
+        "units": "Decimal degrees",
+        "projection": "EPSG:4326"
+      },
+      "resolution": {
+        "value": 5,
+        "unit": "arc-minute"
+      }
+    }
+  ],
+  "datasets": [
+    {
+      "code": "05min_flwdir",
+      "init": "data_init/network/05min_flwdir.init",
+      "category": "Digital river network",
+      "subcategory": "Digital river network flow direction",
+      "name": "Global 5 arc-minute flow direction",
+      "citation": "Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/."
+    },
+    {
+      "code": "05min_flwdir_IDs",
+      "init": "data_init/network/05min_flwdir_IDs.init",
+      "category": "Digital river network",
+      "subcategory": "Digital river network basin ID",
+      "name": "Global 5 arc-minute basin IDs",
+      "citation": "Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/."
+    },
+    {
+      "code": "Merrimack_stn210_Subset",
+      "init": "data_init/network/Merrimack_stn210_Subset.init",
+      "category": "Digital river network",
+      "subcategory": "Digital river network flow direction",
+      "name": "Merrimack River (station 210) flow direction subset",
+      "citation": "Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/."
+    },
+    {
+      "code": "Wyoming_05min_flwdir",
+      "init": "data_init/network/Wyoming_05min_flwdir.init",
+      "category": "Digital river network",
+      "subcategory": "Digital river network flow direction",
+      "name": "Wyoming 5 arc-minute flow direction",
+      "citation": "Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/."
+    },
+    {
+      "code": "hyd_5m_CONUS_mississippi_patched",
+      "init": "data_init/network/hyd_5m_CONUS_mississippi_patched.init",
+      "category": "Digital river network",
+      "subcategory": "Digital river network flow direction",
+      "name": "CONUS 5 arc-minute flow direction, Mississippi patched",
+      "citation": "Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/."
+    }
+  ]
+}

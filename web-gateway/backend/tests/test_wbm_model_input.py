@@ -2,7 +2,7 @@
 to a published object, a data init parsed, a folder's names, the model input's `datasets[]`, and
 what is kept.
 
-No network: the bucket is `tests/s3_fake.py`, with the real v2 model input (52585562) recorded in
+No network: the bucket is `tests/s3_fake.py`, with the published model inputs (ADR 0045) recorded in
 `tests/fixtures/model_input/`.
 """
 
@@ -14,10 +14,10 @@ import pytest
 
 from app.wbm_init import model_input as mi
 
-from s3_fake import FakeBucket
+from s3_fake import MODEL_INPUTS, FakeBucket
 
 SNAPSHOT = "fc66a2cdeee9d456f83bc0b0a6f00cd447b0194c124a3bb4008a02990779ec89"
-MODEL_INPUT = "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d"
+MODEL_INPUT = MODEL_INPUTS["7571ae79"]  # Climate: the one the v2 tutorial reads its forcing from
 SOURCE = mi.Source(SNAPSHOT, (MODEL_INPUT,))
 
 
@@ -28,7 +28,7 @@ def run(coro):
 @pytest.fixture
 def bucket(monkeypatch) -> FakeBucket:
     fake = FakeBucket().install(monkeypatch)
-    assert fake.add_model_input("52585562") == MODEL_INPUT
+    assert fake.add_model_input("7571ae79") == MODEL_INPUT
     fake.put(f"snapshots/{SNAPSHOT}/wbm_init/datasets/own.init", "{ Code_Name => 'own' }")
     return fake
 
@@ -92,7 +92,7 @@ def test_the_source_of_a_catalogue_document_is_its_model_inputs_in_order():
 
 # ---- several linked model inputs ----------------------------------------------------------------
 
-OTHER = "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d"
+OTHER = MODEL_INPUTS["d2f5a290"]  # Soil
 
 
 def _two(bucket, first=MODEL_INPUT, second=OTHER) -> mi.Source:
@@ -100,7 +100,7 @@ def _two(bucket, first=MODEL_INPUT, second=OTHER) -> mi.Source:
 
 
 def test_a_path_is_in_the_input_whose_sha256sums_lists_it_and_the_first_wins(bucket):
-    bucket.add_model_input("ff0ba2e5")
+    bucket.add_model_input("d2f5a290")
     bucket.put(f"model-inputs/{OTHER}/SHA256SUMS", f"{'0' * 64}  ./only/other.init\n{'0' * 64}  *both.init\n")
     bucket.put(f"model-inputs/{MODEL_INPUT}/SHA256SUMS", f"{'0' * 64}  only/first.init\n{'0' * 64}  both.init\n")
     source = _two(bucket)
@@ -113,7 +113,7 @@ def test_a_path_is_in_the_input_whose_sha256sums_lists_it_and_the_first_wins(buc
 
 
 def test_the_sha256sums_of_an_input_is_read_once_in_whole(bucket):
-    bucket.add_model_input("ff0ba2e5")
+    bucket.add_model_input("d2f5a290")
     lines = "".join(f"{'0' * 64}  climate/{n:06d}.nc\n" for n in range(20000))  # over one 256 KiB chunk
     bucket.put(f"model-inputs/{OTHER}/SHA256SUMS", lines)
     source = _two(bucket)
@@ -126,7 +126,7 @@ def test_the_sha256sums_of_an_input_is_read_once_in_whole(bucket):
 
 
 def test_a_folder_is_the_union_of_its_names_in_every_input(bucket):
-    bucket.add_model_input("ff0ba2e5")
+    bucket.add_model_input("d2f5a290")
     source = _two(bucket)
     bucket.put(f"model-inputs/{OTHER}/climate/precip/only_other.nc", "x")
     union = run(mi.container_names(source, "/wbm/data/climate/precip/"))
@@ -135,7 +135,7 @@ def test_a_folder_is_the_union_of_its_names_in_every_input(bucket):
 
 
 def test_the_datasets_of_several_inputs_are_one_list_each_with_its_own_input(bucket):
-    bucket.add_model_input("ff0ba2e5")
+    bucket.add_model_input("d2f5a290")
     source = _two(bucket)
     found = run(mi.source_datasets(source))
     assert {i for i, _ in found} == {MODEL_INPUT, OTHER}
@@ -143,7 +143,7 @@ def test_the_datasets_of_several_inputs_are_one_list_each_with_its_own_input(buc
 
 
 def test_a_linked_input_without_a_sha256sums_is_unavailable(bucket):
-    assert bucket.add_model_input("ff0ba2e5") == OTHER
+    assert bucket.add_model_input("d2f5a290") == OTHER
     del bucket.objects[f"model-inputs/{OTHER}/SHA256SUMS"]
     with pytest.raises(mi.Unavailable):
         run(mi.source_of(SNAPSHOT, {"uses": {"modelInputs": [{"id": MODEL_INPUT}, {"id": OTHER}]}}))
@@ -221,14 +221,15 @@ def test_a_bucket_that_does_not_answer_is_unavailable_and_asked_again_only_after
 # ---- a folder ----------------------------------------------------------------------------------
 
 
-def test_the_precipitation_folder_of_the_v2_model_input_holds_731_day_files(bucket):
+def test_the_precipitation_folder_of_the_climate_model_input_holds_a_day_file_for_each_day_of_1980_to_2024(bucket):
     root = run(mi.container_names(SOURCE, "/wbm/data/climate/precip/"))
     assert root.files == {"merra2_prectotcorr_d.init"}
-    assert root.folders == {"2000", "2001"}
+    assert root.folders == {str(y) for y in range(1980, 2025)}
     years = run(mi.gather(mi.container_names(SOURCE, f"/wbm/data/climate/precip/{y}/") for y in sorted(root.folders)))
-    assert [len(y.files) for y in years] == [366, 365]
-    assert "MERRA2.PRECTOTCORR.2000-02-29.nc" in years[0] and "MERRA2.PRECTOTCORR.2001-12-31.nc" in years[1]
-    assert "MERRA2.PRECTOTCORR.2002-01-01.nc" not in years[1]
+    assert sum(len(y.files) for y in years) == 16437
+    assert [len(y.files) for y in years][:3] == [366, 365, 365] and len(years[20].files) == 366  # 1980, 1981, 1982, 2000
+    assert "MERRA2.PRECTOTCORR.2000-02-29.nc" in years[20] and "MERRA2.PRECTOTCORR.2024-12-31.nc" in years[-1]
+    assert "MERRA2.PRECTOTCORR.2025-01-01.nc" not in years[-1]
 
 
 def test_a_listing_is_read_to_its_last_page(bucket, monkeypatch):
@@ -239,13 +240,14 @@ def test_a_listing_is_read_to_its_last_page(bucket, monkeypatch):
 
 
 def test_a_folder_listing_is_kept(bucket):
-    run(mi.container_names(SOURCE, "/wbm/data/soil/"))
-    run(mi.container_names(SOURCE, "/wbm/data/soil/"))
+    # a folder the Climate input has names in (an empty one is deliberately not kept: see `list_names`)
+    run(mi.container_names(SOURCE, "/wbm/data/climate/evwater/"))
+    run(mi.container_names(SOURCE, "/wbm/data/climate/evwater/"))
     assert len(bucket.listings()) == 1
 
 
 def test_a_folder_with_nothing_published_has_no_names(bucket):
-    names = run(mi.container_names(SOURCE, "/wbm/data/dams/"))  # the v2 model input has no dams/
+    names = run(mi.container_names(SOURCE, "/wbm/data/dams/"))  # the Climate input has no dams/
     assert (names.files, names.folders) == (frozenset(), frozenset())
     assert "x" not in names
 
@@ -265,8 +267,8 @@ def test_a_folder_of_too_many_pages_is_unavailable_not_a_short_list(bucket, monk
 
 def test_a_file_exists_when_its_folder_lists_it(bucket):
     exists = lambda p: run(mi.file_exists(mi.locate(SOURCE, p)))  # noqa: E731
-    assert exists("/wbm/data/network/hyd_5m_CONUS_mississippi_patched.asc")
-    assert not exists("/wbm/data/network/hyd_5m_CONUS_mississippi_patched.tif")
+    assert exists("/wbm/data/climate/evwater/MERRA2.EVWS.daily_clim.nc")
+    assert not exists("/wbm/data/climate/evwater/MERRA2.EVWS.daily_clim.tif")
     assert not exists("/wbm/data/dams/HydConDams_Global_2021_v2.0.csv")
     # a folder name is not a file
     assert not exists("/wbm/data/climate/precip")
@@ -283,8 +285,8 @@ def test_the_snapshots_own_wbm_init_is_listed_and_read(bucket):
 
 def test_the_model_inputs_datasets_are_its_metadata(bucket):
     found = run(mi.datasets(MODEL_INPUT))
-    assert len(found) == 26
-    precip = found[0]
+    assert len(found) == 5
+    precip = found[3]
     assert precip["code"] == "merra2_prectotcorr_d"
     assert precip["init"] == "data_init/climate/merra2_prectotcorr_d.init"
     assert precip["temporalCoverage"] == {"start": "1980-01-01", "end": "2018-12-31"}

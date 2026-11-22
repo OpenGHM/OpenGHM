@@ -98,7 +98,13 @@ maps to ids for browsing.
       "treeHash": "f210a78bd43a870cfdde3c0b80c293134fb2a40dc45128688d23a9dfc2014eec"
     },
     "modelInputs": [
-      { "id": "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d" }
+      { "id": "7571ae7929a1fb37f8d18d68bf8d27042ca36f66457f2786efb9dab3ee5ed943" },
+      { "id": "fbf1305f6558d6290cc2532f3a6c784e64fdb127f8b4007aad8df88d099e6ed5" },
+      { "id": "d2f5a29088bd073c787b54db621e80cd7367a6fa98f150800b04ee4e01b3f1b3" },
+      { "id": "5ec96e3775367757e9930e4b80e7ed144310370edab1161808e255af96debfd0" },
+      { "id": "27b7c8e7d32b8902e1d5829289a7bf92f5221af52a280943326e97dc32f36c2c" },
+      { "id": "4f39c9fa374dce7023f563c242fa0a01e8385037fae2ab64bd52329e1b2193f3" },
+      { "id": "162603872cab81194692af1e05139053fa2b9e9b0c912b3d1928447759f2160c" }
     ]
   },
 
@@ -244,7 +250,7 @@ the validator enforce it instead.
 #### Where an input variable's name and unit come from
 
 Each `MT_*` key in the `.init` points at an **MT record** — itself a `.init`
-file, under the linked model input's tree (mounted at `/wbm/data`):
+file, in the tree of the linked model inputs (mounted at `/wbm/data`):
 
 ```perl
 MT_Precip => { Primary => '/wbm/data/climate/precip/merra2_prectotcorr_d.init' },
@@ -497,7 +503,7 @@ snapshot mirrored to a second gateway would carry the same
 | `activeProcesses` | `simulation.activeProcesses` | direct |
 | `outputVariables` | `simulation.outputVariables` | direct (was `variablesMeasured`, `unitText` → `unit`; `standardName` dropped — no CF-standard-name source exists anywhere in the toolkit's variable dictionary) |
 | `recommendedCompute` | `simulation.recommendedCompute` | direct (was a free-text list; now the spec's own `{cores, walltime}`) |
-| `uses` | `uses` | direct — the container's pinned digest/`oras`/`https`, the WBM code's pin and the linked model input's id, not shown by the legacy UI at all |
+| `uses` | `uses` | direct — the container's pinned digest/`oras`/`https`, the WBM code's pin and the linked model inputs' ids, not shown by the legacy UI at all |
 | `runtime` | `runtime` | direct — `generatedAt` and the real execution record (cluster, cores, walltime, SLURM job id), also newly shown |
 | `softwareVersion` (legacy name) | `uses.container.version` | not a separate field — `uses` is served whole, so a client reads `uses.container.version` directly rather than the catalogue duplicating it under a second name. (It is the *container's* version, not the WBM code's; that is `uses.modelCode.version`, [ADR 0032](../decisions/0032-wbm-code-is-published-and-pinned-by-tree-hash.md).) |
 | `licenseUrl` | `about.license` | derived — a static SPDX-id → URL mapping, same rule as `spatialResolutionDegrees`: computed, never stored |
@@ -554,19 +560,10 @@ included.
     "temporalCoverage": { "start": "1980-01-01", "end": "2019-12-31" }
   },
 
-  "networks": [
-    {
-      "file": "network/hyd_5m_CONUS_mississippi_patched.asc",
-      "spatialCoverage": { "…": "same shape as coverage.spatialCoverage" },
-      "resolution": { "value": 5, "unit": "arc-minute" }
-    },
-    { "file": "network/Merrimack_stn210_Subset.tif" }
-  ],
-
   "datasets": [
     {
       "code": "merra2_prectotcorr_d",
-      "init": "climate/precip/merra2_prectotcorr_d.init",
+      "init": "data_init/climate/merra2_prectotcorr_d.init",
       "category": "Climate",
       "subcategory": "Precipitation",
       "name": "MERRA2 Total Surface Precipitation, bias corrected, Daily",
@@ -584,9 +581,10 @@ included.
 The full example, built from the real MERRA-2 records of the published ancillary
 data rather than invented, is
 [`schemas/model-input-spec/examples/climate_merra2.json`](../../schemas/model-input-spec/examples/climate_merra2.json).
-Its `id` is 64 zeros, a placeholder: no such input is published, and the example
-is replaced by a published one when the inputs are regrouped
-([ADR 0044](../decisions/0044-the-project-is-in-development-again-until-the-model-inputs-are-regrouped.md)).
+Its `id` is 64 zeros, a placeholder; the published Climate input,
+`model-inputs/7571ae79…/metadata.json`, carries the same two records among its five. A
+`networks` list belongs to the Digital river network input, whose `.asc` and `.tif` grids it
+describes.
 
 `openghm model-input derive` writes this file from the tree and a manifest
 (`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); `openghm
@@ -636,9 +634,9 @@ snapshot's `MT_*` keys point at; see
 | `citation` | `citation`, else `Comment` holding a DOI | always — kept as the free string it already is |
 
 **`code` is read from inside the file, never assumed from its filename.** Four of
-the 28 records in the ancillary data staged on Anvil declare a `Code_Name` that
-differs from their file's basename, and two files declare the *same* one
-(`global_rgi6_glaciers_area_1km`), which is why a dataset is identified by its
+the 41 published records declare a `Code_Name` that differs from their file's basename,
+and four `Code_Name`s are each declared by two files (`global_rgi6_glaciers_area_1km`,
+`root_depth`, `merra2_prectotcorr_d`, `merra2_t2m_d`; [wbm-init.md](wbm-init.md) section 8), which is why a dataset is identified by its
 `init` path.
 
 `unit` and `temporalCoverage` are **omitted, not transcribed as empty or fake**,

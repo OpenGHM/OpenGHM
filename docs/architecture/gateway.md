@@ -234,8 +234,9 @@ Freezing and visibility are separate: a snapshot is immutable once published
 whichever it is. Only the home feed filters on `visibility` (it leaves out
 `"private"`), and nothing can set it yet; every envelope is `"public"`. Who owns an
 envelope depends on how it got there: the gateway's own publish (§5) writes the
-draft's owner, while the two manual `POST` routes and the maintainers' resync of the
-three published snapshots (a script in the private ops repository) write
+draft's owner, while the two manual `POST` routes and the maintainers' resync of
+what is published on S3, snapshots and model inputs alike (a script in the private ops
+repository), write
 `owner_user_id: null`, which only a hand edit changes.
 
 `POST /api/v1/repository/datasets` is the manual write path; Mongo's unique `_id`
@@ -438,7 +439,7 @@ version, with the snapshot's init for the current values (`web-gateway/backend/a
   options or range; an empty value other than a module's switch-off; a field of a module that
   is off and cannot be switched on by this save (the message says why); a module switched on that
   does not set what it requires (the message is at the module's path), or a dataset that is not
-  one of the model input's datasets in the field's unit that WBM can read; a field in a block the init sets from
+  one of the linked model inputs' datasets in the field's unit that WBM can read; a field in a block the init sets from
   a file; and a module switched off while the
   draft's output variables still need it. An output variable the module unlocks
   (`unlocks_outputs` in the tree) must be removed first, and Glaciers is also refused while any
@@ -459,7 +460,7 @@ version, with the snapshot's init for the current values (`web-gateway/backend/a
 `path` is the field's init key, `original` the data `.init` it reads, `set` any of `Var_Scale`, `Var_Offset` and
 `Units` as text (empty: the copy only repairs the original). The PATCH and the submit check it with
 `custom_params` (`web-gateway/backend/app/wbm_init/forks.py`): the same `422 invalid_custom_params`, the
-message at the field's path in `errors`, and a read of the original in the model input (a model input
+message at the field's path in `errors`, and a read of the original in the linked model inputs (a model input
 that cannot be read refuses nothing). A save that sends only `forks` is checked too.
 
 `GET /api/v1/repository/datasets/{id}/model-parameters` serves the tree the wizard renders.
@@ -469,11 +470,11 @@ that cannot be read refuses nothing). A save that sends only `forks` is checked 
   as nested nodes. A `group` has `children`. A `module` has `path` (its init key), `state`
   (`on` or `off`, from the snapshot's init), `switch_off` (the tree allows switching it off and
   it is on), `switch_on` and `switch_on_reason` (the snapshot has it off and everything it requires
-  can be given from the model input; the reason when not), `forkable`, `candidates` (a module that is itself a
-  dataset: the model input's datasets it can be given) and `children`. A `field` has `path`, `type`,
+  can be given from the linked model inputs; the reason when not), `forkable`, `candidates` (a module that is itself a
+  dataset: the linked model inputs' datasets it can be given) and `children`. A `field` has `path`, `type`,
   `editable`, `edit_as`, `forkable` (it takes a data `.init`, its modules are on or can be switched on, no file
-  sets its block: the draft can edit the dataset it reads as a copy), `required`, `candidates` (the model input's
-  datasets in the field's unit, with each one's `disabled` reason and `repair`, what a copy fixes in a file WBM
+  sets its block: the draft can edit the dataset it reads as a copy), `required`, `candidates` (the linked model
+  inputs' datasets in the field's unit, with each one's `disabled` reason and `repair`, what a copy fixes in a file WBM
   23.9.0 refuses, on a dataset field of a module that can be switched on; else `null`), `current` (the
   init's value as text, `null` when the key is absent), `default` (resolved for the version), `unit`,
   `options` (`{value, label}`), `min`, `max`, `calibration` and `calibration_source` (its source, or `null`), `show_if` and `doc`. Every node has
@@ -557,8 +558,11 @@ gateway finds out", and the catalogue and the bucket can drift. For a
 snapshot published from a draft the gateway is told by its own publish job:
 publishing (§5) mints the id, writes `metadata.json`, uploads, verifies the
 upload anonymously, and only then registers. `POST /repository/datasets`, the
-manual write path, needs the repository-manage permission. Nothing produces a
-model input's yet: `openghm model-input publish` does not exist.
+manual write path, needs the repository-manage permission. A model input is
+published by a maintainer with `openghm model-input publish`
+([ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md))
+and reaches the catalogue by the maintainers' resync; nothing in the gateway
+publishes one.
 
 MongoDB runs as a StatefulSet with a PersistentVolumeClaim
 (`ops/k8s/base/mongo.yml`). That is the one place cluster state exists, and
@@ -668,11 +672,11 @@ each item's `visibility` and `registeredAt`. No paging, no facets.
 **A snapshot's page** (`/repository/[id]`) lays out the description, the spatial
 coverage map, the output variables, the active processes, related links, a
 citation card, the Download section (§5), the facts of the record and an execution
-card (the pinned code, container and model input, and the run's SLURM record), and
+card (the pinned code and container, each linked model input, and the run's SLURM record), and
 it carries schema.org `Dataset` JSON-LD. The hero's "Run this snapshot" opens the
 unsaved wizard at Run settings (`/workspace/new/<id>?step=run`); with the Workspace
-off it is a Coming soon chip. A model input's page lists its networks and datasets
-instead. `/snapshots/<id>`, the form a published snapshot's `about.url` takes,
+off it is a Coming soon chip. A model input's page shows its category and lists its
+networks and datasets instead. `/snapshots/<id>`, the form a published snapshot's `about.url` takes,
 redirects (temporarily) to `/repository/<id>`.
 
 ### The Community page
@@ -941,7 +945,7 @@ for the public commit it was built from:
 1. `openghm snapshot fetch <id>` into `ANVIL_CACHE_DIR/snapshots/<id>`,
    held under `flock ANVIL_FETCH_LOCK`. The lock lives on `/home`, because
    `flock` on the GPFS scratch filesystem only locks within one node. The
-   fetch verifies the tree, the linked model input and the pinned image, and
+   fetch verifies the tree, every linked model input and the pinned image, and
    downloads what is missing. Verifying re-hashes every cached file, under
    the lock: with all three snapshots cached it took 7 s for the v2 tutorial
    and 23 s each for Wyoming and Global (SLURM 21162351, 4 cores,
@@ -1097,7 +1101,7 @@ holds them (saved or not, a new draft has no id, as for `published-answer`), and
 `{errors, warnings, files_checked}`. Each entry is `{rule, level, message, paths}`: `rule` is the
 id in the tree's `cross_rules`, `level` is `error`, `warn` or `info`, `paths` are the init key
 paths the rule concerns (`MT_Code_Name.Run_End` is the end date input), and `warnings` holds the
-`warn` and `info` entries. `files_checked` is false when the model input could not be read, so
+`warn` and `info` entries. `files_checked` is false when the model inputs could not be read, so
 dataset coverage was not judged (a warning says so). A signed-in user may ask: it reads nothing
 a person could not read anonymously. 404 for an id that is not a snapshot, and 503
 `init_unavailable` or `model_code_version_missing` as for `model-parameters`. The Review step
@@ -1135,7 +1139,7 @@ blocks a submit.
 - A draft that fails an error rule of the tree's `cross_rules` (above): 422
   `cross_rules_failed`, with `errors`, one `{rule, level, message, paths}` per failed rule in the
   tree's order, and a message that joins theirs. The checks run after the run-date refusals and
-  before anything is written. A warning refuses nothing, and neither does a model input that
+  before anything is written. A warning refuses nothing, and neither do model inputs that
   could not be read (dataset coverage is then not judged) or an init that cannot be read.
 - An Anvil that cannot be reached: 503 `anvil_unreachable`. When sbatch may
   already have run (the connection dropped, or its answer did not parse), the

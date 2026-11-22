@@ -27,7 +27,7 @@ openghm/
 |---|---|---|---|---|
 | `snapshots/` | minted id | **open** — any user | none | [Upload and lock](#upload-and-lock) |
 | `model-inputs/` | minted id | **open** — any user | none | [Publish a model input](#publish-a-model-input) |
-| `spools/<input set id>/` | input set id, network basename, variant | curated | none — a key's content is fixed by its variant | `ops/anvil/publish_spools.sh` (private), from the published snapshots' `spool/` |
+| `spools/<input set id>/` | input set id, network basename, variant | curated | none — a key's content is fixed by its variant | by hand from Anvil, as server-side copies (the spools paragraph under [Publish a model input](#publish-a-model-input)) |
 | `wbm-code/` | name + version | curated | `wbm-code/manifest.json` only | [Publish a code version](#publish-a-code-version) |
 | `containers/` | name + version | curated | `containers/manifest.json` only | [ADR 0003](../decisions/0003-zot-as-sif-registry.md) |
 | `registry/` | content address | curated | zot's own bookkeeping | zot |
@@ -41,23 +41,26 @@ not matter and a different set of inputs is a different spool, for the toolkit's
 alike ([ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)
 section 6).
 
-**`spools/` holds the three published snapshots' spools** (2026-10-05, job
-21093012), under the key of the single model input each snapshot linked then, not yet under an input
-set id (a one-element set has a different id from its element): their dataset directories, not the network-level files
-(`Cell_Table.dat`, the reservoir tifs, `glAreaFrac`), each copied
-server-side under the variant `openghm spool variant` gives the snapshot at
-its defaults, every key public-read, and each listing compared key, size and
-ETag against its source:
+**`spools/` holds the three published snapshots' spools**, under the input set id of the
+model inputs each snapshot links (copied server-side from their earlier keys on 2026-11-22, each
+listing compared key, size and ETag, anonymous GET 200): their dataset directories, not the
+network-level files (`Cell_Table.dat`, the reservoir tifs, `glAreaFrac`), under the variant
+`openghm spool variant` gives the snapshot at its defaults, every key public-read. The variant hashes
+the sha256 of every data `.init` the run init names, so regrouping the model inputs
+(which added keys to those files) changed every variant:
 
 | Source snapshot | Key prefix | Objects | Size |
 |---|---|---|---|
-| v2 tutorial `fc66a2cd…` | `spools/52585562…/hyd_5m_CONUS_mississippi_patched/6f68149a0de1f431/` | 3,654 | 1.9 GB |
-| Wyoming `245430de…` | `spools/ff0ba2e5…/Wyoming_05min_flwdir/01c56eb25d76aa37/` | 24,368 | 10.1 GB |
-| Global `4604e608…` | `spools/ff0ba2e5…/05min_flwdir/47401856003325c3/` | 24,368 | 479.8 GB |
+| v2 tutorial `fc66a2cd…` | `spools/edf9d761…/hyd_5m_CONUS_mississippi_patched/356f8acaa5029d29/` | 3,654 | 1.9 GB |
+| Wyoming `245430de…` | `spools/7142e4f1…/Wyoming_05min_flwdir/3b4b038f99dc07e2/` | 24,368 | 10.1 GB |
+| Global `4604e608…` | `spools/ed3123ed…/05min_flwdir/c7e655f5be23947d/` | 24,368 | 479.8 GB |
 
-Before the copy, what the toolkit builds for each variant was compared byte
-for byte with the published files it overlaps (job 21090183: v2 3,654,
-Wyoming 11,228, Global 940 files, all identical). Inside a variant the tree is
+When the spools were first published (2026-10-05, from the snapshots' own `spool/`), what the
+toolkit builds for each variant was compared byte for byte with the published files it overlaps
+(job 21090183: v2 3,654, Wyoming 11,228, Global 940 files, all identical). Before the 2026-11-22
+copy, the same runs on the old and the regrouped inputs built identical spools (Wyoming, January
+2000: job 22347274, 947 files; the v2 tutorial's published run: job 22347972, 3,656 files), so the
+added `.init` keys change the variant and not the bytes. Inside a variant the tree is
 WBM's own spool layout, `<dataset ID>[_<patch>]/<date>.dat` with its
 `.dat.hdr`. Nothing uploads to `spools/<input set id>/` from a run yet (open item 10).
 
@@ -275,31 +278,32 @@ sha256sum -c SHA256SUMS --quiet
 Immutability enforcement is [Upload and lock](#upload-and-lock)'s list, applied to the `model-inputs/` prefix on
 the same terms.
 
-This is no longer aspirational: `model-inputs/` holds two published model
-inputs this way (mission `2026-09-24-publish-the-model-inputs`, private), the
-two ids the three published snapshots cite as their model input:
+This is no longer aspirational: `model-inputs/` holds seven published model inputs, one
+per top-level category ([ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)),
+published by `openghm model-input publish`, which copies already-published files server-side
+(2026-11-22; keys include `metadata.json` and `SHA256SUMS`; sizes in GB and MB of 10^9 and 10^6 bytes, as in the spool table below):
 
-- `model-inputs/52585562…/` — `wbm_ancillary_data_v2.0.0`, 1,542 keys, first
-  published from `snapshots/fc66a2cd…/data/wbm_ancillary_data_v2.0.0/`.
-- `model-inputs/ff0ba2e5…/` — `wbm_ancillary_data_v1.0.0`, 32,959 keys, first
-  published from `snapshots/245430de…/data/Wyoming_tracking/` (Global's
-  `data/Global_tracking/` was byte-identical; Wyoming's was used because it was
-  listed first).
+| Category | Name | Id | Keys | Size |
+|---|---|---|---|---|
+| Climate | `wbm_ancillary_climate` | `7571ae79…` | 32,884 | 27.6 GB |
+| Crops | `wbm_ancillary_crops` | `fbf1305f…` | 43 | 11.8 GB |
+| Soil | `wbm_ancillary_soil` | `d2f5a290…` | 14 | 39.7 MB |
+| Glaciers | `wbm_ancillary_glaciers` | `5ec96e37…` | 31 | 4.6 GB |
+| Hydroinfrastructure | `wbm_ancillary_hydroinfrastructure` | `27b7c8e7…` | 8 | 80.0 MB |
+| Digital river network | `wbm_ancillary_river_network` | `4f39c9fa…` | 14 | 43.2 MB |
+| Masks | `wbm_ancillary_masks` | `16260387…` | 7 | 3.2 MB |
 
-The snapshots hold no `data/` or `data_init/` keys any more: the model input is
-the only copy, and each snapshot reaches it through `uses.modelInputs`.
+They were made from the two inputs first published here, `wbm_ancillary_data_v1.0.0` and
+`wbm_ancillary_data_v2.0.0` (merged, every file published once), which were deleted from S3 on
+2026-11-22 together with their spools.
 
-Each has a `metadata.json` and a `SHA256SUMS`, every key public-read, and both
-were re-hashed anonymously from `model-inputs/<id>/` after publishing. Unlike
-[Upload and lock](#upload-and-lock)'s snapshot copy, these copied
-**server-side**: the source trees, then under `snapshots/<snapshot-id>/data/<child>/`,
-were uploaded by our own `EES260008` identity rather than Xiao Liu's, so
-`s3cmd`'s `CopyObject` works here (`ops/docs/reference/anvil-environment.md`,
-private). The publish script, `ops/anvil/publish_model_input.sh` (private),
-derives `SHA256SUMS` from the source snapshot's own manifest — keeping only
-the `./data/<child>/` lines and rewriting their prefix to `./` — rather than
-re-hashing local bytes the way the recipe above does; both produce the same
-manifest shape.
+The snapshots hold no `data/` or `data_init/` keys any more: the model inputs are
+the only copy, and each snapshot reaches the ones it reads through `uses.modelInputs`.
+
+Each has a `metadata.json` and a `SHA256SUMS`, every key public-read, each verified anonymously
+after publishing. Unlike [Upload and lock](#upload-and-lock)'s snapshot copy, these copy
+**server-side** from keys our own `EES260008` identity uploaded
+(`ops/docs/reference/anvil-environment.md`, private), so no bytes pass through the publisher.
 
 ## Publish a code version
 

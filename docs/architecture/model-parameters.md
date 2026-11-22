@@ -9,7 +9,7 @@ form to the init WBM reads.
 forks", and the checks before a submit): the tree file and the generated output lists, its
 resolution for a WBM version with the snapshot's current values, the endpoint, the validation of
 `custom_params` on save and on submit, their merge into the changes file, the wizard's Model
-parameters section, switching a module on with datasets of the model input, editing a dataset as the
+parameters section, switching a module on with datasets of the linked model inputs, editing a dataset as the
 run's own copy (a fork), and the checks of the tree's `cross_rules` before a submit. Target (section 6
 otherwise): choosing another dataset for a field of a module that is already on, forks of files named
 inside other files, and the model-input side of the availability rule; apart from the init-based
@@ -99,7 +99,7 @@ draft's snapshot (`uses.modelCode.version`, 22.1.1 or 23.9.0; any other is refus
    that validation can say it; groups left with no children are dropped;
 6. offers an option that needs datasets (`availability`, for example the PET method) only
    when the snapshot's init names them, or when it is the option the init already has. The
-   init stands in for the model input here; reading the model input itself is later work
+   init stands in for the model inputs here; reading the model inputs themselves is later work
    (section 6).
 
 Current values come from the snapshot's init. The reader is the small one the backend
@@ -158,7 +158,7 @@ wizard field ──▶ draft: parameters.custom_params  { init key path: value }
     switched on (the message says why), and a field inside a block that the init sets from a file,
     which the gateway cannot edit;
   - a module switched on that does not set everything it requires (the message is at the module's
-    path), a dataset that is not one of the model input's candidates, and one the snapshot's WBM
+    path), a dataset that is not one of the linked model inputs' candidates, and one the snapshot's WBM
     version cannot read or the field's own rule refuses.
 
   A key whose value equals the snapshot's (the same text, or for a number the same number) is
@@ -166,7 +166,7 @@ wizard field ──▶ draft: parameters.custom_params  { init key path: value }
   is compared as a number.)
 - **Typed values.** Submit sends an `int` and a `bool01` as an integer, a `number` (and a dataset
   field edited as a number) as a number,
-  a module switched off as `''`, a dataset chosen from the model input as its container path (text)
+  a module switched off as `''`, a dataset chosen from the linked model inputs as its container path (text)
   and every other value as text; a module is switched off with an
   empty value because that is how WBM reads a flag key. A setting the init holds under an
   alias is written to the alias.
@@ -231,7 +231,7 @@ The component is chosen by `type` in one registry:
 | `date` | a date input | |
 | a module with `editable: switch_off` | a card with an on/off switch; switching it back on is the reset | the module the init has on; a module the snapshot has off shows no fields until it is switched on |
 | a module the snapshot has off | a card with an on/off switch when the backend says it can be, else a line with the reason; switching it back off is the reset | section 6, "Switching a module on" |
-| a `dataset` with `candidates` | a select of the model input's datasets in the field's unit, and a constant box beside it where the field takes a number | only in a module being switched on; one WBM cannot read, or whose data is not in the model input, is listed and disabled, its reason under the field |
+| a `dataset` with `candidates` | a select of the linked model inputs' datasets in the field's unit, and a constant box beside it where the field takes a number | only in a module being switched on; one WBM cannot read, or whose data is not in the model input, is listed and disabled, its reason under the field |
 | a `dataset` that is `forkable` and reads a data `.init` | the current value, read-only, with an **Edit dataset** button | opens the three values a copy may set, each with the original's value beside it, and a box that sets `Var_Scale` as the original's times a factor; section 6, "Data `.init` forks" |
 | any other `dataset`, `file`, `column`, `list`, `block`, `flag` | the current value, read-only | choosing another dataset for a module that is on is later work (section 6) |
 
@@ -253,7 +253,7 @@ built too, as its subsection marks. None of it was in the mission that built sec
 
 Built for a module being switched on (next subsection): the candidates are the entries of the model
 input's `datasets[]`, read once and kept (`web-gateway/backend/app/services/model_parameters.py`,
-`web-gateway/backend/app/wbm_init/choices.py`), and an entry is usable when its init is in the model input, WBM can
+`web-gateway/backend/app/wbm_init/choices.py`), and an entry is usable when its init is in a linked model input, WBM can
 read it, and the data files it names are there (below). A field is offered the entries whose unit is the field's (`unit_matches`: spelling-insensitive,
 m3/sec is m3/s) and no others; the tree says nothing else about what data fits a field, so a field
 with no `unit` is offered none. An init that is not there or is not a dataset (no `Code_Name`) is listed with that reason and
@@ -320,7 +320,7 @@ and never the file; the run's toolkit makes the copy.
   file, and `original` is the dataset the field reads in this draft: its value in the init, or the one the
   draft chooses for a module it switches on. A field that holds a constant number is not forked. Values:
   `Var_Scale` and `Var_Offset` in WBM's number form (and `Var_Scale` not 0, which WBM reads as 1), `Units` one
-  line of ASCII, an empty value is refused (leave it out). The original must be in the model input and have a
+  line of ASCII, an empty value is refused (leave it out). The original must be in a linked model input and have a
   `Code_Name`; a model input that cannot be read refuses nothing, the toolkit checks again.
 - **Submit.** The changes file gets `forks: [{from, to, set}]`, one entry per distinct copy, and the field's key
   (the alias the init uses) in `set` is the copy's path: a fork does not repoint the run init by itself.
@@ -360,7 +360,7 @@ switch_off`) is **offered** when everything its `required` children need can be 
 |---|---|
 | a scalar (number, int, enum, bool01, string, date) | the tree has a `default` for it: it starts there. One WBM has no default for (`Aquifers.Type`) cannot |
 | a `dataset` that accepts `number` | always: it is a constant the person types (no default is needed) |
-| any other `dataset` that accepts `init` | the tree states `fit: unit` for it and the model input has a usable dataset in the field's `unit` (a volume per pixel is a volume). Without `fit` the tree does not say which dataset fits, whatever the unit: the field cannot be given and the module says so |
+| any other `dataset` that accepts `init` | the tree states `fit: unit` for it and the linked model inputs have a usable dataset in the field's `unit` (a volume per pixel is a volume). Without `fit` the tree does not say which dataset fits, whatever the unit: the field cannot be given and the module says so |
 | a `file`, `column` or `list`, or a raster-only `dataset` | never: the module is not offered (Irrigation, Reservoirs, ConnectivityNetwork, WaterDemand, Runoff_mask) |
 
 Two attributes of the tree decide before the table. `fit` is what states which datasets fit a field: its
@@ -391,7 +391,7 @@ published snapshots (v2, Wyoming, Global), Impervious (the fraction datasets, or
   a dataset also has `edit_as`, `"number"` where it takes a constant). The tree's attribute
   `unit_contains` (`Glaciers.glArea`, on 23.9.0: `frac`) is the field's own rule: a dataset whose
   Units lack it is disabled for that field (a field in fractions is offered datasets whose Units
-  already contain it, so it is a second line of defence). The endpoint always reads the model input's
+  already contain it, so it is a second line of defence). The endpoint always reads the linked model inputs'
   datasets; a model input that cannot be read is no failure.
 - **How it is switched on.** A block module (`Glaciers`) by setting its fields, each required dataset
   chosen from the field's candidates (or typed, where it takes a number), each required scalar
@@ -403,7 +403,7 @@ published snapshots (v2, Wyoming, Global), Impervious (the fraction datasets, or
   when its value is a candidate WBM can read; the save must set every required child of the module
   (the `module_on_has_value` rule, said on save at the module's path), and then the cross rules run on
   submit with the module on, so its datasets go through the same coverage check as any other. The
-  datasets of the model input are read when `custom_params` names such a module and not otherwise.
+  datasets of the linked model inputs are read when `custom_params` names such a module and not otherwise.
 - **Outputs.** A module's `unlocks_outputs` (Glaciers: `glMelt`, `glArea` and `glVolume`, which WBM
   writes only while the block is set) are refused when the module is switched off while one is
   listed, as for a module the snapshot has on. The wizard's variable list is the snapshot's own
@@ -437,22 +437,22 @@ will be.
   output variables, the post-processing choice and the custom parameters, a module switched off
   as `''`. The draft is not validated here: a date that is not a date, or a custom parameter the
   tree refuses, is for the submit's own checks to say, and the rules judge what is left.
-- **Reading the model input** (`web-gateway/backend/app/wbm_init/model_input.py`). A path an init
-  writes maps to a public object: `/wbm/data/x` and `/wbm/data_init/x` to the model input's `x`
-  and `data_init/x` (the model inputs the snapshot links, `uses.modelInputs`; the one that lists the path in its
+- **Reading the model inputs** (`web-gateway/backend/app/wbm_init/model_input.py`). A path an init
+  writes maps to a public object: `/wbm/data/x` and `/wbm/data_init/x` to a model input's `x`
+  and `data_init/x` (of the model inputs the snapshot links, `uses.modelInputs`; the one that lists the path in its
   `SHA256SUMS`, the first when several do), and
   `/wbm/wbm_init/x` to the snapshot's own `wbm_init/x`. Any other `/wbm/` folder is the run's own
   and is not read. The module answers what the dataset choices will need too: a data `.init`
   parsed, with its text for the ASCII and `Code_Name` checks (`read_init`), a folder's names
-  (`list_names`), whether a file is there (`file_exists`), and the model input's `metadata.json`
+  (`list_names`), whether a file is there (`file_exists`), and each model input's `metadata.json`
   and `datasets[]`. It reads with `tree_browse`'s listing and ranged `GET`, eight at a time, and
   keeps what it read for the life of the process, since a published artifact does not change
   under its id; an object that is not there, or a read that failed, is not asked for again for 60 s.
 - **Dataset file coverage** (`dataset_file_coverage`) is judged from the files that exist in the
-  model input, never from the dates a data `.init` or the model input's metadata declares: the
-  published model inputs declare more than they hold (`52585562` declares precipitation for
-  2000-2015 and holds 2000-2001), and `ff0ba2e5` holds more than it declares (1980-2024 against
-  1980-2018). It looks at every dataset and file field of the tree whose modules are on and whose
+  linked model inputs, never from the dates a data `.init` or a model input's metadata declares: the
+  published model inputs differ from what they declare (the Glaciers input declares 1980-2012 and
+  holds 1980 and 2000-2009), and the Climate input holds more than it declares (1980-2024 against
+  1980-2018 or 1980-2019). It looks at every dataset and file field of the tree whose modules are on and whose
   value names a file, at the data inits inside the block file of a module (`Reservoirs`), and at
   the data inits in the cells of the crop parameter tables (`Irrigation.CropParFile` and its
   patch). The dates are those the run reads: each spin-up loop's period when `Spinup.Loops` is
@@ -484,7 +484,7 @@ will be.
   a link to the field that mends it, and the submit button stays off; says an error about a date
   under the run period, and again beside the date on Run settings; and shows the warnings and
   notes as "Heads up". A submit asks the same and refuses an error with `422 cross_rules_failed`,
-  one entry per failed rule. When the model input cannot be read, coverage is reported as not
+  one entry per failed rule. When the model inputs cannot be read, coverage is reported as not
   checked, a warning, and nothing is refused for it; the other rules still run. On the global
   snapshot the first check took 8.6 s and a repeated one 0.1 s (2026-10-23, the local gateway
   against Anvil S3).

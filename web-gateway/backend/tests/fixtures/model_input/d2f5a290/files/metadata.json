@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
+  "id": "d2f5a29088bd073c787b54db621e80cd7367a6fa98f150800b04ee4e01b3f1b3",
+  "slug": "wbm_ancillary_soil",
+  "category": "Soil",
+  "about": {
+    "name": "WBM Ancillary Data: Soil",
+    "description": "Harmonized soil available water capacity (5 and 30 arc-minute) and effective rooting depth, from the University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release.",
+    "datePublished": "2022-02-23",
+    "tags": [
+      "ancillary-data"
+    ],
+    "creator": [
+      {
+        "name": "Danielle S. Grogan",
+        "email": "danielle.grogan@unh.edu"
+      },
+      {
+        "name": "Shan Zuidema",
+        "email": "shan.zuidema@unh.edu"
+      },
+      {
+        "name": "Stanley Glidden",
+        "email": "stanley.glidden@unh.edu"
+      }
+    ],
+    "license": "GPL-3.0-only",
+    "keywords": [
+      "Water Balance Model",
+      "ancillary data",
+      "soil",
+      "available water capacity",
+      "rooting depth"
+    ],
+    "url": "https://openghm.org/model-inputs/d2f5a29088bd073c787b54db621e80cd7367a6fa98f150800b04ee4e01b3f1b3"
+  },
+  "coverage": {
+    "spatialCoverage": {
+      "northlimit": 85.0,
+      "southlimit": -60.0,
+      "eastlimit": 180.0,
+      "westlimit": -180.0,
+      "units": "Decimal degrees",
+      "projection": "EPSG:4326"
+    }
+  },
+  "datasets": [
+    {
+      "code": "root_depth",
+      "init": "data_init/soil/Effective_Rooting_Depth_mod.init",
+      "category": "Soil",
+      "subcategory": "Root depth",
+      "name": "Effective Rooting Depth modified from Yang et al. 2016",
+      "unit": "mm",
+      "timeSeries": "yearly_clim",
+      "citation": "https://doi.org/10.4225/08/5837b3aa9cb90; Yang, Y., Donohue, R.J., and McVicar, T.R. (2016), Global estimation of effective plant rooting depth: Implications for hydrological modeling, Water Resour. Res., 52, 8260-8276, doi:10.1002/2016WR019392. Modified by D. Grogan using the script /wbm/utilities/process_root_depth.R"
+    },
+    {
+      "code": "harmonized_AWC_30min",
+      "init": "data_init/soil/harmonized_AWC_30min.init",
+      "category": "Soil",
+      "subcategory": "Soil available water capacity",
+      "name": "Harmonized Soil Map Available Water Capacity, 30 arc-minute",
+      "citation": "Fischer, G., F. Nachtergaele, S. Prieler, H.T. van Velthuizen, L. Verelst, D. Wiberg, 2008. Global Agro-ecological Zones Assessment for Agriculture (GAEZ 2008). IIASA, Laxenburg, Austria and FAO, Rome, Italy."
+    },
+    {
+      "code": "harmonized_AWC_5min",
+      "init": "data_init/soil/harmonized_AWC_5min.init",
+      "category": "Soil",
+      "subcategory": "Soil available water capacity",
+      "name": "Harmonized Soil Map Available Water Capacity",
+      "unit": "mm",
+      "timeSeries": "yearly_clim",
+      "citation": "Fischer, G., F. Nachtergaele, S. Prieler, H.T. van Velthuizen, L. Verelst, D. Wiberg, 2008. Global Agro-ecological Zones Assessment for Agriculture (GAEZ 2008). IIASA, Laxenburg, Austria and FAO, Rome, Italy."
+    },
+    {
+      "code": "harmonized_AWC_5min_mer",
+      "init": "data_init/soil/harmonized_AWC_5min_mer.init",
+      "category": "Soil",
+      "subcategory": "Soil available water capacity",
+      "name": "Harmonized Soil Map Available Water Capacity Merrimack Basin Extent and Resolution",
+      "unit": "mm",
+      "timeSeries": "yearly_clim",
+      "citation": "Fischer, G., F. Nachtergaele, S. Prieler, H.T. van Velthuizen, L. Verelst, D. Wiberg, 2008. Global Agro-ecological Zones Assessment for Agriculture (GAEZ 2008). IIASA, Laxenburg, Austria and FAO, Rome, Italy."
+    },
+    {
+      "code": "root_depth",
+      "init": "soil/root_depth.init",
+      "category": "Soil",
+      "subcategory": "Root depth",
+      "name": "FAO Digital soil map of the world Root Depth (from soil depth)",
+      "unit": "mm",
+      "timeSeries": "yearly_clim",
+      "citation": "FAO/UNESCO (2003): Digital Soil Map of the World and Derived Soil Properties, Version 3.6, FAO, Rome."
+    }
+  ]
+}

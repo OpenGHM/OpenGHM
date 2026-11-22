@@ -18,26 +18,31 @@ from fastapi import HTTPException
 
 from app.api.v1 import repository as repository_router
 from app.services import tree_browse
+from model_input_docs import published
+from s3_fake import MODEL_INPUTS
 from app.models.repository import OutputFolder, build_envelope, model_input_links, snapshot_links
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "model_input_docs"
 SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
 SNAPSHOT_EXAMPLE = SCHEMAS / "snapshot-spec" / "examples" / "wbm_storage_v2.0.0.json"
-MODEL_INPUT_EXAMPLE = FIXTURES_DIR / "ancillary_v2.json"
 
 BASE = "https://s3.example.test"
 BUCKET = "openghm"
 
 SNAPSHOT_ID = "fc66a2cdeee9d456f83bc0b0a6f00cd447b0194c124a3bb4008a02990779ec89"
-MODEL_INPUT_ID = "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d"
+#: the model inputs the v2 snapshot links, in its order: Climate, Soil, Digital river network
+MODEL_INPUT_IDS = [e["id"] for e in json.loads(SNAPSHOT_EXAMPLE.read_text())["uses"]["modelInputs"]]
+MODEL_INPUT_ID = MODEL_INPUT_IDS[0]
+MODEL_INPUT_PREFIXES = ("7571ae79", "d2f5a290", "4f39c9fa")  # the same three, as fixture folders
+assert [MODEL_INPUTS[p] for p in MODEL_INPUT_PREFIXES] == MODEL_INPUT_IDS
 
 
 class _FakeCollection:
-    def __init__(self, envelope: dict) -> None:
-        self._envelope = envelope
+    def __init__(self, *envelopes: dict) -> None:
+        self._envelopes = {e["_id"]: e for e in envelopes}
 
     async def find_one(self, query: dict) -> dict | None:
-        return self._envelope if query == {"_id": self._envelope["_id"]} else None
+        return self._envelopes.get(query["_id"])
 
 
 class _FakeDB:
@@ -51,8 +56,8 @@ class _FakeDB:
 @pytest.fixture
 def catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
     snapshot = build_envelope(json.loads(SNAPSHOT_EXAMPLE.read_text()))
-    model_input = build_envelope(json.loads(MODEL_INPUT_EXAMPLE.read_text()))
-    db = _FakeDB({"datasets": _FakeCollection(snapshot), "model_inputs": _FakeCollection(model_input)})
+    model_inputs = [build_envelope(published(p)) for p in MODEL_INPUT_PREFIXES]
+    db = _FakeDB({"datasets": _FakeCollection(snapshot), "model_inputs": _FakeCollection(*model_inputs)})
     monkeypatch.setattr(repository_router, "get_db", lambda: db)
     monkeypatch.setattr(repository_router.settings, "S3_PUBLIC_BASE_URL", BASE)
     monkeypatch.setattr(repository_router.settings, "S3_BUCKET", BUCKET)
@@ -81,10 +86,24 @@ def test_snapshot_links_are_exact(catalogue):
             {
                 "id": MODEL_INPUT_ID,
                 "treeUrl": f"{BASE}/openghm/model-inputs/{MODEL_INPUT_ID}/",
-                "name": "WBM Inputs [CONUS]",
-                "slug": "wbm_ancillary_data_v2.0.0",
+                "name": "WBM Ancillary Data: Climate",
+                "slug": "wbm_ancillary_climate",
                 "category": "Climate",
-            }
+            },
+            {
+                "id": MODEL_INPUT_IDS[1],
+                "treeUrl": f"{BASE}/openghm/model-inputs/{MODEL_INPUT_IDS[1]}/",
+                "name": "WBM Ancillary Data: Soil",
+                "slug": "wbm_ancillary_soil",
+                "category": "Soil",
+            },
+            {
+                "id": MODEL_INPUT_IDS[2],
+                "treeUrl": f"{BASE}/openghm/model-inputs/{MODEL_INPUT_IDS[2]}/",
+                "name": "WBM Ancillary Data: River network",
+                "slug": "wbm_ancillary_river_network",
+                "category": "Digital river network",
+            },
         ],
         "containerSize": None,
         "output": [],
@@ -117,7 +136,7 @@ def test_unknown_model_input_is_404(catalogue):
 
 
 def test_a_trailing_slash_on_the_base_url_does_not_double_up():
-    doc = json.loads(MODEL_INPUT_EXAMPLE.read_text())
+    doc = published("7571ae79")
     a = model_input_links(doc, base_url=BASE, bucket=BUCKET)
     b = model_input_links(doc, base_url=BASE + "/", bucket=BUCKET)
     assert a == b
@@ -127,7 +146,7 @@ def test_links_are_pure_over_the_document():
     doc = json.loads(SNAPSHOT_EXAMPLE.read_text())
     links = snapshot_links(doc, base_url=BASE, bucket="other")
     assert links.treeUrl == f"{BASE}/other/snapshots/{SNAPSHOT_ID}/"
-    assert [m.treeUrl for m in links.modelInputs] == [f"{BASE}/other/model-inputs/{MODEL_INPUT_ID}/"]
+    assert [m.treeUrl for m in links.modelInputs] == [f"{BASE}/other/model-inputs/{i}/" for i in MODEL_INPUT_IDS]
     assert links.modelInputs[0].name is None  # no catalogue document given
 
 

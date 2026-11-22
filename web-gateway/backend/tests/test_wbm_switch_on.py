@@ -2,7 +2,7 @@
 a snapshot and the datasets it offers for them, the validation of a save that switches one on, the
 changes file of a draft that did, and the checks before a submit seeing its datasets.
 
-The snapshots are the v2 tutorial (23.9.0, model input 52585562, Glaciers off) and the Wyoming and
+The snapshots are the v2 tutorial (23.9.0, Glaciers off; linked to every model input here, see `v2_links_every_input`) and the Wyoming and
 Global snapshots (22.1.1, Glaciers on); the model inputs are the recorded ones (`tests/s3_fake.py`).
 """
 
@@ -32,13 +32,14 @@ from test_job_checks import (  # noqa: F401  (fixtures shared with the checks te
     sent,
     snapshots,
 )
+import s3_fake
 from s3_fake import MODEL_INPUTS
 from test_wbm_cross_rules import snapshot_of
 
 MELT = "/wbm/data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m.init"
 VOLUME = "/wbm/data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Volume_y.init"
 AREA = "/wbm/data_init/glaciers/global_rgi6_glaciers_area_1km.init"
-#: the 52585562 file whose Code_Name is `global_rgi6_glaciers_area_1km`, not its own name
+#: the Glaciers file whose Code_Name is `global_rgi6_glaciers_area_1km`, not its own name
 AREA_RENAMED = "/wbm/data_init/glaciers/glacier_RDI6_6min_ERA-Interim_hindcast_Area_yc.init"
 ROOTING = "/wbm/data_init/soil/Effective_Rooting_Depth_mod.init"  # Code_Name root_depth
 GLACIERS_ON = {"Glaciers.glMelt": MELT, "Glaciers.glArea": AREA}
@@ -49,28 +50,36 @@ def run(coro):
 
 
 GLACIER_1980 = ("glaciers/glacier_RDI40_6min_1980_m.nc", "glaciers/glacier_RDI40_6min_1980_y.nc")
-
-
-@pytest.fixture(autouse=True)
-def glacier_1980(bucket):
-    """The two glacier files of 1980 that 52585562 lacks (it holds 2000-2009) and WBM opens first, to read
-    the grid, since the glacier datasets start in 1980 (tests/test_wbm_cross_rules.py): added, so that a
-    draft that switches Glaciers on passes the checks here. The test that says what they are for removes them."""
-    for key in GLACIER_1980:
-        bucket.put(f"model-inputs/{MODEL_INPUTS['52585562']}/{key}")
-
-
-#: The data files of the two repaired datasets 52585562 holds the descriptors of and not the data
-#: (docs/reference/wbm-init.md section 2): `mirca_cropAreaFraction.init` and `irrEfficiency.init`.
+#: The data files of the two repaired datasets `mirca_cropAreaFraction.init` and `irrEfficiency.init`
+#: (docs/reference/wbm-init.md section 2), published in the Crops input.
 CROP_FILES = ("crops/mirca_cropAreaFraction.nc", "irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc")
+GLACIERS_INPUT = MODEL_INPUTS["5ec96e37"]
+CROPS_INPUT = MODEL_INPUTS["fbf1305f"]
+EVERY_INPUT = ("5ec96e37", "fbf1305f", "27b7c8e7")  # Glaciers, Crops, Hydroinfrastructure
 
 
 @pytest.fixture(autouse=True)
-def crop_files(bucket):
-    """The two files above, added, so that the repaired datasets are usable as copies in the tests of
-    copies and switch-on. The tests of the candidates' data take them away."""
-    for key in CROP_FILES:
-        bucket.put(f"model-inputs/{MODEL_INPUTS['52585562']}/{key}")
+def v2_links_every_input(monkeypatch):
+    """The v2 tutorial links only Climate, Soil and Digital river network, so it can offer no
+    glacier, crop or irrigation dataset. These tests exercise switching those on for 23.9.0 (as the
+    one combined input they were written on allowed), so the v2 snapshot is given the Glaciers, Crops
+    and Hydroinfrastructure inputs too, as published: the other inputs are unchanged.
+    The Glaciers input holds the 1980 glacier files (the first file WBM opens, tests/test_wbm_cross_rules.py)
+    and the Crops one the data of the two repaired datasets, so a draft that switches Glaciers on passes the
+    checks and the repaired datasets have data; the tests that say what those files are for remove them."""
+    monkeypatch.setitem(s3_fake.EXTRA_LINKS, "wbm_storage_v2.0.0.json", EVERY_INPUT)
+
+
+@pytest.fixture(autouse=True)
+def non_ascii_mirca(bucket):
+    """`mirca_cropAreaFraction.init` as it was first published, with a non-ASCII byte in its citation
+    (the published one has since been made ASCII), so that the repair of a non-ASCII byte by a copy
+    (ADR 0039) is still met on a real descriptor."""
+    key = f"model-inputs/{CROPS_INPUT}/data_init/crops/mirca_cropAreaFraction.init"
+    text = bucket.objects[key].decode()
+    old = text.replace("Siebert, S. and Doll, P.", "Siebert, S. & D\u00f6ll, P.").replace("2000 - Global", "2000 \u2013 Global")
+    assert old != text
+    bucket.put(key, old)
 
 
 @pytest.fixture(autouse=True)
@@ -110,7 +119,7 @@ def walk(nodes):
 def test_the_v2_model_inputs_datasets_are_candidates_and_23_9_0_refuses_the_ones_it_cannot_read(bucket):
     _, _, loaded = loaded_with_choices(bucket, "v2")
     found = {c.path: c for c in loaded.choices.candidates}
-    assert len(found) == 26  # the model input's `datasets[]`
+    assert len(found) == 40  # the `datasets[]` of the six inputs the snapshot links here: 5 + 19 + 5 + 4 + 2 + 5
     melt = found[MELT]
     assert (melt.code, melt.time_series, melt.unit, melt.reason) == (
         "glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m", "monthly", "m3/sec", None,
@@ -124,15 +133,26 @@ def test_the_v2_model_inputs_datasets_are_candidates_and_23_9_0_refuses_the_ones
     mirca = found["/wbm/data_init/crops/mirca_cropAreaFraction.init"]
     assert mirca.reason is None and "not ASCII" in mirca.repair
     assert found[MELT].repair is None
-    # an init the model input does not list is no candidate
-    assert AREA_RENAMED not in found
+    # the Glaciers input lists the area under its file name too, and WBM 23.9.0 refuses its Code_Name
+    assert found[AREA_RENAMED].code == "global_rgi6_glaciers_area_1km"
+    assert "Code_Name (global_rgi6_glaciers_area_1km) differs" in found[AREA_RENAMED].repair
+    # an init that is in the tree but that no input lists is no candidate (put here: every published init is listed)
+    unlisted = "/wbm/data_init/glaciers/unlisted.init"
+    bucket.put(f"model-inputs/{GLACIERS_INPUT}/data_init/glaciers/unlisted.init", "{ Code_Name => 'unlisted' }")
+    model_input.reset()
+    _, _, again = loaded_with_choices(bucket, "v2")
+    assert unlisted not in {c.path for c in again.choices.candidates}
 
 
 def test_a_dataset_whose_data_file_is_not_in_the_model_input_is_disabled_with_the_file_named(bucket):
-    """As the model input is recorded: it holds the descriptors of `mirca_cropAreaFraction` and
-    `irrEfficiency` and neither's data (SLURM 21609705); the others it lists have their files."""
+    """The Crops input holds the data of `mirca_cropAreaFraction` and `irrEfficiency`; the first model
+    input they were published in held their descriptors and not their data (SLURM 21609705). Without
+    them the two are disabled; the others the inputs list have their files."""
     for key in CROP_FILES:
-        del bucket.objects[f"model-inputs/{MODEL_INPUTS['52585562']}/{key}"]
+        del bucket.objects[f"model-inputs/{CROPS_INPUT}/{key}"]
+    # the recorded Climate input holds the days of 1980 to 2024: here only those of 2000 on, as the
+    # input these tests were written on did, so that the first day of the 1980 datasets has no file
+    bucket.drop_days_before(MODEL_INPUTS["7571ae79"], "2000-01-01")
     _, _, loaded = loaded_with_choices(bucket, "v2")
     found = {c.path: c for c in loaded.choices.candidates}
     irr = found["/wbm/data_init/irrigation/irrEfficiency.init"]
@@ -145,9 +165,10 @@ def test_a_dataset_whose_data_file_is_not_in_the_model_input_is_disabled_with_th
     assert mirca.reason == "Its data file is not in the model input: /wbm/data/crops/mirca_cropAreaFraction.nc."
     # a static dataset, a monthly one and a dataset that is only repaired keep their files
     assert found[AREA].reason is None and found[MELT].reason is None and found[ROOTING].reason is None
-    # the datasets that have no dates and no file: the two above, the soil and the two CDF climatologies
+    # the datasets that have no dates and no file: the two above only. The CDF climatologies (in
+    # `crops/CDF_av/` now) and the soil's `harmonized_AWC_5min` had no data file in the combined input
+    # these tests were first written on; the Crops and Soil inputs hold theirs.
     assert sorted(p.rsplit("/", 1)[1] for p, c in found.items() if c.reason) == [
-        "MC_nonrice_irr_CDF_av.init", "MC_rice_irr_CDF_av.init", "harmonized_AWC_5min.init",
         "irrEfficiency.init", "mirca_cropAreaFraction.init",
     ]
     # a dated dataset is not disabled for the file of its own first date: a run reads the files of its own dates
@@ -162,7 +183,7 @@ def test_a_dated_datasets_first_file_stops_only_a_field_that_wbm_opens_it_for(bu
     holds 2000-2009: WBM opens the first file to read the grid, so a glacier field refuses it; a run
     reads the files of its own dates, so a field that does not open the first file does not."""
     for key in GLACIER_1980:
-        del bucket.objects[f"model-inputs/{MODEL_INPUTS['52585562']}/{key}"]
+        del bucket.objects[f"model-inputs/{GLACIERS_INPUT}/{key}"]
     _, _, loaded = loaded_with_choices(bucket, "v2")
     melt = loaded.choices.get(MELT)
     assert melt.reason is None and melt.first_missing == ("/wbm/data/glaciers/glacier_RDI40_6min_1980_m.nc",)
@@ -362,7 +383,7 @@ def test_a_dataset_without_its_data_is_listed_disabled_and_the_others_are_unchan
     """The v2 model input as recorded: the repaired `irrEfficiency.init` is a candidate of `Impervious`
     and its data is not in the model input."""
     for key in CROP_FILES:
-        del bucket.objects[f"model-inputs/{MODEL_INPUTS['52585562']}/{key}"]
+        del bucket.objects[f"model-inputs/{CROPS_INPUT}/{key}"]
     by_path = {n["path"]: n for n in walk(served(api, snapshots, "v2")["groups"]) if "path" in n}
     impervious = {c["value"]: c for c in by_path["Impervious"]["candidates"]}
     irr = impervious["/wbm/data_init/irrigation/irrEfficiency.init"]
@@ -400,7 +421,8 @@ def test_a_module_that_is_itself_a_dataset_carries_the_candidates_on_the_module(
     impervious = by_path["Impervious"]
     assert impervious["switch_on"] is True and impervious["edit_as"] == "number"
     # the datasets in its unit (fraction), and the constant a number is
-    assert {c["unit"] for c in impervious["candidates"]} == {"fraction"} and len(impervious["candidates"]) == 7
+    # eight: the Glaciers input lists the area descriptor under both its names (it was seven before that input was published)
+    assert {c["unit"] for c in impervious["candidates"]} == {"fraction"} and len(impervious["candidates"]) == 8
     assert AREA in {c["value"] for c in impervious["candidates"]}
     # no dataset in m2/m2: not offered and nothing to choose; openWaterEvap is on in v2
     assert by_path["MT_LAI"]["switch_on"] is False and by_path["MT_LAI"]["candidates"] is None
@@ -452,11 +474,16 @@ def test_a_save_that_switches_glaciers_on_without_glarea_is_refused_at_the_modul
     assert "Glaciers.glMelt" in both and "Glaciers.glArea" in both
 
 
-def test_a_dataset_outside_the_model_input_is_refused_at_its_field(v2):
+def test_a_dataset_outside_the_model_input_is_refused_at_its_field(v2, bucket):
     errors = check(v2, {**GLACIERS_ON, "Glaciers.glVolume": "/wbm/data_init/glaciers/nowhere.init"})
     assert errors == {"Glaciers.glVolume": "This is not a dataset of the snapshot's model input."}
-    # a path the model input has but `datasets[]` does not list is no candidate either
-    errors = check(v2, {**GLACIERS_ON, "Glaciers.glMelt": AREA_RENAMED})
+    # a path the model input has but `datasets[]` does not list is no candidate either (every published
+    # init is listed now, so one is put into the Glaciers input here)
+    unlisted = "/wbm/data_init/glaciers/unlisted.init"
+    bucket.put(f"model-inputs/{GLACIERS_INPUT}/data_init/glaciers/unlisted.init", "{ Code_Name => 'unlisted' }")
+    model_input.reset()
+    v2 = loaded_with_choices(bucket, "v2")[2]
+    errors = check(v2, {**GLACIERS_ON, "Glaciers.glMelt": unlisted})
     assert errors == {"Glaciers.glMelt": "This is not a dataset of the snapshot's model input."}
 
 
@@ -502,7 +529,7 @@ def test_a_save_that_chooses_a_dataset_without_its_data_is_refused_with_the_reas
     irr = "/wbm/data_init/irrigation/irrEfficiency.init"
     copy = [DatasetFork(path="Impervious", original=irr)]
     for key in CROP_FILES:
-        del bucket.objects[f"model-inputs/{MODEL_INPUTS['52585562']}/{key}"]
+        del bucket.objects[f"model-inputs/{CROPS_INPUT}/{key}"]
     _, _, v2 = loaded_with_choices(bucket, "v2")
     # a copy does not help: the data is what is missing (the copy of a repaired dataset is tested in
     # tests/test_wbm_forks.py, with the data there)
@@ -702,7 +729,7 @@ def test_glaciers_cannot_be_switched_on_when_no_melt_dataset_has_its_first_file(
     tests/test_wbm_cross_rules.py): with the 1980 files absent every melt dataset is disabled for
     `Glaciers.glMelt`, so the module is not offered and a save is refused at each of its fields."""
     for key in GLACIER_1980:
-        del bucket.objects[f"model-inputs/{MODEL_INPUTS['52585562']}/{key}"]
+        del bucket.objects[f"model-inputs/{GLACIERS_INPUT}/{key}"]
     _, _, v2 = loaded_with_choices(bucket, "v2")
     decision = tree.switch_on_decisions(v2.resolved, v2.values, v2.choices)["Glaciers"]
     assert decision.offered is False

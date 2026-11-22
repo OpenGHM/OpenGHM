@@ -1,0 +1,7 @@
+SHA256SUMS
+WBMAncillaryData_Readme.txt
+data_init/masks/state_6min.init
+masks/state.txt
+masks/state_6min.ascii
+metadata.json
+wbm_ancillary_data_Readme.txt

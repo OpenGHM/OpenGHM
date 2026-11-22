@@ -1,0 +1,7 @@
+{
+Code_Name	=> 'state_6min',
+Name	=> 'US state mask, 6 arc-minute, and its state table',
+File_Path	=> '/wbm/data/masks/state_6min.ascii;/wbm/data/masks/state.txt',
+category	=> 'Masks',
+citation	=> 'Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/.'
+}

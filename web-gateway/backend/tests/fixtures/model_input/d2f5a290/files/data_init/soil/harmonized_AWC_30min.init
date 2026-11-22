@@ -1,0 +1,8 @@
+{
+Code_Name	=> 'harmonized_AWC_30min',
+Name	=> 'Harmonized Soil Map Available Water Capacity, 30 arc-minute',
+File_Path	=> '/wbm/data/soil/Harmonized-SoilMap_AWC-mm_30min.nc',
+category	=> 'Soil',
+subcategory	=> 'Soil available water capacity',
+citation	=> 'Fischer, G., F. Nachtergaele, S. Prieler, H.T. van Velthuizen, L. Verelst, D. Wiberg, 2008. Global Agro-ecological Zones Assessment for Agriculture (GAEZ 2008). IIASA, Laxenburg, Austria and FAO, Rome, Italy.'
+}

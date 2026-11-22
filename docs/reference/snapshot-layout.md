@@ -32,7 +32,7 @@ model inputs by `uses.modelInputs`
 which `openghm snapshot fetch` puts in a shared cache and `sim` makes one tree of, bound at
 `/wbm/data` and `/wbm/data_init`. The three published snapshots hold neither directory; the
 project-space staging copies on Anvil keep theirs, because their test scripts
-read them. A spool, the model input's datasets warped onto a network grid, is
+read them. A spool, the model inputs' datasets warped onto a network grid, is
 kept per set of model inputs, network and variant in a cache that runs share, not in
 the snapshot ([ADR 0029](../decisions/0029-a-run-computes-only-what-is-not-published.md),
 [packages/openghm/README.md](../../packages/openghm/README.md)).
@@ -60,7 +60,7 @@ bundled its input (`toolkits/docs/wbm_s3_direct_journey.md`):
 
 | Component | Global size | Share |
 |---|---|---|
-| `data/` — input store, now the model input's | **49 GB** | 5 % |
+| `data/` — input store, now the model inputs' | **49 GB** | 5 % |
 | `spool/` — regenerable cache, now kept per set of model inputs | **490 GB** | 49 % |
 | `wbm_output/` — published results | **≈470 GB** | 47 % |
 | **whole snapshot, then** | **1,009 GB** | |
@@ -97,7 +97,7 @@ it is carried in `metadata.json`.
 `openghm snapshot fetch <id>` is one such consumer: it checks every file it
 downloads against `SHA256SUMS` and does not download `wbm_output/`, `WBM_run_state/` or a `spool/` an old
 tree may still list. It then does the
-same for the linked model input, into its own cache, which has its own `SHA256SUMS`
+same for each linked model input, into its own cache, each with its own `SHA256SUMS`
 ([packages/openghm/README.md](../../packages/openghm/README.md#fetching-a-snapshot-openghm-snapshot-fetch)).
 
 ## Mint the id

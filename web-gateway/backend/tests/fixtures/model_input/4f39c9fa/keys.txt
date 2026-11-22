@@ -1,0 +1,14 @@
+SHA256SUMS
+WBMAncillaryData_Readme.txt
+data_init/network/05min_flwdir.init
+data_init/network/05min_flwdir_IDs.init
+data_init/network/Merrimack_stn210_Subset.init
+data_init/network/Wyoming_05min_flwdir.init
+data_init/network/hyd_5m_CONUS_mississippi_patched.init
+metadata.json
+network/05min_flwdir.tif
+network/05min_flwdir_IDs.asc
+network/Merrimack_stn210_Subset.tif
+network/Wyoming_05min_flwdir.asc
+network/hyd_5m_CONUS_mississippi_patched.asc
+wbm_ancillary_data_Readme.txt

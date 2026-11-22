@@ -106,16 +106,18 @@ Not built. The run starts on the day after the published end, from the published
 end-of-run state, and writes only the added years. The result is shown as the
 published years plus the added ones.
 
-**No published snapshot can be continued today** (open item 23). The latest
+**Global and Wyoming cannot be continued today** (open item 23). The latest
 end is the last year for which every dataset the init reads has its files, and
-the published model inputs carry only the years their snapshots ran for some
-datasets, whatever their definitions declare: model input `ff0ba2e5` (Global,
-Wyoming) has glacier files for 1980 and 2000 to 2009 while its definition says
-1980 to 2012, and a Wyoming run for 2010 stopped at
-`glacier_RDI40_6min_2010_m.nc` (job 21087911); model input `52585562` (the v2
-tutorial) has precipitation and temperature for 2000 and 2001 only. So the end
-is read from the files, not from the definitions, and today it is each
-snapshot's own end.
+the published Glaciers model input (`5ec96e37…`) has glacier files for 1980 and
+2000 to 2009 while its definition says 1980 to 2012; a Wyoming run for 2010
+stopped at `glacier_RDI40_6min_2010_m.nc` (job 21087911, on the then v1 model
+input `ff0ba2e5`, since regrouped). So the end is read from the files, not from
+the definitions, and for these two it is the snapshot's own end. The v2 tutorial
+links no Glaciers input, and the Climate input holds precipitation and temperature
+files for 1980 to 2024 (checked 2026-11-22), but the two climate descriptors its init
+names declare 2000-01-01 to 2015-12-31, and WBM stops at a date past a dataset's
+`End_Date` (`v2_dates_short_real2`, [wbm-init.md](../reference/wbm-init.md)). So it could
+run to 2015 at most on them; whether it can be continued is open, not tested.
 
 What is known about resuming, measured on Wyoming on 2026-10-05:
 
@@ -159,7 +161,7 @@ Today's path, with the spool of section 4.
 A spool is the model inputs' datasets warped onto a network grid, and the
 networks are files of the model inputs too (Global's
 `/wbm/data/network/05min_flwdir.tif` and Wyoming's
-`Wyoming_05min_flwdir.asc` are both in model input `ff0ba2e5`). So a spool is
+`Wyoming_05min_flwdir.asc` are both in the Digital river network model input). So a spool is
 decided by the set of model inputs the snapshot links, the network and the
 settings the run warps with; the snapshot only chooses among them, and it no longer carries one (the snapshot
 diagram in [artifact-versioning.md](artifact-versioning.md) §1). The run's
@@ -208,9 +210,9 @@ and what a gateway job passes):
   open item 10.
 
 - **What S3 holds.** `spools/` holds the three published
-  snapshots' spools under their variants, keyed by the single model input each linked then
-  (not yet an input set id), copied within S3 after a byte-for-byte
-  check against what each variant builds ([s3-layout.md](../reference/s3-layout.md)).
+  snapshots' spools under their variants, keyed by each one's input set id, each checked
+  byte for byte against what its variant builds ([s3-layout.md](../reference/s3-layout.md)
+  has the keys, the counts and the checks).
   A Wyoming run from an empty scratch cache downloaded the 6,236 days its
   years needed (6.5 GB) and built none (job 21093028). The cache takes whole
   years from S3, the spinup's first to the year after the run's last, so a

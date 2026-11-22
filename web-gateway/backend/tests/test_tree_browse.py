@@ -31,7 +31,7 @@ from app.services.tree_browse import (
 from route_helpers import FakeDB
 
 SNAPSHOT_ID = "fc66a2cdeee9d456f83bc0b0a6f00cd447b0194c124a3bb4008a02990779ec89"
-MODEL_INPUT_ID = "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d"
+MODEL_INPUT_ID = "7571ae7929a1fb37f8d18d68bf8d27042ca36f66457f2786efb9dab3ee5ed943"
 ROOT = f"snapshots/{SNAPSHOT_ID}/"
 BASE = "https://s3.example.test"
 BUCKET = "openghm"

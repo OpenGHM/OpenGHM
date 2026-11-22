@@ -1,7 +1,7 @@
 """The checks across a draft's parameters (`app.wbm_init.cross_rules`, mission
 2026-10-23-run-cross-rules): the registry of the tree's rule ids, each rule on a run built from
 the published inits, the run as the draft will make it, the dates a run reads, and dataset file
-coverage against the real v2 and Global/Wyoming model inputs recorded in
+coverage against the published model inputs the v2 and Global/Wyoming snapshots link, recorded in
 `tests/fixtures/model_input/` (a fake bucket, `tests/s3_fake.py`; no network).
 """
 
@@ -21,17 +21,18 @@ from app.wbm_init import cross_rules as cr
 from app.wbm_init import model_input as mi
 from app.wbm_init import reader, tree
 
-from s3_fake import FakeBucket
+from s3_fake import MODEL_INPUTS, FakeBucket, example_doc
 
 FIXTURES = Path(__file__).parent / "fixtures"
-MODEL_INPUT_V2 = "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d"
+#: the first input the v2 snapshot links (Climate): where objects the tests add are put
+MODEL_INPUT_V2 = MODEL_INPUTS["7571ae79"]
 EXAMPLES = Path(__file__).parents[3] / "schemas" / "snapshot-spec" / "examples"
 
-#: name -> (the catalogue document, the run init, the model input's fixture folder)
+#: name -> (the catalogue document, the run init); the model inputs are the ones the document links
 SNAPSHOTS = {
-    "v2": ("wbm_storage_v2.0.0.json", FIXTURES / "post_processing" / "fc66a2cd_wbm_test.init", "52585562"),
-    "global": ("wbm_storage_v1.0.0_Global.json", FIXTURES / "post_processing" / "v1_Global_tracking.init", "ff0ba2e5"),
-    "wyoming": ("wbm_storage_v1.0.0_Wyoming.json", FIXTURES / "wbm_init" / "Wyoming_tracking.init", "ff0ba2e5"),
+    "v2": ("wbm_storage_v2.0.0.json", FIXTURES / "post_processing" / "fc66a2cd_wbm_test.init"),
+    "global": ("wbm_storage_v1.0.0_Global.json", FIXTURES / "post_processing" / "v1_Global_tracking.init"),
+    "wyoming": ("wbm_storage_v1.0.0_Wyoming.json", FIXTURES / "wbm_init" / "Wyoming_tracking.init"),
 }
 
 
@@ -40,8 +41,8 @@ def run(coro):
 
 
 def snapshot_of(name: str) -> tuple[str, dict, model_parameters.Loaded]:
-    doc_file, init_file, _ = SNAPSHOTS[name]
-    doc = json.loads((EXAMPLES / doc_file).read_text())
+    doc_file, init_file = SNAPSHOTS[name]
+    doc = example_doc(EXAMPLES / doc_file)
     snapshot_id = doc["id"]
     loaded = model_parameters.Loaded(
         tree.resolve(doc["uses"]["modelCode"]["version"]), reader.read(init_file.read_text())
@@ -56,9 +57,16 @@ def defaults(doc: dict, **over) -> JobParameters:
 @pytest.fixture
 def bucket(monkeypatch) -> FakeBucket:
     fake = FakeBucket().install(monkeypatch)
-    for _, _, folder in SNAPSHOTS.values():
-        fake.add_model_input(folder)
+    for doc_file, _ in SNAPSHOTS.values():
+        fake.add_snapshot_inputs(EXAMPLES / doc_file)
     return fake
+
+
+@pytest.fixture
+def two_year_series(bucket) -> None:
+    # the recorded Climate input holds daily files 1980-2024; the tests that run past "the last
+    # file" need a series that ends with the 2000-2001 run, as the input they were written on did
+    bucket.drop_days_after(MODEL_INPUT_V2, "2001-12-31")
 
 
 def check(name: str, **over) -> cr.Checks:
@@ -500,7 +508,7 @@ def test_a_note_is_not_an_error(bucket):
     assert not checks.errors
 
 
-def test_the_findings_come_in_the_order_of_the_tree(bucket):
+def test_the_findings_come_in_the_order_of_the_tree(bucket, two_year_series):
     checks = check("v2", variables=["runoff", "dischMsk", "DIN_Load"], temporal_range_end="2002-06-30")
     order = [r["id"] for r in tree.cross_rules("23.9.0")]
     assert [f.rule for f in checks.findings] == sorted((f.rule for f in checks.findings), key=order.index)
@@ -518,7 +526,7 @@ def test_each_published_run_passes_every_rule_at_its_defaults(bucket, name):
 
 
 def test_the_v2_run_is_judged_on_the_files_not_on_the_dates_its_init_declares(bucket):
-    # `merra2_prectotcorr_d.init` declares 2000-01-01 to 2015-12-31; the model input holds 2000 and 2001
+    # `merra2_prectotcorr_d.init` declares 2000-01-01 to 2015-12-31; the Climate input holds the files of 1980 to 2024
     snapshot_id, doc, loaded = snapshot_of("v2")
     source = run(mi.source_of(snapshot_id, doc))
     ctx = run(cr.gather_files(source, cr.effective_run(doc, loaded, defaults(doc))))
@@ -528,7 +536,7 @@ def test_the_v2_run_is_judged_on_the_files_not_on_the_dates_its_init_declares(bu
     assert fields == {"Network", "MT_Precip.Primary", "MT_airT.Primary", "soilAWCapacity", "rootingDepth", "openWaterEvap"}
 
 
-def test_a_run_ending_after_the_last_precipitation_file_is_refused_with_the_dataset_and_the_date(bucket):
+def test_a_run_ending_after_the_last_precipitation_file_is_refused_with_the_dataset_and_the_date(bucket, two_year_series):
     found = failed(check("v2", temporal_range_end="2002-06-30"))["dataset_file_coverage"]
     assert found.level == "error"
     assert (
@@ -590,15 +598,19 @@ def test_a_shorter_period_inside_the_data_passes_the_coverage(bucket):
 MODEL_INPUT = MODEL_INPUT_V2
 
 
-def v2_source() -> mi.Source:
+def v2_source(*also: str) -> mi.Source:
+    """The v2 snapshot's source, with the model inputs `also` (fixture folders) linked after its own."""
     _, doc, _ = snapshot_of("v2")
+    doc = copy.deepcopy(doc)
+    doc["uses"]["modelInputs"] += [{"id": MODEL_INPUTS[p]} for p in also]
     return run(mi.source_of(doc["id"], doc))
 
 
-def coverage(bucket, changes: dict, *, extra_files=(), inits=None, values=None) -> list[cr.Issue]:
+def coverage(bucket, changes: dict, *, extra_files=(), inits=None, values=None, also=()) -> list[cr.Issue]:
     """`cover` for the v2 run with `changes` applied (a dataset the wizard cannot offer yet, so set
-    here), `inits` (container path -> text) added to the model input, `extra_files` listed in it.
-    Nothing read by an earlier call is kept."""
+    here), `inits` (container path -> text) added to the model input, `extra_files` listed in it,
+    `also` the fixture folders of model inputs the snapshot links besides its own three (they must
+    be in the bucket). Nothing read by an earlier call is kept."""
     mi.reset()
     mi.tree_browse.reset()
     for path, text in (inits or {}).items():
@@ -608,8 +620,8 @@ def coverage(bucket, changes: dict, *, extra_files=(), inits=None, values=None) 
     snapshot_id, doc, loaded = snapshot_of("v2")
     run_ = cr.effective_run(doc, loaded, defaults(doc))
     run_ = cr.Run(run_.version, run_.resolved, cr.apply_changes(values or run_.values, changes), run_.outputs, run_.changed)
-    ctx = asyncio.run(cr.gather_files(v2_source(), run_))
-    return asyncio.run(cr.cover(v2_source(), ctx, cr.window_of(ctx, cr._airt_end(ctx))))
+    ctx = asyncio.run(cr.gather_files(v2_source(*also), run_))
+    return asyncio.run(cr.cover(v2_source(*also), ctx, cr.window_of(ctx, cr._airt_end(ctx))))
 
 
 def descriptor(code, series, start, end, path, **more) -> str:
@@ -791,10 +803,20 @@ GLACIERS = {
 }
 
 
-def test_wbm_opens_the_first_file_of_a_glacier_dataset_and_the_v2_listing_has_none_for_1980(bucket):
-    # the v2 model input (52585562) holds glacier files for 2000-2009, the run is 2000-2001, and the
-    # datasets start in 1980: WBM opens the 1980 file to read the grid (measured: SLURM 21598634)
-    found = coverage(bucket, GLACIERS)
+def glaciers_without_1980(bucket) -> None:
+    # the v2 snapshot links no Glaciers input any more, so this link is made here: the recorded
+    # Glaciers input (1980 and 2000-2009) without its 1980 files, as the model input the v2 run was
+    # written against held glacier files for 2000-2009 only
+    bucket.add_model_input("5ec96e37")
+    for suffix in ("m", "y"):
+        del bucket.objects[f"model-inputs/{MODEL_INPUTS['5ec96e37']}/glaciers/glacier_RDI40_6min_1980_{suffix}.nc"]
+
+
+def test_wbm_opens_the_first_file_of_a_glacier_dataset_and_a_listing_without_1980_has_none(bucket):
+    # a model input holds glacier files for 2000-2009, the run is 2000-2001, and the datasets
+    # start in 1980: WBM opens the 1980 file to read the grid (measured: SLURM 21598634)
+    glaciers_without_1980(bucket)
+    found = coverage(bucket, GLACIERS, also=("5ec96e37",))
     assert [i.paths for i in found] == [("Glaciers.glMelt",), ("Glaciers.glVolume",)]
     assert found[0].message == (
         "The dataset glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m read by Glaciers.glMelt has no file at "
@@ -806,13 +828,17 @@ def test_wbm_opens_the_first_file_of_a_glacier_dataset_and_the_v2_listing_has_no
 
 
 def test_the_first_file_is_there_when_the_listing_has_it(bucket):
+    glaciers_without_1980(bucket)
     files = ["/wbm/data/glaciers/glacier_RDI40_6min_1980_m.nc", "/wbm/data/glaciers/glacier_RDI40_6min_1980_y.nc"]
-    assert coverage(bucket, GLACIERS, extra_files=files) == []
+    # the files go to the Glaciers input: the Climate one (the first) is where `coverage` puts a file
+    for f in files:
+        bucket.put(f"model-inputs/{MODEL_INPUTS['5ec96e37']}/{f.removeprefix('/wbm/data/')}")
+    assert coverage(bucket, GLACIERS, also=("5ec96e37",)) == []
 
 
 @pytest.mark.parametrize("name", ["wyoming", "global"])
 def test_the_first_file_is_there_in_the_global_and_wyoming_model_input_which_holds_1980(bucket, name):
-    # ff0ba2e5 holds glacier files for 1980 and 2000-2009: the snapshots, with Glaciers on, pass at defaults
+    # the Glaciers input holds glacier files for 1980 and 2000-2009: the snapshots, with Glaciers on, pass at defaults
     assert check(name).errors == []
 
 

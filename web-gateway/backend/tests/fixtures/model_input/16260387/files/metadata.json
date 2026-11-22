@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
+  "id": "162603872cab81194692af1e05139053fa2b9e9b0c912b3d1928447759f2160c",
+  "slug": "wbm_ancillary_masks",
+  "category": "Masks",
+  "about": {
+    "name": "WBM Ancillary Data: Masks",
+    "description": "A 6 arc-minute grid of US state IDs and its state table, used to track where runoff comes from, from the University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release.",
+    "datePublished": "2022-02-23",
+    "tags": [
+      "ancillary-data"
+    ],
+    "creator": [
+      {
+        "name": "Danielle S. Grogan",
+        "email": "danielle.grogan@unh.edu"
+      },
+      {
+        "name": "Shan Zuidema",
+        "email": "shan.zuidema@unh.edu"
+      },
+      {
+        "name": "Stanley Glidden",
+        "email": "stanley.glidden@unh.edu"
+      }
+    ],
+    "license": "GPL-3.0-only",
+    "keywords": [
+      "Water Balance Model",
+      "ancillary data",
+      "masks",
+      "US states"
+    ],
+    "url": "https://openghm.org/model-inputs/162603872cab81194692af1e05139053fa2b9e9b0c912b3d1928447759f2160c"
+  },
+  "coverage": {
+    "spatialCoverage": {
+      "northlimit": 71.4248,
+      "southlimit": 18.9248,
+      "eastlimit": -66.9176,
+      "westlimit": -178.2176,
+      "units": "Decimal degrees",
+      "projection": "EPSG:4326"
+    }
+  },
+  "datasets": [
+    {
+      "code": "state_6min",
+      "init": "data_init/masks/state_6min.init",
+      "category": "Masks",
+      "name": "US state mask, 6 arc-minute, and its state table",
+      "citation": "Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/."
+    }
+  ]
+}

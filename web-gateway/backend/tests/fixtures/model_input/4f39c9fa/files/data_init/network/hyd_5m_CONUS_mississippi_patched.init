@@ -1,0 +1,8 @@
+{
+Code_Name	=> 'hyd_5m_CONUS_mississippi_patched',
+Name	=> 'CONUS 5 arc-minute flow direction, Mississippi patched',
+File_Path	=> '/wbm/data/network/hyd_5m_CONUS_mississippi_patched.asc',
+category	=> 'Digital river network',
+subcategory	=> 'Digital river network flow direction',
+citation	=> 'Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/.'
+}

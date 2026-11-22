@@ -23,7 +23,7 @@ from app.models.repository import build_envelope
 from app.services import run_start
 
 from route_helpers import make_job, make_user, token_for
-from s3_fake import FakeBucket
+from s3_fake import MODEL_INPUTS, FakeBucket, example_doc
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXAMPLES = Path(__file__).parents[3] / "schemas" / "snapshot-spec" / "examples"
@@ -33,8 +33,8 @@ JOB = "/api/v1/jobs/job-1"
 SUBMIT = f"{JOB}/submit"
 
 SNAPSHOTS = {
-    "wyoming": (EXAMPLES / "wbm_storage_v1.0.0_Wyoming.json", FIXTURES / "wbm_init" / "Wyoming_tracking.init", "ff0ba2e5"),
-    "v2": (EXAMPLES / "wbm_storage_v2.0.0.json", FIXTURES / "post_processing" / "fc66a2cd_wbm_test.init", "52585562"),
+    "wyoming": (EXAMPLES / "wbm_storage_v1.0.0_Wyoming.json", FIXTURES / "wbm_init" / "Wyoming_tracking.init"),
+    "v2": (EXAMPLES / "wbm_storage_v2.0.0.json", FIXTURES / "post_processing" / "fc66a2cd_wbm_test.init"),
 }
 
 
@@ -46,16 +46,23 @@ def owner(db):
 @pytest.fixture
 def bucket(monkeypatch) -> FakeBucket:
     fake = FakeBucket().install(monkeypatch)
-    for _, _, folder in SNAPSHOTS.values():
-        fake.add_model_input(folder)
+    for doc, _ in SNAPSHOTS.values():
+        fake.add_snapshot_inputs(doc)
     return fake
+
+
+@pytest.fixture
+def two_year_series(bucket) -> None:
+    # the recorded Climate input holds daily files 1980-2024; these tests need a series that ends
+    # with the run (2001-12-31), as the input they were written on did
+    bucket.drop_days_after(MODEL_INPUTS["7571ae79"], "2001-12-31")
 
 
 @pytest.fixture
 def snapshots(db, bucket, monkeypatch) -> dict[str, str]:
     ids, texts = {}, {}
-    for name, (doc, init, _) in SNAPSHOTS.items():
-        env = build_envelope(json.loads(doc.read_text()))
+    for name, (doc, init) in SNAPSHOTS.items():
+        env = build_envelope(example_doc(doc))
         db.datasets.docs[env["_id"]] = env
         ids[name] = env["_id"]
         texts[env["_id"]] = init.read_text()
@@ -131,7 +138,7 @@ def test_a_draft_at_its_snapshots_defaults_has_nothing_to_say(api, db, snapshots
     assert response.json() == {"errors": [], "warnings": [], "files_checked": True}
 
 
-def test_a_v2_draft_running_past_the_files_has_the_error_and_where_to_mend_it(api, db, snapshots):
+def test_a_v2_draft_running_past_the_files_has_the_error_and_where_to_mend_it(api, db, snapshots, two_year_series):
     body = ask(api, db, snapshots, "v2", temporal_range_end="2002-06-30").json()
     assert body["warnings"] == [] and body["files_checked"] is True
     (error,) = body["errors"]
@@ -219,7 +226,7 @@ def test_wyoming_at_2000_2009_submits(client, db, snapshots, sent):
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
 
 
-def test_a_run_past_the_files_is_refused_with_one_entry_per_failed_error_rule(client, db, snapshots, sent):
+def test_a_run_past_the_files_is_refused_with_one_entry_per_failed_error_rule(client, db, snapshots, sent, two_year_series):
     make_draft(db, snapshots, "v2", temporal_range_end="2002-06-30", variables=["runoff", "dischMsk", "DIN_Load", "runoff_irr"])
     response = client.post(SUBMIT, headers=HEADERS)
     assert response.status_code == 422

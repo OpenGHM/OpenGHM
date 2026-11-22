@@ -2,13 +2,13 @@
 before a submit.
 
 `tree_browse` reads the bucket with two calls (`_get`: a `ListObjectsV2` page, `_get_head`: a
-ranged `GET`); `FakeBucket.install` puts this in their place. The two published model inputs the
-tests use are recorded in `tests/fixtures/model_input/<prefix>/`:
+ranged `GET`); `FakeBucket.install` puts this in their place. The seven published model inputs
+(ADR 0045: one per data category) the tests use are recorded in `tests/fixtures/model_input/<prefix>/`:
 
-* `keys.txt`  every key of the model input as it was listed on 2026-10-23, relative to its root.
+* `keys.txt`  every key of the model input as it was listed on 2026-11-22, relative to its root.
   A line `@days <folder> <stem> <first> <last>` stands for one file per day under
-  `<folder>/<year>/<stem><date>.nc`, which the listing had without a gap (the 52585562 listing
-  has them for 2000-01-01 to 2001-12-31, the ff0ba2e5 one from 1980 to 2024).
+  `<folder>/<year>/<stem><date>.nc`, which the listing had without a gap (only the Climate input,
+  7571ae79, has them: 1980-01-01 to 2024-12-31).
 * `files/`    the `.init` files, the crop parameter table and the `metadata.json`, as published.
 
 Every object that is not a recorded file holds the byte `x`.
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
+import json
 from pathlib import Path
 from urllib.parse import unquote
 from xml.sax.saxutils import escape
@@ -31,11 +32,30 @@ FIXTURES = Path(__file__).parent / "fixtures" / "model_input"
 BASE = "https://s3.example.test"
 BUCKET = "openghm"
 
-#: the model inputs of the three published snapshots, by fixture folder.
+#: the seven published model inputs, by fixture folder (the 8-char prefix of the id).
 MODEL_INPUTS = {
-    "52585562": "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d",
-    "ff0ba2e5": "ff0ba2e5d840027f9d6440c5cb922e01f730403b0227fdad4ced7e1dd3bc422d",
+    "16260387": "162603872cab81194692af1e05139053fa2b9e9b0c912b3d1928447759f2160c",  # Masks
+    "27b7c8e7": "27b7c8e7d32b8902e1d5829289a7bf92f5221af52a280943326e97dc32f36c2c",  # Hydroinfrastructure
+    "4f39c9fa": "4f39c9fa374dce7023f563c242fa0a01e8385037fae2ab64bd52329e1b2193f3",  # Digital river network
+    "d2f5a290": "d2f5a29088bd073c787b54db621e80cd7367a6fa98f150800b04ee4e01b3f1b3",  # Soil
+    "5ec96e37": "5ec96e3775367757e9930e4b80e7ed144310370edab1161808e255af96debfd0",  # Glaciers
+    "fbf1305f": "fbf1305f6558d6290cc2532f3a6c784e64fdb127f8b4007aad8df88d099e6ed5",  # Crops
+    "7571ae79": "7571ae7929a1fb37f8d18d68bf8d27042ca36f66457f2786efb9dab3ee5ed943",  # Climate
 }
+_BY_ID = {v: k for k, v in MODEL_INPUTS.items()}
+
+#: snapshot example file name -> fixture folders of model inputs `example_doc` links besides the ones
+#: the example cites. Empty: the examples are used as published. A test module that needs a snapshot
+#: linking more inputs than the example does sets it (see `tests/test_wbm_switch_on.py`).
+EXTRA_LINKS: dict[str, tuple[str, ...]] = {}
+
+
+def example_doc(path: Path) -> dict:
+    """A snapshot example (`schemas/snapshot-spec/examples/<name>.json`) as loaded, with the model
+    inputs `EXTRA_LINKS` names for it linked after its own."""
+    doc = json.loads(path.read_text())
+    doc["uses"]["modelInputs"] += [{"id": MODEL_INPUTS[p]} for p in EXTRA_LINKS.get(path.name, ())]
+    return doc
 
 
 @functools.lru_cache(maxsize=None)
@@ -81,11 +101,37 @@ class FakeBucket:
         self.objects[key] = data.encode() if isinstance(data, str) else data
 
     def add_model_input(self, prefix: str) -> str:
-        """The recorded model input `prefix` (`52585562`), under its own id; returns the id."""
+        """The recorded model input `prefix` (`7571ae79`), under its own id; returns the id."""
         artifact_id = MODEL_INPUTS[prefix]
         root = f"model-inputs/{artifact_id}/"
         self.objects.update({root + key: data for key, data in _recorded(prefix).items()})
         return artifact_id
+
+    def add_snapshot_inputs(self, example: Path | dict) -> list[str]:
+        """Every model input a snapshot example (a path, or the loaded document) links, as
+        published; returns their ids in the order the snapshot lists them."""
+        doc = example_doc(example) if isinstance(example, Path) else example
+        ids = [link["id"] for link in doc["uses"]["modelInputs"]]
+        for artifact_id in ids:
+            self.add_model_input(_BY_ID[artifact_id])
+        return ids
+
+    def drop_days_after(self, artifact_id: str, last: str) -> None:
+        """Delete the daily files of `artifact_id` dated after `last` (`2001-12-31`): what a
+        model input that holds only the first years of a series looks like, which the recorded
+        Climate input (1980 to 2024) does not."""
+        self._drop_days(artifact_id, lambda stamp: stamp > last)
+
+    def drop_days_before(self, artifact_id: str, first: str) -> None:
+        """Delete the daily files of `artifact_id` dated before `first` (`2000-01-01`)."""
+        self._drop_days(artifact_id, lambda stamp: stamp < first)
+
+    def _drop_days(self, artifact_id: str, doomed) -> None:
+        root = f"model-inputs/{artifact_id}/"
+        for key in [k for k in self.objects if k.startswith(root) and k.endswith(".nc")]:
+            stamp = key[-13:-3]
+            if stamp[:4].isdigit() and stamp[4] == "-" and doomed(stamp):
+                del self.objects[key]
 
     def install(self, monkeypatch) -> "FakeBucket":
         monkeypatch.setattr(tree_browse, "_get", self.get)

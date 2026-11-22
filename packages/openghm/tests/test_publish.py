@@ -29,7 +29,6 @@ from openghm.cli.main import cli
 
 BASE = "ba" * 32
 NEW = "ce" * 32
-MI = "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d"
 EXE, REG = 0o100755, 0o100644
 
 # The base's code, and ADR 0032's tree hash of it written out here, not imported.
@@ -46,6 +45,8 @@ BASE_EXAMPLE = json.loads(
     (spec.schemas_root() / "snapshot-spec" / "examples" / "wbm_storage_v2.0.0.json").read_text()
 )
 BASE_EXAMPLE["uses"]["modelCode"] = {"name": "wbm", "version": "1.2.3", "treeHash": CODE_HASH}
+
+MI = [e["id"] for e in BASE_EXAMPLE["uses"]["modelInputs"]]   # the model inputs the example links (ADR 0045: one per category)
 
 INIT = """{
   MT_Code_Name => {
@@ -208,7 +209,7 @@ def store():
 
 def make_run(root, *, years=(2000, 2001), variables=("runoff", "discharge"), **sidecar):
     run = root / "sim-1"
-    rec = {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_inputs": [MI],
+    rec = {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_inputs": MI,
            "exit_code": 0, "spool_mode": "cache"}
     rec.update(sidecar)
     (run / "wbm_init").mkdir(parents=True)
@@ -362,20 +363,20 @@ OTHER_MI = "0f" * 32
 
 
 def test_the_inputs_of_the_run_and_the_metadata_are_compared_as_sets(tmp_path, store):
-    run = make_run(tmp_path, model_inputs=[MI, OTHER_MI])
+    run = make_run(tmp_path, model_inputs=[*MI, OTHER_MI])
     reversed_ = make_metadata(
-        tmp_path, lambda m: m["uses"].__setitem__("modelInputs", [{"id": OTHER_MI}, {"id": MI}]))
+        tmp_path, lambda m: m["uses"].__setitem__("modelInputs", [{"id": OTHER_MI}, *({"id": i} for i in reversed(MI))]))
     result, _lines = go(run, reversed_, store, dry_run=True)
     assert result is not None
 
 
 def test_a_metadata_that_links_fewer_or_more_inputs_than_the_run_read_is_bad_input(tmp_path, store):
-    run = make_run(tmp_path, model_inputs=[MI, OTHER_MI])
+    run = make_run(tmp_path, model_inputs=[*MI, OTHER_MI])
     assert code_of(run, make_metadata(tmp_path), store) == pub.EXIT_BAD_INPUT          # the run read two
     run2 = tmp_path / "sim-1"
     shutil.rmtree(run2)
     run = make_run(tmp_path)                                                          # the run read one
-    more = make_metadata(tmp_path, lambda m: m["uses"].__setitem__("modelInputs", [{"id": MI}, {"id": OTHER_MI}]))
+    more = make_metadata(tmp_path, lambda m: m["uses"].__setitem__("modelInputs", [*({"id": i} for i in MI), {"id": OTHER_MI}]))
     assert code_of(run, more, store) == pub.EXIT_BAD_INPUT
 
 
@@ -424,7 +425,7 @@ def _empty(run, rel):
     lambda run: _empty(run, "wbm_test.log"),
     lambda run: _empty(run, "daily/wbm_2000.nc"),
     lambda run: (run / "simulation.json").write_text(json.dumps(
-        {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_inputs": [MI], "exit_code": 1})),
+        {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_inputs": MI, "exit_code": 1})),
     lambda run: __import__("shutil").rmtree(run / "wbm_output" / "sim-1"),
 ], ids=["no-year", "no-variable", "empty-log", "empty-daily", "run-failed", "no-output"])
 def test_incomplete_output_is_its_own_exit_code(break_it, run, meta_path, store):

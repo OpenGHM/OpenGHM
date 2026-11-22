@@ -65,7 +65,11 @@
       "version": "23.9.0",
       "treeHash": "664c291d7a5b98d5587d63b20f0e288fffa7f175d1e389068bfae2f445515190"
     },
-    "modelInputs": [{ "id": "52585562109e15bd7b06fad0e6deb17d1f4fa72a38474828adac5e74c169bc5d" }]
+    "modelInputs": [
+      { "id": "7571ae7929a1fb37f8d18d68bf8d27042ca36f66457f2786efb9dab3ee5ed943" },
+      { "id": "d2f5a29088bd073c787b54db621e80cd7367a6fa98f150800b04ee4e01b3f1b3" },
+      { "id": "4f39c9fa374dce7023f563c242fa0a01e8385037fae2ab64bd52329e1b2193f3" }
+    ]
   },
 
   "runtime": {

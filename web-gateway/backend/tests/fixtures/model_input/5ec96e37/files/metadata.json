@@ -1,0 +1,100 @@
+{
+  "$schema": "https://schemas.openghm.org/model-input-spec/metadata/1.0.0.json",
+  "id": "5ec96e3775367757e9930e4b80e7ed144310370edab1161808e255af96debfd0",
+  "slug": "wbm_ancillary_glaciers",
+  "category": "Glaciers",
+  "about": {
+    "name": "WBM Ancillary Data: Glaciers",
+    "description": "Glacier area, volume and runoff (RGI-6, ERA-Interim hindcast), from the University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release.",
+    "datePublished": "2022-02-23",
+    "tags": [
+      "ancillary-data"
+    ],
+    "creator": [
+      {
+        "name": "Danielle S. Grogan",
+        "email": "danielle.grogan@unh.edu"
+      },
+      {
+        "name": "Shan Zuidema",
+        "email": "shan.zuidema@unh.edu"
+      },
+      {
+        "name": "Stanley Glidden",
+        "email": "stanley.glidden@unh.edu"
+      }
+    ],
+    "license": "GPL-3.0-only",
+    "keywords": [
+      "Water Balance Model",
+      "ancillary data",
+      "glaciers",
+      "RGI-6"
+    ],
+    "url": "https://openghm.org/model-inputs/5ec96e3775367757e9930e4b80e7ed144310370edab1161808e255af96debfd0"
+  },
+  "coverage": {
+    "spatialCoverage": {
+      "northlimit": 85.0,
+      "southlimit": -60.0,
+      "eastlimit": 180.0,
+      "westlimit": -180.0,
+      "units": "Decimal degrees",
+      "projection": "EPSG:4326"
+    },
+    "temporalCoverage": {
+      "start": "1980-01-01",
+      "end": "2012-12-31"
+    }
+  },
+  "datasets": [
+    {
+      "code": "glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m",
+      "init": "data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m.init",
+      "category": "Glaciers",
+      "subcategory": "Glacier runoff",
+      "name": "Glacier Discharge, model (v.2; 6min) ERA-Interim hindcast, monthly",
+      "unit": "m3/sec",
+      "timeSeries": "monthly",
+      "temporalCoverage": {
+        "start": "1980-01-01",
+        "end": "2012-12-31"
+      },
+      "citation": "Huss, M., and Hock, R. (2015) A new model for global glacier change and sea-level rise. Frontiers in Earth Science (3) doi: 10.3389/feart.2015.00054."
+    },
+    {
+      "code": "glacier_RDI40_6min_ERA-Interim_hindcast_Volume_y",
+      "init": "data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Volume_y.init",
+      "category": "Glaciers",
+      "subcategory": "Glacier mass",
+      "name": "Glacier Volume, model (v.2; 6min) ERA-Interim hindcast, yearly",
+      "unit": "m3",
+      "timeSeries": "yearly",
+      "temporalCoverage": {
+        "start": "1980-01-01",
+        "end": "2012-12-31"
+      },
+      "citation": "Huss, M., and Hock, R. (2015) A new model for global glacier change and sea-level rise. Frontiers in Earth Science (3) doi: 10.3389/feart.2015.00054."
+    },
+    {
+      "code": "global_rgi6_glaciers_area_1km",
+      "init": "data_init/glaciers/glacier_RDI6_6min_ERA-Interim_hindcast_Area_yc.init",
+      "category": "Glaciers",
+      "subcategory": "Glacier area",
+      "name": "Global Glacier Area Fraction, RGI-6, 1 km resolution",
+      "unit": "fraction",
+      "timeSeries": "yearly_clim",
+      "citation": "Huss, M., and Hock, R. (2015) A new model for global glacier change and sea-level rise. Frontiers in Earth Science (3) doi: 10.3389/feart.2015.00054."
+    },
+    {
+      "code": "global_rgi6_glaciers_area_1km",
+      "init": "data_init/glaciers/global_rgi6_glaciers_area_1km.init",
+      "category": "Glaciers",
+      "subcategory": "Glacier area",
+      "name": "Global Glacier Area Fraction, RGI-6, 1 km resolution",
+      "unit": "fraction",
+      "timeSeries": "yearly_clim",
+      "citation": "Huss, M., and Hock, R. (2015) A new model for global glacier change and sea-level rise. Frontiers in Earth Science (3) doi: 10.3389/feart.2015.00054."
+    }
+  ]
+}

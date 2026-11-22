@@ -545,25 +545,22 @@ def test_duplicate_document_does_not_share_or_change_the_sources_about():
 
 # ---- _resolve_model_input: the three states (T1) --------------------------
 #
-# Real catalogue examples, not invented fixtures: `wbm_storage_v2.0.0`'s
-# `uses.modelInputs[0].id` really does resolve to the shipped
-# published `wbm_ancillary_data_v2.0.0` model input, and the two `wbm_storage_v1.0.0_*`
-# examples really do cite `ff0ba2e5…`, a v1-era input this repository ships
-# no example for — both true today in the dev database (mission prompt.md),
-# not a scenario made up for the test.
+# Real catalogue examples, not invented fixtures: `wbm_storage_v2.0.0` links three of the
+# published model inputs (Climate, Soil, Digital river network), and `wbm_storage_v1.0.0_Global`
+# links six (all but Masks), which include those three (ADR 0045: one input per data category).
 
 V2_DATASET = _dataset_doc("wbm_storage_v2.0.0.json")
 V1_DATASET = _dataset_doc("wbm_storage_v1.0.0_Global.json")
 
-V2_MODEL_INPUT_ID = V2_DATASET["uses"]["modelInputs"][0]["id"]
-V1_MODEL_INPUT_ID = V1_DATASET["uses"]["modelInputs"][0]["id"]
+V2_MODEL_INPUT_IDS = [e["id"] for e in V2_DATASET["uses"]["modelInputs"]]
+V1_MODEL_INPUT_IDS = [e["id"] for e in V1_DATASET["uses"]["modelInputs"]]
+V2_MODEL_INPUT_ID = V2_MODEL_INPUT_IDS[0]
 
-#: Stands in for "what's actually in the `model_inputs` catalogue" — the
-#: published `wbm_ancillary_data_v2.0.0` input, and nothing else, exactly as
-#: `_resolve_effective_model_input` would compute it from a real `db.model_inputs`
-#: lookup for this dataset. `_resolve_model_input` itself is pure and takes
-#: this as a plain `set`, so no Mongo is needed to exercise all three states.
-CATALOGUE_WITH_V2_ONLY = {V2_MODEL_INPUT_ID}
+#: Stands in for "what's actually in the `model_inputs` catalogue" — the three inputs the v2
+#: snapshot links, and nothing else, exactly as `_resolve_effective_model_input` would compute it
+#: from a real `db.model_inputs` lookup for this dataset. `_resolve_model_input` itself is pure and
+#: takes this as a plain `set`, so no Mongo is needed to exercise all three states.
+CATALOGUE_WITH_V2_ONLY = set(V2_MODEL_INPUT_IDS)
 
 
 def _draft(dataset_id: str = "wbm_storage_v2.0.0", model_input_id: str | None = None, status: str = "DRAFT") -> dict:
@@ -575,18 +572,16 @@ def test_resolve_inherited_when_the_base_snapshots_input_is_in_the_catalogue():
     is published, so this is an ordinary inheritance."""
     effective_id, state = _resolve_model_input(_draft(), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
     assert state == "inherited"
-    assert effective_id == [V2_MODEL_INPUT_ID]
+    assert effective_id == V2_MODEL_INPUT_IDS
 
 
 def test_resolve_inherited_missing_when_the_base_snapshots_input_has_no_catalogue_entry():
-    """A `wbm_storage_v1.0.0` example, no override — its cited input
-    (`ff0ba2e5…`) is not in the catalogue. This is the *ordinary* case in
-    the dev database today (two of three shipped snapshot examples), not an
-    edge case, and it must say so rather than silently resolving to nothing
-    or crashing on a missing id."""
+    """A `wbm_storage_v1.0.0` example, no override — three of the six inputs it cites
+    (Crops, Glaciers, Hydroinfrastructure) are not in the catalogue. It must say so
+    rather than silently resolving to nothing or crashing on a missing id."""
     effective_id, state = _resolve_model_input(_draft(), V1_DATASET, CATALOGUE_WITH_V2_ONLY)
     assert state == "inherited-missing"
-    assert effective_id == [V1_MODEL_INPUT_ID]
+    assert effective_id == V1_MODEL_INPUT_IDS
 
 
 def test_resolve_inherited_missing_when_there_is_no_base_snapshot_at_all():
@@ -614,7 +609,7 @@ def test_resolve_clearing_an_override_returns_to_inherited():
     still_set = _resolve_model_input(_draft(model_input_id=V2_MODEL_INPUT_ID), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
     cleared = _resolve_model_input(_draft(model_input_id=None), V2_DATASET, CATALOGUE_WITH_V2_ONLY)
     assert still_set == ([V2_MODEL_INPUT_ID], "chosen")
-    assert cleared == ([V2_MODEL_INPUT_ID], "inherited")
+    assert cleared == (V2_MODEL_INPUT_IDS, "inherited")
 
 
 # ---- a submitted snapshot draft refuses a model-input change ------------------

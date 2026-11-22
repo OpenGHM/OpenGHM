@@ -1,0 +1,8 @@
+{
+Code_Name	=> '05min_flwdir_IDs',
+Name	=> 'Global 5 arc-minute basin IDs',
+File_Path	=> '/wbm/data/network/05min_flwdir_IDs.asc',
+category	=> 'Digital river network',
+subcategory	=> 'Digital river network basin ID',
+citation	=> 'Grogan, D. S., Zuidema, S., Prusevich, A., Wollheim, W. M., Glidden, S. and Lammers, R. B. (2022): University of New Hampshire Water Balance Model Ancillary Data for use with the WBM Open Source Release Version 2.0, https://wbm.unh.edu/.'
+}

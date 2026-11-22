@@ -3,7 +3,7 @@ name of the copy, what a save and a submit refuse, the changes file a submit wri
 field's key pointed at the copy), the checks before a submit seeing the copy's `Units`, and the
 repaired candidates of a module being switched on.
 
-The snapshots are the v2 tutorial (23.9.0, model input 52585562) and the Wyoming snapshot (22.1.1);
+The snapshots are the v2 tutorial (23.9.0, linked to every model input here: `v2_links_every_input`) and the Wyoming snapshot (22.1.1);
 the model inputs are the recorded ones (`tests/s3_fake.py`).
 """
 
@@ -30,9 +30,10 @@ from test_job_checks import (  # noqa: F401  (fixtures shared with the checks te
     owner,
     sent,
     snapshots,
+    two_year_series,
 )
 from test_wbm_cross_rules import snapshot_of
-from test_wbm_switch_on import crop_files, glacier_1980, one_grid  # noqa: F401  (autouse: Glaciers can be switched on, the repaired datasets have data)
+from test_wbm_switch_on import one_grid, v2_links_every_input  # noqa: F401  (autouse: Glaciers can be switched on, the repaired datasets have data)
 from s3_fake import MODEL_INPUTS
 
 PRECIP = "MT_Precip.Primary"
@@ -302,7 +303,7 @@ def test_a_save_refuses_a_key_a_malformed_number_and_a_constant_each_at_its_fiel
 
 def test_a_save_refuses_an_original_that_the_model_input_does_not_have(client, db, snapshots, bucket):
     make_draft(db, snapshots, "v2")
-    del bucket.objects[f"model-inputs/{MODEL_INPUTS['52585562']}/climate/precip/merra2_prectotcorr_d.init"]
+    del bucket.objects[f"model-inputs/{MODEL_INPUTS['7571ae79']}/climate/precip/merra2_prectotcorr_d.init"]
     model_input.reset()
     response = patch(client, db, wire(fork({"Var_Scale": "2"})))
     assert response.status_code == 422
@@ -325,8 +326,6 @@ def test_removing_the_last_fork_saves(client, db, snapshots):
 
 
 def test_a_repaired_dataset_is_switched_on_with_its_copy_and_the_changes_file_has_it(client, db, snapshots, sent, bucket):
-    # the recorded model input lacks the file this descriptor reads, which coverage judges from the original
-    bucket.put(f"model-inputs/{MODEL_INPUTS['52585562']}/irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc")
     make_draft(db, snapshots, "v2", variables=["discharge", "glMelt"])
     repaired = IRR
     custom = {**GLACIERS_ON, "Glaciers.glArea": repaired}
@@ -344,7 +343,6 @@ def test_a_repaired_dataset_is_switched_on_with_its_copy_and_the_changes_file_ha
 
 
 def test_a_module_that_is_itself_a_dataset_is_switched_on_with_the_copy_of_a_repaired_one(client, db, snapshots, sent, bucket):
-    bucket.put(f"model-inputs/{MODEL_INPUTS['52585562']}/irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc")
     make_draft(db, snapshots, "v2")
     custom = {"Impervious": IRR}
     response = patch(client, db, [], custom)
@@ -382,7 +380,7 @@ def test_the_copys_units_are_what_the_unit_rules_judge(api, db, snapshots):
     assert error["rule"] == "precip_units" and "kg/m2/s" in error["message"] and error["paths"] == [PRECIP]
 
 
-def test_the_copy_does_not_change_the_dates_and_files_the_run_needs(api, db, snapshots):
+def test_the_copy_does_not_change_the_dates_and_files_the_run_needs(api, db, snapshots, two_year_series):
     body = ask(api, db, snapshots, "v2", forks=wire(fork({"Var_Scale": "2"})), temporal_range_end="2002-06-30").json()
     (error,) = body["errors"]
     assert error["rule"] == "dataset_file_coverage" and "has no file for 2002-01-01" in error["message"]

@@ -1,0 +1,8 @@
+SHA256SUMS
+WBMAncillaryData_Readme.txt
+dams/HydConDams_Global_2021_v2.0.csv
+data_init/dams/HydConDams_Global_v2.0.init
+data_init/irrigation/Merra_irrigationGross_Freq_dc.init
+irrigation/wbm_irrigationGross_Freq_dc.nc
+metadata.json
+wbm_ancillary_data_Readme.txt

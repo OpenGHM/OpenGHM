@@ -1,0 +1,12 @@
+@days climate/airTemp/ MERRA2.T2M. 1980-01-01 2024-12-31
+@days climate/precip/ MERRA2.PRECTOTCORR. 1980-01-01 2024-12-31
+SHA256SUMS
+WBMAncillaryData_Readme.txt
+climate/airTemp/merra2_t2m_d.init
+climate/evwater/MERRA2.EVWS.daily_clim.nc
+climate/evwater/merra2_evwater_dc.init
+climate/precip/merra2_prectotcorr_d.init
+data_init/climate/merra2_prectotcorr_d.init
+data_init/climate/merra2_t2m_d.init
+metadata.json
+wbm_ancillary_data_Readme.txt

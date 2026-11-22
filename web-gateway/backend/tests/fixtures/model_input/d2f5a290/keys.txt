@@ -1,0 +1,14 @@
+SHA256SUMS
+WBMAncillaryData_Readme.txt
+data_init/soil/Effective_Rooting_Depth_mod.init
+data_init/soil/harmonized_AWC_30min.init
+data_init/soil/harmonized_AWC_5min.init
+data_init/soil/harmonized_AWC_5min_mer.init
+metadata.json
+soil/Effective_Rooting_Depth_mod.tif
+soil/Global_Terrain_RootDepthWBM_LTXXXX_30min.nc
+soil/Harmonized-SoilMap_AWC-mm_30min.nc
+soil/Harmonized-SoilMap_AWC-mm_5min.nc
+soil/Harmonized-SoilMap_AWC-mm_5min_mer.nc
+soil/root_depth.init
+wbm_ancillary_data_Readme.txt
