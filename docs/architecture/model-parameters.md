@@ -264,7 +264,7 @@ that sets nothing, and a save refuses the choice without it (`Data .init forks`,
 The data files are looked for as `dataset_file_coverage` looks for them (`cross_rules.missing_first_files`:
 the `File_Path` tokens, one listing per folder, kept by `model_input`), without the run's dates, which the list
 does not know. A climatology, or a dataset with no `Time_Series`, needs the files of its first date: without
-them the candidate is **disabled** with "Its data file is not in the model input: <path>." (said before a
+them the candidate is **disabled** with "Its data file is not in the snapshot's model inputs: <path>." (said before a
 repair, since a copy does not bring data). A dated dataset is judged only for a field the tree marks
 `reads_first_file`, where WBM opens the dataset's first file at the start to read the grid
 (`Glaciers.glMelt`, `glVolume`, and `glArea` on 23.9.0): its first file must be there, else it is disabled for that
@@ -348,7 +348,7 @@ and description (`Code_Name`, locked, and the descriptive keys), with these chec
 |---|---|
 | error | the required keys exist (an empty value is fine); `Time_Series` is one of the forms; `File_Path` is not empty; `Var_Scale` and `Var_Offset` are numbers or blank. A dataset's date and file coverage is the `dataset_file_coverage` rule of the tree |
 | error | on 23.9.0, `Code_Name` equals the file name and the file has no non-ASCII byte |
-| warn | `Time_Series` is empty; `Var_Scale` is 0 (WBM reads 1); a `*_clim` dataset uses `_YEAR_`; `Projection` differs from the run's; a referenced file is not in the model input; two datasets share a `Code_Name`; a time series sits in a field that samples one date |
+| warn | `Time_Series` is empty; `Var_Scale` is 0 (WBM reads 1); a `*_clim` dataset uses `_YEAR_`; `Projection` differs from the run's; a referenced file is not in the snapshot's model inputs; two datasets share a `Code_Name`; a time series sits in a field that samples one date |
 
 ### Switching a module on
 

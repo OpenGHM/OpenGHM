@@ -190,7 +190,7 @@ async def check_originals(
         try:
             init = await model_input.read_container_init(source, fork.original)
         except model_input.NotFound:
-            errors.setdefault(fork.path, f"{fork.original} is not in the model input.")
+            errors.setdefault(fork.path, f"{fork.original} is not in the snapshot's model inputs.")
         except model_input.BadInit as exc:
             errors.setdefault(fork.path, f"{fork.original} cannot be read as a dataset ({exc}).")
         except model_input.Unavailable:

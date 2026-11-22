@@ -43,7 +43,7 @@ async function load(datasetId: string, path: string): Promise<Settled> {
       return { status: "error", message: "Your session ended. Sign in again to see the original's values." };
     }
     if (result.reason === "not_found") {
-      return { status: "error", message: "The model input does not have this dataset." };
+      return { status: "error", message: "The snapshot's model inputs do not have this dataset." };
     }
     return { status: "error", message: result.message };
   } catch {

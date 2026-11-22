@@ -79,7 +79,7 @@ describe("SnapshotDownload", () => {
     expect(screen.queryByText("metadata.json")).toBeNull();
 
     // The toolkit is not released: its command is marked, not recommended.
-    expect(screen.getByText("All three at once with the CLI").textContent).toContain("Coming soon");
+    expect(screen.getByText("All of it at once with the CLI").textContent).toContain("Coming soon");
     expect(screen.queryByText("Recommended")).toBeNull();
     expect(screen.getByText(/The openghm toolkit is not released yet\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Copy command" }));

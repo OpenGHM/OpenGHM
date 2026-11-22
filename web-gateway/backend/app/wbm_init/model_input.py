@@ -135,16 +135,33 @@ def parse_sums(text: str) -> frozenset[str]:
     return frozenset(paths)
 
 
+#: Model input id -> the read of its `SHA256SUMS` that is under way, shared by every caller.
+_reading: dict[str, asyncio.Task[frozenset[str]]] = {}
+
+
 async def paths_of(model_input_id: str) -> frozenset[str]:
     """Every path a model input's `SHA256SUMS` lists (inputs are immutable by id, so it is read
-    once). Raises `Unavailable` for an input with no manifest or one that cannot be read."""
+    once, and callers that arrive during the read wait for it). Raises `Unavailable` for an
+    input with no manifest or one that cannot be read."""
     if model_input_id in _sums:
         _sums.move_to_end(model_input_id)
         return _sums[model_input_id]
-    key = ("model-inputs", model_input_id, "SHA256SUMS")
-    failed = _recently_failed(key)
+    failed = _recently_failed(("model-inputs", model_input_id, "SHA256SUMS"))
     if failed is not None:
         raise failed
+    task = _reading.get(model_input_id)
+    if task is None:
+        task = asyncio.ensure_future(_read_sums(model_input_id))
+        _reading[model_input_id] = task
+        task.add_done_callback(lambda done, i=model_input_id: _reading.pop(i, None))
+        # A read nobody waits for any more must not log "exception never retrieved".
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+    # shield: a waiter that is cancelled leaves the read to the others.
+    return await asyncio.shield(task)
+
+
+async def _read_sums(model_input_id: str) -> frozenset[str]:
+    key = ("model-inputs", model_input_id, "SHA256SUMS")
     try:
         data = await tree_browse.read_object(
             "model-inputs", model_input_id, "SHA256SUMS", max_bytes=_SUMS_MAX_BYTES
@@ -244,6 +261,7 @@ _failed: dict[_Key, tuple[float, ModelInputError]] = {}
 def reset() -> None:
     """Forget what was read (tests)."""
     _sums.clear()
+    _reading.clear()
     _texts.clear()
     _inits.clear()
     _folders.clear()

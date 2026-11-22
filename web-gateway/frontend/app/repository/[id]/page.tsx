@@ -223,7 +223,7 @@ export default async function DatasetDetailPage({
                   value: `${simulation.recommendedCompute.cores} cores · ${simulation.recommendedCompute.walltime}`,
                   mono: true,
                 },
-                { label: "Model Input Init", value: simulation.init, mono: true },
+                { label: "Run init", value: simulation.init, mono: true },
               ]}
             />
 

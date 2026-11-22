@@ -485,38 +485,71 @@ def _decode(data: bytes, truncated: bool) -> str | None:
         return None
 
 
+#: How many ranged chunks of one `read_object` are in flight at once.
+_READ_CONCURRENCY = 8
+
+
 async def read_object(kind: Kind, artifact_id: str, path: str, *, max_bytes: int) -> bytes:
     """The whole file at `path` (already validated with `file=True`), read in ranged chunks of
-    `PREVIEW_BYTES`. Raises `PathNotFound` for an absent object and `PreviewUnavailable` when it
-    cannot be read, answers without ranges, or is larger than `max_bytes`."""
+    `PREVIEW_BYTES`: the first one tells the size, the rest are fetched concurrently (a ranged
+    request is latency-bound). Raises `PathNotFound` for an absent object and `PreviewUnavailable`
+    when it cannot be read, answers without ranges, or is larger than `max_bytes`."""
     key = f"{artifact_prefix(kind, artifact_id)}{path}"
-    out = bytearray()
+    url = _object_url(key)
+
+    async def chunk_at(start: int) -> bytes:
+        status, headers, chunk = await _get_head(
+            url, headers={"Range": f"bytes={start}-{start + PREVIEW_BYTES - 1}"}
+        )
+        if status == 404:
+            raise PathNotFound(path)
+        if status != 206:
+            raise ValueError(f"HTTP {status} for a range at {start}")
+        if _size_of(status, headers, chunk) < start + len(chunk):
+            raise ValueError("the object changed while it was read")
+        return chunk
+
     try:
-        while True:
-            start = len(out)
-            status, headers, chunk = await _get_head(
-                _object_url(key), headers={"Range": f"bytes={start}-{start + PREVIEW_BYTES - 1}"}
-            )
-            if status == 404:
-                raise PathNotFound(path)
-            if status == 416:  # a range at or past the end, or into an empty object
-                break
-            if status not in (200, 206):
-                raise ValueError(f"HTTP {status}")
-            size = _size_of(status, headers, chunk)
-            if size > max_bytes:
-                raise ValueError(f"{size} bytes is more than the {max_bytes} read")
-            if status == 200 and size > len(chunk):
-                raise ValueError("the range was ignored")
-            out += chunk
-            if len(out) >= size or not chunk:
-                break
+        status, headers, first = await _get_head(url, headers={"Range": f"bytes=0-{PREVIEW_BYTES - 1}"})
+        if status == 404:
+            raise PathNotFound(path)
+        if status == 416:  # a range into an empty object
+            return b""
+        if status not in (200, 206):
+            raise ValueError(f"HTTP {status}")
+        size = _size_of(status, headers, first)
+        if size > max_bytes:
+            raise ValueError(f"{size} bytes is more than the {max_bytes} read")
+        if status == 200 and size > len(first):
+            raise ValueError("the range was ignored")
+        if len(first) >= size or not first:
+            return first
+        if len(first) != PREVIEW_BYTES:
+            raise ValueError("a short chunk before the end of the object")
+        semaphore = asyncio.Semaphore(_READ_CONCURRENCY)
+
+        async def limited(start: int) -> bytes:
+            async with semaphore:
+                return await chunk_at(start)
+
+        tasks = [asyncio.ensure_future(limited(s)) for s in range(PREVIEW_BYTES, size, PREVIEW_BYTES)]
+        try:
+            rest = await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+        for index, chunk in enumerate(rest):
+            expected = min(PREVIEW_BYTES, size - PREVIEW_BYTES * (index + 1))
+            if len(chunk) != expected:
+                raise ValueError(f"a chunk of {len(chunk)} bytes where {expected} were expected")
+        return first + b"".join(rest)
     except PathNotFound:
         raise
     except Exception as exc:  # network, HTTP status, a missing Content-Range
         logger.warning("Could not read %s: %s", key, exc)
         raise PreviewUnavailable(str(exc)) from exc
-    return bytes(out)
 
 
 async def preview(kind: Kind, artifact_id: str, path: str) -> TreePreview:

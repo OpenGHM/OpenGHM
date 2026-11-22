@@ -541,7 +541,7 @@ def test_a_run_ending_after_the_last_precipitation_file_is_refused_with_the_data
     assert found.level == "error"
     assert (
         "The dataset merra2_prectotcorr_d read by MT_Precip.Primary has no file for 2002-01-01: "
-        "/wbm/data/climate/precip/2002/MERRA2.PRECTOTCORR.2002-01-01.nc is not in the model input. "
+        "/wbm/data/climate/precip/2002/MERRA2.PRECTOTCORR.2002-01-01.nc is not in the snapshot's model inputs. "
         "Its files run up to 2001-12-31." in found.message
     )
     assert "The dataset merra2_t2m_d read by MT_airT.Primary has no file for 2002-01-01" in found.message
@@ -570,7 +570,7 @@ def test_a_dataset_that_declares_the_dates_but_lacks_the_files_at_the_start_says
     found = failed(check("global", temporal_range_end="2012-12-31"))["dataset_file_coverage"]
     assert (
         "The dataset glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m read by Glaciers.glMelt has no file "
-        "for 2010-01-01: /wbm/data/glaciers/glacier_RDI40_6min_2010_m.nc is not in the model input. "
+        "for 2010-01-01: /wbm/data/glaciers/glacier_RDI40_6min_2010_m.nc is not in the snapshot's model inputs. "
         "Its files run up to 2009-12-31." in found.message
     )
     assert "Glaciers.glVolume" in found.message
@@ -649,7 +649,7 @@ def test_a_monthly_file_missing_in_the_middle_is_the_first_date_with_no_file(buc
     init = descriptor("snow", "monthly", "2000-01-00", "2001-12-00", "/wbm/data/snow/_YEAR_/snow._YEAR_-_MONTH_.nc;")
     files = [f"/wbm/data/snow/{y}/snow.{y}-{m:02d}.nc" for y in (2000, 2001) for m in range(1, 13) if (y, m) != (2000, 6)]
     found = coverage(bucket, {"MT_Precip.Secondary": "/wbm/data/snow/snow.init"}, inits={"/wbm/data/snow/snow.init": init}, extra_files=files)
-    assert "has no file for 2000-06-01: /wbm/data/snow/2000/snow.2000-06.nc is not in the model input. Its files run up to 2000-05-31." in found[0].message
+    assert "has no file for 2000-06-01: /wbm/data/snow/2000/snow.2000-06.nc is not in the snapshot's model inputs. Its files run up to 2000-05-31." in found[0].message
 
 
 def test_a_yearly_dataset_with_one_file_per_year(bucket):
@@ -682,7 +682,7 @@ def test_a_static_dataset_needs_its_file(bucket):
     init = descriptor("stat", "", "", "", "/wbm/data/stat/layer.tif")
     changes = {"MT_Precip.Secondary": "/wbm/data/stat/stat.init"}
     found = coverage(bucket, changes, inits={"/wbm/data/stat/stat.init": init})
-    assert "The dataset stat read by MT_Precip.Secondary has no file for 2001-07-01: /wbm/data/stat/layer.tif is not in the model input." in found[0].message
+    assert "The dataset stat read by MT_Precip.Secondary has no file for 2001-07-01: /wbm/data/stat/layer.tif is not in the snapshot's model inputs." in found[0].message
     assert coverage(bucket, changes, extra_files=["/wbm/data/stat/layer.tif"]) == []
 
 
@@ -690,7 +690,7 @@ def test_a_pyramid_and_a_netcdf_wrapper_are_read_for_their_files(bucket):
     init = descriptor("pyr", "", "", "", "(1e10,1e6):/wbm/data/pyr/low.tif; (1e6,0):NETCDF:/wbm/data/pyr/high.nc:band;")
     changes = {"MT_Precip.Secondary": "/wbm/data/pyr/pyr.init"}
     found = coverage(bucket, changes, inits={"/wbm/data/pyr/pyr.init": init}, extra_files=["/wbm/data/pyr/low.tif"])
-    assert "/wbm/data/pyr/high.nc is not in the model input" in found[0].message
+    assert "/wbm/data/pyr/high.nc is not in the snapshot's model inputs" in found[0].message
 
 
 def test_a_365_day_dataset_has_no_leap_day_and_the_run_falls_back_to_february_28(bucket):
@@ -767,7 +767,7 @@ def test_snow_bands_are_a_finding_of_their_own_rule(bucket):
 
 def test_a_dataset_that_is_not_in_the_model_input_is_said(bucket):
     found = coverage(bucket, {"MT_Precip.Secondary": "/wbm/data/nowhere/x.init"})
-    assert "points to /wbm/data/nowhere/x.init, but it is not in the model input." in found[0].message
+    assert "points to /wbm/data/nowhere/x.init, but it is not in the snapshot's model inputs." in found[0].message
     assert found[0].paths == ("MT_Precip.Secondary",)
 
 
@@ -778,7 +778,7 @@ def test_a_data_init_that_cannot_be_read_is_said(bucket):
 
 def test_a_file_field_names_a_file_that_must_exist(bucket):
     found = coverage(bucket, {"Network": "/wbm/data/network/nope.asc"})
-    assert "Network names /wbm/data/network/nope.asc, which is not in the model input." in found[0].message
+    assert "Network names /wbm/data/network/nope.asc, which is not in the snapshot's model inputs." in found[0].message
 
 
 def test_a_path_the_run_makes_itself_is_not_judged(bucket):
@@ -821,7 +821,7 @@ def test_wbm_opens_the_first_file_of_a_glacier_dataset_and_a_listing_without_198
     assert found[0].message == (
         "The dataset glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m read by Glaciers.glMelt has no file at "
         "its Start_Date (1980-01-00): WBM opens /wbm/data/glaciers/glacier_RDI40_6min_1980_m.nc when it starts, "
-        "to read the grid, and it is not in the model input."
+        "to read the grid, and it is not in the snapshot's model inputs."
     )
     assert "glacier_RDI40_6min_1980_y.nc" in found[1].message and "(1980-01-00)" in found[1].message
     # the area is a climatology, whose cycle of files the rule reads whole: nothing more to ask of it
@@ -914,7 +914,7 @@ def test_the_data_inits_a_crop_table_names_are_read_and_judged(bucket):
     assert "Irrigation.CropParFile (row Rice, column RootDepth)" in messages
     assert "never.init" not in messages
     # IrrEfficiency, then the four cells of the table that name an init
-    assert messages.count("/wbm/data/crops/c.nc is not in the model input") == 5
+    assert messages.count("/wbm/data/crops/c.nc is not in the snapshot's model inputs") == 5
 
 
 def test_a_block_file_the_init_names_is_read_for_the_keys_inside_it(bucket):
@@ -924,13 +924,13 @@ def test_a_block_file_the_init_names_is_read_for_the_keys_inside_it(bucket):
     bucket.put(f"model-inputs/{MODEL_INPUT}/data_init/irr.init", irr)
     found = coverage(bucket, {"Reservoirs": "/wbm/data_init/dams/block.init"})
     messages = " ".join(i.message for i in found)
-    assert "Reservoirs.File names /wbm/data/dams/d.csv, which is not in the model input." in messages
+    assert "Reservoirs.File names /wbm/data/dams/d.csv, which is not in the snapshot's model inputs." in messages
     assert "The dataset irr read by Reservoirs.IrrFrequency has no file for" in messages and "irr.nc" in messages
 
 
 def test_a_block_file_that_is_missing_is_said(bucket):
     found = coverage(bucket, {"Reservoirs": "/wbm/data_init/dams/none.init"})
-    assert found[0].message == "Reservoirs is read from /wbm/data_init/dams/none.init, but it is not in the model input."
+    assert found[0].message == "Reservoirs is read from /wbm/data_init/dams/none.init, but it is not in the snapshot's model inputs."
     assert found[0].paths == ("Reservoirs",)
 
 

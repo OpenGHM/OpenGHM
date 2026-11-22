@@ -532,7 +532,7 @@ async def get_dataset_init(
     except model_input.Unavailable:
         raise HTTPException(
             status_code=503,
-            detail={"code": "model_input_unavailable", "message": "The model input could not be read right now."},
+            detail={"code": "model_input_unavailable", "message": "The snapshot's model inputs could not be read right now."},
         )
     return {"path": path, "name": init.location.path.rsplit("/", 1)[-1], **{k: init.get(k) for k in _DESCRIPTOR_KEYS}}
 

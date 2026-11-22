@@ -75,7 +75,7 @@ describe("the Edit dataset panel", () => {
     expect(fetchMock).toHaveBeenCalledWith("snap-1", FORK_PRECIP_INIT);
     // only the three values can be edited: nothing for the dates or the file
     expect(within(group).queryByLabelText(/Start_Date|File_Path|Code_Name/)).toBeNull();
-    expect(group.textContent).toContain("The original in the model input is not changed");
+    expect(group.textContent).toContain("The original in the snapshot's model inputs is not changed");
     // the title names the copy, and each key has its plain name under it
     expect(within(group).getByText("merra2_prectotcorr_d.init", { selector: "code" })).toBeTruthy();
     expect(group.textContent).toContain("Your copy of merra2_prectotcorr_d.init");
@@ -158,17 +158,17 @@ describe("the Edit dataset panel", () => {
   });
 
   it("still lets the values be set when the original cannot be read, and says so", async () => {
-    fetchMock.mockResolvedValue({ ok: false, reason: "error", status: 503, code: "model_input_unavailable", message: "The model input could not be read right now." });
+    fetchMock.mockResolvedValue({ ok: false, reason: "error", status: 503, code: "model_input_unavailable", message: "The snapshot's model inputs could not be read right now." });
     panel({ fork: { path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "2" } } });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("The model input could not be read right now."));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("The snapshot's model inputs could not be read right now."));
     expect(screen.getByRole("status").textContent).toContain("You can still set the values.");
     expect(screen.getByLabelText("Var_Scale")).toBeTruthy();
   });
 
-  it("says when the model input does not have the dataset", async () => {
+  it("says when the snapshot's model inputs do not have the dataset", async () => {
     fetchMock.mockResolvedValue({ ok: false, reason: "not_found" });
     panel({ fork: { path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "2" } } });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("The model input does not have this dataset."));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("The snapshot's model inputs do not have this dataset."));
   });
 });
 

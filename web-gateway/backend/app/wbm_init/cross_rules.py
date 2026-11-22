@@ -1273,7 +1273,7 @@ async def _read_all(source: model_input.Source, ctx: Ctx, paths: Iterable[str]) 
         try:
             ctx.inits[path] = await model_input.read_init(location)
         except model_input.NotFound:
-            ctx.problems[path] = "it is not in the model input"
+            ctx.problems[path] = "it is not in the snapshot's model inputs"
         except model_input.BadInit as exc:
             ctx.problems[path] = f"it cannot be read ({exc})"
 
@@ -1366,7 +1366,7 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
     for target in files:
         if present(target.container_path) is False:
             issues.append(
-                Issue(f"{target.describe()} names {target.container_path}, which is not in the model input.", (target.field,))
+                Issue(f"{target.describe()} names {target.container_path}, which is not in the snapshot's model inputs.", (target.field,))
             )
     for plan in plans:
         issue = _missing_file(plan, window, present)
@@ -1379,7 +1379,7 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
                 Issue(
                     f"The dataset {series.code} read by {target.describe()} has no file at its Start_Date "
                     f"({series.start_text}): WBM opens {name} when it starts, to read the grid, and it is "
-                    "not in the model input.",
+                    "not in the snapshot's model inputs.",
                     (target.field,),
                 )
             )
@@ -1498,7 +1498,7 @@ def _missing_file(plan: _Plan, window: Window | None, present: Callable[[str], b
             continue
         monthly = bool(window and window.monthly)
         who = f"The dataset {plan.series.code} read by {plan.target.describe()}"
-        text = f"{who} has no file for {_show(d, monthly)}: {gone} is not in the model input."
+        text = f"{who} has no file for {_show(d, monthly)}: {gone} is not in the snapshot's model inputs."
         if last_ok is not None and not plan.series.clim:
             text += f" Its files run up to {_show(last_ok, monthly)}."
         paths: tuple[str, ...] = (plan.target.field,)
@@ -1534,7 +1534,7 @@ async def _snow_bands(source: model_input.Source, ctx: Ctx) -> list[Issue]:
     return [
         Issue(
             "Snow elevation bands need these files next to the river network, and they are not in "
-            "the model input: " + ", ".join(absent) + ".",
+            "the snapshot's model inputs: " + ", ".join(absent) + ".",
             ("snowBands", "Network"),
         )
     ]

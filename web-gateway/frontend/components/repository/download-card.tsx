@@ -284,7 +284,7 @@ export function SnapshotDownload({
             Reproduce the run
           </h3>
           <p className="text-[13.5px] leading-relaxed text-pretty text-muted-foreground">
-            The same code in the same container on the same input gives the output above again.
+            The same code in the same container on the same inputs gives the output above again.
           </p>
         </div>
         <ul aria-label="What a run needs" className="overflow-hidden rounded-[14px] border border-border bg-card">
@@ -322,7 +322,7 @@ export function SnapshotDownload({
         </ul>
         <div className="flex flex-col gap-2">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-semibold">
-            All three at once with the CLI
+            All of it at once with the CLI
             <ComingSoonChip title={TOOLKIT_NOT_RELEASED} />
           </span>
           <span className="text-xs leading-relaxed text-muted-foreground">

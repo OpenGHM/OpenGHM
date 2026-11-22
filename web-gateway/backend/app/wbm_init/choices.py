@@ -65,7 +65,7 @@ class Choices:
 def missing_data(missing: tuple[str, ...] | list[str]) -> str:
     """The sentence for data files the model input lacks."""
     noun = "file is" if len(missing) == 1 else "files are"
-    return f"Its data {noun} not in the model input: {', '.join(missing)}."
+    return f"Its data {noun} not in the snapshot's model inputs: {', '.join(missing)}."
 
 
 def field_reason(
@@ -84,7 +84,7 @@ def field_reason(
     if reads_first_file and candidate.first_missing:
         return (
             "WBM opens the first data file when it starts, to read the grid, and it is not in the "
-            f"model input: {', '.join(candidate.first_missing)}."
+            f"snapshot's model inputs: {', '.join(candidate.first_missing)}."
         )
     return None
 

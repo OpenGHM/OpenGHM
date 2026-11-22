@@ -46,9 +46,9 @@ describe("useDatasetInit", () => {
 
   it("is an error with a sentence for a file the model input lacks, an expired session, a failure and a throw", async () => {
     const cases: [ActionResult<DatasetInit> | Error, RegExp][] = [
-      [{ ok: false, reason: "not_found" }, /does not have this dataset/],
+      [{ ok: false, reason: "not_found" }, /do not have this dataset/],
       [{ ok: false, reason: "session_expired" }, /session ended/],
-      [{ ok: false, reason: "error", status: 503, message: "The model input could not be read right now." }, /could not be read/],
+      [{ ok: false, reason: "error", status: 503, message: "The snapshot's model inputs could not be read right now." }, /could not be read/],
       [new Error("boom"), /Couldn't load/],
     ];
     for (const [answer, message] of cases) {

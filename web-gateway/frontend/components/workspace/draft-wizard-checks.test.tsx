@@ -75,7 +75,7 @@ const PREVIEW: Job = { ...STORED, id: "" };
 const COVERAGE = {
   rule: "dataset_file_coverage",
   level: "error" as const,
-  message: "The dataset merra2_prectotcorr_d read by MT_Precip.Primary has no file for 2002-01-01: /wbm/data/climate/precip/2002/x.nc is not in the model input.",
+  message: "The dataset merra2_prectotcorr_d read by MT_Precip.Primary has no file for 2002-01-01: /wbm/data/climate/precip/2002/x.nc is not in the snapshot's model inputs.",
   paths: ["MT_Precip.Primary", "MT_Code_Name.Run_End"],
 };
 const MSK = {

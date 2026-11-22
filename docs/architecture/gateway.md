@@ -499,7 +499,7 @@ model_input_unavailable` when the model inputs cannot be read.
 **Reading a run's files from several model inputs** (`web-gateway/backend/app/wbm_init/model_input.py`).
 A `Source` is the snapshot id and the ids of its `uses.modelInputs`, in order. A container path under
 `/wbm/data/` or `/wbm/data_init/` is in whichever linked input lists it in its published `SHA256SUMS`
-(read whole once per input id and kept; `source_of` does it, and only for more than one input): the
+(read whole once per input id and kept, in ranged chunks eight at a time, one read shared by the requests that wait on it; `source_of` does it, and only for more than one input. The Climate input's is 3.9 MB: about 10 s from a laptop, bandwidth-bound, 2026-11-22): the
 first in list order when two list it, the first input when none does (the path is then missing, as
 with one input). A folder's names are the union over the inputs, and the wizard's dataset candidates
 the union of the inputs' `datasets[]`, each `init` relative to its own input. An input with no

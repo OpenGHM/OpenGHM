@@ -51,7 +51,7 @@ const START: HelpTopic = {
   title: "Choosing a model snapshot",
   blocks: [
     text(
-      "A model snapshot is a published WBM simulation, kept together with what it was made from: the model code, the model input it ran on, its init (the run configuration) and the output it produced."
+      "A model snapshot is a published WBM simulation, kept together with what it was made from: the model code, the model inputs it ran on, its init (the run configuration) and the output it produced."
     ),
     text(
       "Your snapshot draft starts from the one you choose, and you can change its settings on the next step. Choosing does not create or save anything yet."
@@ -156,7 +156,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
         "A module is a part of the model that is on or off. Its switch changes that where this snapshot allows it; a module that cannot be switched on here says why."
       ),
       text(
-        "Edit dataset gives the simulation its own copy of a dataset with a new scale, offset or units. The original in the model input is not changed. The scale is the whole factor the file's values are multiplied by, so for 10 % more, multiply the original by 1.1."
+        "Edit dataset gives the simulation its own copy of a dataset with a new scale, offset or units. The original in the snapshot's model inputs is not changed. The scale is the whole factor the file's values are multiplied by, so for 10 % more, multiply the original by 1.1."
       ),
     ],
   },

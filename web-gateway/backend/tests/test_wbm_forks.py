@@ -211,7 +211,7 @@ def test_the_original_must_be_a_descriptor_of_the_model_input(bucket):
     source = run(model_input.source_of(snapshot_id, doc))
     assert run(forks.check_originals(source, [fork()])) == {}
     gone = fork(original="/wbm/data/climate/precip/nowhere.init")
-    assert "not in the model input" in run(forks.check_originals(source, [gone]))[PRECIP]
+    assert "not in the snapshot's model inputs" in run(forks.check_originals(source, [gone]))[PRECIP]
     bucket.fail = OSError("down")
     model_input.reset()
     # a model input that cannot be read refuses nothing: the toolkit checks again
@@ -307,7 +307,7 @@ def test_a_save_refuses_an_original_that_the_model_input_does_not_have(client, d
     model_input.reset()
     response = patch(client, db, wire(fork({"Var_Scale": "2"})))
     assert response.status_code == 422
-    assert f"{PRECIP_INIT} is not in the model input" in response.json()["detail"]["errors"][PRECIP]
+    assert f"{PRECIP_INIT} is not in the snapshot's model inputs" in response.json()["detail"]["errors"][PRECIP]
 
 
 def test_a_stored_draft_with_a_bad_fork_is_refused_on_submit(client, db, snapshots, sent):

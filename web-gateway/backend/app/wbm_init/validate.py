@@ -217,7 +217,7 @@ def _check_dataset(
         )
     if choices is None:
         return (
-            "The model input could not be read right now, so this dataset cannot be checked. "
+            "The snapshot's model inputs could not be read right now, so this dataset cannot be checked. "
             "Try again in a few minutes."
         )
     candidate = choices.get(value)

@@ -127,7 +127,7 @@ async def read_choices(snapshot: dict, snapshot_id: str, version: str) -> choice
         try:
             init = await model_input.read_init(location)
         except model_input.NotFound:
-            reason = "Its init file is not in the model input."
+            reason = "Its init file is not in the snapshot's model inputs."
         except model_input.BadInit as exc:
             reason = f"Its init file cannot be read ({exc})."
         else:

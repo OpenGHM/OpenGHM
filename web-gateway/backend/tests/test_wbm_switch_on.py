@@ -157,12 +157,12 @@ def test_a_dataset_whose_data_file_is_not_in_the_model_input_is_disabled_with_th
     found = {c.path: c for c in loaded.choices.candidates}
     irr = found["/wbm/data_init/irrigation/irrEfficiency.init"]
     assert irr.reason == (
-        "Its data file is not in the model input: "
+        "Its data file is not in the snapshot's model inputs: "
         "/wbm/data/irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc."
     )
     assert "Code_Name (fao_irrEfficiency)" in irr.repair  # still said: the copy would repair it, not bring the data
     mirca = found["/wbm/data_init/crops/mirca_cropAreaFraction.init"]
-    assert mirca.reason == "Its data file is not in the model input: /wbm/data/crops/mirca_cropAreaFraction.nc."
+    assert mirca.reason == "Its data file is not in the snapshot's model inputs: /wbm/data/crops/mirca_cropAreaFraction.nc."
     # a static dataset, a monthly one and a dataset that is only repaired keep their files
     assert found[AREA].reason is None and found[MELT].reason is None and found[ROOTING].reason is None
     # the datasets that have no dates and no file: the two above only. The CDF climatologies (in
@@ -192,7 +192,7 @@ def test_a_dated_datasets_first_file_stops_only_a_field_that_wbm_opens_it_for(bu
     field = loaded.resolved.fields["Glaciers.glMelt"]
     assert field.reads_first_file is True
     assert tree.candidate_reason(melt, field) == (
-        "WBM opens the first data file when it starts, to read the grid, and it is not in the model input: "
+        "WBM opens the first data file when it starts, to read the grid, and it is not in the snapshot's model inputs: "
         "/wbm/data/glaciers/glacier_RDI40_6min_1980_m.nc."
     )
     # the same dataset where the field does not open the first file
@@ -232,7 +232,7 @@ def test_a_datasets_entry_whose_init_is_not_in_the_model_input_is_listed_with_th
     bucket.put(metadata_key, json.dumps(metadata))
     found = run(model_parameters.read_choices(doc, snapshot_id, "23.9.0"))
     gone = found.get("/wbm/data_init/glaciers/gone.init")
-    assert gone.reason == "Its init file is not in the model input." and gone.name == "Gone"
+    assert gone.reason == "Its init file is not in the snapshot's model inputs." and gone.name == "Gone"
 
 
 def test_a_model_input_that_cannot_be_read_gives_none_and_a_snapshot_with_none_gives_no_datasets(bucket):
@@ -302,7 +302,7 @@ def test_the_reason_says_what_cannot_be_given(bucket):
 def test_without_the_model_input_a_module_that_needs_a_dataset_is_not_offered(bucket):
     _, _, loaded = snapshot_of("v2")
     found = tree.switch_on_decisions(loaded.resolved, loaded.values, None)
-    assert found["Glaciers"] == tree.SwitchOn(False, "The model input could not be read right now, so its datasets cannot be offered.")
+    assert found["Glaciers"] == tree.SwitchOn(False, "The snapshot's model inputs could not be read right now, so their datasets cannot be offered.")
     # a constant needs no model input, so a field that takes a number can still be given
     assert found["Impervious"].offered is True and found["DIN"].offered is True
     assert found["MT_LAI"].offered is False and found["openWater"].offered is False
@@ -311,7 +311,7 @@ def test_without_the_model_input_a_module_that_needs_a_dataset_is_not_offered(bu
 def test_a_snapshot_with_a_model_input_that_has_no_datasets_is_not_offered_glaciers(bucket):
     _, _, loaded = snapshot_of("v2")
     found = tree.switch_on_decisions(loaded.resolved, loaded.values, ch.Choices())
-    assert found["Glaciers"].offered is False and "dataset the model input does not have" in found["Glaciers"].reason
+    assert found["Glaciers"].offered is False and "dataset the snapshot's model inputs do not have" in found["Glaciers"].reason
 
 
 def test_a_required_scalar_needs_a_default_and_a_number_dataset_takes_a_constant():
@@ -381,14 +381,14 @@ def test_a_dataset_of_the_right_unit_that_wbm_cannot_read_is_listed_disabled(api
 
 def test_a_dataset_without_its_data_is_listed_disabled_and_the_others_are_unchanged(api, snapshots, bucket):
     """The v2 model input as recorded: the repaired `irrEfficiency.init` is a candidate of `Impervious`
-    and its data is not in the model input."""
+    and its data is not in the snapshot's model inputs."""
     for key in CROP_FILES:
         del bucket.objects[f"model-inputs/{CROPS_INPUT}/{key}"]
     by_path = {n["path"]: n for n in walk(served(api, snapshots, "v2")["groups"]) if "path" in n}
     impervious = {c["value"]: c for c in by_path["Impervious"]["candidates"]}
     irr = impervious["/wbm/data_init/irrigation/irrEfficiency.init"]
     assert irr["disabled"] == (
-        "Its data file is not in the model input: /wbm/data/irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc."
+        "Its data file is not in the snapshot's model inputs: /wbm/data/irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc."
     )
     mirca = impervious["/wbm/data_init/crops/mirca_cropAreaFraction.init"]
     assert "mirca_cropAreaFraction.nc" in mirca["disabled"]
@@ -536,7 +536,7 @@ def test_a_save_that_chooses_a_dataset_without_its_data_is_refused_with_the_reas
     for forks_ in (None, copy):
         errors = validate.validate({"Impervious": irr}, v2.resolved, v2.values, (), v2.choices, forks_)
         assert errors == {
-            "Impervious": "Irrigation efficiency cannot be used here. Its data file is not in the model input: "
+            "Impervious": "Irrigation efficiency cannot be used here. Its data file is not in the snapshot's model inputs: "
             "/wbm/data/irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc."
         }
     # a dataset whose data is there is chosen as before
@@ -733,6 +733,6 @@ def test_glaciers_cannot_be_switched_on_when_no_melt_dataset_has_its_first_file(
     _, _, v2 = loaded_with_choices(bucket, "v2")
     decision = tree.switch_on_decisions(v2.resolved, v2.values, v2.choices)["Glaciers"]
     assert decision.offered is False
-    assert "a dataset the model input does not have, or has without its data: Glacier melt discharge" in decision.reason
+    assert "a dataset the snapshot's model inputs do not have, or have without their data: Glacier melt discharge" in decision.reason
     errors = check(v2, {**GLACIERS_ON, "Glaciers.glVolume": VOLUME})
     assert set(errors) == {"Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume"}

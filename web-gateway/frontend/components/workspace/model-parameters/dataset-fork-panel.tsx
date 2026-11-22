@@ -171,7 +171,7 @@ export function DatasetForkPanel({
         </div>
       </div>
       <p className="text-xs leading-normal text-muted-foreground">
-        The run uses its own copy with the values you set. The original in the model input is not changed, and its
+        The run uses its own copy with the values you set. The original in the snapshot's model inputs is not changed, and its
         dates and files stay as they are.
         {repair && <span> {repair}</span>}
       </p>

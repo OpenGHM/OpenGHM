@@ -427,7 +427,7 @@ def editable_now(
 # Switching a module on
 # ---------------------------------------------------------------------------
 
-_UNREADABLE = "The model input could not be read right now, so its datasets cannot be offered."
+_UNREADABLE = "The snapshot's model inputs could not be read right now, so their datasets cannot be offered."
 
 #: What a required child can lack, from `_lacks`.
 _NEEDS_DEFAULT, _NEEDS_DATASET, _NEEDS_FIT, _NEEDS_RASTER, _NEEDS_FILE, _NEEDS_PART = (
@@ -501,7 +501,7 @@ def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: 
             return SwitchOn(False, "It needs a file of its own, which cannot be chosen here yet.")
         if lacks == _NEEDS_FIT:
             return SwitchOn(False, f"The tree does not say which dataset fits {node.label} ({node.path}).")
-        return SwitchOn(False, f"It needs a dataset in {node.unit}, which the model input does not have, or has without its data.")
+        return SwitchOn(False, f"It needs a dataset in {node.unit}, which the snapshot's model inputs do not have, or have without their data.")
     lacking: dict[str, list[str]] = {}
     for path in required:
         field = resolved.fields.get(path)
@@ -520,7 +520,7 @@ def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: 
     elif _NEEDS_PART in lacking:  # a column or list names a part of such a file
         parts.append("a part of a file, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_PART]))
     if _NEEDS_DATASET in lacking:
-        parts.append("a dataset the model input does not have, or has without its data: " + ", ".join(lacking[_NEEDS_DATASET]))
+        parts.append("a dataset the snapshot's model inputs do not have, or have without their data: " + ", ".join(lacking[_NEEDS_DATASET]))
     if _NEEDS_RASTER in lacking:
         parts.append("a raster, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_RASTER]))
     if _NEEDS_DEFAULT in lacking:
