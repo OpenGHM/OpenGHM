@@ -194,8 +194,22 @@ and what a gateway job passes):
   directory, which is bound read-only. WBM reads a day that exists and builds
   one that does not, so a day the cache lacks is built in the run's own
   directory, as before. Files WBM keeps at network level (`Cell_Table.dat`,
-  the reservoir tifs, `glAreaFrac`) depend on the run's dates or are cheap and
-  are never cached.
+  the reservoir tifs) depend on the run's dates or are cheap and are never
+  cached. The one exception is `<glacier melt ID>.glAreaFrac.tif`: with glacier
+  melt on, WBM warps the glacier area dataset onto the melt dataset's whole grid
+  (`gl_scale`, `gdalwarp` over a 3.7 GB global 1 km raster, about 14 s on
+  Anvil, measured 2026-11-23) and skips that when the file exists. It reads the
+  layer of the run's first date, and the variant does not distinguish run
+  dates, so the file is cached (at the variant's root, in the `clim` unit) only
+  when the glacier area dataset has no dates: its data `.init` has a
+  `Start_Date` of year `0000`, as the Wyoming snapshot's does. `prepare` reads
+  that `.init` through the run's binds and records `spool.glarea_undated` in
+  `simulation.json`; `harvest` moves the file only then. A dated dataset, or an
+  `.init` that cannot be read, keeps the per-run file. The same `gdalwarp` is
+  why the toolkit runs WBM with `GDAL_CACHEMAX=256` (MB): GDAL's default cache is
+  5% of the node's RAM, 12,875 MB on Anvil, and the Wyoming run peaked at about
+  4.2 GB, 3.9 GB of it that cache; with `GDAL_CACHEMAX=64` the same warp peaked
+  at 317 MB in 13 s instead of 14 s (`openghm.sim.GDAL_CACHEMAX_MB`).
 - **Harvested after exit 0.** The days a run built move into the variant
   directory by hard link, `.hdr` before `.dat`, never over a file already
   there: two runs that built a day built the same bytes, and neither waits on

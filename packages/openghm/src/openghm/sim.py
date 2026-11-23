@@ -520,16 +520,30 @@ def build_persim_init(template: str, simulation_id: str, opts: SubmitOptions) ->
 # ── singularity/apptainer argv (plain exec — WBM needs env/home; no -c/-e) ─────
 
 
-def _wbm_exec_argv(ctx: RuntimeContext, mounts: List[Mount], inner_cmd: List[str]) -> List[str]:
+#: GDAL's block cache inside the WBM container, in MB (``GDAL_CACHEMAX``). WBM shells out to
+#: ``gdalwarp``, whose default cache is 5% of the node's RAM (12,875 MB on an Anvil node). Measured
+#: on Anvil: a run of the Wyoming snapshot peaked at about 4.2 GB, 3.9 GB of it ``gdalwarp``'s
+#: block cache while it averaged a 3.7 GB global 1 km raster; the same ``gdalwarp`` with
+#: ``GDAL_CACHEMAX=64`` peaked at 317 MB and took 13 s instead of 14 s.
+GDAL_CACHEMAX_MB = 256
+
+
+def _wbm_exec_argv(
+    ctx: RuntimeContext, mounts: List[Mount], inner_cmd: List[str], *, gdal_cache: bool = False,
+) -> List[str]:
+    """The container exec of ``inner_cmd``. ``gdal_cache`` passes ``GDAL_CACHEMAX`` (see
+    :data:`GDAL_CACHEMAX_MB`); the WBM run asks for it, the init evaluator (``perl`` only) and
+    the post-processing script (nothing measured) do not."""
     binds: List[str] = []
     is_docker = ctx.runtime == "docker"
     flag = "-v" if is_docker else "-B"
     for m in mounts:
         binds.append(flag)
         binds.append(f"{m.host}:{m.container}:ro" if m.readonly else f"{m.host}:{m.container}")
+    env = [("-e" if is_docker else "--env"), f"GDAL_CACHEMAX={GDAL_CACHEMAX_MB}"] if gdal_cache else []
     if is_docker:
-        return ["docker", "run", "--rm", *binds, ctx.image, *inner_cmd]
-    return [ctx.runtime, "exec", *binds, ctx.image, *inner_cmd]
+        return ["docker", "run", "--rm", *env, *binds, ctx.image, *inner_cmd]
+    return [ctx.runtime, "exec", *env, *binds, ctx.image, *inner_cmd]
 
 
 def _render_sbatch(
@@ -833,7 +847,7 @@ def _resolve_run(
         *(["-v"] if opts.verbose else []),
         f"/wbm/wbm_init/{init_filename}",
     ]
-    exec_argv = _wbm_exec_argv(ctx, mounts, inner_cmd)
+    exec_argv = _wbm_exec_argv(ctx, mounts, inner_cmd, gdal_cache=True)
     fork_files = _fork_files(opts.changes, snap, init_filename, persim_wbm_init, view)
     persim_init_content = build_persim_init(
         open(init_template_path, "r", encoding="utf-8").read(), sim_id, opts

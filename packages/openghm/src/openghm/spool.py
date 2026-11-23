@@ -24,13 +24,21 @@ A run with ``--spool cache`` (:func:`run_cached`, or ``openghm spool prepare`` /
    through it, so a day the cache holds is read and never rewritten.
 2. WBM runs, building every day the cache lacked as a regular file in the run's own
    directory. Network-level files (``Cell_Table.dat``, the reservoir tifs,
-   ``landCoverOneID.tif``) are per run and are never cached.
+   ``landCoverOneID.tif``) are per run and are never cached, with one exception:
+   ``<glacier melt ID>.glAreaFrac.tif``, WBM's glacier scaling (the glacier area dataset averaged
+   onto the melt dataset's whole grid, about 14 s of ``gdalwarp``), is cached **when the glacier
+   area dataset has no dates** (its ``Start_Date`` is ``0000-...``, a climatology), because WBM
+   reads the layer of the run's first date and the variant does not distinguish run dates. It
+   lives at the variant's root (the climatology unit holds it), and a dated glacier area
+   dataset, or one whose ``.init`` cannot be read, keeps the per-run file.
 3. After WBM exits 0, :func:`harvest` moves each regular ``.dat``/``.dat.hdr`` pair
    under the run's dataset directories into the variant directory, ``.hdr`` first,
    by hard link and unlink so an existing file is never overwritten (two runs that
    built a day built the same bytes; the first one wins). There are no locks: a
    reader sees a day only once its ``.dat`` is there, and ``.hdr`` is moved before it.
-   A run that exits non-zero harvests nothing: its last pair may be half written.
+   A run that exits non-zero harvests nothing: its last pair may be half written. The
+   ``glAreaFrac.tif`` of an undated glacier area dataset (:func:`glarea_undated`, recorded by
+   :func:`prepare` as ``spool.glarea_undated`` in ``simulation.json``) moves the same way.
 
 The S3 side is read anonymously with :mod:`openghm.fetch`'s listing and download
 helpers; nothing is uploaded.
@@ -67,7 +75,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from . import assets, fetch
+from . import assets, fetch, wbm_init
 from .errors import OpenghmError
 from .run import run_command, stage_files
 from .runtime import RuntimeContext
@@ -119,6 +127,9 @@ UNITS_DIR = ".units"
 LEASES_DIR = ".leases"
 #: The unit of the ``0000-…`` names and of every undated file.
 CLIM_UNIT = "clim"
+#: WBM's glacier scaling, ``<glacier melt ID>.glAreaFrac.tif``, at the network level of a run's
+#: spool; cached at the variant's root when :func:`glarea_undated` holds.
+GLFRAC_SUFFIX = ".glAreaFrac.tif"
 #: A spool file's unit is its year: a name beginning ``YYYY-`` (not ``0000``).
 _YEAR_PREFIX = re.compile(r"^(\d{4})-")
 #: A lease's length when the run's ``simulation.json`` records no walltime: Anvil's longest
@@ -517,11 +528,80 @@ def link(plan: SpoolPlan, v: Variant, chosen: Optional[Selection] = None) -> int
     return linked
 
 
+def _host_path(plan: SpoolPlan, container_path: str) -> Optional[str]:
+    """Where ``container_path`` is on the host, by the plan's read-only binds (the longest one
+    that holds it); ``None`` where none does."""
+    best = None
+    for host, container in plan.eval_mounts:
+        c = container.rstrip("/")
+        if (container_path == c or container_path.startswith(c + "/")) and (best is None or len(c) > len(best[1])):
+            best = (host, c)
+    if best is None:
+        return None
+    return os.path.join(best[0], *container_path[len(best[1]):].split("/"))
+
+
+def _read_data_init(plan: SpoolPlan, node: object) -> Optional[dict]:
+    """The block ``node`` stands for: itself when it is one, or the init file it names (the
+    evaluator's ``{"init_file": path}``, or a path string), read on the host through
+    :func:`_host_path`. ``None`` where it is neither or cannot be read."""
+    if isinstance(node, dict) and "init_file" not in node:
+        return node
+    path = node.get("init_file") if isinstance(node, dict) else node
+    if not isinstance(path, str) or not path.lower().endswith(".init"):
+        return None
+    host = _host_path(plan, path)
+    if host is None:
+        return None
+    try:
+        with open(host, "r", encoding="utf-8") as fh:
+            return wbm_init.to_python(fh.read())
+    except (OSError, ValueError, OpenghmError):
+        return None
+
+
+def glarea_undated(plan: SpoolPlan, init: dict) -> bool:
+    """Whether the run's glacier area dataset (``Glaciers.glArea``) has no dates: its data init's
+    ``Start_Date`` has year ``0000`` (a climatology). Only then is WBM's ``glAreaFrac.tif`` the same
+    for every run of a variant, whatever the run's dates (see the module docstring). ``False``
+    unless that is clear: no ``Glaciers`` or ``glArea``, an init that cannot be found or parsed,
+    or a ``Start_Date`` that is missing or dated."""
+    glaciers = _read_data_init(plan, init.get("Glaciers"))
+    if glaciers is None:
+        return False
+    data = _read_data_init(plan, glaciers.get("glArea"))
+    start = data.get("Start_Date") if data is not None else None
+    return isinstance(start, str) and re.match(r"^0000-\d{2}-\d{2}$", start.strip()) is not None
+
+
+def _glfrac_files(vdir: str) -> List[str]:
+    return sorted(name for name, _st in _root_glfrac(vdir))
+
+
+def link_glfrac(plan: SpoolPlan, v: Variant) -> int:
+    """Symlink the variant's ``glAreaFrac.tif`` files into the run's network-level spool, each
+    pointing at ``/wbm/spool/.cache/<name>`` (WBM tests ``-e`` and reads it). Returns the files linked.
+    Call it only where :func:`glarea_undated` holds."""
+    names = _glfrac_files(v.dir)
+    if not names:
+        return 0
+    here = os.path.join(plan.run_spool, v.network)
+    os.makedirs(here, exist_ok=True)
+    for name in names:
+        dst = os.path.join(here, name)
+        if os.path.lexists(dst):
+            if not os.path.islink(dst):
+                continue        # a file an earlier attempt of this run built: its own
+            os.unlink(dst)
+        os.symlink(f"{SPOOL_CACHE_BIND}/{name}", dst)
+    return len(names)
+
+
 def drop_dangling(plan: SpoolPlan, v: Variant) -> int:
     """Remove the run's links whose target is no longer in the cache (a prune, a purge or an
     earlier attempt got there after :func:`selection`), so WBM builds those days in the run's own
     directory instead of failing to write through a read-only link. A day's ``.dat`` and
-    ``.dat.hdr`` go together. Returns the days removed."""
+    ``.dat.hdr`` go together. Returns the days (and ``glAreaFrac.tif`` links) removed."""
     prefix = SPOOL_CACHE_BIND + "/"
     gone: Set[str] = set()
     for entry in _subdirs(os.path.join(plan.run_spool, v.network)):
@@ -535,6 +615,17 @@ def drop_dangling(plan: SpoolPlan, v: Variant) -> int:
         for path in (dat, dat + ".hdr"):
             if os.path.islink(path):
                 os.unlink(path)
+    # the network-level glAreaFrac.tif links: a target gone is one the run builds itself
+    top = os.path.join(plan.run_spool, v.network)
+    try:
+        names = [f.name for f in os.scandir(top) if f.name.endswith(GLFRAC_SUFFIX) and f.is_symlink()]
+    except FileNotFoundError:
+        names = []
+    for name in names:
+        target = os.readlink(os.path.join(top, name))
+        if target.startswith(prefix) and not os.path.exists(os.path.join(v.dir, *target[len(prefix):].split("/"))):
+            os.unlink(os.path.join(top, name))
+            gone.add(name)
     return len(gone)
 
 
@@ -572,9 +663,30 @@ def _read_json(path: str) -> Optional[dict]:
 
 def unit_of(name: str) -> str:
     """The unit of the spool file ``name``: its year (``2000`` for ``2000-06-15.dat``), or
-    :data:`CLIM_UNIT` for a ``0000-…`` name and one with no date (``001.dat``)."""
+    :data:`CLIM_UNIT` for a ``0000-…`` name, one with no date (``001.dat``) and a
+    ``glAreaFrac.tif`` (an undated glacier area dataset's, never a year's)."""
     m = _YEAR_PREFIX.match(name)
+    if name.endswith(GLFRAC_SUFFIX):
+        return CLIM_UNIT
     return m.group(1) if m and int(m.group(1)) else CLIM_UNIT
+
+
+def _root_glfrac(vdir: str) -> List[Tuple[str, os.stat_result]]:
+    """``(name, lstat)`` of the regular ``*.glAreaFrac.tif`` files at the root of ``vdir``."""
+    out = []
+    try:
+        entries = list(os.scandir(vdir))
+    except FileNotFoundError:
+        return out
+    for f in entries:
+        if f.name.endswith(GLFRAC_SUFFIX):
+            try:
+                st = f.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                out.append((f.name, st))
+    return out
 
 
 def _scan(vdir: str, units: Optional[Iterable[str]] = None) -> Dict[str, List[Tuple[str, int, float]]]:
@@ -582,6 +694,9 @@ def _scan(vdir: str, units: Optional[Iterable[str]] = None) -> Dict[str, List[Tu
     under ``vdir``, all units or only ``units`` (only those files are ``stat``-ed)."""
     want = None if units is None else set(units)
     out: Dict[str, List[Tuple[str, int, float]]] = {}
+    for rel, st in _root_glfrac(vdir):
+        if want is None or CLIM_UNIT in want:
+            out.setdefault(CLIM_UNIT, []).append((rel, st.st_size, st.st_mtime))
     for entry in _subdirs(vdir):
         for f in os.scandir(entry.path):
             if not (f.name.endswith(".dat") or f.name.endswith(".dat.hdr")):
@@ -633,7 +748,10 @@ def refresh_index(
                 pass
             continue
         old = _read_index(vdir, unit)
-        on_s3 = (False if built else all(rel in listing for rel, _b, _m in files) if listing is not None
+        # S3 never holds a glAreaFrac.tif (nothing is uploaded): it does not count against a unit
+        # whose spool files S3 has all of, and does not make a unit of only that file "on S3"
+        spools = [rel for rel, _b, _m in files if not rel.endswith(GLFRAC_SUFFIX)]
+        on_s3 = (False if built else bool(spools) and all(rel in listing for rel in spools) if listing is not None
                  else bool(old and old["on_s3"]))
         _write_json(_index_path(vdir, unit), {
             "files": len(files), "bytes": sum(b for _r, b, _m in files), "on_s3": on_s3,
@@ -832,8 +950,11 @@ class _Unit:
 
 def _unit_names(vdir: str) -> Set[str]:
     """The units that have a spool file under ``vdir``, from the names alone (no ``stat``)."""
-    return {unit_of(f.name) for entry in _subdirs(vdir) for f in os.scandir(entry.path)
-            if f.name.endswith(".dat") or f.name.endswith(".dat.hdr")}
+    names = {unit_of(f.name) for entry in _subdirs(vdir) for f in os.scandir(entry.path)
+             if f.name.endswith(".dat") or f.name.endswith(".dat.hdr")}
+    if _root_glfrac(vdir):
+        names.add(CLIM_UNIT)
+    return names
 
 
 def _variant_units(vdir: str, *, write: bool) -> List[_Unit]:
@@ -1143,7 +1264,8 @@ def prepare(
     a link whose target is gone by then is removed (:func:`drop_dangling`). Points
     ``<workdir>/spool-cache`` at the variant directory (the host side of the read-only bind), and
     records ``spool_variant``, ``spool_cache`` and ``spool`` (``downloaded``, ``linked``,
-    ``failed``, ``fill_error``, ``dangling``, ``prune``) in the run's ``simulation.json``.
+    ``failed``, ``fill_error``, ``dangling``, ``prune``, ``glarea_undated``: whether the glacier
+    area dataset has no dates, so that the cache takes and gives ``glAreaFrac.tif``) in the run's ``simulation.json``.
     """
     say = log or (lambda _m: None)
     now = datetime.now(timezone.utc)
@@ -1178,8 +1300,13 @@ def prepare(
     try:
         chosen = selection(v)
         units = {unit_of(n) for _d, names in chosen for n in names}
+        gl_undated = glarea_undated(plan, v.init)
+        if gl_undated and _glfrac_files(v.dir):
+            units.add(CLIM_UNIT)
         write_lease(plan, v, units, now)
         linked = link(plan, v, chosen)
+        if gl_undated:
+            link_glfrac(plan, v)
         dangling = drop_dangling(plan, v)
     except OSError as e:
         raise OpenghmError(f"cannot lease and link the cached spool into {plan.run_spool}: {e}")
@@ -1193,10 +1320,22 @@ def prepare(
     except OSError as e:
         say(f"spool: cannot update the unit index of {v.dir}: {e}")
     record = {"downloaded": filled["downloaded"], "linked": linked, "failed": filled["failed"],
-              "fill_error": filled["error"], "dangling": dangling, "prune": pruned}
+              "fill_error": filled["error"], "dangling": dangling, "prune": pruned,
+              "glarea_undated": gl_undated}
     say(f"spool: downloaded {record['downloaded']} days, linked {linked}")
     _update_sidecar(plan, {"spool_variant": v.id, "spool_cache": v.dir}, record)
     return {**record, "variant": v.id, "dir": v.dir}
+
+
+def _sidecar_spool(plan: SpoolPlan) -> dict:
+    """The ``spool`` record of the run's ``simulation.json`` (empty where there is none or it
+    cannot be read)."""
+    path = os.path.join(plan.workdir, SIDECAR_NAME)
+    try:
+        rec = read_sidecar(path).get("spool") if os.path.isfile(path) else None
+    except OpenghmError:
+        return {}
+    return rec if isinstance(rec, dict) else {}
 
 
 def harvest(plan: SpoolPlan, *, log: Optional[Callable[[str], None]] = None) -> Dict[str, int]:
@@ -1205,7 +1344,9 @@ def harvest(plan: SpoolPlan, *, log: Optional[Callable[[str], None]] = None) -> 
     Walks ``<workdir>/spool/<network>/``, and for every regular ``<name>.dat`` with a regular
     ``<name>.dat.hdr`` inside a subdirectory (a dataset, ``<mod>_<obs>/`` or ``<LAI>_MinMax/``)
     moves the ``.hdr`` and then the ``.dat`` into the variant directory with :func:`_move_in`.
-    Network-level files and symlinks are left alone. Returns ``{"harvested": days, "already_present":
+    Network-level files and symlinks are left alone, except a regular ``glAreaFrac.tif`` when
+    ``prepare`` recorded ``glarea_undated``, which is moved to the variant's root the same way.
+    Returns ``{"harvested": days, "already_present":
     days the cache had by then}`` and records them in ``simulation.json``. The units it added
     to are recounted in the variant's index, and the run's lease is released.
     """
@@ -1228,6 +1369,10 @@ def harvest(plan: SpoolPlan, *, log: Optional[Callable[[str], None]] = None) -> 
                 added.add(unit_of(name))
             else:
                 present += 1
+    if _sidecar_spool(plan).get("glarea_undated") is True:
+        for name, _st in _root_glfrac(root):
+            if _move_in(os.path.join(root, name), os.path.join(vdir, name), tmp):
+                added.add(CLIM_UNIT)
     shutil.rmtree(tmp, ignore_errors=True)
     try:
         refresh_index(vdir, added, datetime.now(timezone.utc), built=True)

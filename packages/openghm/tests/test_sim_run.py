@@ -127,6 +127,19 @@ def test_run_docker_argv(tmp_path):
         runtime="docker",
     )
     assert built.argv[:3] == ["docker", "run", "--rm"]
+    assert built.argv[3:5] == ["-e", "GDAL_CACHEMAX=256"]
+
+
+def test_run_caps_gdals_block_cache_for_every_runtime(tmp_path):
+    from openghm.sim import GDAL_CACHEMAX_MB
+    assert GDAL_CACHEMAX_MB == 256
+    snap = _make_snapshot(tmp_path)
+    for runtime in ("singularity", "apptainer"):
+        _ctx, built = build_run(
+            SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path), runtime=runtime)
+        i = built.argv.index("--env")
+        assert built.argv[:2] == [runtime, "exec"] and built.argv[i + 1] == "GDAL_CACHEMAX=256"
+        assert i < built.argv.index("-B")
 
 
 def test_run_and_submit_share_resolution(tmp_path, monkeypatch):

@@ -421,7 +421,7 @@ def test_sbatch_script_has_slurm_directives(tmp_path):
     assert "#SBATCH --cpus-per-task=32" in sb          # CLI override wins over metadata
     assert "#SBATCH --time=2:00:00" in sb
     assert "#SBATCH --account=abc123456" in sb
-    assert "singularity exec -B " in sb
+    assert "singularity exec --env GDAL_CACHEMAX=256 -B " in sb
     assert "wbm-v2-lite-2.0.0.sif /wbm/model/wbm.pl -t 8 /wbm/wbm_init/wbm_test.init" in sb
 
 

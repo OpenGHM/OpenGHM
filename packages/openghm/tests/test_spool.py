@@ -664,6 +664,7 @@ def test_a_second_run_of_the_same_draft_builds_and_harvests_nothing(tmp_path, bu
     pruned = sidecar["spool"].pop("prune")                  # no myquota here: nothing to prune
     assert pruned["deleted"] == [] and "myquota" in pruned["reason"]
     assert sidecar["spool"] == {"downloaded": 0, "linked": 0, "failed": 0, "fill_error": None, "dangling": 0,
+                                    "glarea_undated": False,
                                 "harvested": 2, "already_present": 0}
     assert sidecar["spool_mode"] == "cache" and sidecar["exit_code"] is None   # the CLI records the exit code
     variant_dir = Path(sidecar["spool_cache"])
@@ -1595,3 +1596,158 @@ def test_a_harvest_that_hits_an_unreadable_sidecar_is_recorded_or_reported_not_r
     monkeypatch.setattr(spool, "harvest", harvest)
     result = spool.run_cached(built, evaluator=_evaluate, log=lambda m: None, capture=True)
     assert result.exit_code == 0
+
+
+# ── WBM's glacier scaling file: cached when the glacier area dataset has no dates ──────────────
+
+GLFRAC = "melt_id.glAreaFrac.tif"
+
+
+def _glaciers_plan(tmp_path: Path, start_date, *, sim_id="sim1", s3_base="http://127.0.0.1:9/openghm"):
+    """A plan whose init has ``Glaciers.glArea`` naming a data init that says ``start_date``
+    (``None`` writes no ``Start_Date``); returns ``(plan, evaluator)``."""
+    plan = _plan(tmp_path, sim_id=sim_id, s3_base=s3_base)
+    data = tmp_path / "data"
+    (data / "glaciers").mkdir(parents=True, exist_ok=True)
+    body = "{\n  Code_Name => 'area',\n" + (f"  Start_Date => '{start_date}',\n" if start_date else "") + "}\n"
+    (data / "glaciers" / "area.init").write_text(body, encoding="utf-8")
+    plan.eval_mounts = [(str(data), "/wbm/data")]
+    init = copy.deepcopy(INIT)
+    init["Glaciers"] = {"glMelt": {"init_file": "/wbm/data/glaciers/melt.init", "sha256": "m"},
+                        "glArea": {"init_file": "/wbm/data/glaciers/area.init", "sha256": "a"}}
+    return plan, lambda _p: copy.deepcopy(init)
+
+
+def _wbm_built_glfrac(plan: SpoolPlan, body: bytes = b"scaling") -> Path:
+    path = Path(plan.run_spool) / NET / GLFRAC
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return path
+
+
+def test_glarea_is_undated_only_when_its_start_date_year_is_0000(tmp_path):
+    for start, want in (("0000-00-00", True), ("0000-07-01", True), ("1980-01-01", False),
+                        ("2000-00-00", False), (None, False)):
+        plan, ev = _glaciers_plan(tmp_path / (start or "none"), start)
+        assert spool.glarea_undated(plan, ev(plan)) is want, start
+
+
+def test_glarea_is_not_undated_when_it_cannot_be_read(tmp_path):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00")
+    init = ev(plan)
+    assert spool.glarea_undated(plan, {k: v for k, v in init.items() if k != "Glaciers"}) is False
+    assert spool.glarea_undated(plan, {**init, "Glaciers": {"glMelt": "x"}}) is False         # no glArea
+    missing = {"Glaciers": {"glArea": {"init_file": "/wbm/data/glaciers/none.init"}}}
+    assert spool.glarea_undated(plan, missing) is False                                      # no such file
+    outside = {"Glaciers": {"glArea": {"init_file": "/elsewhere/area.init"}}}
+    assert spool.glarea_undated(plan, outside) is False                                      # not under a bind
+    (tmp_path / "data" / "glaciers" / "area.init").write_text("{ this is not an init", encoding="utf-8")
+    assert spool.glarea_undated(plan, init) is False
+
+
+def test_glarea_is_read_from_an_inline_block_and_from_a_glaciers_init_file(tmp_path):
+    plan, _ev = _glaciers_plan(tmp_path, "1980-01-01")
+    assert spool.glarea_undated(plan, {"Glaciers": {"glArea": {"Start_Date": "0000-00-00"}}}) is True
+    assert spool.glarea_undated(plan, {"Glaciers": {"glArea": {"Start_Date": "2000-00-00"}}}) is False
+    undated = tmp_path / "data" / "glaciers" / "undated.init"
+    undated.write_text("{ Code_Name => 'u', Start_Date => '0000-00-00' }", encoding="utf-8")
+    whole = tmp_path / "data" / "glaciers" / "all.init"
+    whole.write_text("{ glMelt => '/wbm/data/glaciers/melt.init', glArea => '/wbm/data/glaciers/undated.init' }",
+                     encoding="utf-8")
+    assert spool.glarea_undated(plan, {"Glaciers": {"init_file": "/wbm/data/glaciers/all.init"}}) is True
+
+
+def test_an_undated_glarea_scaling_is_harvested_into_the_variant_root_and_linked_next_time(tmp_path, bucket):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00", s3_base=bucket.url)
+    _sidecar(plan)
+    got = spool.prepare(plan, evaluator=ev)
+    assert got["linked"] == 0
+    assert json.loads((Path(plan.workdir) / "simulation.json").read_text())["spool"]["glarea_undated"] is True
+    built = _wbm_built_glfrac(plan)
+    spool.harvest(plan)
+    vdir = Path(got["dir"])
+    assert (vdir / GLFRAC).read_bytes() == b"scaling" and not built.exists()
+    index = json.loads((vdir / ".units" / "clim.json").read_text())
+    assert index["files"] == 1 and index["bytes"] == len(b"scaling") and index["on_s3"] is False
+    # the next run (same variant) finds it linked at the network level of its own spool
+    plan2 = _plan(tmp_path, sim_id="sim2", s3_base=bucket.url)
+    plan2.eval_mounts = plan.eval_mounts
+    _sidecar(plan2)
+    spool.prepare(plan2, evaluator=ev)
+    link = Path(plan2.run_spool) / NET / GLFRAC
+    assert link.is_symlink() and os.readlink(link) == f"/wbm/spool/.cache/{GLFRAC}"
+    assert (vdir / GLFRAC).is_file()        # the link's target, as the run's bind shows it
+    assert json.loads((tmp_path / "spools" / ".leases" / "sim2.json").read_text())["units"] == ["clim"]
+    # a run that only read the link harvests nothing
+    spool.harvest(plan2)
+    assert (vdir / GLFRAC).read_bytes() == b"scaling" and link.is_symlink()
+
+
+def test_a_dated_glarea_scaling_is_never_cached(tmp_path, bucket):
+    plan, ev = _glaciers_plan(tmp_path, "1980-01-01", s3_base=bucket.url)
+    _sidecar(plan)
+    got = spool.prepare(plan, evaluator=ev)
+    run_file = _wbm_built_glfrac(plan)
+    spool.harvest(plan)
+    assert run_file.is_file() and not (Path(got["dir"]) / GLFRAC).exists()
+    # and a file a dated variant's directory somehow holds is not linked
+    (Path(got["dir"]) / GLFRAC).write_bytes(b"stray")
+    run_file.unlink()
+    spool.prepare(plan, evaluator=ev)
+    assert not (Path(plan.run_spool) / NET / GLFRAC).exists()
+
+
+def test_the_cached_glarea_scaling_is_never_overwritten(tmp_path, bucket):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00", s3_base=bucket.url)
+    _sidecar(plan)
+    got = spool.prepare(plan, evaluator=ev)
+    (Path(got["dir"]) / GLFRAC).write_bytes(b"the first run's")      # another run got there first
+    _wbm_built_glfrac(plan, b"ours")
+    spool.harvest(plan)
+    assert (Path(got["dir"]) / GLFRAC).read_bytes() == b"the first run's"
+    assert not (Path(plan.run_spool) / NET / GLFRAC).exists()        # the duplicate is dropped
+
+
+def test_a_glarea_scaling_the_cache_lost_is_unlinked_before_the_run(tmp_path, bucket):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00", s3_base=bucket.url)
+    v = spool.variant(plan, evaluator=ev)
+    os.makedirs(v.dir)
+    (Path(v.dir) / GLFRAC).write_bytes(b"x")
+    link = Path(plan.run_spool) / NET / GLFRAC
+    link.parent.mkdir(parents=True)
+    link.symlink_to(f"/wbm/spool/.cache/{GLFRAC}")
+    assert spool.drop_dangling(plan, v) == 0 and link.is_symlink()
+    (Path(v.dir) / GLFRAC).unlink()
+    assert spool.drop_dangling(plan, v) == 1 and not os.path.lexists(link)
+
+
+def test_the_glarea_scaling_belongs_to_the_clim_unit_and_prune_removes_it_with_it(tmp_path):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00")
+    v = spool.variant(plan, evaluator=ev)
+    vdir = Path(v.dir)
+    _put(vdir, "Precip/0000-06-15.dat", b"clim")
+    (vdir / GLFRAC).write_bytes(b"12345")
+    assert spool.unit_of(GLFRAC) == spool.CLIM_UNIT and spool.unit_of("2000-" + GLFRAC) == spool.CLIM_UNIT
+    # the walk, the index and the delete see it; on_s3 ignores it (S3 never holds it)
+    assert sorted(r for r, _b, _m in spool._scan(str(vdir))[spool.CLIM_UNIT]) == [
+        "Precip/0000-06-15.dat", "Precip/0000-06-15.dat.hdr", GLFRAC]
+    listing = {"Precip/0000-06-15.dat": 4, "Precip/0000-06-15.dat.hdr": 8}
+    spool.refresh_index(str(vdir), ["clim"], NOW, listing=listing)
+    rec = json.loads((vdir / ".units" / "clim.json").read_text())
+    assert rec["files"] == 3 and rec["bytes"] == 4 + 8 + 5 and rec["on_s3"] is True
+    result = spool.prune(str(tmp_path / "spools"), high=0.5, low=0.1, run=_quota("90"), now=NOW)
+    assert [d["unit"] for d in result["deleted"]] == ["clim"] and result["deleted_files"] == 3
+    assert not (vdir / GLFRAC).exists() and not (vdir / ".units" / "clim.json").exists()
+
+
+def test_a_variant_holding_only_the_glarea_scaling_is_a_unit_and_not_on_s3(tmp_path):
+    vdir = tmp_path / "spools" / SET / NET / "v1"
+    vdir.mkdir(parents=True)
+    (vdir / GLFRAC).write_bytes(b"123")
+    assert spool._unit_names(str(vdir)) == {"clim"}
+    spool.refresh_index(str(vdir), ["clim"], NOW, listing={})
+    assert json.loads((vdir / ".units" / "clim.json").read_text())["on_s3"] is False
+    units = spool._variant_units(str(vdir), write=True)
+    assert [(u.unit, u.files, u.bytes) for u in units] == [("clim", 1, 3)]
+    (vdir / GLFRAC).unlink()
+    assert spool._variant_units(str(vdir), write=True) == [] and not (vdir / ".units" / "clim.json").exists()
