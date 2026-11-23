@@ -215,6 +215,11 @@ and what a gateway job passes):
   there: two runs that built a day built the same bytes, and neither waits on
   a lock. A run that fails hands nothing over, since its last day may be half
   written.
+  `simulation.json`'s `spool.first` records whether the run was a first run
+  of its variant: true if the fill downloaded a day, or the run built a day
+  (moved, or found already present because another run harvested it first) or
+  an undated `glAreaFrac.tif`; false when everything came from the cache. A run
+  that fails is never harvested, so its `first` is true only if it downloaded.
 - **S3 first.** Before linking, the days S3's `spools/<input set id>/…`
   (the same tree) has and the cache lacks are downloaded, which is faster
   than building them: a cold fetch on Anvil moved 17.5 GB in 26 s

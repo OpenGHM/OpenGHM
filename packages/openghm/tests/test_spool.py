@@ -664,7 +664,7 @@ def test_a_second_run_of_the_same_draft_builds_and_harvests_nothing(tmp_path, bu
     pruned = sidecar["spool"].pop("prune")                  # no myquota here: nothing to prune
     assert pruned["deleted"] == [] and "myquota" in pruned["reason"]
     assert sidecar["spool"] == {"downloaded": 0, "linked": 0, "failed": 0, "fill_error": None, "dangling": 0,
-                                    "glarea_undated": False,
+                                    "glarea_undated": False, "first": True,
                                 "harvested": 2, "already_present": 0}
     assert sidecar["spool_mode"] == "cache" and sidecar["exit_code"] is None   # the CLI records the exit code
     variant_dir = Path(sidecar["spool_cache"])
@@ -679,6 +679,7 @@ def test_a_second_run_of_the_same_draft_builds_and_harvests_nothing(tmp_path, bu
     assert report2["link_targets"] == ["/wbm/spool/.cache/Precip/2000-01-01.dat", "/wbm/spool/.cache/Precip/2000-01-02.dat"]
     assert sidecar2["spool_variant"] == sidecar["spool_variant"]
     assert sidecar2["spool"]["linked"] == 2 and sidecar2["spool"]["harvested"] == 0
+    assert sidecar2["spool"]["first"] is False           # everything came from the cache: an again run
     # what the run wrote into its own spool is still its own: the links, and the per-run file
     own = tmp_path / "out" / "second" / "spool" / NET
     assert (own / "Precip" / "2000-01-01.dat").is_symlink() and (own / "Cell_Table.dat").is_file()
@@ -686,6 +687,7 @@ def test_a_second_run_of_the_same_draft_builds_and_harvests_nothing(tmp_path, bu
     # a day the cache lacks is built, then harvested
     _, sidecar3, report3, _ = _run(snap, tmp_path, "third", fake_wbm(["2000-01-02", "2000-01-03"]))
     assert (report3["read"], report3["built"]) == (["2000-01-02"], ["2000-01-03"])
+    assert sidecar3["spool"]["first"] is True            # it built a day
     assert sidecar3["spool"]["harvested"] == 1 and (variant_dir / "Precip" / "2000-01-03.dat").is_file()
 
 
@@ -694,6 +696,7 @@ def test_a_run_that_exits_non_zero_harvests_nothing(tmp_path, bucket, monkeypatc
     result, sidecar, report, logs = _run(snap, tmp_path, "failing", fake_wbm(["2000-01-01"], exit=3))
     assert result.exit_code == 3 and report["built"] == ["2000-01-01"]
     assert "harvested" not in sidecar["spool"] and not any("harvested" in l for l in logs)
+    assert sidecar["spool"]["first"] is False            # nothing downloaded; the harvest that would count built days never ran
     variant_dir = Path(sidecar["spool_cache"])
     assert not any(variant_dir.rglob("*.dat"))
     assert (tmp_path / "out" / "failing" / "spool" / NET / "Precip" / "2000-01-01.dat").is_file()   # left in the run
@@ -711,6 +714,7 @@ def test_a_run_with_an_empty_cache_takes_the_published_days_from_s3(tmp_path, bu
     assert sidecar["spool_variant"] == v.id
     assert report["read"] == ["2000-01-01", "2000-01-02"] and report["built"] == ["2000-01-03"]
     assert sidecar["spool"]["downloaded"] == 2 and sidecar["spool"]["linked"] == 2 and sidecar["spool"]["harvested"] == 1
+    assert sidecar["spool"]["first"] is True             # it downloaded days
 
 
 def test_a_bucket_that_cannot_be_reached_does_not_stop_the_run(tmp_path, monkeypatch, fake_wbm):
@@ -1751,3 +1755,76 @@ def test_a_variant_holding_only_the_glarea_scaling_is_a_unit_and_not_on_s3(tmp_p
     assert [(u.unit, u.files, u.bytes) for u in units] == [("clim", 1, 3)]
     (vdir / GLFRAC).unlink()
     assert spool._variant_units(str(vdir), write=True) == [] and not (vdir / ".units" / "clim.json").exists()
+
+
+# ── spool.first: a first run of its variant ───────────────────────────────────
+
+
+def _first(plan: SpoolPlan) -> object:
+    return json.loads((Path(plan.workdir) / "simulation.json").read_text())["spool"]["first"]
+
+
+def test_first_is_true_when_the_fill_downloaded_a_day_even_if_the_run_fails(tmp_path, bucket):
+    plan = _plan(tmp_path, s3_base=bucket.url)
+    v = _variant(plan)
+    _publish(bucket, v, "Precip/2000-01-01.dat")
+    _sidecar(plan)
+    assert spool.prepare(plan, evaluator=lambda _p: copy.deepcopy(INIT))["downloaded"] == 1
+    assert _first(plan) is True          # no harvest follows a failed run: what the fill knew stands
+
+
+def test_first_is_false_before_the_harvest_when_nothing_was_downloaded(tmp_path, bucket):
+    plan = _plan(tmp_path, s3_base=bucket.url)
+    _sidecar(plan)
+    spool.prepare(plan, evaluator=lambda _p: copy.deepcopy(INIT))
+    assert _first(plan) is False
+
+
+def test_first_is_true_when_the_run_built_a_day_and_false_when_it_built_none(tmp_path, bucket):
+    plan = _plan(tmp_path, s3_base=bucket.url)
+    v = _variant(plan)
+    _sidecar(plan)
+    spool.prepare(plan, evaluator=lambda _p: copy.deepcopy(INIT))
+    _built_spool(plan, v)
+    spool.harvest(plan)
+    assert _first(plan) is True
+    plan2 = _plan(tmp_path, sim_id="sim2", s3_base=bucket.url)
+    _sidecar(plan2)
+    spool.prepare(plan2, evaluator=lambda _p: copy.deepcopy(INIT))
+    spool.harvest(plan2)                 # WBM built nothing: it all came from the cache
+    assert _first(plan2) is False
+
+
+def test_first_counts_a_built_day_another_run_harvested_first(tmp_path, bucket):
+    plan = _plan(tmp_path, s3_base=bucket.url)
+    v = _variant(plan)
+    _sidecar(plan)
+    spool.prepare(plan, evaluator=lambda _p: copy.deepcopy(INIT))
+    run = Path(plan.run_spool) / NET
+    _put(run, "Precip/2000-01-01.dat")
+    _put(Path(v.dir), "Precip/2000-01-01.dat")       # the other run got there first
+    assert spool.harvest(plan) == {"harvested": 0, "already_present": 1}
+    assert _first(plan) is True
+
+
+def test_first_is_true_when_the_run_built_the_undated_glarea_scaling(tmp_path, bucket):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00", s3_base=bucket.url)
+    _sidecar(plan)
+    spool.prepare(plan, evaluator=ev)
+    _wbm_built_glfrac(plan)
+    assert spool.harvest(plan) == {"harvested": 0, "already_present": 0}
+    assert _first(plan) is True
+
+
+def test_first_stays_false_when_the_glarea_scaling_was_linked_from_the_cache(tmp_path, bucket):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00", s3_base=bucket.url)
+    _sidecar(plan)
+    got = spool.prepare(plan, evaluator=ev)
+    _put(Path(got["dir"]), GLFRAC, b"scaling")
+    plan2 = _plan(tmp_path, sim_id="sim2", s3_base=bucket.url)
+    plan2.eval_mounts = plan.eval_mounts
+    _sidecar(plan2)
+    spool.prepare(plan2, evaluator=ev)
+    assert (Path(plan2.run_spool) / NET / GLFRAC).is_symlink()
+    spool.harvest(plan2)
+    assert _first(plan2) is False

@@ -1265,7 +1265,10 @@ def prepare(
     ``<workdir>/spool-cache`` at the variant directory (the host side of the read-only bind), and
     records ``spool_variant``, ``spool_cache`` and ``spool`` (``downloaded``, ``linked``,
     ``failed``, ``fill_error``, ``dangling``, ``prune``, ``glarea_undated``: whether the glacier
-    area dataset has no dates, so that the cache takes and gives ``glAreaFrac.tif``) in the run's ``simulation.json``.
+    area dataset has no dates, so that the cache takes and gives ``glAreaFrac.tif``; ``first``: a
+    first run of its variant, here whether the fill downloaded a day, which :func:`harvest` widens
+    to a day or ``glAreaFrac.tif`` the run built) in the run's ``simulation.json``. A run that
+    fails never reaches the harvest, so its ``first`` stays what the fill knew: true only if it downloaded.
     """
     say = log or (lambda _m: None)
     now = datetime.now(timezone.utc)
@@ -1321,7 +1324,9 @@ def prepare(
         say(f"spool: cannot update the unit index of {v.dir}: {e}")
     record = {"downloaded": filled["downloaded"], "linked": linked, "failed": filled["failed"],
               "fill_error": filled["error"], "dangling": dangling, "prune": pruned,
-              "glarea_undated": gl_undated}
+              "glarea_undated": gl_undated,
+              # a first run of its variant if it had to download a day; harvest adds the days it built
+              "first": bool(filled["downloaded"])}
     say(f"spool: downloaded {record['downloaded']} days, linked {linked}")
     _update_sidecar(plan, {"spool_variant": v.id, "spool_cache": v.dir}, record)
     return {**record, "variant": v.id, "dir": v.dir}
@@ -1347,7 +1352,9 @@ def harvest(plan: SpoolPlan, *, log: Optional[Callable[[str], None]] = None) -> 
     Network-level files and symlinks are left alone, except a regular ``glAreaFrac.tif`` when
     ``prepare`` recorded ``glarea_undated``, which is moved to the variant's root the same way.
     Returns ``{"harvested": days, "already_present":
-    days the cache had by then}`` and records them in ``simulation.json``. The units it added
+    days the cache had by then}`` and records them in ``simulation.json``, with ``spool.first``
+    (see :func:`prepare`): true if the fill downloaded, or the run built a day (moved or already
+    present) or a ``glAreaFrac.tif``. The units it added
     to are recounted in the variant's index, and the run's lease is released.
     """
     say = log or (lambda _m: None)
@@ -1356,7 +1363,7 @@ def harvest(plan: SpoolPlan, *, log: Optional[Callable[[str], None]] = None) -> 
         raise OpenghmError(f"{plan.cache_link} is not there: `openghm spool prepare` has not run for this simulation")
     root = os.path.join(plan.run_spool, os.path.basename(os.path.dirname(vdir)))
     tmp = _tmp_dir(plan)
-    harvested = present = 0
+    harvested = present = built_gl = 0
     added: Set[str] = set()
     for entry in _subdirs(root):
         for name in _pairs(entry.path):
@@ -1371,6 +1378,7 @@ def harvest(plan: SpoolPlan, *, log: Optional[Callable[[str], None]] = None) -> 
                 present += 1
     if _sidecar_spool(plan).get("glarea_undated") is True:
         for name, _st in _root_glfrac(root):
+            built_gl += 1       # a regular file in the run's spool: this run built it, moved or not
             if _move_in(os.path.join(root, name), os.path.join(vdir, name), tmp):
                 added.add(CLIM_UNIT)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -1381,7 +1389,10 @@ def harvest(plan: SpoolPlan, *, log: Optional[Callable[[str], None]] = None) -> 
     release_lease(plan)
     counts = {"harvested": harvested, "already_present": present}
     say(f"spool: harvested {harvested} days, {present} already in the cache")
-    _update_sidecar(plan, {}, counts)
+    # A day found "already present" was still built by this run (a link is a symlink and is skipped
+    # above), so it counts: the run is a first run if it downloaded, built a day or built a glAreaFrac.tif.
+    first = bool(_sidecar_spool(plan).get("first")) or harvested + present + built_gl > 0
+    _update_sidecar(plan, {}, {**counts, "first": first})
     return counts
 
 
