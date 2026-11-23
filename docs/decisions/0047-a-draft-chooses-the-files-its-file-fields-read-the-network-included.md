@@ -74,7 +74,7 @@ adds that input, and one no field reads any more leaves the list.
   descriptors; the save, the submit and the inputs-follow rules treat a chosen file as a chosen
   dataset.
 - The Datasets card lists the marked file fields, the network first.
-- Today each label has a single file except the network (five). The mask, basin ID and crop table
+- Today each label has a single file except the network (four). The mask, basin ID and crop table
   rows show the one there is until another input publishes another.
 - Two networks' entries (`05min_flwdir.tif`, `Merrimack_stn210_Subset.tif`) state no
   coverage or resolution: a draft on them cannot be published until the Digital river network

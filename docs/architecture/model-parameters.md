@@ -10,9 +10,10 @@ forks", and the checks before a submit): the tree file and the generated output 
 resolution for a WBM version with the snapshot's current values, the endpoint, the validation of
 `custom_params` on save and on submit, their merge into the changes file, the wizard's Model
 parameters section, switching a module on with datasets of the linked model inputs, choosing another published
-dataset for a marked field of a module that is on (ADR 0046), editing a dataset as the
+dataset for a marked field of a module that is on (ADR 0046) and a published file for a marked file field, the
+river network included (ADR 0047), editing a dataset as the
 run's own copy (a fork), and the checks of the tree's `cross_rules` before a submit. Target (section 6
-otherwise): a raster or a constant chosen from the inputs, forks of files named
+otherwise): a raster or a constant chosen from the inputs for a data field, forks of files named
 inside other files, and the model-input side of the availability rule; apart from the init-based
 availability filter that its own subsection marks as built, nothing in them exists, so a draft cannot
 ask for any of it. The reasoning is
@@ -281,8 +282,7 @@ the label is checked against the model-input category list, which `just codegen`
 `web-gateway/backend/app/models/generated/categories.json`, and a label with labels under it matches them all). The marked fields are the
 forcing (`MT_Precip`, `MT_airT` and its min and max, wind, humidity, cloud fraction, albedo, the two elevations of
 `lapseDownscale`), the soil (`soilAWCapacity`, `FieldCap`, `WiltingPoint`, `rootingDepth`), `canopyHt`,
-`openWater.fracOpenWater`, `Impervious`, the three Glaciers datasets and `WaterDemand.PopDensity`; `Network` is not,
-since another network is another domain. The candidates are the datasets of that subcategory in every model input the
+`openWater.fracOpenWater`, `Impervious`, the three Glaciers datasets and `WaterDemand.PopDensity`. The candidates are the datasets of that subcategory in every model input the
 catalogue holds, linked or not (`model_parameters.read_catalogue`; an unlinked input's files are read through its own
 `Source`), whose unit is the unit of the dataset the field reads now, else the tree's `unit` (the published AWC
 datasets declare mm where the tree says mm/m); a candidate that declares no unit fits. Each carries, beside the
@@ -305,8 +305,25 @@ builds its own spool). The wizard previews the server's list rules for an unsave
 and the parameters. Review, the submit confirmation and the job page write a choice as "<old> → <new> (<input>)"
 and list the model inputs when they differ from the snapshot's.
 
-The rest of this subsection is still target: choosing a raster or a constant from the inputs, and finding a path by
-its suffix.
+**A file field** (a `dataset` that takes a raster and no data `.init`, or a `file`) is marked the same way
+([ADR 0047](../decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md)): `Network`
+(Digital river network flow direction), `Runoff_mask.maskFile` and `attFile` (Masks, paired by `pair`),
+`Runoff_mask.basinIDFile` (Digital river network basin ID) and `Irrigation.CropParFile` (Crop parameter file).
+Its candidates are built from the descriptors whose subcategory, else category, is the label
+(`model_parameters._file_candidates`, kept apart in `Choices.files`): the descriptor's `File_Path` entry of the
+field's kind (a raster: `.tif .tiff .asc .ascii .nc .nc4 .grd .img`; a table: `.csv .txt`), valued by its
+container path, with `kind` and, for a paired field, `with` (the partner's path and value). The keys WBM requires
+of a data `.init` are not asked of the descriptor, which WBM never opens; a candidate whose file is not in its
+input is disabled. A paired field is offered only descriptors that name a file of each kind, and a save must set
+the pair from one descriptor (`validate._unpaired`). The inputs follow as for a dataset. Another `Network` builds
+its own spool on the first run and keeps the snapshot's compute request, which the wizard says is not estimated
+for another network; a snapshot published from it takes `simulation.spatialCoverage` and `resolution` from the
+network's `networks[]` entry, and is refused when that entry states neither (`publish.network_entry`). The
+Datasets card lists the file rows first, the network at the top, with the file name and its input and no fork;
+the Model parameters section shows them read-only, so the pair is only set together.
+
+The rest of this subsection is still target: choosing a raster or a constant from the inputs for a data field, and
+finding a path by its suffix.
 
 A `dataset` field with `accepts: [init]` points to a data `.init` (the dataset descriptor
 [wbm-init.md](../reference/wbm-init.md#8-dataset-descriptors-data-init-files) describes).
