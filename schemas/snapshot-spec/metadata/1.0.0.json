@@ -128,6 +128,15 @@
             "postProcessingWalltime": {
               "$ref": "#/$defs/slurmTime",
               "description": "How long the toolkit's post-processing step (PostProcessing.pl with Run => 1, one fork per core) took on the reference period at `cores` cores, measured the way `walltime` is. It is the time a run that asks for climatology needs on top of `walltime`. Absent means it was not measured: a draft cannot then ask for climatology, and a toolkit run that post-processes warns and uses `walltime` alone."
+            },
+            "measured": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "What runs of this snapshot's own configuration took on Anvil, one entry per kind of run. `first` is a run whose spool variant the toolkit's cache did not hold (its days downloaded or built, its glAreaFrac.tif built); `again` is one that linked them all. Observations, each with the job that gave them; `cores` and `walltime` above stay the recommendation. Either entry may be absent.",
+              "properties": {
+                "first": { "$ref": "#/$defs/measuredRun" },
+                "again": { "$ref": "#/$defs/measuredRun" }
+              }
             }
           }
         }
@@ -213,6 +222,37 @@
             "finishedAt": { "anyOf": [{ "type": "string", "format": "date-time" }, { "$ref": "#/$defs/unknown" }] },
             "slurmJobId": { "anyOf": [{ "type": "string", "pattern": "^[0-9]+$" }, { "$ref": "#/$defs/unknown" }] }
           }
+        }
+      }
+    },
+    "measuredRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["period", "simulatedDays", "cores", "elapsedWalltime", "maxRss", "slurmJobId"],
+      "description": "One measured run: the period it simulated and what it cost, as sacct reports it for the run's own step.",
+      "properties": {
+        "period": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start", "end"],
+          "description": "The run period, shaped like temporalCoverage.",
+          "properties": {
+            "start": { "type": "string", "format": "date" },
+            "end": { "type": "string", "format": "date" }
+          }
+        },
+        "simulatedDays": { "type": "integer", "minimum": 1, "description": "Spin-up days times loops plus the run period's days: the days WBM steps through." },
+        "cores": { "type": "integer", "minimum": 1, "description": "Cores the run's job was given." },
+        "elapsedWalltime": { "$ref": "#/$defs/slurmTime", "description": "The run step's elapsed time (sacct Elapsed)." },
+        "maxRss": {
+          "type": "string",
+          "pattern": "^[0-9]+[KMGT]?$",
+          "description": "The run step's peak resident memory in sacct's form (MaxRSS): digits with an optional K, M, G or T suffix, e.g. 2638092K."
+        },
+        "slurmJobId": {
+          "type": "string",
+          "pattern": "^[0-9]+(_[0-9]+)?(\\.[A-Za-z0-9]+)?$",
+          "description": "The SLURM job or step that gave the numbers, e.g. 22370486.0."
         }
       }
     },

@@ -209,6 +209,13 @@ export interface Simulation {
      * SLURM --time syntax, not an ISO 8601 duration: minutes, minutes:seconds, hours:minutes:seconds, days-hours[:minutes[:seconds]]. Hours are not capped at 24 (observed: 111:30:00).
      */
     postProcessingWalltime?: string;
+    /**
+     * What runs of this snapshot's own configuration took on Anvil, one entry per kind of run. `first` is a run whose spool variant the toolkit's cache did not hold (its days downloaded or built, its glAreaFrac.tif built); `again` is one that linked them all. Observations, each with the job that gave them; `cores` and `walltime` above stay the recommendation. Either entry may be absent.
+     */
+    measured?: {
+      first?: MeasuredRun;
+      again?: MeasuredRun;
+    };
   };
 }
 /**
@@ -227,6 +234,38 @@ export interface OpenGHMSpatialCoverage {
    * The coordinate reference system of the grid this coverage describes. One value, because WBM dies on any other — see metadata-format.md#spatialcoverage. A source projection may be an EPSG code, a Proj4 string or WKT, so the generator recognises the CRS and emits this form, rather than transcribing the source's spelling. A second value is an additive MINOR bump, and would come with a native-CRS block rather than alone.
    */
   projection: "EPSG:4326";
+}
+/**
+ * One measured run: the period it simulated and what it cost, as sacct reports it for the run's own step.
+ */
+export interface MeasuredRun {
+  /**
+   * The run period, shaped like temporalCoverage.
+   */
+  period: {
+    start: string;
+    end: string;
+  };
+  /**
+   * Spin-up days times loops plus the run period's days: the days WBM steps through.
+   */
+  simulatedDays: number;
+  /**
+   * Cores the run's job was given.
+   */
+  cores: number;
+  /**
+   * SLURM --time syntax, not an ISO 8601 duration: minutes, minutes:seconds, hours:minutes:seconds, days-hours[:minutes[:seconds]]. Hours are not capped at 24 (observed: 111:30:00).
+   */
+  elapsedWalltime: string;
+  /**
+   * The run step's peak resident memory in sacct's form (MaxRSS): digits with an optional K, M, G or T suffix, e.g. 2638092K.
+   */
+  maxRss: string;
+  /**
+   * The SLURM job or step that gave the numbers, e.g. 22370486.0.
+   */
+  slurmJobId: string;
 }
 export interface Uses {
   container: {

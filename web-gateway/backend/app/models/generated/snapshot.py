@@ -280,6 +280,18 @@ class Cluster(Enum):
     anvil = 'anvil'
 
 
+class Period(BaseModel):
+    """
+    The run period, shaped like temporalCoverage.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    start: date
+    end: date
+
+
 class SlurmTime(RootModel[constr(pattern=r'^([0-9]+-)?[0-9]{1,3}(:[0-9]{2}){0,2}$')]):
     root: constr(pattern=r'^([0-9]+-)?[0-9]{1,3}(:[0-9]{2}){0,2}$') = Field(
         ...,
@@ -294,6 +306,69 @@ class Unknown(RootModel[Literal['unknown']]):
     )
 
 
+class Execution(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    cluster: Cluster = Field(
+        ...,
+        description='Every compute-node fact in this project assumes one cluster today. A second cluster is an additive MINOR bump.',
+    )
+    cores: conint(ge=1) | Unknown
+    elapsedWalltime: SlurmTime | Unknown
+    startedAt: AwareDatetime | Unknown
+    finishedAt: AwareDatetime | Unknown
+    slurmJobId: constr(pattern=r'^[0-9]+$') | Unknown
+
+
+class Runtime(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    generatedAt: AwareDatetime
+    execution: Execution
+
+
+class MeasuredRun(BaseModel):
+    """
+    One measured run: the period it simulated and what it cost, as sacct reports it for the run's own step.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    period: Period = Field(
+        ..., description='The run period, shaped like temporalCoverage.'
+    )
+    simulatedDays: conint(ge=1) = Field(
+        ...,
+        description="Spin-up days times loops plus the run period's days: the days WBM steps through.",
+    )
+    cores: conint(ge=1) = Field(..., description="Cores the run's job was given.")
+    elapsedWalltime: SlurmTime = Field(
+        ..., description="The run step's elapsed time (sacct Elapsed)."
+    )
+    maxRss: constr(pattern=r'^[0-9]+[KMGT]?$') = Field(
+        ...,
+        description="The run step's peak resident memory in sacct's form (MaxRSS): digits with an optional K, M, G or T suffix, e.g. 2638092K.",
+    )
+    slurmJobId: constr(pattern=r'^[0-9]+(_[0-9]+)?(\.[A-Za-z0-9]+)?$') = Field(
+        ..., description='The SLURM job or step that gave the numbers, e.g. 22370486.0.'
+    )
+
+
+class Measured(BaseModel):
+    """
+    What runs of this snapshot's own configuration took on Anvil, one entry per kind of run. `first` is a run whose spool variant the toolkit's cache did not hold (its days downloaded or built, its glAreaFrac.tif built); `again` is one that linked them all. Observations, each with the job that gave them; `cores` and `walltime` above stay the recommendation. Either entry may be absent.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    first: MeasuredRun | None = None
+    again: MeasuredRun | None = None
+
+
 class RecommendedCompute(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -303,6 +378,10 @@ class RecommendedCompute(BaseModel):
     postProcessingWalltime: SlurmTime | None = Field(
         None,
         description="How long the toolkit's post-processing step (PostProcessing.pl with Run => 1, one fork per core) took on the reference period at `cores` cores, measured the way `walltime` is. It is the time a run that asks for climatology needs on top of `walltime`. Absent means it was not measured: a draft cannot then ask for climatology, and a toolkit run that post-processes warns and uses `walltime` alone.",
+    )
+    measured: Measured | None = Field(
+        None,
+        description="What runs of this snapshot's own configuration took on Anvil, one entry per kind of run. `first` is a run whose spool variant the toolkit's cache did not hold (its days downloaded or built, its glAreaFrac.tif built); `again` is one that linked them all. Observations, each with the job that gave them; `cores` and `walltime` above stay the recommendation. Either entry may be absent.",
     )
 
 
@@ -329,29 +408,6 @@ class Simulation(BaseModel):
         min_length=1,
     )
     recommendedCompute: RecommendedCompute
-
-
-class Execution(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    cluster: Cluster = Field(
-        ...,
-        description='Every compute-node fact in this project assumes one cluster today. A second cluster is an additive MINOR bump.',
-    )
-    cores: conint(ge=1) | Unknown
-    elapsedWalltime: SlurmTime | Unknown
-    startedAt: AwareDatetime | Unknown
-    finishedAt: AwareDatetime | Unknown
-    slurmJobId: constr(pattern=r'^[0-9]+$') | Unknown
-
-
-class Runtime(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    generatedAt: AwareDatetime
-    execution: Execution
 
 
 class OpenGHMSnapshotMetadata(BaseModel):

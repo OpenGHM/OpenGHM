@@ -40,6 +40,10 @@ export interface OpenGHMModelInputMetadata {
      * Path relative to this input's root, e.g. network/hyd_5m_CONUS_mississippi_patched.asc.
      */
     file: string;
+    /**
+     * The number of cells WBM simulates on this network, as WBM logs it ("WBM Network cells").
+     */
+    cells?: number;
     spatialCoverage?: OpenGHMSpatialCoverage;
     resolution?: {
       value: number;

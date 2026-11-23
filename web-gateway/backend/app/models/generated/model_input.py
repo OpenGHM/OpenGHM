@@ -15,6 +15,7 @@ from pydantic import (
     PositiveFloat,
     RootModel,
     confloat,
+    conint,
     constr,
 )
 
@@ -241,6 +242,10 @@ class Network(BaseModel):
     file: constr(min_length=1) = Field(
         ...,
         description="Path relative to this input's root, e.g. network/hyd_5m_CONUS_mississippi_patched.asc.",
+    )
+    cells: conint(ge=1) | None = Field(
+        None,
+        description='The number of cells WBM simulates on this network, as WBM logs it ("WBM Network cells").',
     )
     spatialCoverage: OpenGHMSpatialCoverage | None = None
     resolution: Resolution | None = None

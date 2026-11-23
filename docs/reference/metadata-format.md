@@ -199,6 +199,22 @@ peak of about 0.8 GiB in each of several runs) snapshots were set this way on
 lab's original submit script asked for, the tutorial 16.
 `walltime` is how long the reference run took.
 
+`measured` is optional and holds what runs of the snapshot's own configuration
+took on Anvil ([ADR 0048](../decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md)):
+`first` and `again`, each absent if not measured. *first* is a run whose spool
+variant the toolkit's cache did not hold (its days downloaded or built, its
+`glAreaFrac.tif` built); *again* is one that linked them all. An entry has the
+`period` run, `simulatedDays` (spin-up days times loops plus the period's days:
+the days WBM steps through), `cores`, `elapsedWalltime`, `maxRss` and
+`slurmJobId`. `elapsedWalltime` and `maxRss` (sacct's form: digits with an
+optional `K`, `M`, `G` or `T`, such as `2638092K`) are `sacct`'s Elapsed and
+MaxRSS of the run's own step, and `slurmJobId` is that step (`22370486.0`);
+`simulatedDays` is counted from the run's init. They are observations;
+`cores` and `walltime` stay the recommendation. The `cores` values published so
+far were set before toolkit `681cadb` (which fixed GDAL's block cache holding
+about 4.2 GB in every Wyoming-configured run) and are re-measured by the
+mission that added `measured`.
+
 `postProcessingWalltime` is optional and measured the same way: how long the
 toolkit's post-processing step (`PostProcessing.pl` with `Run => 1`, one fork
 per core) took on the reference period at `cores` cores, in the same SLURM
@@ -421,7 +437,8 @@ bump, same as a new forcing role.
 
 #### Walltime fields
 
-`recommendedCompute.walltime`, `recommendedCompute.postProcessingWalltime` and
+`recommendedCompute.walltime`, `recommendedCompute.postProcessingWalltime`,
+`recommendedCompute.measured.*.elapsedWalltime` and
 `runtime.execution.elapsedWalltime` are
 **SLURM `--time` syntax**, not ISO 8601 durations: `minutes:seconds`,
 `hours:minutes:seconds`, `days-hours`, `days-hours:minutes`, or
@@ -535,7 +552,9 @@ the same way as the snapshot's: `about` is the identical shared block
 `category` is the input's, `coverage` and `datasets` are derived from the
 input's own `.init` files (`coverage.temporalCoverage` is optional: an input
 whose datasets are all climatological has no calendar period to report), and
-`networks` describes the river-network files it carries.
+`networks` describes the river-network files it carries: per file, `spatialCoverage`,
+`resolution` and optionally `cells`, the number of cells WBM simulates on it as WBM logs it
+("WBM Network cells", [ADR 0048](../decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md)).
 
 The category list is `schemas/model-input-spec/categories/1.0.0.json`, the one
 source the toolkit, the backend and the frontend read: a tree of labels, each

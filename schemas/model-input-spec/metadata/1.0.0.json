@@ -84,6 +84,11 @@
             "minLength": 1,
             "description": "Path relative to this input's root, e.g. network/hyd_5m_CONUS_mississippi_patched.asc."
           },
+          "cells": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The number of cells WBM simulates on this network, as WBM logs it (\"WBM Network cells\")."
+          },
           "spatialCoverage": {
             "$ref": "../../common/spatial-coverage/1.0.0.json"
           },

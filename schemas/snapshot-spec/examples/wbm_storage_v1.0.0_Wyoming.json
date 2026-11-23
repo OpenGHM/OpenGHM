@@ -104,7 +104,14 @@
       { "name": "runoffMsk", "fullName": "Water from _NAME_ (ID= _ID_) in runoff", "unit": "fraction" },
       { "name": "grndWtMsk", "fullName": "Water from _NAME_ (ID= _ID_) in shallow groundwater", "unit": "fraction" }
     ],
-    "recommendedCompute": { "cores": 4, "walltime": "4:30:00" }
+    "recommendedCompute": {
+      "cores": 4,
+      "walltime": "4:30:00",
+      "measured": {
+        "first": { "period": { "start": "2000-01-01", "end": "2000-01-31" }, "simulatedDays": 41, "cores": 4, "elapsedWalltime": "5:07", "maxRss": "2638092K", "slurmJobId": "22370486.0" },
+        "again": { "period": { "start": "2000-01-01", "end": "2000-01-31" }, "simulatedDays": 41, "cores": 4, "elapsedWalltime": "2:55", "maxRss": "2130064K", "slurmJobId": "22370486.1" }
+      }
+    }
   },
 
   "uses": {
