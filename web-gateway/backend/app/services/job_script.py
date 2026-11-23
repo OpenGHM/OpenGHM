@@ -37,6 +37,7 @@ it (the frontend gets `JobResponse.failure` and `.output`)::
                  "files": [{"path": "wbm_output/<sim_id>/daily/x.nc", "bytes": 1}],
                  "truncated": false},
       "post_processing": null | {"ok": false, "tail": ["last 40 lines", "..."], ...},
+      "spool_first": true | false | null,
       "ok": true
     }
 
@@ -59,7 +60,9 @@ success line. `post_processing` is the toolkit's own record of the post-processi
 the run's init asked for (`simulation.json`'s `post_processing`, copied whole):
 null when the init did not ask or the file holds none. `classify` reads its
 `ok` and `tail`, and a record whose `post_processing.ok` is false is not `ok`
-itself, whatever the steps' exit codes. `output.files` is capped at 5000 and its paths
+itself, whatever the steps' exit codes. `spool_first` is `simulation.json`'s
+`spool.first` (the run fetched or built a day or a `glAreaFrac.tif`, so it was the first of its
+spool variant); null when the file holds none, which publish reads as first. `output.files` is capped at 5000 and its paths
 are relative to the work directory, under `wbm_output/<sim_id>/` only. `ok` is
 the script's own judgement and only sets its exit code, so SLURM agrees.
 """
@@ -223,6 +226,7 @@ record = {
     "wbm": wbm,
     "output": output,
     "post_processing": post,
+    "spool_first": (sim.get("spool") or {}).get("first") if isinstance(sim.get("spool"), dict) else None,
     "ok": ok,
 }
 dest = E.get("SLURM_SUBMIT_DIR") or os.getcwd()

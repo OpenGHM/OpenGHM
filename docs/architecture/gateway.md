@@ -1058,18 +1058,29 @@ log, and exits 0, so the record cannot hold it: `classify` also looks for the
 markers (`WBM_MARKERS`) in the stderr tail, and a run that did this ends
 `wbm_silent_failure` although SLURM said `COMPLETED`.
 
-SLURM is asked for `--cpus-per-task` and `--time`:
-- cores come from the draft's `slurm_config`, or else the snapshot's
-  `simulation.recommendedCompute.cores`;
-- walltime is never the user's: it is the snapshot's recommended walltime × 1.5,
-  **never more than 96:00:00** (`MAX_WALLTIME_SECONDS`, `with_headroom`; SLURM
-  rounds a value with seconds up to the minute). When the run will post-process
-  (the draft asks for `climatology`, or asks nothing and the snapshot's own init
-  does: `job_script.runs_climatology`) the walltime that gets the headroom is
-  `recommendedCompute.walltime` plus `postProcessingWalltime`
-  (`job_script.recommended_walltime`). `slurm.resolve_compute` resolves it
-  once, and the same string is `sbatch --time` and `sim run --walltime`. It is
-  not scaled by the run period or the cores;
+SLURM is asked for `--cpus-per-task` and `--time`, which `slurm.resolve_compute` resolves
+once; the same string is `sbatch --time` and `sim run --walltime`:
+- a snapshot with `recommendedCompute.measured.first` is **estimated** (ADR 0048,
+  `compute_estimate`): time `T = E × max(1, d/D)` plus, on another river
+  network, `3.7e-5 s × (c − C) × d` (never below zero); memory `R = M` plus `14.3 KB × (c − C)`
+  (never below zero). `E`, `M`, `D` and `C` are the entry's elapsed time, `maxRss` (sacct's
+  K, M, G and T are powers of 1024), simulated days and network cells; `d` is the draft's
+  simulated days (spin-up days × loops plus the run period, `cross_rules.simulated_days`) and
+  `c` its network's `networks[].cells`. Cores are `max(1, ceil(1.25 × R / 1896 MiB))`, or the
+  draft's own `slurm_config.cores` when set and larger. Walltime is `1.5 × T`, rounded up to the
+  second, **never more than 96:00:00** (`MAX_WALLTIME_SECONDS`); a run that post-processes
+  (the draft asks for `climatology`, or asks nothing and the snapshot's own init does:
+  `job_script.runs_climatology`) adds `postProcessingWalltime` to `T`. The walltime is never
+  the user's. `POST /repository/datasets/{id}/checks` returns the estimate as `compute`
+  (`cores`, `walltime`, `walltime_seconds`, `estimated_seconds`, `memory_bytes`, `basis`,
+  `simulated_days`, `reference_days`, `capped`, `reference`); `basis` says whether it is
+  `measured`, `scaled_network` or `network_not_estimated` (another network whose cells are not
+  recorded);
+- a snapshot with no `measured.first` keeps the older request: cores from the draft's
+  `slurm_config`, else `recommendedCompute.cores`, and walltime the snapshot's recommended
+  walltime × 1.5 (`with_headroom`), plus `postProcessingWalltime` when the run
+  post-processes (`job_script.recommended_walltime`), at most 96:00:00; SLURM rounds a value with
+  seconds up to the minute. It is not scaled by the run period or the cores;
 - a recommendation over 96 h is not refused for that: the job asks for 96 h, and a run
   that needs longer continues in further jobs, up to the simulation's 2-week
   limit (below, "A run longer than one job");

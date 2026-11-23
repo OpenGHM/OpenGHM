@@ -84,9 +84,9 @@ def sent(monkeypatch) -> list:
     calls: list = []
     real = slurm.submit_job
 
-    async def recording(job, snapshot, body, post_processing=False):
+    async def recording(job, snapshot, body, post_processing=False, shape=None):
         calls.append((job, snapshot, body))
-        return await real(job, snapshot, body, post_processing)
+        return await real(job, snapshot, body, post_processing, shape)
 
     monkeypatch.setattr(slurm, "submit_job", recording)
     return calls
@@ -135,7 +135,10 @@ def ask(api, db, snapshots, name: str, headers=HEADERS, **parameters):
 def test_a_draft_at_its_snapshots_defaults_has_nothing_to_say(api, db, snapshots, name):
     response = ask(api, db, snapshots, name)
     assert response.status_code == 200, response.text
-    assert response.json() == {"errors": [], "warnings": [], "files_checked": True}
+    body = response.json()
+    # Wyoming measured a run, so its checks carry the estimate; v2 measured none.
+    assert (body.pop("compute") is not None) == (name == "wyoming")
+    assert body == {"errors": [], "warnings": [], "files_checked": True}
 
 
 def test_a_v2_draft_running_past_the_files_has_the_error_and_where_to_mend_it(api, db, snapshots, two_year_series):

@@ -502,6 +502,6 @@ def test_the_checks_route_judges_a_chosen_dataset_with_the_catalogue(api, db, sn
         api, db, snapshots, "v2",
         custom_params={"MT_Precip.Primary": PRECIP_1980, "MT_airT.Primary": TEMPERATURE}, temporal_range_end="2016-12-31",
     ).json()
-    assert body == {"errors": [], "warnings": [], "files_checked": True}
+    assert body == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
     body = ask(api, db, snapshots, "v2", temporal_range_end="2016-12-31").json()
     assert [e["rule"] for e in body["errors"]] == ["dataset_file_coverage"]

@@ -62,6 +62,7 @@ from app.models.job import (
 )
 from app.models.user import TokenPayload
 from app.services import (
+    compute_estimate,
     job_live,
     job_script,
     draft_inputs,
@@ -1029,6 +1030,36 @@ async def _refuse_dates_outside_aggregation(
         )
 
 
+async def _draft_shape(job: JobDB, snapshot: dict) -> compute_estimate.DraftShape | None:
+    """What of the draft sets its cost (`compute_estimate.draft_shape`), or None when the
+    snapshot has no measured run to estimate from, which asks for nothing to be read."""
+    if compute_estimate.measured_first(snapshot) is None:
+        return None
+    return await compute_estimate.draft_shape(
+        snapshot, job.dataset_id, job.parameters, job.model_input_ids, get_db()
+    )
+
+
+async def _run_facts(doc: dict, snapshot: dict) -> publish.RunFacts:
+    """What the draft's run measured that a publish records (`publish.RunFacts`): the days it
+    simulated, the largest peak memory over its jobs (the continuations' included), and whether it
+    was the first of its spool variant (`outcome.spool_first`; absent counts as first)."""
+    shape = await compute_estimate.draft_shape(
+        snapshot,
+        doc["dataset_id"],
+        JobParameters.model_validate(read_stored_parameters(doc.get("parameters") or {})),
+        doc.get("model_input_ids"),
+        get_db(),
+    )
+    rss = [
+        (compute_estimate.parse_max_rss(str(v)) or 0, str(v))
+        for v in [doc.get("slurm_max_rss"), *(p.get("slurm_max_rss") for p in doc.get("previous_jobs") or [])]
+        if v
+    ]
+    spool_first = (doc.get("outcome") or {}).get("spool_first")
+    return publish.RunFacts(shape.simulated_days, max(rss)[1] if rss else None, spool_first is not False)
+
+
 async def _cross_rule_checks(job: JobDB, snapshot: dict) -> cross_rules.Checks | None:
     """The tree's cross rules for the draft as stored (`app.wbm_init.cross_rules`), or None when
     the snapshot's parameters cannot be read (no init, no WBM version the tree knows): nothing
@@ -1282,7 +1313,8 @@ async def submit_simulation(
             # job's 96 h is capped there (`with_headroom`): the run continues in
             # a next job when SLURM stops it (ADR 0037), up to the 2-week limit
             # the refusal above holds a draft to.
-            cores, walltime = slurm.resolve_compute(job.slurm_config, snapshot, post_processing)
+            shape = await _draft_shape(job, snapshot)
+            cores, walltime = slurm.resolve_compute(job.slurm_config, snapshot, post_processing, shape)
             body = job_script.render_job_body(
                 snapshot_id=job.dataset_id,
                 sim_id=sim_id,
@@ -1330,7 +1362,7 @@ async def submit_simulation(
     job = JobDB(**(await db.jobs.find_one({"_id": job_id})))
 
     try:
-        submitted = await slurm.submit_job(job, snapshot, body, post_processing)
+        submitted = await slurm.submit_job(job, snapshot, body, post_processing, shape)
     except Exception as exc:
         maybe_sent = False
         if isinstance(exc, slurm.AnvilNotConfigured):
@@ -1593,12 +1625,15 @@ async def publish_simulation(
             raise _invalid_about(
                 [{"field": "about", "message": "Field required" if about is None else "Input should be an object"}]
             )
-        try:
-            cores = slurm.resolve_compute(
-                SlurmConfig(**(doc.get("slurm_config") or {})), envelope["document"]
-            )[0]
-        except job_script.SubmitInputError:
-            cores = None
+        # What the job asked SLURM for is what its submit stored; a job stored before that is asked again.
+        cores = (doc.get("submit_script") or {}).get("cores")
+        if not cores:
+            try:
+                cores = slurm.resolve_compute(
+                    SlurmConfig(**(doc.get("slurm_config") or {})), envelope["document"]
+                )[0]
+            except job_script.SubmitInputError:
+                cores = None
         # What the run read for the roles the draft changed or forked (ADR 0046 section 4), from the
         # metadata of the model inputs it ran with.
         base_forcing = (envelope["document"].get("simulation") or {}).get("inputVariables") or []
@@ -1612,6 +1647,7 @@ async def publish_simulation(
             documents = {i: m["document"] for i, m in found_inputs.items() if m}
         if touched:
             facts = await publish.read_facts(touched, run_inputs, documents)
+        run_facts = await _run_facts(doc, envelope["document"])
         try:
             metadata = publish.compose_metadata(
                 base=envelope["document"],
@@ -1623,6 +1659,7 @@ async def publish_simulation(
                 cores=cores,
                 facts=facts,
                 documents=documents,
+                run=run_facts,
             )
         except publish.ComposeError as exc:
             raise _invalid_about(exc.errors)

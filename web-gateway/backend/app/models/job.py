@@ -259,6 +259,8 @@ class PreviousJob(BaseModel):
     slurm_end: datetime | None = None
     slurm_state: str | None = None
     slurm_exit_code: str | None = None
+    #: The job's peak resident memory in sacct's form (`1234K`), from its steps' sacct rows.
+    slurm_max_rss: str | None = None
     state_saved_at: datetime | None = None
     # When the gateway moved it here (it saw it over). A job SLURM was asked
     # about from a squeue row has no `slurm_end`; the sweep fills it from sacct
@@ -428,6 +430,7 @@ class JobDB(BaseModel):
     # days; `outcome` is the job's own record (`job_script`), as read.
     slurm_state: str | None = None
     slurm_exit_code: str | None = None
+    slurm_max_rss: str | None = None
     slurm_start: datetime | None = None
     slurm_end: datetime | None = None
     failure: JobFailure | None = None
@@ -810,6 +813,35 @@ class DraftChecksRequest(BaseModel):
     parameters: JobParameters
     #: The draft's list of model inputs (ADR 0046), in order; `null` is the snapshot's own.
     model_input_ids: list[ModelInputId] | None = None
+    #: The cores the draft asks for, when it sets any (the estimate keeps them when larger).
+    slurm_config: SlurmConfigUpdate | None = None
+
+
+class ComputeEstimateResponse(BaseModel):
+    """What a submit of the draft would ask SLURM for and why (ADR 0048): the estimate of
+    `app.services.compute_estimate`. Absent (`null` in `DraftChecksResponse.compute`) when the
+    snapshot has no measured run, in which case the request is its recommendation as before."""
+
+    #: Cores asked (`--cpus-per-task`).
+    cores: int
+    #: Walltime asked, SLURM `--time` syntax, with 50% headroom and at most one job's limit.
+    walltime: str
+    walltime_seconds: int
+    #: The run's estimated time without headroom, post-processing included.
+    estimated_seconds: int
+    #: The run's estimated peak memory.
+    memory_bytes: int
+    #: `measured`: the snapshot's own run, scaled to the draft's days; `scaled_network`: also
+    #: scaled to another river network by cells; `network_not_estimated`: another network whose
+    #: cells (or the snapshot's) are not recorded, so its cost is not in the numbers.
+    basis: Literal["measured", "scaled_network", "network_not_estimated"]
+    simulated_days: int
+    reference_days: int
+    #: The walltime was cut to one job's limit; the run continues in a next job (ADR 0037).
+    capped: bool
+    #: The `measured.first` entry the numbers come from: its `period`, `cores`, `elapsedWalltime`,
+    #: `maxRss`, `slurmJobId`.
+    reference: dict
 
 
 class DraftChecksResponse(BaseModel):
@@ -822,6 +854,8 @@ class DraftChecksResponse(BaseModel):
     warnings: list[CheckFinding]
     #: False when the dataset files could not be read, so coverage was not judged; a warning says so.
     files_checked: bool
+    #: What a submit would ask SLURM for; `null` when the snapshot has no measured run.
+    compute: ComputeEstimateResponse | None = None
 
 
 class SubmitRequest(BaseModel):

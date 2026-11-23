@@ -481,7 +481,7 @@ def checks(api, snapshots, parameters, ids):
 def test_the_checks_read_the_files_of_an_added_input(api, db, snapshots, world):
     parameters = {**make_draft(db, snapshots, "v2")["parameters"], "custom_params": {"MT_Precip.Primary": ERA5_PRECIP}}
     ok = checks(api, snapshots, parameters, [*BASE_IDS, CLIMATE2])
-    assert ok == {"errors": [], "warnings": [], "files_checked": True}
+    assert ok == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
     # the same parameters against the snapshot's own list: the descriptor is in no input it reads
     not_listed = checks(api, snapshots, parameters, None)
     assert not_listed["files_checked"] is True and not_listed["errors"], not_listed

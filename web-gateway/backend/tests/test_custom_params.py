@@ -306,9 +306,9 @@ def sent(monkeypatch) -> list:
     calls: list = []
     real = slurm.submit_job
 
-    async def recording(job, snapshot, body, post_processing=False):
+    async def recording(job, snapshot, body, post_processing=False, shape=None):
         calls.append((job, snapshot, body))
-        return await real(job, snapshot, body, post_processing)
+        return await real(job, snapshot, body, post_processing, shape)
 
     monkeypatch.setattr(slurm, "submit_job", recording)
     return calls

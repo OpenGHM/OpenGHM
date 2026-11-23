@@ -704,7 +704,7 @@ def test_glaciers_is_not_switched_off_while_an_output_it_unlocks_is_listed(clien
 
 def test_the_checks_pass_the_datasets_of_a_module_switched_on_that_the_model_input_holds(api, db, snapshots):
     body = ask(api, db, snapshots, "v2", custom_params={**GLACIERS_ON, "Glaciers.glVolume": VOLUME}).json()
-    assert body == {"errors": [], "warnings": [], "files_checked": True}
+    assert body == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
 
 
 def test_coverage_judges_the_chosen_glacier_datasets_by_their_files(api, db, snapshots, bucket):

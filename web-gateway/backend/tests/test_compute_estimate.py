@@ -1,0 +1,329 @@
+"""A draft asks for the compute its run needs (ADR 0048, mission 2026-11-24-a-draft-asks-for-its-compute):
+the estimate from the snapshot's `measured.first`, the request `resolve_compute` makes from it, the
+shape of a stored draft (days, network cells), MaxRSS from a sacct row, and the entry a publish writes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+
+import pytest
+
+from app.models.job import JobParameters, SlurmConfig
+from app.models.generated.snapshot import OpenGHMSnapshotMetadata
+from app.services import compute_estimate as ce
+from app.services import job_script, publish, slurm
+from app.wbm_init import cross_rules, model_input
+
+from model_input_docs import published
+from test_publish import ABOUT, BASE, NEW_ID, NOW, SITE, job as publish_job
+from test_job_checks import api, bucket, owner, snapshots  # noqa: F401  (fixtures)
+from test_wbm_cross_rules import snapshot_of
+
+# The measured Wyoming run (toolkit 681cadb, SLURM 22370486.0): 41 simulated days, 5:07, 2638092K.
+FIRST = {
+    "period": {"start": "2000-01-01", "end": "2000-01-31"}, "simulatedDays": 41, "cores": 4,
+    "elapsedWalltime": "5:07", "maxRss": "2638092K", "slurmJobId": "22370486.0",
+}
+WYOMING = "/wbm/data/network/Wyoming_05min_flwdir.asc"
+GLOBAL = "/wbm/data/network/05min_flwdir.tif"
+MERRIMACK = "/wbm/data/network/Merrimack_stn210_Subset.tif"
+CELLS = {WYOMING: 67480, GLOBAL: 2302331, MERRIMACK: 154}
+MIB = 1024 * 1024
+
+
+def snapshot(**compute) -> dict:
+    return {"simulation": {"recommendedCompute": {"cores": 4, "walltime": "4:30:00", "measured": {"first": FIRST}, **compute}}}
+
+
+def shape(days=41, network=WYOMING) -> ce.DraftShape:
+    return ce.DraftShape(days, CELLS[network], CELLS[WYOMING], network == WYOMING)
+
+
+def seconds(walltime: str) -> int:
+    return job_script.parse_slurm_time(walltime)
+
+
+# ---- the estimate -----------------------------------------------------------------------------
+
+
+def test_one_month_of_wyoming_asks_for_one_and_a_half_times_its_measured_five_minutes():
+    found = ce.estimate(snapshot(), shape())
+    assert found.walltime == "7:41"  # 1.5 x 307 s = 460.5 s, up to a whole second
+    assert (found.time_seconds, found.basis) == (307, "measured")
+    # 2638092 KiB x 1.25 / 1896 MiB = 1.7 cores
+    assert found.cores == 2 and found.memory_bytes == 2638092 * 1024
+    assert (found.simulated_days, found.reference_days, found.capped) == (41, 41, False)
+
+
+def test_a_draft_shorter_than_the_entry_is_not_scaled_down():
+    assert ce.estimate(snapshot(), shape(days=10)).time_seconds == 307
+
+
+def test_a_draft_longer_than_the_entry_scales_its_time_and_not_its_memory():
+    found = ce.estimate(snapshot(), shape(days=410))
+    assert found.time_seconds == 3070 and found.walltime == job_script.format_slurm_time(4605)
+    assert found.cores == 2
+
+
+def test_a_walltime_over_one_jobs_limit_is_capped_and_the_run_continues():
+    found = ce.estimate(snapshot(), shape(days=41 * 1000))
+    assert found.walltime == "96:00:00" and found.capped is True
+
+
+def test_wyoming_on_the_global_network_adds_the_per_cell_difference():
+    found = ce.estimate(snapshot(), shape(network=GLOBAL))
+    more = CELLS[GLOBAL] - CELLS[WYOMING]
+    assert found.basis == "scaled_network"
+    assert found.time_seconds == pytest.approx(307 + 3.7e-5 * more * 41, abs=1)
+    # about the 58 min 20 s WBM took on Global, more than an hour once the entry's fixed 5 minutes are in
+    assert 3500 < found.time_seconds < 3800
+    assert found.memory_bytes == pytest.approx(2638092 * 1024 + 14.3e3 * more, abs=1)
+    assert found.cores == 22  # 34.7 GB x 1.25 / 1896 MiB = 21.8
+    assert seconds(found.walltime) == pytest.approx(1.5 * found.time_seconds, abs=1)
+
+
+def test_a_network_smaller_than_the_snapshots_is_never_below_its_own_cost():
+    own = ce.estimate(snapshot(), shape())
+    smaller = ce.estimate(snapshot(), shape(network=MERRIMACK))
+    assert smaller.basis == "scaled_network"
+    assert (smaller.cores, smaller.walltime, smaller.memory_bytes) == (own.cores, own.walltime, own.memory_bytes)
+
+
+def test_another_network_whose_cells_are_not_recorded_is_asked_for_as_measured_and_says_so():
+    for unknown in (ce.DraftShape(41, None, 67480, False), ce.DraftShape(41, 2302331, None, False)):
+        found = ce.estimate(snapshot(), unknown)
+        assert found.basis == "network_not_estimated" and found.walltime == "7:41"
+
+
+def test_post_processing_time_is_added_when_the_run_post_processes():
+    snap = snapshot(postProcessingWalltime="2:00")
+    assert ce.estimate(snap, shape(), False).walltime == "7:41"
+    found = ce.estimate(snap, shape(), True)
+    assert found.time_seconds == 307 + 120 and found.walltime == job_script.format_slurm_time(641)  # ceil(1.5 x 427)
+
+
+def test_the_drafts_own_cores_stand_when_larger_and_never_below_what_memory_needs():
+    assert ce.estimate(snapshot(), shape(), draft_cores=8).cores == 8
+    assert ce.estimate(snapshot(), shape(), draft_cores=1).cores == 2
+
+
+def test_a_snapshot_without_a_measured_first_has_no_estimate():
+    assert ce.estimate({"simulation": {"recommendedCompute": {"cores": 4, "walltime": "4:30:00"}}}) is None
+    again_only = {"simulation": {"recommendedCompute": {"cores": 4, "walltime": "1:00", "measured": {"again": FIRST}}}}
+    assert ce.estimate(again_only) is None
+    assert ce.estimate(snapshot(measured={"first": {**FIRST, "maxRss": "lots"}})) is None
+
+
+def test_maxrss_is_read_in_powers_of_1024_as_sacct_writes_it():
+    assert ce.parse_max_rss("2638092K") == 2638092 * 1024
+    assert ce.parse_max_rss("35G") == 35 * 1024**3 and ce.parse_max_rss("12") == 12
+    assert ce.parse_max_rss("x") is None
+    assert ce.format_max_rss(2638092 * 1024 + 1) == "2638093K"
+
+
+def test_maxrss_of_a_sacct_row_is_the_largest_step_memory():
+    row = {"steps": [
+        {"tres": {"requested": {"max": [{"type": "cpu", "count": 9}, {"type": "mem", "count": 2 * 1024 * 1024}]}}},
+        {"tres": {"consumed": {"max": [{"type": "mem", "count": 4 * 1024 * 1024}]}}},
+    ]}
+    assert ce.sacct_max_rss(row) == "4096K"
+    assert ce.sacct_max_rss({"MaxRSS": "100K"}) == "100K"
+    assert ce.sacct_max_rss({"steps": []}) is None and ce.sacct_max_rss(None) is None
+
+
+# ---- the request ------------------------------------------------------------------------------
+
+
+def test_resolve_compute_asks_from_the_estimate_when_the_snapshot_measured_a_first_run():
+    assert slurm.resolve_compute(SlurmConfig(), snapshot(), False, shape()) == (2, "7:41")
+    # without a shape: the snapshot's own run
+    assert slurm.resolve_compute(SlurmConfig(), snapshot()) == (2, "7:41")
+    assert slurm.resolve_compute(SlurmConfig(cores=6), snapshot(), False, shape())[0] == 6
+
+
+def test_resolve_compute_keeps_todays_request_without_a_measured_first():
+    snap = {"simulation": {"recommendedCompute": {"cores": 8, "walltime": "4:30:00"}}}
+    assert slurm.resolve_compute(SlurmConfig(), snap) == (8, "6:45:00")
+    assert slurm.resolve_compute(SlurmConfig(cores=2), snap, False, shape()) == (2, "6:45:00")
+
+
+# ---- a stored draft's shape -------------------------------------------------------------------
+
+
+class Collection:
+    def __init__(self, docs):
+        self.docs = docs
+
+    async def find_one(self, query):
+        doc = self.docs.get(query["_id"])
+        return {"document": doc} if doc else None
+
+
+class Db:
+    def __init__(self, docs):
+        self.model_inputs = Collection(docs)
+
+
+def with_cells(doc: dict) -> dict:
+    doc = copy.deepcopy(doc)
+    for entry in doc["networks"]:
+        for path, cells in CELLS.items():
+            if entry["file"].endswith(path.rsplit("/", 1)[-1]):
+                entry["cells"] = cells
+    return doc
+
+
+@pytest.fixture
+def wyoming(monkeypatch):
+    snapshot_id, doc, loaded = snapshot_of("wyoming")
+    from app.services import model_parameters
+
+    async def load(snap, sid):
+        return loaded
+
+    monkeypatch.setattr(model_parameters, "load", load)
+    network_input = with_cells(published("4f39c9fa"))
+    ids = {entry["id"]: None for entry in doc["uses"]["modelInputs"]}
+    nid = next(i for i in ids if i.startswith("4f39c9fa"))
+    return snapshot_id, doc, Db({nid: network_input})
+
+
+def shape_of(wyoming, **parameters):
+    snapshot_id, doc, db = wyoming
+    base = job_script.snapshot_defaults(doc).model_dump()
+    return asyncio.run(ce.draft_shape(doc, snapshot_id, JobParameters(**{**base, **parameters}), None, db))
+
+
+ONE_MONTH = {
+    "temporal_range_start": "2000-01-01", "temporal_range_end": "2000-01-31",
+    "custom_params": {"Spinup.End": "2000-01-10", "Spinup.Loops": "1"},
+}
+
+
+def test_the_days_of_a_draft_are_its_spinup_loops_and_its_run(wyoming):
+    assert shape_of(wyoming, **ONE_MONTH).simulated_days == 41  # 10 + 31, as measured
+    # the snapshot's own: two loops of 2000-2004 (1827 days) and 2000-2009 (3653)
+    assert shape_of(wyoming).simulated_days == 2 * 1827 + 3653
+
+
+def test_a_one_month_wyoming_draft_asks_for_minutes(wyoming):
+    _, doc, _ = wyoming
+    found = shape_of(wyoming, **ONE_MONTH)
+    assert slurm.resolve_compute(SlurmConfig(), doc, False, found) == (2, "7:41")
+    assert found.same_network is True
+
+
+@pytest.mark.parametrize("network,cells", [(GLOBAL, 2302331), (MERRIMACK, 154)])
+def test_the_network_a_draft_chooses_brings_its_cells(wyoming, network, cells):
+    found = shape_of(wyoming, **{**ONE_MONTH, "custom_params": {**ONE_MONTH["custom_params"], "Network": network}})
+    assert (found.cells, found.snapshot_cells, found.same_network) == (cells, 67480, False)
+
+
+def test_a_network_the_model_input_does_not_describe_is_not_estimated(wyoming):
+    found = shape_of(wyoming, **{**ONE_MONTH, "custom_params": {**ONE_MONTH["custom_params"], "Network": "/wbm/data/network/x.asc"}})
+    assert found.cells is None
+    assert ce.estimate(wyoming[1], found).basis == "network_not_estimated"
+
+
+# ---- publish ----------------------------------------------------------------------------------
+
+
+def composed(run, **job_changes):
+    return publish.compose_metadata(
+        base=copy.deepcopy(BASE), job=publish_job(**job_changes), about=copy.deepcopy(ABOUT),
+        snapshot_id=NEW_ID, now=NOW, site_url=SITE, cores=4, run=run,
+    )
+
+
+def test_a_published_snapshot_carries_its_runs_entry_not_the_bases_numbers():
+    doc = composed(publish.RunFacts(366, "1048576K", first=True))
+    OpenGHMSnapshotMetadata.model_validate(doc)
+    compute = doc["simulation"]["recommendedCompute"]
+    assert compute["measured"] == {"first": {
+        "period": {"start": "2000-01-01", "end": "2000-12-31"}, "simulatedDays": 366, "cores": 4,
+        "elapsedWalltime": "12:47", "maxRss": "1048576K", "slurmJobId": "21094200",
+    }}
+    # 1 GiB x 1.25 / 1896 MiB: one core; the walltime is the run's own elapsed time
+    assert (compute["cores"], compute["walltime"]) == (1, "12:47")
+    assert compute != BASE["simulation"]["recommendedCompute"]
+
+
+def test_a_run_that_linked_its_spool_is_filed_under_again():
+    compute = composed(publish.RunFacts(366, "1048576K", first=False))["simulation"]["recommendedCompute"]
+    assert set(compute["measured"]) == {"again"}
+
+
+def test_an_again_run_keeps_the_first_run_estimate_it_was_submitted_with():
+    entry = {"period": {"start": "2000-01-01", "end": "2000-01-31"}, "simulatedDays": 41, "cores": 4,
+             "elapsedWalltime": "2:55", "maxRss": "2130064K", "slurmJobId": "22370486.1"}
+    # asked 7:41 (1.5 x the first-run estimate 5:07): the recommendation is not below 5:07
+    assert publish.run_compute({}, entry, False, "7:41")["walltime"] == "5:08"
+    # a first run, or a job whose asked walltime is not known, records its own elapsed time
+    assert publish.run_compute({}, entry, True, "7:41")["walltime"] == "2:55"
+    assert publish.run_compute({}, entry, False, None)["walltime"] == "2:55"
+    # an again run longer than its estimate keeps its own time
+    assert publish.run_compute({}, entry, False, "3:00")["walltime"] == "2:55"
+
+
+def test_the_bases_post_processing_walltime_is_kept():
+    base = copy.deepcopy(BASE)
+    base["simulation"]["recommendedCompute"]["postProcessingWalltime"] = "3:00"
+    doc = publish.compose_metadata(
+        base=base, job=publish_job(), about=copy.deepcopy(ABOUT), snapshot_id=NEW_ID, now=NOW, site_url=SITE,
+        cores=4, run=publish.RunFacts(366, "1048576K"),
+    )
+    assert doc["simulation"]["recommendedCompute"]["postProcessingWalltime"] == "3:00"
+
+
+@pytest.mark.parametrize("run", [None, publish.RunFacts(366, None), publish.RunFacts(None, "1048576K")])
+def test_a_run_whose_memory_or_days_are_not_known_keeps_the_bases_numbers(run):
+    assert composed(run)["simulation"]["recommendedCompute"] == BASE["simulation"]["recommendedCompute"]
+
+
+def test_a_run_with_no_end_time_keeps_the_bases_numbers():
+    doc = composed(publish.RunFacts(366, "1048576K"), slurm_end=None)
+    assert doc["simulation"]["recommendedCompute"] == BASE["simulation"]["recommendedCompute"]
+
+
+# ---- the API the wizard reads -----------------------------------------------------------------
+
+
+def test_the_checks_carry_the_estimate_the_wizard_shows(api, db, snapshots):
+    from test_job_checks import ask
+
+    body = ask(api, db, snapshots, "wyoming", temporal_range_end="2000-01-31").json()["compute"]
+    assert set(body) == {
+        "cores", "walltime", "walltime_seconds", "estimated_seconds", "memory_bytes", "basis",
+        "simulated_days", "reference_days", "capped", "reference",
+    }
+    assert body["basis"] == "measured" and body["reference"]["slurmJobId"] == "22370486.0"
+    assert body["walltime_seconds"] == seconds(body["walltime"]) and body["cores"] >= 2
+
+
+def test_the_sweep_records_the_jobs_peak_memory_from_its_sacct_row():
+    from slurmly.models import JobInfo
+
+    row = {"steps": [{"tres": {"requested": {"max": [{"type": "mem", "count": 3 * 1024 * 1024}]}}}]}
+    info = JobInfo(slurm_job_id="1", lifecycle="succeeded", source="sacct", end_time="2026-11-24T10:00:00Z", raw=row)
+    assert slurm._sacct_end_fields(info, {})["slurm_max_rss"] == "3072K"
+    assert "slurm_max_rss" not in slurm._sacct_end_fields(info, {"slurm_max_rss": "1K"})
+
+
+def test_a_publish_reads_the_runs_first_flag_and_largest_memory_over_its_jobs(monkeypatch):
+    from app.api.v1 import jobs as jobs_router
+
+    async def fake_shape(*args):
+        return ce.DraftShape(41)
+
+    monkeypatch.setattr(ce, "draft_shape", fake_shape)
+    doc = {
+        "dataset_id": "d", "parameters": {"temporal_range_start": "2000-01-01", "temporal_range_end": "2000-01-31", "variables": []}, "slurm_max_rss": "2000K",
+        "previous_jobs": [{"slurm_max_rss": "9000K"}, {}], "outcome": {"spool_first": False},
+    }
+    found = asyncio.run(jobs_router._run_facts(doc, {}))
+    assert (found.simulated_days, found.max_rss, found.first) == (41, "9000K", False)
+    # absent counts as first
+    found = asyncio.run(jobs_router._run_facts({**doc, "outcome": {}, "previous_jobs": []}, {}))
+    assert (found.max_rss, found.first) == ("2000K", True)

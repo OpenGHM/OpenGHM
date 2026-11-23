@@ -367,6 +367,24 @@ def window_of(ctx: Ctx, airt_end: str = "") -> Window | None:
     )
 
 
+def simulated_days(ctx: Ctx) -> int | None:
+    """The days WBM steps through: each spin-up loop's `Spinup.Start` to `Spinup.End` as written
+    (not widened to whole months, as `window_of` does for the dates it reads), times
+    `Spinup.Loops`, plus the run's `Run_Start` (else `Spinup.Start`) to `Run_End`. None when the
+    run's own dates cannot be told (no end: the end of the air temperature dataset is not read
+    here)."""
+    start = _run_date(ctx.text(RUN_START if ctx.text(RUN_START) else SPINUP_START))
+    end = _run_date(ctx.text(RUN_END))
+    if start is None or end is None or start[0] > end[0]:
+        return None
+    days = (end[0] - start[0]).days + 1
+    loops = _int(ctx.text("Spinup.Loops"))
+    sp_start, sp_end = _date(ctx.text(SPINUP_START)), _date(ctx.text(SPINUP_END))
+    if loops > 0 and sp_start and sp_end and sp_start <= sp_end:
+        days += loops * ((sp_end - sp_start).days + 1)
+    return days
+
+
 # ---------------------------------------------------------------------------
 # The rules that need no file
 # ---------------------------------------------------------------------------

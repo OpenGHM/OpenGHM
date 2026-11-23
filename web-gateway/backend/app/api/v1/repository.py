@@ -18,7 +18,7 @@ from app.core.database import get_db
 from app.core.roles import Permission
 from app.models.generated.model_input import OpenGHMModelInputMetadata
 from app.models.generated.snapshot import OpenGHMSnapshotMetadata
-from app.models.job import DraftChecksRequest, DraftChecksResponse
+from app.models.job import ComputeEstimateResponse, DraftChecksRequest, DraftChecksResponse
 from app.models.repository import (
     DatasetDetailResponse,
     DatasetResponse,
@@ -46,6 +46,7 @@ from app.models.repository import (
 )
 from app.models.user import TokenPayload
 from app.services import (
+    compute_estimate,
     job_script,
     model_parameters,
     published_answer,
@@ -568,6 +569,34 @@ async def get_dataset_init(
     return {"path": path, "name": init.location.path.rsplit("/", 1)[-1], **{k: init.get(k) for k in _DESCRIPTOR_KEYS}}
 
 
+async def _compute_estimate(snapshot: dict, dataset_id: str, body: DraftChecksRequest) -> ComputeEstimateResponse | None:
+    """What a submit of this draft would ask SLURM for (`compute_estimate`), or None when the
+    snapshot has no measured run (its recommendation is then asked for, as before)."""
+    if compute_estimate.measured_first(snapshot) is None:
+        return None
+    rules = await run_start.read_init_rules(snapshot, dataset_id)
+    post_processing = job_script.runs_climatology(body.parameters, rules.post_processing if rules else None)
+    shape = await compute_estimate.draft_shape(
+        snapshot, dataset_id, body.parameters, body.model_input_ids, get_db()
+    )
+    cores = body.slurm_config.cores if body.slurm_config else None
+    found = compute_estimate.estimate(snapshot, shape, post_processing, cores)
+    if found is None:
+        return None
+    return ComputeEstimateResponse(
+        cores=found.cores,
+        walltime=found.walltime,
+        walltime_seconds=job_script.parse_slurm_time(found.walltime),
+        estimated_seconds=found.time_seconds,
+        memory_bytes=found.memory_bytes,
+        basis=found.basis,
+        simulated_days=found.simulated_days,
+        reference_days=found.reference_days,
+        capped=found.capped,
+        reference=dict(found.entry),
+    )
+
+
 @router.post("/datasets/{dataset_id}/checks")
 async def get_draft_checks(
     dataset_id: str,
@@ -602,6 +631,7 @@ async def get_draft_checks(
         errors=[dataclasses.asdict(f) for f in checks.errors],
         warnings=[dataclasses.asdict(f) for f in checks.warnings],
         files_checked=checks.files_checked,
+        compute=await _compute_estimate(doc["document"], dataset_id, body),
     )
 
 

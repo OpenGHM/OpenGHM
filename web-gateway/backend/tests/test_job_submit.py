@@ -61,16 +61,16 @@ def sent(monkeypatch) -> list:
     calls: list = []
     real = slurm.submit_job
 
-    async def recording(job, snapshot, body, post_processing=False):
+    async def recording(job, snapshot, body, post_processing=False, shape=None):
         calls.append((job, snapshot, body))
-        return await real(job, snapshot, body, post_processing)
+        return await real(job, snapshot, body, post_processing, shape)
 
     monkeypatch.setattr(slurm, "submit_job", recording)
     return calls
 
 
 def _fail_with(monkeypatch, exc: Exception):
-    async def submit_job(job, snapshot, body, post_processing=False):
+    async def submit_job(job, snapshot, body, post_processing=False, shape=None):
         raise exc
 
     monkeypatch.setattr(slurm, "submit_job", submit_job)
@@ -898,7 +898,7 @@ def test_a_cancel_that_won_the_job_while_the_answer_was_lost_still_records_the_n
     """`_return_to_draft` filtered on SUBMITTED, so an orphan from a submit the
     user cancelled in flight was dropped with the filter."""
 
-    async def submit_job(job, snapshot, body, post_processing=False):
+    async def submit_job(job, snapshot, body, post_processing=False, shape=None):
         db.jobs.docs["job-1"].update(status="CANCELLED", cancel_requested_by=OWNER)
         raise SSHTransportError("connection reset")
 

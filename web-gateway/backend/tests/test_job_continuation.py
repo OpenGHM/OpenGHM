@@ -241,10 +241,11 @@ def test_a_timeout_after_a_newer_state_is_continued_and_queued(db, anvil, submit
         "slurm_end": ENDED,
         "slurm_state": "TIMEOUT",
         "slurm_exit_code": "0:15",
+        "slurm_max_rss": None,
         "state_saved_at": datetime(2026, 10, 2, 9, 0, tzinfo=timezone.utc),
     }
     # The current job's SLURM fields were the ended job's, and are gone.
-    for key in ("slurm_state", "slurm_exit_code", "slurm_start", "slurm_end", "missing_since"):
+    for key in ("slurm_state", "slurm_exit_code", "slurm_max_rss", "slurm_start", "slurm_end", "missing_since"):
         assert key not in stored
     assert stored["started_at"] == STARTED  # the simulation's own start is kept
     # It was submitted from the document as written, with the stored script.

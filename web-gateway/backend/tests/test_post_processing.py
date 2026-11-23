@@ -397,9 +397,9 @@ def sent(monkeypatch) -> list:
     calls: list = []
     real = slurm.submit_job
 
-    async def recording(job, snapshot, body, post_processing=False):
+    async def recording(job, snapshot, body, post_processing=False, shape=None):
         calls.append(body)
-        return await real(job, snapshot, body, post_processing)
+        return await real(job, snapshot, body, post_processing, shape)
 
     monkeypatch.setattr(slurm, "submit_job", recording)
     return calls
@@ -631,7 +631,7 @@ def test_the_walltime_slurm_is_asked_for_is_the_one_the_toolkit_is_told(
     calls: list = []
     stand_in = slurm.submit_job
 
-    async def recording(job, snapshot, body, post_processing=False):
+    async def recording(job, snapshot, body, post_processing=False, shape=None):
         calls.append((job, snapshot, body, post_processing))
         return await stand_in(job, snapshot, body, post_processing)
 

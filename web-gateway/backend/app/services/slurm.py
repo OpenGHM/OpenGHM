@@ -51,7 +51,7 @@ from app.models.job import (
     real_time,
 )
 from app.models.repository import build_envelope
-from app.services import job_live, publish, run_start, sbatch_refusal
+from app.services import compute_estimate, job_live, publish, run_start, sbatch_refusal
 from app.services.job_script import (
     SubmitInputError,
     is_valid_id,
@@ -212,20 +212,28 @@ def client_state() -> str:
 
 
 def resolve_compute(
-    slurm_config: SlurmConfig, snapshot: dict, post_processing: bool = False
+    slurm_config: SlurmConfig,
+    snapshot: dict,
+    post_processing: bool = False,
+    shape: compute_estimate.DraftShape | None = None,
 ) -> tuple[int, str]:
-    """`(cores, walltime)` a job asks SLURM for: the draft's cores, else the
-    snapshot's `simulation.recommendedCompute` (the spec requires both there, so a
-    real snapshot always answers).
+    """`(cores, walltime)` a job asks SLURM for.
 
-    The walltime is never the draft's: it is the snapshot's recommendation with
-    50% headroom (`with_headroom`) and at most one job's limit, because the
-    recommendation is what a simulation took, not what it is safe to ask for.
-    When the run will post-process (`job_script.runs_climatology`) that
-    recommendation is the walltime plus the snapshot's measured
-    `postProcessingWalltime` (`job_script.recommended_walltime`). Both are SLURM
-    `--time` syntax: `15:00` is fifteen minutes.
+    A snapshot with a `simulation.recommendedCompute.measured.first` entry is asked for from the
+    estimate (`compute_estimate.estimate`, ADR 0048): the draft's days and network (`shape`;
+    without it the snapshot's own) against what the entry measured, cores for the memory with
+    headroom (the draft's own when set and larger), and 1.5 times the time, at most one job's
+    limit, post-processing included when the run post-processes.
+
+    Any other snapshot keeps the recommendation: the draft's cores, else the snapshot's
+    `recommendedCompute.cores` (the spec requires both there, so a real snapshot always answers),
+    and the snapshot's recommended walltime with 50% headroom (`with_headroom`) and at most one
+    job's limit, plus the measured `postProcessingWalltime` when the run post-processes
+    (`job_script.recommended_walltime`). Both are SLURM `--time` syntax: `15:00` is fifteen minutes.
     """
+    found = compute_estimate.estimate(snapshot, shape, post_processing, slurm_config.cores)
+    if found is not None:
+        return found.cores, found.walltime
     recommended = snapshot.get("simulation", {}).get("recommendedCompute") or {}
     cores = slurm_config.cores or recommended.get("cores")
     base = recommended_walltime(snapshot, post_processing)
@@ -239,14 +247,18 @@ def resolve_compute(
 
 
 def build_job_spec(
-    job: JobDB, snapshot: dict, body: str, post_processing: bool = False
+    job: JobDB,
+    snapshot: dict,
+    body: str,
+    post_processing: bool = False,
+    shape: compute_estimate.DraftShape | None = None,
 ) -> JobSpec:
     """The slurmly spec for a gateway job. `--cpus-per-task`, not
     `--nodes`/`--ntasks`: the toolkit runs one container, and that is how it
     asks for cores itself. The account and partition are the gateway's.
     `post_processing` is whether the run will post-process, which the walltime
     allows for (`resolve_compute`)."""
-    cores, walltime = resolve_compute(job.slurm_config, snapshot, post_processing)
+    cores, walltime = resolve_compute(job.slurm_config, snapshot, post_processing, shape)
     return _run_spec(
         job_id=job.id,
         dataset_id=job.dataset_id,
@@ -297,7 +309,11 @@ def build_continuation_spec(doc: dict) -> JobSpec:
 
 
 async def submit_job(
-    job: JobDB, snapshot: dict, body: str, post_processing: bool = False
+    job: JobDB,
+    snapshot: dict,
+    body: str,
+    post_processing: bool = False,
+    shape: compute_estimate.DraftShape | None = None,
 ) -> SubmittedJob:
     """Submit `job` to SLURM as a batch job whose body is `body`.
 
@@ -306,9 +322,9 @@ async def submit_job(
     draft, and decides from the exception what to tell the user. Raises
     `SubmitInputError` for a request that cannot be built, `AnvilNotConfigured`,
     and whatever slurmly raises (`SSHTransportError`, `SbatchError`, ...).
-    `post_processing` is whether the run will post-process (`resolve_compute`).
+    `post_processing` and `shape` are what `resolve_compute` estimates from.
     """
-    spec = build_job_spec(job, snapshot, body, post_processing)
+    spec = build_job_spec(job, snapshot, body, post_processing, shape)
     client = await get_slurm_client()
     submitted: SubmittedJob = await client.submit(spec)
     logger.info(
@@ -650,6 +666,8 @@ async def _conclude(doc: dict, *, slurm_state: str | None, info: JobInfo | None,
         fields["slurm_state"] = slurm_state
     if info is not None and info.exit_code:
         fields["slurm_exit_code"] = info.exit_code
+    if info is not None and (max_rss := compute_estimate.sacct_max_rss(info.raw)):
+        fields["slurm_max_rss"] = max_rss
     if slurm_start:
         fields["slurm_start"] = slurm_start
         if doc.get("started_at") is None:
@@ -809,6 +827,7 @@ async def _start_continuation(doc: dict, info: JobInfo | None, saved_at: datetim
         "slurm_end": _as_utc(info.end_time) if info else None,
         "slurm_state": "TIMEOUT",
         "slurm_exit_code": (info.exit_code if info else None) or doc.get("slurm_exit_code"),
+        "slurm_max_rss": (compute_estimate.sacct_max_rss(info.raw) if info else None) or doc.get("slurm_max_rss"),
         "state_saved_at": saved_at,
         # When the gateway saw it over: starts the window of its end-time backfill.
         "recorded_at": now,
@@ -836,6 +855,7 @@ async def _start_continuation(doc: dict, info: JobInfo | None, saved_at: datetim
             "$unset": {
                 "slurm_state": "",
                 "slurm_exit_code": "",
+                "slurm_max_rss": "",
                 "slurm_start": "",
                 "slurm_end": "",
                 "missing_since": "",
@@ -1244,6 +1264,7 @@ def _sacct_end_fields(info: JobInfo | None, stored: dict) -> dict[str, Any]:
             ("slurm_end", _as_utc(info.end_time)),
             ("slurm_start", _as_utc(info.start_time)),
             ("slurm_exit_code", info.exit_code or None),
+            ("slurm_max_rss", compute_estimate.sacct_max_rss(info.raw)),
         ):
             if value and stored.get(key) is None:
                 fields[key] = value

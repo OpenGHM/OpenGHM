@@ -43,7 +43,7 @@ from app.models.job import (
     PublishRetry,
     real_time,
 )
-from app.services import job_script
+from app.services import compute_estimate, job_script
 from app.services.job_verdict import slurm_state_head
 from app.wbm_init import choices as wbm_choices
 from app.wbm_init import forks as wbm_forks
@@ -146,6 +146,70 @@ def _execution(job: dict, cores: int | None) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True)
+class RunFacts:
+    """What the draft's run measured besides what its job record holds (`_execution`): the days it
+    simulated (`compute_estimate.draft_shape`), its peak memory in sacct's form (the largest
+    `slurm_max_rss` of its jobs; None when none was recorded) and whether it was the first of its
+    spool variant (`outcome.spool_first`; absent counts as first)."""
+
+    simulated_days: int | None
+    max_rss: str | None
+    first: bool = True
+
+
+def measured_entry(job: dict, execution: Mapping[str, Any], cores: int | None, facts: RunFacts | None) -> dict | None:
+    """The `recommendedCompute.measured` entry of the run (ADR 0048 section 4): its period, the days
+    it simulated, the cores its job was given, its elapsed time and peak memory, and its SLURM job.
+    None when any of them is not known, so nothing is invented."""
+    parameters = job.get("parameters") or {}
+    start, end = parameters.get("temporal_range_start"), parameters.get("temporal_range_end")
+    elapsed, slurm_id = execution.get("elapsedWalltime"), execution.get("slurmJobId")
+    if (
+        facts is None
+        or not (facts.simulated_days and facts.max_rss and start and end and cores)
+        or elapsed == "unknown"
+        or slurm_id == "unknown"
+    ):
+        return None
+    return {
+        "period": {"start": start, "end": end},
+        "simulatedDays": facts.simulated_days,
+        "cores": cores,
+        "elapsedWalltime": elapsed,
+        "maxRss": facts.max_rss,
+        "slurmJobId": slurm_id,
+    }
+
+
+def run_compute(base: Mapping[str, Any], entry: dict, first: bool, asked_walltime: str | None = None) -> dict:
+    """The new snapshot's `recommendedCompute`: the base's `postProcessingWalltime` kept, the run's
+    `entry` under `measured.first` or `measured.again`, and `cores` and `walltime` derived from it
+    as a draft of the new snapshot would be asked for (`compute_estimate.request_for`): the cores
+    for the run's peak memory with 25% headroom, and as `walltime` the run's own elapsed time (the
+    recommendation is what the run took; a job asks for 1.5 times it). The base's own `measured`
+    is not kept: it measured another configuration.
+
+    A run that linked its whole spool (`again`) took less than a first run of the new snapshot
+    will: its `walltime` is then at least what the job asked for without its 50% headroom
+    (`asked_walltime`, the first-run estimate it was submitted with), so a draft of the new
+    snapshot, which has no `first` entry to estimate from, does not under-ask."""
+    cores, _ = compute_estimate.request_for(entry) or (entry["cores"], None)
+    walltime = entry["elapsedWalltime"]
+    if not first and asked_walltime:
+        try:
+            unheaded = -(-job_script.parse_slurm_time(asked_walltime) * 2 // 3)
+            if unheaded > job_script.parse_slurm_time(walltime):
+                walltime = job_script.format_slurm_time(unheaded)
+        except job_script.SubmitInputError:
+            pass
+    out: dict[str, Any] = {"cores": cores, "walltime": walltime}
+    if base.get("postProcessingWalltime"):
+        out["postProcessingWalltime"] = base["postProcessingWalltime"]
+    out["measured"] = {"first" if first else "again": entry}
+    return out
+
+
 def compose_metadata(
     *,
     base: dict,
@@ -157,6 +221,7 @@ def compose_metadata(
     cores: int | None,
     facts: Mapping[str, "DatasetFacts"] | None = None,
     documents: Mapping[str, dict] | None = None,
+    run: RunFacts | None = None,
 ) -> dict:
     """The new snapshot's `metadata.json`, as a plain dict.
 
@@ -167,7 +232,8 @@ def compose_metadata(
       `isBasedOn` (the base snapshot, by id);
     - `simulation`: the base's, except what the draft changed: the period
       (`temporalCoverage`) and `outputVariables`, each the base's own entry of a
-      variable the draft asks for. `recommendedCompute` stays the base's;
+      variable the draft asks for. `recommendedCompute` is the run's own measurement when it is known
+      (`run`, `measured_entry`, `run_compute`: ADR 0048 section 4), else the base's;
     - `runtime`: generated now, its `execution` from the job (`_execution`).
       `cores` is what the job asked SLURM for (`slurm.resolve_compute`), or
       None when that cannot be told;
@@ -255,7 +321,14 @@ def compose_metadata(
         if value is not None
     }
     document["simulation"] = simulation
-    document["runtime"] = {"generatedAt": _iso(now), "execution": _execution(job, cores)}
+    execution = _execution(job, cores)
+    document["runtime"] = {"generatedAt": _iso(now), "execution": execution}
+    entry = measured_entry(job, execution, cores, run)
+    if entry is not None:
+        simulation["recommendedCompute"] = run_compute(
+            simulation.get("recommendedCompute") or {}, entry, run.first,
+            (job.get("submit_script") or {}).get("walltime"),
+        )
 
     try:
         OpenGHMSnapshotMetadata.model_validate(document)
