@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | accepted |
+| **Status** | accepted; section 1's exclusion of `Network` and the "Choose the network too" alternative reversed by [ADR 0047](0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md) |
 | **Date** | 2026-11-22 |
 | **Affects** | [ADR 0045](0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md) section 8 (the selection screen); open items 9 (model inputs other than the snapshot's) and 18 (`inputVariables` of an override) in [`../reference/open-items.md`](../reference/open-items.md); the toolkit's `sim run`; the gateway's draft, its checks, its job script and its publish; `web-gateway/backend/app/wbm_init/param_tree.yaml`; [`../architecture/model-parameters.md`](../architecture/model-parameters.md) section 6 ("Dataset choices") |
 
