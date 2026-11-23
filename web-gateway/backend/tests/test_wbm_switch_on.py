@@ -424,8 +424,9 @@ def test_a_module_that_is_itself_a_dataset_carries_the_candidates_on_the_module(
     impervious = by_path["Impervious"]
     assert impervious["switch_on"] is True and impervious["edit_as"] == "number"
     # the datasets in its unit (fraction), and the constant a number is
-    # eight: the Glaciers input lists the area descriptor under both its names (it was seven before that input was published)
-    assert {c["unit"] for c in impervious["candidates"]} == {"fraction"} and len(impervious["candidates"]) == 8
+    # nine: the Glaciers input lists the area descriptor under both its names (it was seven before that input was
+    # published), and the Crops input's crop_area_fraction became a dataset when its init was completed
+    assert {c["unit"] for c in impervious["candidates"]} == {"fraction"} and len(impervious["candidates"]) == 9
     assert AREA in {c["value"] for c in impervious["candidates"]}
     # no dataset in m2/m2: not offered and nothing to choose; openWaterEvap is on in v2
     assert by_path["MT_LAI"]["switch_on"] is False and by_path["MT_LAI"]["candidates"] is None
