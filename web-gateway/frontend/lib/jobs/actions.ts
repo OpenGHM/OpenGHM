@@ -158,13 +158,18 @@ export async function publishedAnswer(
 export async function draftChecks(
   datasetId: string,
   parameters: JobParameters,
-  modelInputIds: string[] | null = null
+  modelInputIds: string[] | null = null,
+  cores: number | null = null
 ): Promise<ActionResult<DraftChecks>> {
   return run(
     async (client) => {
       const res = await client.post<DraftChecks>(
         `/api/v1/repository/datasets/${encodeURIComponent(datasetId)}/checks`,
-        modelInputIds === null ? { parameters } : { parameters, model_input_ids: modelInputIds }
+        {
+          parameters,
+          ...(modelInputIds === null ? {} : { model_input_ids: modelInputIds }),
+          ...(cores === null ? {} : { slurm_config: { cores } }),
+        }
       );
       return res.data;
     },

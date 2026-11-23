@@ -124,13 +124,13 @@ describe("Review, with the checks of the rules", () => {
   it("asks about the parameters on screen, with the snapshot, once", async () => {
     stored();
     await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(1));
-    expect(draftChecks).toHaveBeenCalledWith(dataset.id, PARAMETERS, null);
+    expect(draftChecks).toHaveBeenCalledWith(dataset.id, PARAMETERS, null, 8);
   });
 
   it("asks a new draft too, which has no id and nothing saved", async () => {
     fresh();
     await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(1));
-    expect(draftChecks).toHaveBeenCalledWith(dataset.id, PARAMETERS, null);
+    expect(draftChecks).toHaveBeenCalledWith(dataset.id, PARAMETERS, null, 8);
   });
 
   it("says that it is checking, and an error turns the submit off with the reason and a way to fix it", async () => {

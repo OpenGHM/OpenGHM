@@ -7,6 +7,7 @@ import { DatasetPicker, describeCoverage, describeStep } from "@/components/work
 import { draftField } from "@/components/workspace/draft-field";
 import { DraftSection } from "@/components/workspace/draft-section";
 import { cn } from "@/lib/utils";
+import type { ComputeEstimate } from "@/lib/jobs/types";
 import {
   categoryOfInputs,
   datasetRows,
@@ -19,6 +20,7 @@ import {
   listDiffers,
   mixedProducts,
   NETWORK_NOTE,
+  NETWORK_SCALED_NOTE,
   NETWORK_PATH,
   chooseFile,
   networkChanged,
@@ -170,6 +172,7 @@ export function DatasetsCard({
   custom,
   forks,
   errors = {},
+  estimate = null,
   onChange,
 }: {
   tree: ModelParameters | null;
@@ -182,6 +185,9 @@ export function DatasetsCard({
   custom: CustomParams | null;
   forks: readonly DatasetFork[] | null;
   errors?: Record<string, string>;
+  /** What the checks estimated for the draft (ADR 0048). A changed network is noted as not
+   *  estimated unless the estimate is scaled to it. */
+  estimate?: ComputeEstimate | null;
   onChange: (change: DatasetsChange) => void;
 }) {
   const [picking, setPicking] = useState<ParamField | null>(null);
@@ -242,7 +248,13 @@ export function DatasetsCard({
                   key={row.field.path}
                   row={row}
                   error={errors[row.field.path]}
-                  note={networkNote && row.field.path === NETWORK_PATH ? NETWORK_NOTE : undefined}
+                  note={
+                    networkNote && row.field.path === NETWORK_PATH
+                      ? estimate?.basis === "scaled_network"
+                        ? NETWORK_SCALED_NOTE
+                        : NETWORK_NOTE
+                      : undefined
+                  }
                   onChange={() => setPicking(row.field)}
                   onReset={() => reset(row.field)}
                 />

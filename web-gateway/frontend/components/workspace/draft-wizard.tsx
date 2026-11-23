@@ -349,6 +349,7 @@ function WizardBody({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
+    cores: local.slurm.cores,
     enabled: step === "review",
   });
 
@@ -667,6 +668,7 @@ function WizardBody({
         onFix={goTo}
         lastSubmitError={null}
         recommended={recommended}
+        estimate={checks.status === "ready" ? checks.compute : null}
         snapshotOutput={snapshotOutput(ctx.dataset)}
         modelParameters={modelParameters}
         flush={newFlush}
@@ -686,6 +688,7 @@ function WizardBody({
         onFix={goTo}
         lastSubmitError={lastSubmitError}
         recommended={recommended}
+        estimate={checks.status === "ready" ? checks.compute : null}
         snapshotOutput={snapshotOutput(ctx.dataset)}
         modelParameters={modelParameters}
         flush={flush}
@@ -870,6 +873,7 @@ function WizardBody({
                 onRetryModelParameters={retryModelParameters}
                 startRefusal={isNew ? null : saver.startRefusal}
                 checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
+                estimate={checks.status === "ready" ? checks.compute : null}
                 onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
                 onSwapModelInput={(parameters, list) =>
                   setLocal((l) => withParameters(l, parameters, storedList(baseInputIds, list)))

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ActionResult, Job } from "@/lib/jobs/types";
+import type { ActionResult, ComputeEstimate, Job } from "@/lib/jobs/types";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/workspace/job-1" }));
 vi.mock("@/lib/repository/actions", () => ({ fetchDatasetById: vi.fn(async () => null), fetchModelInputById: vi.fn(async () => null) }));
@@ -730,5 +730,31 @@ describe("DraftSubmitCard: the changed model parameters", () => {
     card({ modelParameters: { status: "ready", tree: fakeModelParameters() } });
     await openDialog();
     expect(within(dialog()).queryByText("Model parameters")).toBeNull();
+  });
+});
+
+describe("DraftSubmitCard: the estimate of the snapshot's measured run (ADR 0048)", () => {
+  const ESTIMATE: ComputeEstimate = {
+    cores: 3,
+    walltime: "6:45:00",
+    walltime_seconds: 24300,
+    estimated_seconds: 16200,
+    memory_bytes: 7_600_000_000,
+    basis: "scaled_network",
+    simulated_days: 41,
+    reference_days: 41,
+    capped: true,
+    reference: {},
+  };
+
+  it("replaces the recommendation's lines in the confirmation", async () => {
+    flush.mockResolvedValue({ ok: true, job: SAVED, withheld: [] });
+    card({ estimate: ESTIMATE });
+    await openDialog();
+    const text = dialog().textContent ?? "";
+    expect(text).toContain("3 (for about 7.6 GB of memory)");
+    expect(text).toContain("4 h 30 min (scaled to the chosen river network)");
+    expect(text).toContain("Asks SLURM for 6 h 45 min; the run goes on in more than one job.");
+    expect(text).not.toContain("model snapshot's recommendation");
   });
 });

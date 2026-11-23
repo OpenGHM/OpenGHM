@@ -315,6 +315,27 @@ export interface DraftChecks {
   errors: CheckFinding[];
   warnings: CheckFinding[];
   files_checked: boolean;
+  /** What a submit would ask SLURM for, estimated from the snapshot's measured run (ADR 0048);
+   *  null (or absent) when the snapshot has none, and its recommendation is asked for instead. */
+  compute?: ComputeEstimate | null;
+}
+
+/** `ComputeEstimateResponse` (app/models/job.py): the request of a draft and why. `walltime` is
+ *  SLURM `--time` syntax with 50% headroom; `estimated_seconds` is the run without headroom.
+ *  `basis`: `measured` is the snapshot's own run scaled to the draft's days, `scaled_network` also
+ *  scaled to another river network, `network_not_estimated` another network whose cost is not in
+ *  the numbers. `capped`: the walltime was cut to one job's limit, the run continues in a next job. */
+export interface ComputeEstimate {
+  cores: number;
+  walltime: string;
+  walltime_seconds: number;
+  estimated_seconds: number;
+  memory_bytes: number;
+  basis: "measured" | "scaled_network" | "network_not_estimated";
+  simulated_days: number;
+  reference_days: number;
+  capped: boolean;
+  reference: Record<string, unknown>;
 }
 
 /** What a draft asks SLURM for: the cores, or null for the snapshot's own

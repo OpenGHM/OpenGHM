@@ -1,3 +1,4 @@
+import type { ComputeEstimate } from "@/lib/jobs/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
@@ -270,5 +271,15 @@ describe("DatasetsCard: files", () => {
     const note = within(row("Network")).getByText(/not estimated yet/);
     expect(note.textContent).toContain("keeps the snapshot's compute request");
     expect(within(row("Network")).getByText("Changed")).toBeTruthy();
+  });
+
+  it("says the compute is scaled to the network when the estimate is, and not that it is not estimated", () => {
+    const estimate = { basis: "scaled_network" } as ComputeEstimate;
+    mount({ tree: fakeFileTree(), base: filesBase, listed: filesBase, catalogue: [NETWORKS_N, MASKS_M], custom: { Network: NET_MERRIMACK }, estimate });
+    expect(screen.queryByText(/not estimated yet/)).toBeNull();
+    expect(within(row("Network")).getByText(/run time and cores are scaled to this river network/)).toBeTruthy();
+    cleanup();
+    mount({ tree: fakeFileTree(), base: filesBase, listed: filesBase, catalogue: [NETWORKS_N, MASKS_M], custom: { Network: NET_MERRIMACK }, estimate: { basis: "network_not_estimated" } as ComputeEstimate });
+    expect(within(row("Network")).getByText(/not estimated yet/)).toBeTruthy();
   });
 });

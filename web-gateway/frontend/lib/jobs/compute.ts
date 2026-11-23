@@ -13,6 +13,7 @@ import {
   MAX_CORES,
   MAX_RUN_SECONDS,
   MAX_WALLTIME_SECONDS,
+  type ComputeEstimate,
   type PostProcessingChoice,
   type SlurmConfig,
 } from "@/lib/jobs/types";
@@ -335,4 +336,29 @@ export function describeUnsupportedField(field: string): string {
     default:
       return field;
   }
+}
+
+/** How an estimate's run time came about, in a few words after the value (ADR 0048). */
+export function estimateBasisLabel(estimate: ComputeEstimate): string {
+  switch (estimate.basis) {
+    case "measured":
+      return "measured for this model snapshot";
+    case "scaled_network":
+      return "scaled to the chosen river network";
+    default:
+      return "the chosen river network's cost is not estimated";
+  }
+}
+
+/** What SLURM is asked for as the time, as a sentence: `Asks SLURM for 6 h 45 min.`; a run cut to
+ *  the limit for one job says it goes on in more than one. */
+export function describeEstimateWalltime(estimate: ComputeEstimate): string {
+  const asked = `Asks SLURM for ${describeDuration(estimate.walltime_seconds)}`;
+  return estimate.capped ? `${asked}; the run goes on in more than one job.` : `${asked}.`;
+}
+
+/** The memory an estimate's cores are asked for, after the cores: `for about 7.6 GB of memory`
+ *  (1 GB = 1000 MB, like `sharedMemoryGb`). */
+export function describeEstimateMemory(estimate: ComputeEstimate): string {
+  return `for about ${(estimate.memory_bytes / 1e9).toFixed(1)} GB of memory`;
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { draftChecks } from "@/lib/jobs/actions";
-import type { CheckFinding, JobParameters } from "@/lib/jobs/types";
+import type { CheckFinding, ComputeEstimate, JobParameters } from "@/lib/jobs/types";
 
 /**
  * What the wizard knows about the rules a submit of the draft on screen would check
@@ -19,7 +19,7 @@ import type { CheckFinding, JobParameters } from "@/lib/jobs/types";
 export type DraftChecksState =
   | { status: "none" }
   | { status: "loading" }
-  | { status: "ready"; errors: CheckFinding[]; warnings: CheckFinding[]; filesChecked: boolean }
+  | { status: "ready"; errors: CheckFinding[]; warnings: CheckFinding[]; filesChecked: boolean; compute?: ComputeEstimate | null }
   | { status: "error" };
 
 type Settled = Extract<DraftChecksState, { status: "ready" | "error" | "none" }>;
@@ -45,17 +45,20 @@ export function useDraftChecks({
   datasetId,
   parameters,
   modelInputIds = null,
+  cores = null,
   enabled,
 }: {
   datasetId: string;
   parameters: JobParameters;
   /** The draft's own list of model inputs, whose files the rules read; null is the snapshot's. */
   modelInputIds?: string[] | null;
+  /** The cores the draft sets, if any: the estimate keeps them when larger than its own. */
+  cores?: number | null;
   enabled: boolean;
 }): DraftChecksState {
   // The question as one string: the effect depends on what is asked, not on the identity of an
   // object that is rebuilt on every keystroke elsewhere.
-  const key = askable(parameters) ? JSON.stringify({ datasetId, parameters, modelInputIds }) : null;
+  const key = askable(parameters) ? JSON.stringify({ datasetId, parameters, modelInputIds, cores }) : null;
   const [settled, setSettled] = useState<{ key: string; state: Settled } | null>(null);
 
   useEffect(() => {
@@ -68,13 +71,14 @@ export function useDraftChecks({
       datasetId: string;
       parameters: JobParameters;
       modelInputIds: string[] | null;
+      cores: number | null;
     };
     const finish = (state: Settled) => {
       if (live) setSettled({ key, state });
     };
     (async () => {
       try {
-        const result = await draftChecks(asked.datasetId, asked.parameters, asked.modelInputIds);
+        const result = await draftChecks(asked.datasetId, asked.parameters, asked.modelInputIds, asked.cores);
         if (!result.ok) {
           // A draft the backend refuses as invalid is not a failed check: the wizard says what
           // is wrong with it.
@@ -85,6 +89,7 @@ export function useDraftChecks({
             errors: result.data.errors,
             warnings: result.data.warnings,
             filesChecked: result.data.files_checked,
+            compute: result.data.compute ?? null,
           });
         }
       } catch {

@@ -14,6 +14,9 @@ import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
 import { PublishedAnswerCard, PublishedAnswerNotice } from "@/components/workspace/published-answer-card";
 import {
   describeCoresBelowRecommendedShort,
+  describeEstimateMemory,
+  describeEstimateWalltime,
+  estimateBasisLabel,
   describeDuration,
   effectiveCompute,
   estimatedRunLabel,
@@ -248,7 +251,10 @@ export function DraftReviewStep({
   const postProcessing = runsClimatology(parameters.post_processing, ctx.dataset?.postProcessing);
   const compute = effectiveCompute(slurm, recommended, postProcessing);
   const estimate = estimatedRunSeconds(recommended, postProcessing);
-  const coresWarning = describeCoresBelowRecommendedShort(slurm, recommended);
+  // The estimate from the snapshot's measured run (ADR 0048), when the checks have one: it
+  // replaces the recommendation's lines, and the cores it asks for are never below the draft's.
+  const measured = checks.status === "ready" ? checks.compute : null;
+  const coresWarning = measured ? null : describeCoresBelowRecommendedShort(slurm, recommended);
   const spatial = parameters.spatial_domain;
   const changes = describeChanges(
     parameters.custom_params,
@@ -347,19 +353,29 @@ export function DraftReviewStep({
               label="Cores"
               edit={<EditLink step="run" field="cores" label="cores" onEditStep={onEditStep} />}
             >
-              {compute.cores ?? "Not known"}
-              {compute.coresSource === "snapshot" && compute.cores !== null && (
+              {measured ? measured.cores : (compute.cores ?? "Not known")}
+              {measured && (
+                <span className="text-muted-foreground"> · {describeEstimateMemory(measured)}</span>
+              )}
+              {!measured && compute.coresSource === "snapshot" && compute.cores !== null && (
                 <span className="text-muted-foreground"> · recommended</span>
               )}
               {coresWarning && <span className="block text-xs text-warning">{coresWarning}</span>}
             </Row>
             <Row mono label="Estimated run time">
-              {estimate !== null ? describeDuration(estimate) : "Not known"}
-              {estimate !== null && (
-                <span className="text-muted-foreground">
-                  {" "}
-                  · {estimatedRunLabel(postProcessingShare(recommended, postProcessing) > 0)}
-                </span>
+              {measured ? describeDuration(measured.estimated_seconds) : estimate !== null ? describeDuration(estimate) : "Not known"}
+              {measured ? (
+                <>
+                  <span className="text-muted-foreground"> · {estimateBasisLabel(measured)}</span>
+                  <span className="block text-xs text-muted-foreground">{describeEstimateWalltime(measured)}</span>
+                </>
+              ) : (
+                estimate !== null && (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {estimatedRunLabel(postProcessingShare(recommended, postProcessing) > 0)}
+                  </span>
+                )
               )}
             </Row>
             {spatial && (

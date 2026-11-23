@@ -176,6 +176,10 @@ export const NETWORK_NOTE =
   "The time and memory a run needs depend on the river network, and are not estimated yet for another one. " +
   "The run keeps the snapshot's compute request and builds a spool for this network on its first run.";
 
+/** The note under a changed river network when the estimate is scaled to it. */
+export const NETWORK_SCALED_NOTE =
+  "The run time and cores are scaled to this river network. The run builds a spool for it on its first run.";
+
 /**
  * Choose a file for a file field (ADR 0047): `value` is written, and so is the file of the field it is
  * paired with (`candidate.with`: the mask's raster and its table come from one descriptor, and the server

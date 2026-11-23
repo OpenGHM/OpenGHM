@@ -1362,6 +1362,14 @@ snapshot's reference run, not the draft's period, so a shorter period does not
 change it; only turning post-processing off can, and the message says so when
 that would be enough.
 
+Where the checks (`POST /repository/datasets/{id}/checks`, which also takes the draft's cores) return
+a `compute` estimate (ADR 0048, a snapshot with `measured.first`), Review and the confirmation show it
+instead: the estimated time with how it came about (measured for the snapshot, scaled to the chosen
+river network, or the network's cost not estimated), what SLURM is asked for (and that a run cut to
+one job's limit goes on in more than one job), and the cores with the memory they are for. The
+Datasets card's note on a changed network keeps "not estimated" unless the estimate is scaled to it.
+Without `compute` the lines above are unchanged.
+
 **How a job ends** ([ADR 0026](../decisions/0026-how-a-job-verdict-is-reached.md)).
 The first time the sweep sees a terminal SLURM state it reads `outcome.json`
 and the stderr tail once, and `web-gateway/backend/app/services/job_verdict.py`'s `classify`

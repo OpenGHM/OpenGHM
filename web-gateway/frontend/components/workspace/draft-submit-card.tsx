@@ -24,7 +24,7 @@ import {
   runsClimatology,
   type Recommended,
 } from "@/lib/jobs/compute";
-import type { ActionResult, Job, PostProcessingChoice, SubmitError } from "@/lib/jobs/types";
+import type { ActionResult, ComputeEstimate, Job, PostProcessingChoice, SubmitError } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
 import { FIELD_LABELS, type DraftStep } from "@/lib/workspace/draft-wizard";
 import { describeChanges } from "@/lib/workspace/model-parameters";
@@ -79,6 +79,7 @@ export function DraftSubmitCard({
   onFix,
   lastSubmitError,
   recommended,
+  estimate = null,
   snapshotOutput = "standard",
   modelParameters,
   flush,
@@ -98,6 +99,8 @@ export function DraftSubmitCard({
   lastSubmitError: SubmitError | null;
   /** The snapshot's own `recommendedCompute`, for what an unset field means. */
   recommended: Recommended | null;
+  /** What the snapshot's measured run says the submit asks for (ADR 0048), shown in the summary. */
+  estimate?: ComputeEstimate | null;
   /** What the snapshot computes on its own (`snapshotOutput`), for a draft with no choice. */
   snapshotOutput?: PostProcessingChoice;
   /** The snapshot's parameter tree, for the names of the changed parameters in
@@ -387,7 +390,8 @@ export function DraftSubmitCard({
               coresFromSnapshot={compute.coresSource === "snapshot"}
               estimatedSeconds={estimatedRunSeconds(recommended, postProcessing)}
               estimateIncludesPostProcessing={postProcessingShare(recommended, postProcessing) > 0}
-              coresWarning={describeCoresBelowRecommended(saved.slurm_config, recommended)}
+              coresWarning={estimate ? null : describeCoresBelowRecommended(saved.slurm_config, recommended)}
+              estimate={estimate}
             />
           )}
 

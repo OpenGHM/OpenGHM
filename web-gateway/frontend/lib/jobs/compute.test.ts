@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { ComputeEstimate } from "@/lib/jobs/types";
 import {
   ANVIL_SHARED_MB_PER_CORE,
   automaticWalltimeLabel,
   describeCoresBelowRecommended,
+  describeEstimateMemory,
+  describeEstimateWalltime,
   describeHours,
+  estimateBasisLabel,
   describeRunOverLimit,
   describeSlurmTime,
   effectiveCompute,
@@ -326,5 +330,39 @@ describe("a run that post-processes", () => {
     expect(runsClimatology(null, "none")).toBe(false);
     expect(runsClimatology(null, null)).toBe(false);
     expect(runsClimatology(null, undefined)).toBe(false);
+  });
+});
+
+describe("the estimate (ADR 0048)", () => {
+  const ESTIMATE: ComputeEstimate = {
+    cores: 3,
+    walltime: "6:45:00",
+    walltime_seconds: 24300,
+    estimated_seconds: 16200,
+    memory_bytes: 7_600_000_000,
+    basis: "measured",
+    simulated_days: 41,
+    reference_days: 41,
+    capped: false,
+    reference: {},
+  };
+
+  it("says how the time came about", () => {
+    expect(estimateBasisLabel(ESTIMATE)).toBe("measured for this model snapshot");
+    expect(estimateBasisLabel({ ...ESTIMATE, basis: "scaled_network" })).toBe("scaled to the chosen river network");
+    expect(estimateBasisLabel({ ...ESTIMATE, basis: "network_not_estimated" })).toBe(
+      "the chosen river network's cost is not estimated"
+    );
+  });
+
+  it("says what SLURM is asked for, and that a capped run goes on in more than one job", () => {
+    expect(describeEstimateWalltime(ESTIMATE)).toBe("Asks SLURM for 6 h 45 min.");
+    expect(describeEstimateWalltime({ ...ESTIMATE, walltime_seconds: 345600, capped: true })).toBe(
+      "Asks SLURM for 4 d; the run goes on in more than one job."
+    );
+  });
+
+  it("says the memory in decimal GB with one decimal", () => {
+    expect(describeEstimateMemory(ESTIMATE)).toBe("for about 7.6 GB of memory");
   });
 });

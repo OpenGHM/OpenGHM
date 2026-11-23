@@ -29,7 +29,7 @@ import type { Recommended } from "@/lib/jobs/compute";
 import { checkAggregationWindowFor } from "@/lib/jobs/aggregation-window";
 import { describeRunPeriodLimits } from "@/lib/jobs/run-period";
 import { checkRunStartFor, isRealDate, type RunStartProblem } from "@/lib/jobs/run-start";
-import type { JobParameters, SlurmConfig } from "@/lib/jobs/types";
+import type { ComputeEstimate, JobParameters, SlurmConfig } from "@/lib/jobs/types";
 import type { ModelInput } from "@/lib/repository/types";
 import {
   orderVariables,
@@ -103,6 +103,7 @@ export function DraftRunStep({
   customErrors,
   startRefusal,
   checks,
+  estimate = null,
   modelParameters,
   onRetryModelParameters,
   onNameChange,
@@ -139,6 +140,9 @@ export function DraftRunStep({
   /** What the checks of the draft as it stands say about each date (`dateMessages` of
    *  `useDraftChecks`): shown when nothing nearer says it. Absent until Review has asked. */
   checks?: { start: string | null; end: string | null };
+  /** The estimate the checks gave for the draft as it stands, if they did (ADR 0048): the
+   *  Datasets card's note on a changed river network says what it is based on. */
+  estimate?: ComputeEstimate | null;
   /** The snapshot's parameter tree (`useModelParameters`); absent, no Model
    *  parameters section is drawn. */
   modelParameters?: ModelParametersState;
@@ -371,6 +375,7 @@ export function DraftRunStep({
             custom={parameters.custom_params}
             forks={parameters.forks ?? null}
             errors={customErrors}
+            estimate={estimate}
             onChange={({ custom, forks, modelInputIds: swapped }) => {
               const next = forks === undefined ? { ...parameters, custom_params: custom } : { ...parameters, custom_params: custom, forks };
               if (swapped && onSwapModelInput) onSwapModelInput(next, swapped);

@@ -24,6 +24,7 @@ const READY = {
   errors: CHECKS.errors,
   warnings: CHECKS.warnings,
   filesChecked: true,
+  compute: null,
 };
 
 type Props = { parameters: JobParameters; enabled: boolean };
@@ -43,7 +44,7 @@ describe("useDraftChecks", () => {
     expect(result.current).toEqual({ status: "loading" });
     await waitFor(() => expect(result.current).toEqual(READY));
     expect(draftChecks).toHaveBeenCalledTimes(1);
-    expect(draftChecks).toHaveBeenCalledWith("snap-1", PARAMS, null);
+    expect(draftChecks).toHaveBeenCalledWith("snap-1", PARAMS, null, null);
   });
 
   it("reports that the files were not read", async () => {
@@ -86,7 +87,7 @@ describe("useDraftChecks", () => {
     draftChecks.mockResolvedValue({ ok: true, data: { errors: [], warnings: [], files_checked: true } });
     rerender({ parameters: edited, enabled: true });
     expect(result.current).toEqual({ status: "loading" });
-    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true }));
+    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null }));
     expect(draftChecks).toHaveBeenCalledTimes(2);
     expect(draftChecks.mock.calls[1][1].temporal_range_end).toBe("2001-12-31");
   });
@@ -106,9 +107,9 @@ describe("useDraftChecks", () => {
     const { result, rerender } = hook();
     draftChecks.mockResolvedValueOnce({ ok: true, data: { errors: [], warnings: [], files_checked: true } });
     rerender({ parameters: { ...PARAMS, temporal_range_end: "2001-12-31" }, enabled: true });
-    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true }));
+    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null }));
     await act(async () => first({ ok: true, data: CHECKS }));
-    expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true });
+    expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null });
   });
 
   it("is an error when the check fails, whatever the failure", async () => {

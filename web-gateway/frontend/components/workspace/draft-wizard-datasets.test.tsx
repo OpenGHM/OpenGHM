@@ -155,6 +155,7 @@ describe("the wizard with the Datasets card", () => {
       dataset.id,
       { ...PARAMETERS, custom_params: { "MT_Precip.Primary": PRECIP_B } },
       [CLIMATE_A.id, SOIL_S.id, CLIMATE_B.id],
+      8,
     ]);
   });
 
@@ -175,7 +176,7 @@ describe("the wizard with the Datasets card", () => {
     await waitFor(() => expect(screen.queryByText(/added by this draft/)).toBeNull());
     fireEvent.click(screen.getAllByRole("button", { name: /^Next/ }).at(-1)!);
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
-    expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null]);
+    expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null, 8]);
   });
 
   it("swaps an input: the fields follow, the tree is asked about the new list, and the save sends it", async () => {

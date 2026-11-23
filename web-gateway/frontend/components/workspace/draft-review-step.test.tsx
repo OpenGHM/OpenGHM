@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 
 vi.mock("@/lib/repository/actions", () => ({ fetchDatasetById: vi.fn(async () => null), fetchModelInputById: vi.fn(async () => null) }));
 
+import type { ComputeEstimate } from "@/lib/jobs/types";
+import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
 import { DraftReviewStep } from "@/components/workspace/draft-review-step";
 import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer";
 import { fromJob, type DraftLocal } from "@/lib/workspace/draft-state";
@@ -599,5 +601,61 @@ describe("DraftReviewStep: the checks", () => {
     review();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Heads up" })).toBeNull();
+  });
+});
+
+describe("DraftReviewStep: the estimate of the snapshot's measured run (ADR 0048)", () => {
+  const ESTIMATE: ComputeEstimate = {
+    cores: 3,
+    walltime: "6:45:00",
+    walltime_seconds: 24300,
+    estimated_seconds: 16200,
+    memory_bytes: 7_600_000_000,
+    basis: "measured",
+    simulated_days: 41,
+    reference_days: 41,
+    capped: false,
+    reference: {},
+  };
+  const ready = (compute: ComputeEstimate | null): DraftChecksState => ({
+    status: "ready",
+    errors: [],
+    warnings: [],
+    filesChecked: true,
+    compute,
+  });
+
+  it("shows a measured estimate in place of the recommendation", () => {
+    review({ checks: ready(ESTIMATE) });
+    expect(row("Cores").textContent).toContain("3 · for about 7.6 GB of memory");
+    expect(row("Cores").textContent).not.toContain("recommended");
+    expect(row("Estimated run time").textContent).toContain(
+      "4 h 30 min · measured for this model snapshot" + "Asks SLURM for 6 h 45 min."
+    );
+    expect(row("Estimated run time").textContent).not.toContain("recommendation");
+  });
+
+  it("says a time scaled to the chosen river network", () => {
+    review({ checks: ready({ ...ESTIMATE, basis: "scaled_network" }) });
+    expect(row("Estimated run time").textContent).toContain("4 h 30 min · scaled to the chosen river network");
+  });
+
+  it("says when the chosen river network's cost is not estimated", () => {
+    review({ checks: ready({ ...ESTIMATE, basis: "network_not_estimated" }) });
+    expect(row("Estimated run time").textContent).toContain("· the chosen river network's cost is not estimated");
+  });
+
+  it("says a run cut to one job's limit goes on in more than one job", () => {
+    review({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
+    expect(row("Estimated run time").textContent).toContain(
+      "Asks SLURM for 4 d; the run goes on in more than one job."
+    );
+  });
+
+  it("keeps the recommendation's lines without an estimate", () => {
+    review({ checks: ready(null), local: { ...LOCAL, slurm: { cores: null } } });
+    expect(row("Cores").textContent).toContain("16 · recommended");
+    expect(row("Estimated run time").textContent).toContain("· model snapshot's recommendation");
+    expect(row("Estimated run time").textContent).not.toContain("Asks SLURM");
   });
 });
