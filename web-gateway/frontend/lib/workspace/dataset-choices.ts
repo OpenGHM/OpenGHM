@@ -22,7 +22,10 @@ import { canonicalForks, forkAt } from "@/lib/workspace/dataset-forks";
 import {
   effectiveValue,
   hasCandidates,
+  indexByPath,
+  isFileField,
   moduleIsOn,
+  resetPath,
   setFieldValue,
   type CustomParams,
   type DatasetCandidate,
@@ -51,7 +54,15 @@ export const isMarked = (field: ParamField): boolean => (field.candidates ?? [])
  *  ("Precipitation"), which tells `MT_Precip.Primary` from `MT_airT.Primary` where both are labelled
  *  "Primary dataset"; the tree's label where the candidates name none. */
 export const fieldTitle = (field: ParamField): string =>
-  (field.candidates ?? []).find((c) => isChoice(c) && c.subcategory)?.subcategory ?? field.label;
+  isFileField(field)
+    ? field.label
+    : (field.candidates ?? []).find((c) => isChoice(c) && c.subcategory)?.subcategory ?? field.label;
+
+/** The init path of the river network: the file whose change the compute note is about (ADR 0047). */
+export const NETWORK_PATH = "Network";
+
+/** The heading the file fields' rows sit under. */
+export const FILES_CATEGORY = "Files";
 
 /** The path a candidate is read by, as the final component: for a small mono line that tells two
  *  descriptors of the same file apart. */
@@ -136,8 +147,9 @@ export function datasetRows(
     const value = effectiveValue(field, custom);
     if (value === null || value.trim() === "") continue;
     const candidate = (field.candidates ?? []).find((c) => c.value === value && isChoice(c)) ?? null;
-    const category =
-      candidate?.model_input?.category ??
+    const category = isFileField(field)
+      ? FILES_CATEGORY
+      : candidate?.model_input?.category ??
       (field.candidates ?? []).find(isChoice)?.model_input?.category ??
       "Other";
     const own = candidate?.model_input;
@@ -150,7 +162,48 @@ export function datasetRows(
       orphan: own !== undefined && listed.length > 0 && !listed.includes(own.id),
     });
   }
-  return rows;
+  // The files come first, the river network before the others (stable: the rest keep the tree's order).
+  const rank = (r: DatasetRow) => (r.field.path === NETWORK_PATH ? 0 : isFileField(r.field) ? 1 : 2);
+  return rows.sort((a, b) => rank(a) - rank(b));
+}
+
+/** The draft reads another river network than the snapshot's. */
+export const networkChanged = (rows: readonly DatasetRow[]): boolean =>
+  rows.some((r) => r.field.path === NETWORK_PATH && r.changed && r.value !== r.field.current);
+
+/** The note under a changed river network: what the run needs is not estimated for it. */
+export const NETWORK_NOTE =
+  "The time and memory a run needs depend on the river network, and are not estimated yet for another one. " +
+  "The run keeps the snapshot's compute request and builds a spool for this network on its first run.";
+
+/**
+ * Choose a file for a file field (ADR 0047): `value` is written, and so is the file of the field it is
+ * paired with (`candidate.with`: the mask's raster and its table come from one descriptor, and the server
+ * refuses a mismatched pair). A file field has no fork.
+ */
+export function chooseFile(
+  tree: ModelParameters | null,
+  custom: CustomParams | null,
+  field: ParamField,
+  value: string
+): CustomParams | null {
+  let next = setFieldValue(custom, field, value);
+  const partners = field.candidates?.find((c) => c.value === value)?.with ?? null;
+  const index = tree ? indexByPath(tree) : null;
+  for (const [path, partnerValue] of Object.entries(partners ?? {})) {
+    const partner = index?.get(path);
+    if (partner?.kind === "field") next = setFieldValue(next, partner, partnerValue);
+    else next = { ...next, [path]: partnerValue };
+  }
+  return next;
+}
+
+/** Take a file field back to the snapshot's file, and its partner with it. */
+export function resetFile(tree: ModelParameters | null, custom: CustomParams | null, field: ParamField): CustomParams | null {
+  let next = resetPath(custom, field.path);
+  const partners = new Set((field.candidates ?? []).flatMap((c) => Object.keys(c.with ?? {})));
+  for (const path of partners) next = resetPath(next, path);
+  return next;
 }
 
 /** The rows grouped by category, in the order the categories first appear. */

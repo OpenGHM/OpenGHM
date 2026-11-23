@@ -18,6 +18,11 @@ import {
   knownInputs,
   listDiffers,
   mixedProducts,
+  NETWORK_NOTE,
+  NETWORK_PATH,
+  chooseFile,
+  networkChanged,
+  resetFile,
   snapshotDatasetName,
   swapInput,
   swapSlots,
@@ -27,6 +32,7 @@ import {
 import { canonicalForks, forkAt, withoutFork, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
   chooseDataset,
+  isFileField,
   resetPath,
   type CustomParams,
   type ModelParameters,
@@ -48,18 +54,22 @@ export interface DatasetsChange {
 function Row({
   row,
   error,
+  note,
   onChange,
   onReset,
 }: {
   row: DatasetRow;
   error?: string;
+  /** A line under the row: what the change means for the run. */
+  note?: string;
   onChange: () => void;
   onReset: () => void;
 }) {
   const { field, candidate } = row;
+  const file = isFileField(field);
   const coverage = candidate ? describeCoverage(candidate) : null;
-  const step = candidate ? describeStep(candidate) : (field.unit ?? "");
-  const name = candidate?.name ?? initName(row.value);
+  const step = file ? "" : candidate ? describeStep(candidate) : (field.unit ?? "");
+  const name = file ? initName(row.value) : (candidate?.name ?? initName(row.value));
   const title = fieldTitle(field);
   const input = candidate?.model_input;
   return (
@@ -97,6 +107,12 @@ function Row({
             <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-warning">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               {input?.name} is no longer one of this run&apos;s model inputs. Choose another dataset for it.
+            </p>
+          )}
+          {note && (
+            <p role="status" className="mt-1.5 flex items-start gap-1.5 text-xs text-muted-foreground">
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>{note}</span>
             </p>
           )}
           {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
@@ -179,14 +195,25 @@ export function DatasetsCard({
   const mixed = mixedProducts(rows);
   const differs = listDiffers(base, listed);
   const orphans = rows.filter((r) => r.orphan);
+  const networkNote = networkChanged(rows);
 
   const choose = (field: ParamField, value: string) => {
+    if (isFileField(field)) {
+      onChange({ custom: chooseFile(tree, custom, field, value) });
+      setPicking(null);
+      return;
+    }
     const next = chooseDataset(custom, forks, field, value);
     if (JSON.stringify(next.forks) === JSON.stringify(canonicalForks(forks))) onChange({ custom: next.custom });
     else onChange({ custom: next.custom, forks: next.forks });
     setPicking(null);
   };
   const reset = (field: ParamField) => {
+    if (isFileField(field)) {
+      onChange({ custom: resetFile(tree, custom, field) });
+      setPicking(null);
+      return;
+    }
     if (forkAt(forks, field.path) !== null) onChange({ custom: resetPath(custom, field.path), forks: withoutFork(forks, field.path) });
     else onChange({ custom: resetPath(custom, field.path) });
     setPicking(null);
@@ -196,8 +223,8 @@ export function DatasetsCard({
   return (
     <DraftSection title="Datasets">
       <p className="text-[13px] leading-snug text-muted-foreground">
-        The data this run reads, from the model snapshot&apos;s model inputs. Change one to use another published
-        dataset of the same kind.
+        The data and files this run reads, from the model snapshot&apos;s model inputs. Change one to use another
+        published dataset or file of the same kind.
       </p>
 
       <div className="space-y-4">
@@ -215,6 +242,7 @@ export function DatasetsCard({
                   key={row.field.path}
                   row={row}
                   error={errors[row.field.path]}
+                  note={networkNote && row.field.path === NETWORK_PATH ? NETWORK_NOTE : undefined}
                   onChange={() => setPicking(row.field)}
                   onReset={() => reset(row.field)}
                 />
@@ -294,7 +322,7 @@ export function DatasetsCard({
         value={pickingRow?.value ?? ""}
         listed={listed}
         changed={pickingRow?.changed ?? false}
-        copied={picking ? hasCopy(forks, picking) : false}
+        copied={picking && !isFileField(picking) ? hasCopy(forks, picking) : false}
         onChoose={(value) => picking && choose(picking, value)}
         onReset={() => picking && reset(picking)}
         onClose={() => setPicking(null)}

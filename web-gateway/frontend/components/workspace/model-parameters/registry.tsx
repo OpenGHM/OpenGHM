@@ -13,6 +13,7 @@ import {
   displayValue,
   effectiveValue,
   hasCandidates,
+  isFileField,
   isChanged,
   isConstantForDataset,
   isEditableField,
@@ -288,7 +289,8 @@ export const FIELD_CONTROLS: Record<FieldType, ComponentType<FieldControlProps>>
  *  module being switched on, the read-only display for everything else. */
 export function FieldControl(props: FieldControlProps) {
   const { field } = props;
-  const Control = !isEditableField(field)
+  // A file field is chosen in the Datasets card, where a paired field is set together with its partner.
+  const Control = !isEditableField(field) || isFileField(field)
     ? ReadOnlyControl
     : hasCandidates(field)
       ? CandidateControl
@@ -443,7 +445,7 @@ export function ParamFieldRow({
   const valueChanged = isChanged(field.path, custom);
   const changed = valueChanged || fork !== null;
   const constant = isConstantForDataset(field);
-  const pickable = editable && hasCandidates(field);
+  const pickable = editable && hasCandidates(field) && !isFileField(field);
   const unusable = (field.candidates ?? []).filter((c) => c.disabled !== null);
   const own = effectiveValue(field, custom) ?? "";
   // A dataset's value is a path, which a number box cannot hold: the box is empty until

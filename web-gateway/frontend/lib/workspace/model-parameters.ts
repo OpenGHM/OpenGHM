@@ -67,6 +67,11 @@ export interface DatasetCandidate {
   current?: boolean;
   /** The snapshot links the model input that publishes it. A dataset of another input cannot be saved yet. */
   linked?: boolean;
+  /** Only on the candidates of a file field (ADR 0047): what kind of file it is. */
+  kind?: "raster" | "table";
+  /** Only on a file candidate of a paired field: `{partner path: the partner's value}` from the same
+   *  descriptor, which is set together with `value`. Null when the field has no partner. */
+  with?: Record<string, string> | null;
 }
 
 export interface ParamField {
@@ -162,6 +167,10 @@ const EDITABLE_TYPES: ReadonlySet<FieldType> = new Set(["number", "int", "enum",
 
 /** Whether a field is given a dataset from the model input (a module being switched on). */
 export const hasCandidates = (field: ParamField): boolean => field.candidates != null && field.candidates.length > 0;
+
+/** A field that takes a file and not a data `.init` (ADR 0047: the river network, the mask, the basin IDs,
+ *  the crop table): its candidates say what kind of file they are. It has no fork. */
+export const isFileField = (field: ParamField): boolean => (field.candidates ?? []).some((c) => c.kind !== undefined);
 
 /** A field the wizard may change: the tree says so, and its type is a scalar, or
  *  it is a dataset edited as a constant number (`edit_as`) or chosen from the
@@ -458,7 +467,7 @@ export function describeChanges(
     const chosen = node.candidates?.find((c) => c.value === value && c.model_input !== undefined);
     if (chosen) {
       // named by what the dataset is ("Precipitation"), as the Datasets card does, not by the tree's "Primary dataset"
-      return { kind: "change", path, label: chosen.subcategory ?? node.label, value, shown: describeDatasetChange(node, chosen) };
+      return { kind: "change", path, label: isFileField(node) ? node.label : chosen.subcategory || node.label, value, shown: describeDatasetChange(node, chosen) };
     }
     return { kind: "change", path, label: node.label, value, shown: displayValue(node, value) };
   });

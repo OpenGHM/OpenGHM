@@ -13,11 +13,11 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { addsNote, candidateGroups, fieldTitle, snapshotDatasetName } from "@/lib/workspace/dataset-choices";
-import type { DatasetCandidate, ParamField } from "@/lib/workspace/model-parameters";
+import { isFileField, type DatasetCandidate, type ParamField } from "@/lib/workspace/model-parameters";
 
 /** What the model input declares a dataset covers: its dates, or "climatology" for one without. */
 export function describeCoverage(candidate: DatasetCandidate): string | null {
-  if (candidate.temporal_coverage === undefined) return null;
+  if (candidate.kind !== undefined || candidate.temporal_coverage === undefined) return null;
   if (candidate.temporal_coverage === null) return "climatology";
   return `${candidate.temporal_coverage.start} to ${candidate.temporal_coverage.end}`;
 }
@@ -68,9 +68,11 @@ export function DatasetPicker({
         {field && (
           <>
             <SheetHeader>
-              <SheetTitle>Choose a dataset for {fieldTitle(field)}</SheetTitle>
+              <SheetTitle>
+                Choose {isFileField(field) ? "a file" : "a dataset"} for {fieldTitle(field)}
+              </SheetTitle>
               <SheetDescription>
-                Published datasets of the same kind
+                {isFileField(field) ? "Published files of the same kind" : "Published datasets of the same kind"}
                 {field.unit ? ` in ${field.unit}` : ""}, from every model input in the repository.
               </SheetDescription>
             </SheetHeader>
@@ -123,10 +125,12 @@ export function DatasetPicker({
                               <span className="block text-[13.5px] leading-snug font-semibold break-words text-foreground">
                                 {c.name}
                               </span>
-                              <span className="block text-xs text-muted-foreground">
-                                <code className="font-mono">{c.code}</code>
-                                {c.subcategory ? ` · ${c.subcategory}` : ""}
-                              </span>
+                              {c.kind === undefined && (
+                                <span className="block text-xs text-muted-foreground">
+                                  <code className="font-mono">{c.code}</code>
+                                  {c.subcategory ? ` · ${c.subcategory}` : ""}
+                                </span>
+                              )}
                               {(step !== "" || coverage) && (
                                 <span className="block text-xs text-muted-foreground">
                                   {[step, coverage ? `covers ${coverage}` : null].filter(Boolean).join(" · ")}

@@ -12,7 +12,13 @@ import {
   PRECIP_B,
   SOIL_S,
   TEMP_B,
+  MASKS_M,
+  MASK_OTHER,
+  NETWORKS_N,
+  NET_MERRIMACK,
+  TABLE_OTHER,
   fakeChoiceTree,
+  fakeFileTree,
   fakeModelParameters,
 } from "@/lib/workspace/fixtures";
 import type { CustomParams } from "@/lib/workspace/model-parameters";
@@ -229,5 +235,40 @@ describe("DatasetsCard: notes", () => {
   it("shows the server's message for a field", () => {
     mount({ errors: { "MT_Precip.Primary": "Not a dataset WBM can read." } });
     expect(within(row("MT_Precip.Primary")).getByText("Not a dataset WBM can read.")).toBeTruthy();
+  });
+});
+
+describe("DatasetsCard: files", () => {
+  const filesBase = [NETWORKS_N.id];
+  const mountFiles = (custom: CustomParams | null = null) => mount({ tree: fakeFileTree(), base: filesBase, listed: filesBase, catalogue: [NETWORKS_N, MASKS_M], custom });
+
+  it("lists the network first, by its file name and input, with no coverage and no fork", () => {
+    mountFiles();
+    const paths = [...document.querySelectorAll("[data-dataset-path]")].map((e) => e.getAttribute("data-dataset-path"));
+    expect(paths).toEqual(["Network", "Runoff_mask.maskFile", "Runoff_mask.attFile"]);
+    const net = row("Network");
+    expect(within(net).getByText("Wyoming_05min_flwdir.asc")).toBeTruthy();
+    expect(net.textContent).toContain("from Networks N");
+    expect(net.textContent).not.toContain("climatology");
+    expect(within(net).queryByRole("button", { name: /edit|copy/i })).toBeNull();
+  });
+
+  it("sets both mask paths when a mask is chosen", () => {
+    const onChange = mountFiles();
+    fireEvent.click(within(row("Runoff_mask.maskFile")).getByRole("button", { name: "Change Polygon ID raster" }));
+    fireEvent.click(screen.getByText("Other mask").closest("button")!);
+    expect(onChange).toHaveBeenCalledWith({
+      custom: { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER },
+    });
+  });
+
+  it("shows the compute note only when the network was changed", () => {
+    mountFiles({ "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER });
+    expect(screen.queryByText(/not estimated yet/)).toBeNull();
+    cleanup();
+    mountFiles({ Network: NET_MERRIMACK });
+    const note = within(row("Network")).getByText(/not estimated yet/);
+    expect(note.textContent).toContain("keeps the snapshot's compute request");
+    expect(within(row("Network")).getByText("Changed")).toBeTruthy();
   });
 });

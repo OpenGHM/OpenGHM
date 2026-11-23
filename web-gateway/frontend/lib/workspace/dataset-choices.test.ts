@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  NETWORK_PATH,
+  chooseFile,
+  networkChanged,
+  resetFile,
   addedInputs,
   candidateGroups,
   categoryOfInputs,
@@ -18,9 +22,18 @@ import {
   swapInput,
   swapSlots,
 } from "@/lib/workspace/dataset-choices";
-import { chooseDataset, describeChanges } from "@/lib/workspace/model-parameters";
+import { allFields, chooseDataset, describeChanges } from "@/lib/workspace/model-parameters";
 import {
   AWC_S,
+  MASKS_M,
+  MASK_OTHER,
+  MASK_STATE,
+  NETWORKS_N,
+  NET_MERRIMACK,
+  NET_WYOMING,
+  TABLE_OTHER,
+  TABLE_STATE,
+  fakeFileTree,
   CLIMATE_A,
   CLIMATE_B,
   PRECIP_A,
@@ -219,5 +232,60 @@ describe("the change a choice makes, as Review lists it", () => {
   it("reverting to the snapshot's dataset leaves no change", () => {
     const field = markedFields(tree, null)[0];
     expect(chooseDataset({ "MT_Precip.Primary": PRECIP_B }, null, field, PRECIP_A).custom).toBeNull();
+  });
+});
+
+describe("file fields (ADR 0047)", () => {
+  const files = fakeFileTree();
+  const mixed = { ...fakeChoiceTree(), groups: [...fakeChoiceTree().groups, ...files.groups] };
+  const filesBase = [NETWORKS_N.id];
+
+  it("lists the file fields under Files, the network first, ahead of the data fields", () => {
+    const rows = datasetRows(mixed, null, [...base, NETWORKS_N.id, MASKS_M.id]);
+    expect(rows.map((r) => r.field.path)).toEqual([
+      NETWORK_PATH,
+      "Runoff_mask.maskFile",
+      "Runoff_mask.attFile",
+      "MT_Precip.Primary",
+      "MT_airT.Primary",
+      "soilAWCapacity",
+    ]);
+    expect(groupRows(rows)[0].category).toBe("Files");
+    expect(rows[0].candidate?.name).toBe("Wyoming 5 arc-minute");
+  });
+
+  it("sets the mask's raster and table together, from either row", () => {
+    const [, maskField, attField] = allFields(files.groups);
+    expect(chooseFile(files, null, maskField, MASK_OTHER)).toEqual({
+      "Runoff_mask.maskFile": MASK_OTHER,
+      "Runoff_mask.attFile": TABLE_OTHER,
+    });
+    expect(chooseFile(files, null, attField, TABLE_OTHER)).toEqual({
+      "Runoff_mask.maskFile": MASK_OTHER,
+      "Runoff_mask.attFile": TABLE_OTHER,
+    });
+    // back to the snapshot's own mask: no change left
+    expect(chooseFile(files, { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER }, maskField, MASK_STATE)).toBeNull();
+    expect(resetFile(files, { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER }, attField)).toBeNull();
+  });
+
+  it("knows when the network differs from the snapshot's", () => {
+    expect(networkChanged(datasetRows(files, null, filesBase))).toBe(false);
+    expect(networkChanged(datasetRows(files, { Network: NET_MERRIMACK }, filesBase))).toBe(true);
+    expect(networkChanged(datasetRows(files, { "Runoff_mask.maskFile": MASK_OTHER }, filesBase))).toBe(false);
+  });
+
+  it("counts a file candidate as a read of its input", () => {
+    expect(readsOf(files, { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER }, null, filesBase)).toEqual([MASKS_M.id]);
+    const own = knownInputs(files, []);
+    expect(effectiveList(filesBase, null, files, { Network: NET_MERRIMACK }, null, categoryOfInputs(own))).toEqual(filesBase);
+    expect(
+      effectiveList(filesBase, null, files, { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER }, null, categoryOfInputs(own))
+    ).toEqual([NETWORKS_N.id, MASKS_M.id]);
+  });
+
+  it("names the change as <old> → <new> (<input>)", () => {
+    const shown = describeChanges({ Network: NET_MERRIMACK }, files).map((e) => [e.label, e.shown]);
+    expect(shown).toEqual([["River network", "Wyoming 5 arc-minute → Merrimack subset (Networks N)"]]);
   });
 });

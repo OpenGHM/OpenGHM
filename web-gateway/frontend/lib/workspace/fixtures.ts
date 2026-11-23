@@ -1174,3 +1174,67 @@ export function fakeChoiceTree(): ModelParameters {
     ],
   };
 }
+
+// ─── File choices (ADR 0047) ─────────────────────────────────────────────────
+
+export const NETWORKS_N = { id: "4".repeat(64), name: "Networks N", category: "Digital river network" };
+export const MASKS_M = { id: "6".repeat(64), name: "Masks M", category: "Masks" };
+export const NET_WYOMING = "/wbm/data/network/Wyoming_05min_flwdir.asc";
+export const NET_MERRIMACK = "/wbm/data/network/Merrimack_stn210_Subset.tif";
+export const MASK_STATE = "/wbm/data/masks/state_6min.ascii";
+export const TABLE_STATE = "/wbm/data/masks/state.txt";
+export const MASK_OTHER = "/wbm/data/masks/other.asc";
+export const TABLE_OTHER = "/wbm/data/masks/other.csv";
+
+/** A file candidate: `fakeChoice` with the kind and the partner file ADR 0047 adds. */
+export function fakeFileChoice(
+  value: string,
+  input: { id: string; name: string; category: string },
+  subcategory: string,
+  kind: "raster" | "table",
+  overrides: Partial<DatasetCandidate> = {}
+): DatasetCandidate {
+  return fakeChoice(value, input, subcategory, {
+    name: value.split("/").pop()!,
+    time_series: "",
+    unit: "",
+    temporal_coverage: null,
+    kind,
+    with: null,
+    ...overrides,
+  });
+}
+
+/** The marked file fields of a Wyoming-like snapshot: the river network (two files to choose from) and the
+ *  mask's raster and table, which are chosen together. */
+export function fakeFileTree(): ModelParameters {
+  const network = [
+    fakeFileChoice(NET_WYOMING, NETWORKS_N, "Digital river network flow direction", "raster", { current: true, name: "Wyoming 5 arc-minute" }),
+    fakeFileChoice(NET_MERRIMACK, NETWORKS_N, "Digital river network flow direction", "raster", { name: "Merrimack subset" }),
+  ];
+  const masks = [
+    fakeFileChoice(MASK_STATE, MASKS_M, "", "raster", { current: true, name: "State mask", with: { "Runoff_mask.attFile": TABLE_STATE } }),
+    fakeFileChoice(MASK_OTHER, MASKS_M, "", "raster", { name: "Other mask", with: { "Runoff_mask.attFile": TABLE_OTHER } }),
+  ];
+  const tables = [
+    fakeFileChoice(TABLE_STATE, MASKS_M, "", "table", { current: true, name: "State mask", with: { "Runoff_mask.maskFile": MASK_STATE } }),
+    fakeFileChoice(TABLE_OTHER, MASKS_M, "", "table", { name: "Other mask", with: { "Runoff_mask.maskFile": MASK_OTHER } }),
+  ];
+  return {
+    code_version: "22.1.1",
+    groups: [
+      {
+        kind: "group",
+        key: "domain",
+        label: "Model domain",
+        doc: null,
+        tier: "basic",
+        children: [
+          fakeParamField("Network", { key: "network", label: "River network", type: "dataset", editable: true, candidates: network, current: NET_WYOMING, unit: null }),
+          fakeParamField("Runoff_mask.maskFile", { key: "mask_file", label: "Polygon ID raster", type: "dataset", editable: true, candidates: masks, current: MASK_STATE, unit: null }),
+          fakeParamField("Runoff_mask.attFile", { key: "att_file", label: "Polygon attribute file", type: "file", editable: true, candidates: tables, current: TABLE_STATE, unit: null }),
+        ],
+      },
+    ],
+  };
+}
