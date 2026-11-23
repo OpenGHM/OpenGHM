@@ -23,7 +23,7 @@ from typing import Mapping, Sequence, Union
 
 from app.models.job import DatasetFork
 from app.wbm_init import tree
-from app.wbm_init.choices import Choices, unit_matches
+from app.wbm_init.choices import Choices, same_dataset_path, unit_matches
 
 ChangeValue = Union[str, int, float]
 
@@ -103,7 +103,41 @@ def validate(
             errors[path] = message
     for path, message in _unmet(custom_params, resolved, decisions).items():
         errors.setdefault(path, message)
+    for path, message in _unpaired(custom_params, resolved, values, choices).items():
+        errors.setdefault(path, message)
     return errors
+
+
+def _unpaired(
+    custom_params: Mapping[str, str], resolved: tree.Resolved, values: dict, choices: Choices | None
+) -> dict[str, str]:
+    """A message at the path of each paired file field (the mask's raster and its table) the save sets that does
+    not read, with its partner, the files of one descriptor (ADR 0047). What a field reads is its value in
+    `custom_params`, else the snapshot's. A pair already refused for its own value is not judged again."""
+    if choices is None:
+        return {}
+    out: dict[str, str] = {}
+    for path in custom_params:
+        node = resolved.fields.get(path)
+        other = resolved.fields.get(node.pair) if node and node.pair else None
+        if node is None or other is None:
+            continue
+        mine = custom_params.get(node.path, tree.current_text(node, values)) or ""
+        theirs = custom_params.get(other.path, tree.current_text(other, values)) or ""
+        groups = {
+            c.group for c in choices.files
+            if c.file_kind == tree.file_kind(node) and same_dataset_path(c.path, mine)
+        }
+        together = any(
+            c.group in groups and c.file_kind == tree.file_kind(other) and same_dataset_path(c.path, theirs)
+            for c in choices.files
+        )
+        if not together:
+            out[path] = (
+                f"{node.label} and {other.label} must come from one dataset: set {other.path} from the same "
+                "dataset as this one."
+            )
+    return out
 
 
 def _unmet(
@@ -172,7 +206,7 @@ def _check(
             return _check_dataset(node, value, choices, copies)
         if value != "":
             if tree.chooses(node, values) and not _is_constant(node, value):
-                return _check_chosen(node, value, values, choices, copies)
+                return _check_chosen(node, value, values, choices, copies, resolved)
             return "A module can only be switched off here: leave the value empty."
         return None
 
@@ -193,7 +227,7 @@ def _check(
     if tree.block_is_file(path, values):
         return "The block that holds it is set from a file in the snapshot, which cannot be edited."
     if chosen:
-        return _check_chosen(node, value, values, choices, copies)
+        return _check_chosen(node, value, values, choices, copies, resolved)
     return _check_value(node, value, values)
 
 
@@ -205,11 +239,13 @@ def _is_constant(node: tree.Node, value: str) -> bool:
 
 
 def _check_chosen(
-    node: tree.Node, value: str, values: dict, choices: Choices | None, copies: Mapping[str, str]
+    node: tree.Node, value: str, values: dict, choices: Choices | None, copies: Mapping[str, str],
+    resolved: tree.Resolved,
 ) -> str | None:
     """A dataset given to a field the tree marks `subcategory` whose modules are on: one of the datasets the field
     is offered (`tree.field_choices`) that WBM can read and its own rule allows. One of an input the draft's list
-    lacks is saved too: the save adds that input to the list (`app.services.draft_inputs`)."""
+    lacks is saved too: the save adds that input to the list (`app.services.draft_inputs`). A file field (ADR 0047)
+    is given one of the files of the descriptors of its label, which is refused while the file is not in its input."""
     if value == "":
         return "Choose a dataset, or leave this one as it is."
     if choices is None:
@@ -217,7 +253,9 @@ def _check_chosen(
             "The model inputs could not be read right now, so this dataset cannot be checked. "
             "Try again in a few minutes."
         )
-    found = [c for c in tree.field_choices(node, values, choices) if c.path == value]
+    found = [c for c in tree.field_choices(node, values, choices, resolved) if same_dataset_path(c.path, value)]
+    if not found and tree.file_kind(node) is not None:
+        return f"This is not a file this field is offered ({node.subcategory})."
     if not found:
         return (
             f"This is not a dataset this field is offered ({node.subcategory}"
@@ -225,7 +263,11 @@ def _check_chosen(
             + ")."
         )
     candidate = next((c for c in found if c.linked), found[0])
-    reason = tree.candidate_reason(candidate, node)
+    reason = (
+        tree.file_reason(node, candidate, choices, resolved)
+        if tree.file_kind(node) is not None
+        else tree.candidate_reason(candidate, node)
+    )
     if reason:
         return f"{candidate.name} cannot be used here. {reason}"
     if candidate.repair and copies.get(node.path) != value:
@@ -266,7 +308,11 @@ def _check_dataset(
         return "This is not a dataset of the snapshot's model input."
     if not unit_matches(node.unit, candidate):
         return f"{candidate.name} is in {candidate.unit or 'no unit'}, and this field takes {node.unit}."
-    reason = tree.candidate_reason(candidate, node)
+    reason = (
+        tree.file_reason(node, candidate, choices, resolved)
+        if tree.file_kind(node) is not None
+        else tree.candidate_reason(candidate, node)
+    )
     if reason:
         return f"{candidate.name} cannot be used here. {reason}"
     if candidate.repair and copies.get(node.path) != value:

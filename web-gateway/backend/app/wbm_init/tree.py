@@ -31,7 +31,7 @@ from __future__ import annotations
 import functools
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import yaml
 
@@ -114,6 +114,9 @@ class Node:
     #: (and those of any label under it) it is offered while its module is on, from every model input of the
     #: catalogue (ADR 0046). None: no choice is offered. Independent of `fit`.
     subcategory: str | None = None
+    #: A file field marked `subcategory`: the init path of the field that is chosen together with it from one
+    #: descriptor (the mask's raster and its table, ADR 0047). None for every other field.
+    pair: str | None = None
 
 
 @dataclass(frozen=True)
@@ -144,9 +147,25 @@ def _marks(nodes: list[dict]):
         yield from _marks(raw.get("children") or [])
 
 
+def kind_of_file(type_: str | None, accepts: Sequence[str]) -> str | None:
+    """`raster` or `table` for a field that takes a file and no data `.init` (`type: dataset` that accepts
+    `raster`, `type: file` that accepts `file`, ADR 0047); None for any other field."""
+    if type_ not in ("dataset", "file") or "init" in accepts:
+        return None
+    if "raster" in accepts:
+        return "raster"
+    return "table" if "file" in accepts else None
+
+
+def file_kind(node: "Node") -> str | None:
+    """`kind_of_file` of a resolved node."""
+    return kind_of_file(node.type, node.accepts)
+
+
 def check_marks(doc: dict) -> None:
     """Raises `ValueError` for a `subcategory` that is not a label of the category list
-    (`categories.labels`), or that sits on a node that cannot take a dataset from a data `.init`."""
+    (`categories.labels`), or that sits on a node that takes neither a dataset from a data `.init` nor a file
+    (ADR 0047), or a `pair` that is not on such a file field."""
     known = categories.labels()
     for raw, label in _marks(doc["tree"]):
         where = raw.get("wbm") or raw.get("key") or raw.get("module") or "?"
@@ -155,8 +174,14 @@ def check_marks(doc: dict) -> None:
                 f"The parameter tree marks {where} with subcategory {label!r}, which is not a label of "
                 "schemas/model-input-spec/categories/1.0.0.json."
             )
-        if raw.get("type") != "dataset" or "init" not in (raw.get("accepts") or ()):
-            raise ValueError(f"The parameter tree marks {where} with a subcategory, but it takes no data .init.")
+        accepts = raw.get("accepts") or ()
+        takes_init = raw.get("type") == "dataset" and "init" in accepts
+        if not takes_init and kind_of_file(raw.get("type"), accepts) is None:
+            raise ValueError(
+                f"The parameter tree marks {where} with a subcategory, but it takes neither a data .init nor a file."
+            )
+        if raw.get("pair") and kind_of_file(raw.get("type"), accepts) is None:
+            raise ValueError(f"The parameter tree gives {where} a pair, but it is not a file field.")
 
 
 def load_doc(path: Path) -> dict:
@@ -323,6 +348,7 @@ def resolve(version: str) -> Resolved:
                 unit_contains=_pick(raw.get("unit_contains"), version),
                 fit=raw.get("fit"),
                 subcategory=raw.get("subcategory"),
+                pair=raw.get("pair"),
                 reads_first_file=_pick(raw.get("reads_first_file"), version) or False,
             )
             fields[path] = node
@@ -499,11 +525,21 @@ def usable_candidates(node: Node, choices: Choices | None) -> list[Candidate]:
 
 
 def marked_subcategories(version: str) -> frozenset[str]:
-    """Every subcategory label a field of the tree for `version` is offered datasets of: its `subcategory`
+    """Every subcategory label a data field of the tree for `version` is offered datasets of: its `subcategory`
     and the labels under it."""
     found: set[str] = set()
     for node in resolve(version).fields.values():
-        if node.subcategory:
+        if node.subcategory and file_kind(node) is None:
+            found |= categories.matching(node.subcategory)
+    return frozenset(found)
+
+
+def marked_file_labels(version: str) -> frozenset[str]:
+    """Every label a file field of the tree for `version` is offered the files of (ADR 0047): its `subcategory`
+    and the labels under it. A dataset is matched by its subcategory, else its category."""
+    found: set[str] = set()
+    for node in resolve(version).fields.values():
+        if node.subcategory and file_kind(node) is not None:
             found |= categories.matching(node.subcategory)
     return frozenset(found)
 
@@ -513,19 +549,59 @@ def chooses(node: Node, values: dict) -> bool:
     subcategory: the tree marks it, it takes a data `.init`, every module it is in is on, and no block above it
     is a file. A field of a module the snapshot has off is given its dataset by switching the module on
     (`offered_candidates`) and not by this."""
-    if not node.subcategory or node.type != "dataset" or "init" not in node.accepts:
+    if not node.subcategory or not (
+        (node.type == "dataset" and "init" in node.accepts) or file_kind(node) is not None
+    ):
         return False
     modules = (*node.modules, *([node.path] if node.kind == "module" else []))
     return all(module_state(m, values) == "on" for m in modules) and not block_is_file(node.path, values)
 
 
-def field_choices(node: Node, values: dict, choices: Choices | None) -> list[Candidate]:
+def partner_of(node: Node, candidate: Candidate, choices: Choices, resolved: "Resolved") -> Candidate | None:
+    """The candidate of the field `node` is paired with (`pair`) that comes from the same descriptor, or None when
+    the descriptor names no file of its kind. For a field with no pair, None."""
+    other = resolved.fields.get(node.pair) if node.pair else None
+    if other is None:
+        return None
+    return next(
+        (c for c in choices.files if c.group == candidate.group and c.file_kind == file_kind(other)), None
+    )
+
+
+def file_choices(node: Node, choices: Choices, resolved: "Resolved | None" = None) -> list[Candidate]:
+    """The files a file field is offered (ADR 0047): those of the descriptors whose label is the field's or under
+    it, of the field's kind, the linked inputs' first. With `resolved`, a paired field is offered the files of the
+    descriptors that name the partner's file too."""
+    labels = categories.matching(node.subcategory or "")
+    kind = file_kind(node)
+    found = [c for c in choices.files if c.file_kind == kind and c.label in labels]
+    if resolved is not None and node.pair:
+        found = [c for c in found if partner_of(node, c, choices, resolved) is not None]
+    return sorted(found, key=lambda c: not c.linked)
+
+
+def file_reason(node: Node, candidate: Candidate, choices: Choices, resolved: "Resolved | None") -> str | None:
+    """Why a file candidate cannot be the value of `node`: its own reason, else its partner's."""
+    if candidate.reason:
+        return candidate.reason
+    if resolved is not None and node.pair:
+        partner = partner_of(node, candidate, choices, resolved)
+        if partner is not None and partner.reason:
+            return partner.reason
+    return None
+
+
+def field_choices(
+    node: Node, values: dict, choices: Choices | None, resolved: "Resolved | None" = None
+) -> list[Candidate]:
     """The datasets a field that `chooses` is offered: those of the model inputs the snapshot links and of the
     catalogue's other inputs (`Choices.every`) whose subcategory is the field's or under it, in the unit of the
     dataset the field reads now (else the field's `unit`; a dataset that declares none fits any,
     `unit_fits`). Linked inputs' datasets come first. Some may be disabled (`candidate_reason`)."""
     if choices is None or not node.subcategory:
         return []
+    if file_kind(node) is not None:
+        return file_choices(node, choices, resolved)
     labels = categories.matching(node.subcategory)
     every = choices.every()
     unit = node.unit
@@ -675,14 +751,18 @@ def _candidates_json(node: Node, choices: Choices) -> list[dict] | None:
     ] or None
 
 
-def _choices_json(node: Node, values: dict, choices: Choices) -> list[dict] | None:
+def _choices_json(node: Node, values: dict, choices: Choices, resolved: Resolved) -> list[dict] | None:
     """The datasets a field that `chooses` is offered (`field_choices`): the shape of a switch-on candidate
     and, for the wizard to say where a choice comes from, `model_input` (`id`, `name`, `category`),
     `subcategory`, `temporal_coverage` (`{start, end}` as the input declares it, null for a climatology),
-    `current` (the field reads it now) and `linked` (the snapshot links its input). None when there are none."""
-    found = field_choices(node, values, choices)
-    return [
-        {
+    `current` (the field reads it now) and `linked` (the snapshot links its input). A file field's candidates
+    (ADR 0047) have the file as `value`, its `kind` (`raster`, `table`) and, for a paired field, `with`:
+    `{partner path: the partner's value}` from the same descriptor, which the save needs set with it. None
+    when there are none."""
+    found = field_choices(node, values, choices, resolved)
+    out = []
+    for c in found:
+        item = {
             "value": c.path, "name": c.name, "code": c.code, "time_series": c.time_series,
             "unit": c.unit, "disabled": candidate_reason(c, node), "repair": c.repair,
             "model_input": {"id": c.input_id, "name": c.input_name, "category": c.input_category},
@@ -691,8 +771,13 @@ def _choices_json(node: Node, values: dict, choices: Choices) -> list[dict] | No
             "current": is_current(c, node, values),
             "linked": c.linked,
         }
-        for c in found
-    ] or None
+        if file_kind(node) is not None:
+            item["disabled"] = file_reason(node, c, choices, resolved)
+            item["kind"] = c.file_kind
+            partner = partner_of(node, c, choices, resolved)
+            item["with"] = {node.pair: partner.path} if partner is not None and node.pair else None
+        out.append(item)
+    return out or None
 
 
 def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> list[dict]:
@@ -734,11 +819,11 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
         )
 
     def module_candidates(node: Node) -> list[dict] | None:
-        if node.type != "dataset" or choices is None:
+        if choices is None or (node.type != "dataset" and file_kind(node) is None):
             return None
         if picks(node):
             return _candidates_json(node, choices)
-        return _choices_json(node, values, choices) if chooses(node, values) else None
+        return _choices_json(node, values, choices, resolved) if chooses(node, values) else None
 
     def one(node: Node) -> dict:
         if node.kind == "group":

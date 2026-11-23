@@ -856,7 +856,7 @@ async def _settle(
     for path, message in wbm_forks.validate(forks, kept, loaded.resolved, loaded.values).items():
         errors.setdefault(path, message)
 
-    candidates = loaded.choices.every() if loaded.choices is not None else ()
+    candidates = (*loaded.choices.every(), *loaded.choices.files) if loaded.choices is not None else ()
     read = draft_inputs.reads(kept, forks, candidates, requested)
     final = draft_inputs.reconcile(base, requested, read, catalogue)
     if not errors and final != base:
@@ -1604,12 +1604,14 @@ async def publish_simulation(
         base_forcing = (envelope["document"].get("simulation") or {}).get("inputVariables") or []
         touched = publish.touched_paths(base_forcing, doc.get("parameters") or {})
         facts: dict[str, publish.DatasetFacts] = {}
-        if touched:
+        documents: dict[str, dict] = {}
+        chose_network = bool(((doc.get("parameters") or {}).get("custom_params") or {}).get("Network"))
+        if touched or chose_network:
             run_inputs = list(doc.get("model_input_ids") or model_input.linked_ids(envelope["document"]))
             found_inputs = {i: await db.model_inputs.find_one({"_id": i}) for i in run_inputs}
-            facts = await publish.read_facts(
-                touched, run_inputs, {i: m["document"] for i, m in found_inputs.items() if m}
-            )
+            documents = {i: m["document"] for i, m in found_inputs.items() if m}
+        if touched:
+            facts = await publish.read_facts(touched, run_inputs, documents)
         try:
             metadata = publish.compose_metadata(
                 base=envelope["document"],
@@ -1620,6 +1622,7 @@ async def publish_simulation(
                 site_url=settings.PUBLIC_SITE_URL,
                 cores=cores,
                 facts=facts,
+                documents=documents,
             )
         except publish.ComposeError as exc:
             raise _invalid_about(exc.errors)

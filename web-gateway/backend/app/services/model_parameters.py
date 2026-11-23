@@ -168,6 +168,49 @@ async def _candidate(
     )
 
 
+def _label_of(entry: dict) -> str:
+    """A dataset's label: its subcategory, else its category (what a file field is matched by)."""
+    return str(entry.get("subcategory") or entry.get("category") or "")
+
+
+async def _file_candidates(
+    snapshot_id: str, mi_id: str, entry: dict, info: tuple[str, str], linked: bool
+) -> list[choices_mod.Candidate]:
+    """The files a descriptor names (ADR 0047): one candidate per kind (the first `File_Path` entry that is a raster,
+    the first that is a table), valued by the file's container path. The file must be in the descriptor's own model
+    input, else the candidate is listed with a reason. The keys WBM requires of a data init are not asked: WBM
+    never opens the descriptor. A descriptor that cannot be read names none."""
+    relative = entry.get("init")
+    if not isinstance(relative, str) or not relative:
+        return []
+    own = model_input.Source(snapshot_id, (mi_id,))
+    try:
+        init = await model_input.read_init(model_input.Location("model-inputs", mi_id, relative))
+    except (model_input.NotFound, model_input.BadInit) as exc:
+        logger.warning("The descriptor %s of model input %s names no file: %s", relative, mi_id[:8], exc)
+        return []
+    entries = [e.strip() for e in init.get("File_Path").split(";") if e.strip()]
+    where = "the snapshot's model inputs" if linked else f"its model input ({info[0] or mi_id[:8]})"
+    code = init.get("Code_Name") or str(entry.get("code") or "")
+    name = str(entry.get("name") or code or relative.rsplit("/", 1)[-1]).strip()
+    covered = entry.get("temporalCoverage")
+    out: list[choices_mod.Candidate] = []
+    for kind in ("raster", "table"):
+        text = next((e for e in entries if choices_mod.file_kind_of(e) == kind), None)
+        location = model_input.locate(own, text) if text else None
+        path = model_input.container_path(location) if location else None
+        if location is None or path is None:
+            continue
+        reason = None if await model_input.file_exists(location) else f"Its file ({location.path}) is not in {where}."
+        out.append(
+            choices_mod.Candidate(
+                path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
+                str(entry.get("subcategory") or ""), None, linked, kind, _label_of(entry), f"{mi_id}/{relative}",
+            )
+        )
+    return out
+
+
 async def read_catalogue(db) -> tuple[tuple[str, dict], ...]:
     """The published model inputs of the catalogue (`model_inputs` collection): `(id, metadata.json)` each,
     which `with_choices` offers a field the tree marks `subcategory` the datasets of. Nothing filters on
@@ -198,6 +241,7 @@ async def read_choices(
     if not source.model_input_ids:
         found_linked: list[choices_mod.Candidate | None] = []
         linked: tuple[choices_mod.Candidate, ...] = ()
+        files: tuple[choices_mod.Candidate, ...] = ()
     else:
         try:
             infos = await model_input.gather(model_input.metadata(i) for i in source.model_input_ids)
@@ -210,8 +254,19 @@ async def read_choices(
             logger.warning("Could not read the datasets of the model inputs of %s: %s", snapshot_id, exc)
             return None
         linked = tuple(c for c in found_linked if c is not None)
+        labels = tree.marked_file_labels(version)
+        try:
+            found_files = await model_input.gather(
+                _file_candidates(snapshot_id, i, e, info[i], True) for i, e in entries if _label_of(e) in labels
+            )
+        except model_input.ModelInputError as exc:
+            logger.warning("Could not read the files of the model inputs of %s: %s", snapshot_id, exc)
+            return None
+        files = tuple(c for found in found_files for c in found)
     others = await _read_catalogue_datasets(snapshot_id, version, source.model_input_ids, catalogue or ())
-    return choices_mod.Choices(linked, others)
+    return choices_mod.Choices(linked, others, files + await _read_catalogue_files(
+        snapshot_id, version, source.model_input_ids, catalogue or ()
+    ))
 
 
 async def _read_catalogue_datasets(
@@ -239,6 +294,30 @@ async def _read_catalogue_datasets(
             logger.warning("Could not read the datasets of model input %s: %s", mi_id[:8], exc)
             continue
         out.extend(c for c in found if c is not None)
+    return tuple(out)
+
+
+async def _read_catalogue_files(
+    snapshot_id: str, version: str, linked: tuple[str, ...], catalogue: Sequence[tuple[str, dict]]
+) -> tuple[choices_mod.Candidate, ...]:
+    """The file candidates of the catalogue's inputs the snapshot does not link, for the labels the file fields of
+    the tree for `version` are marked with. An input that cannot be read is skipped, as for its datasets."""
+    wanted = tree.marked_file_labels(version)
+    out: list[choices_mod.Candidate] = []
+    for mi_id, doc in catalogue:
+        if mi_id in linked:
+            continue
+        entries = [e for e in (doc.get("datasets") or []) if isinstance(e, dict) and _label_of(e) in wanted]
+        if not entries:
+            continue
+        try:
+            found = await model_input.gather(
+                _file_candidates(snapshot_id, mi_id, e, _described(doc), False) for e in entries
+            )
+        except model_input.ModelInputError as exc:
+            logger.warning("Could not read the files of model input %s: %s", mi_id[:8], exc)
+            continue
+        out.extend(c for f in found for c in f)
     return tuple(out)
 
 

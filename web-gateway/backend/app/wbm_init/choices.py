@@ -56,16 +56,25 @@ class Candidate:
     #: Whether the snapshot links the model input that publishes it. A run reads only linked inputs
     #: until the draft's own list holds this one (ADR 0046 section 2).
     linked: bool = True
+    #: A file candidate (ADR 0047): `raster` or `table`, the kind of file `path` is. Empty for a dataset candidate.
+    file_kind: str = ""
+    #: A file candidate: the descriptor's label, its subcategory else its category (what a field marked
+    #: `subcategory` matches), and the descriptor itself (`<input id>/<init path>`), which says that the mask's
+    #: raster and its table come from one.
+    label: str = ""
+    group: str = ""
 
 
 @dataclass(frozen=True)
 class Choices:
     """The datasets of the model inputs a snapshot links, in the order their `metadata.json` lists them
     (`candidates`: what a module being switched on is offered), and `catalogue`: the datasets of the other
-    inputs of the catalogue that a field the tree marks `subcategory` can be offered (ADR 0046)."""
+    inputs of the catalogue that a field the tree marks `subcategory` can be offered (ADR 0046); `files`: the
+    files the descriptors of every input name for a file field (ADR 0047), one candidate per descriptor and kind."""
 
     candidates: tuple[Candidate, ...] = ()
     catalogue: tuple[Candidate, ...] = ()
+    files: tuple[Candidate, ...] = ()
 
     def paths(self) -> frozenset[str]:
         return frozenset(c.path for c in self.candidates)
@@ -81,6 +90,19 @@ class Choices:
         """The datasets a field of the tree's `unit` is offered: those in that unit, in the model
         input's order. A field with no unit is offered none."""
         return [c for c in self.candidates if unit_matches(unit, c)]
+
+
+#: The suffixes of the two kinds of file a file field reads (ADR 0047): a GDAL raster, or a table.
+RASTER_SUFFIXES = (".tif", ".tiff", ".asc", ".ascii", ".nc", ".nc4", ".grd", ".img")
+TABLE_SUFFIXES = (".csv", ".txt")
+
+
+def file_kind_of(path: str) -> str:
+    """`raster`, `table`, or empty for a file of neither kind (a `.ods`)."""
+    name = path.strip().lower()
+    if name.endswith(RASTER_SUFFIXES):
+        return "raster"
+    return "table" if name.endswith(TABLE_SUFFIXES) else ""
 
 
 def missing_data(missing: tuple[str, ...] | list[str], where: str = "the snapshot's model inputs") -> str:

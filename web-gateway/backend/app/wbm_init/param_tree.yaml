@@ -84,7 +84,13 @@
 #             reads now (else the field's `unit`). Independent of `fit`, which is only how a module
 #             being switched on is given its datasets, so a field may carry both (the Glaciers
 #             fields). The loader refuses a label the list does not have. A field without it is not
-#             offered a choice (the network is not: another network is another domain)
+#             offered a choice. On a field that takes a file and no data .init (`type: dataset`
+#             accepting `raster`, `type: file` accepting `file`) the label picks the descriptors whose
+#             subcategory, else category, it is (ADR 0047), and the candidates are the descriptor's
+#             `File_Path` entry of the field's kind: a raster for `raster`, a table (.csv .txt) for `file`
+#   pair      a file field marked `subcategory`: the init path of the field chosen from the same
+#             descriptor together with it (the mask's raster and its table). A descriptor is offered
+#             only when it names a file of each kind, and a save sets both from one descriptor
 #   reads_first_file   a dataset field: WBM opens the first file of the dataset (the file of its
 #             `Start_Date`) when it starts, to read the grid, whatever the run's dates. true; a map
 #             of code version -> true where only some versions do; or the init path of a module,
@@ -226,7 +232,7 @@ tree:
   - group: domain
     label: "Model domain"
     children:
-      - { key: network, wbm: Network, label: "River network", type: dataset, tier: basic, accepts: [raster], kind: flow_direction_raster, required: true,
+      - { key: network, wbm: Network, subcategory: "Digital river network flow direction", label: "River network", type: dataset, tier: basic, accepts: [raster], kind: flow_direction_raster, required: true,
           doc: "GDAL file that sets the grid, resolution and extent. The file extension is part of the name. A circular network aborts WBM." }
       - { key: projection, wbm: Projection, type: enum, tier: locked, default: "epsg:4326", options: ["epsg:4326"], required: true,
           doc: "Always the lowercase string 'epsg:4326'; any other spelling aborts WBM." }
@@ -736,11 +742,11 @@ tree:
             label: "Polygon masks"
             show_if: "mask_type == polygon"
             children:
-              - { key: mask_file, wbm: Runoff_mask.maskFile, label: "Polygon ID raster", type: dataset, accepts: [raster], required: true,
+              - { key: mask_file, wbm: Runoff_mask.maskFile, subcategory: "Masks", pair: Runoff_mask.attFile, label: "Polygon ID raster", type: dataset, accepts: [raster], required: true,
                   doc: "Polygon IDs. GDAL raster only." }
-              - { key: att_file, wbm: Runoff_mask.attFile, label: "Polygon attribute file", type: file, accepts: [file], required: true, empty_is_value: true,
+              - { key: att_file, wbm: Runoff_mask.attFile, subcategory: "Masks", pair: Runoff_mask.maskFile, label: "Polygon attribute file", type: file, accepts: [file], required: true, empty_is_value: true,
                   doc: "CSV of polygon attributes. Selects the polygon branch." }
-              - { key: basin_id_file, wbm: Runoff_mask.basinIDFile, label: "Basin ID raster", type: dataset, accepts: [raster], empty_is_value: true,
+              - { key: basin_id_file, wbm: Runoff_mask.basinIDFile, subcategory: "Digital river network basin ID", label: "Basin ID raster", type: dataset, accepts: [raster], empty_is_value: true,
                   doc: "Optional; reduces the output to these basins. GDAL raster only." }
           - group: sub_pixel
             label: "Sub-pixel masks"
@@ -816,7 +822,7 @@ tree:
               - { key: crop_area_frac, wbm: Irrigation.CropAreaFrac, label: "Crop area fraction", type: dataset, unit: fraction, accepts: [init, number, raster], required: true }
               - { key: crop_area_frac_patch, wbm: Irrigation.CropAreaFracPatch, label: "Crop area fraction patch", type: dataset, tier: advanced, accepts: [init, number, raster],
                   doc: "Fills nodata cells of CropAreaFrac." }
-              - { key: crop_par_file, wbm: Irrigation.CropParFile, label: "Crop parameter file", type: file, accepts: [file], required: true,
+              - { key: crop_par_file, wbm: Irrigation.CropParFile, subcategory: "Crop parameter file", label: "Crop parameter file", type: file, accepts: [file], required: true,
                   doc: "Crop parameters CSV for 26 crop categories. LandFracTS, Kc_TS and RootDepth cells are data .init paths; CropDepletionFactor is a number or a data .init." }
               - { key: crop_par_file_patch, wbm: Irrigation.CropParFilePatch, label: "Crop parameter file patch", type: file, tier: advanced, accepts: [file] }
               - { key: extend_crop_ts, wbm: Irrigation.extendCropTS, label: "Extend crop time series", type: bool01, editable: true, default: 0,

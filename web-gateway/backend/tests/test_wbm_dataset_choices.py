@@ -106,13 +106,31 @@ MARKED = {
 }
 
 
+#: the file fields (ADR 0047): marked with the label of the descriptors they are offered the files of
+FILE_MARKED = {
+    "Network": "Digital river network flow direction",
+    "Runoff_mask.maskFile": "Masks", "Runoff_mask.attFile": "Masks",
+    "Runoff_mask.basinIDFile": "Digital river network basin ID",
+    "Irrigation.CropParFile": "Crop parameter file",
+}
+
+
 @pytest.mark.parametrize("version", ["22.1.1", "23.9.0"])
-def test_the_tree_marks_the_fields_of_the_missions_table_and_not_the_network(version):
+def test_the_tree_marks_the_fields_of_the_missions_table_and_the_file_fields(version):
     fields = tree.resolve(version).fields
     marked = {p: n.subcategory for p, n in fields.items() if n.subcategory}
-    assert marked.items() <= MARKED.items()
-    assert {p for p in MARKED if p in fields} == set(marked)
-    assert fields["Network"].subcategory is None
+    both = {**MARKED, **FILE_MARKED}
+    assert marked.items() <= both.items()
+    assert {p for p in both if p in fields} == set(marked)
+    # the file fields are marked and take no data .init: they are chosen by file, in pairs for the mask
+    assert {p for p in FILE_MARKED if p in fields and tree.file_kind(fields[p])} == {p for p in FILE_MARKED if p in fields}
+    assert fields["Network"].subcategory == "Digital river network flow direction"
+    assert tree.file_kind(fields["Network"]) == "raster" and tree.file_kind(fields["Irrigation.CropParFile"]) == "table"
+    assert fields["Runoff_mask.maskFile"].pair == "Runoff_mask.attFile"
+    assert fields["Runoff_mask.attFile"].pair == "Runoff_mask.maskFile"
+    assert tree.file_kind(fields["MT_Precip.Primary"]) is None
+    # the data fields' labels do not include the file labels
+    assert not (tree.marked_subcategories(version) & tree.marked_file_labels(version))
     # a Glaciers field keeps its switch-on fit and carries the mark besides
     assert fields["Glaciers.glMelt"].fit == "unit" and fields["Glaciers.glMelt"].subcategory == "Glacier runoff"
     assert fields["Impervious"].fit == "unit" and fields["Impervious"].subcategory == "Impervious surfaces"
@@ -137,7 +155,7 @@ def test_a_label_with_labels_under_it_stands_for_all_of_them():
 
 def tree_file_with(tmp_path, label: str, **node):
     doc = copy.deepcopy(yaml.safe_load(tree.TREE_FILE.read_text(encoding="utf-8")))
-    target = next(raw for raw, _ in tree._marks(doc["tree"]))
+    target = next(raw for raw, _ in tree._marks(doc["tree"]) if raw.get("wbm") == "MT_Precip.Primary")
     target["subcategory"] = label
     target.update(node)
     path = tmp_path / "tree.yaml"
@@ -151,9 +169,16 @@ def test_the_loader_refuses_a_label_the_category_list_does_not_have(tmp_path):
     assert tree.load_doc(tree_file_with(tmp_path, "Precipitation"))["tree"]  # the same file with a real label
 
 
-def test_the_loader_refuses_a_mark_on_a_node_that_takes_no_data_init(tmp_path):
-    with pytest.raises(ValueError, match="takes no data .init"):
-        tree.load_doc(tree_file_with(tmp_path, "Precipitation", accepts=["raster"]))
+def test_the_loader_refuses_a_mark_on_a_node_that_takes_neither_a_data_init_nor_a_file(tmp_path):
+    with pytest.raises(ValueError, match="neither a data .init nor a file"):
+        tree.load_doc(tree_file_with(tmp_path, "Precipitation", accepts=["number"]))
+
+
+def test_the_loader_accepts_a_mark_on_a_file_field_and_refuses_a_pair_on_any_other(tmp_path):
+    assert tree.load_doc(tree_file_with(tmp_path, "Digital river network flow direction", accepts=["raster"]))["tree"]
+    assert tree.load_doc(tree_file_with(tmp_path, "Crop parameter file", type="file", accepts=["file"]))["tree"]
+    with pytest.raises(ValueError, match="not a file field"):
+        tree.load_doc(tree_file_with(tmp_path, "Precipitation", pair="Runoff_mask.attFile"))
 
 
 # ---- the candidates ---------------------------------------------------------------------------
@@ -216,7 +241,7 @@ def test_a_dataset_of_an_input_the_snapshot_does_not_link_is_offered_with_linked
     assert {c.linked for c in found} == {False} and {c.input_id for c in found} == {SOIL}
     # the unit is that of the dataset the field reads now, found in the catalogue's input
     assert {c.unit for c in found} == {"mm"}
-    rendered = tree._choices_json(loaded.resolved.fields["rootingDepth"], loaded.values, loaded.choices)
+    rendered = tree._choices_json(loaded.resolved.fields["rootingDepth"], loaded.values, loaded.choices, loaded.resolved)
     assert [c["linked"] for c in rendered] == [False, False] and rendered[0]["model_input"]["id"] == SOIL
     # nothing of the linked inputs is lost: Climate is linked and offered for the precipitation as before
     precip = tree.field_choices(loaded.resolved.fields["MT_Precip.Primary"], loaded.values, loaded.choices)
@@ -236,7 +261,7 @@ def test_a_dataset_whose_data_is_missing_is_disabled_with_the_file_named(bucket)
     for key in [k for k in bucket.objects if k.startswith(f"model-inputs/{SOIL}/") and k.endswith(".nc")]:
         del bucket.objects[key]
     _, _, loaded = loaded_with_catalogue("wyoming")
-    rendered = tree._choices_json(loaded.resolved.fields["soilAWCapacity"], loaded.values, loaded.choices)
+    rendered = tree._choices_json(loaded.resolved.fields["soilAWCapacity"], loaded.values, loaded.choices, loaded.resolved)
     assert [c["value"] for c in rendered] == [AWC_30MIN, AWC_5MIN, AWC_5MIN_MER]
     assert all(c["disabled"].startswith("Its data file is not in the snapshot's model inputs:") for c in rendered)
     assert "Harmonized-SoilMap_AWC-mm_5min.nc" in rendered[1]["disabled"]
@@ -311,7 +336,7 @@ def test_a_candidate_whose_init_lacks_keys_wbm_requires_is_disabled_and_a_save_r
     model_input.reset()  # what was read of the bucket is kept for the life of the process
     tree_browse.reset()
     _, _, wyoming = loaded_with_catalogue("wyoming")
-    rendered = tree._choices_json(wyoming.resolved.fields["soilAWCapacity"], wyoming.values, wyoming.choices)
+    rendered = tree._choices_json(wyoming.resolved.fields["soilAWCapacity"], wyoming.values, wyoming.choices, wyoming.resolved)
     stub = next(c for c in rendered if c["value"] == AWC_30MIN)
     for key in ("Time_Series", "Start_Date", "End_Date", "Var_Name", "Bands", "Projection"):
         assert key in stub["disabled"]
@@ -370,7 +395,9 @@ def test_a_constant_is_still_a_constant_for_a_field_that_takes_one_and_a_save_ke
     _, _, v2 = loaded_with_catalogue("v2")
     assert check(v2, {"rootingDepth": "250"}) == {}
     assert "Must be" not in str(check(v2, {"rootingDepth": "250"}))
-    assert check(v2, {"Network": PRECIP_1980})["Network"] == "This parameter cannot be changed here."
+    assert check(v2, {"Network": PRECIP_1980})["Network"] == (
+        "This is not a file this field is offered (Digital river network flow direction)."
+    )
     _, _, wyoming = loaded_with_catalogue("wyoming")
     switched_off = check(wyoming, {"Glaciers": "", "Glaciers.glArea": "/wbm/data_init/glaciers/global_rgi6_glaciers_area_1km.init"})
     assert switched_off["Glaciers.glArea"] == "Its module is being switched off."
@@ -386,7 +413,7 @@ def test_needs_choices_for_a_marked_field_of_a_module_that_is_on(bucket):
     _, _, v2 = snapshot_of("v2")
     needs = lambda custom: tree.needs_choices(custom, v2.resolved, v2.values)  # noqa: E731
     assert needs({"MT_Precip.Primary": PRECIP_1980}) and needs({"rootingDepth": ROOT_PLAIN})
-    assert not needs({"MT_Precip.Scale": "1.1"}) and not needs({"Network": "x"})
+    assert not needs({"MT_Precip.Scale": "1.1"}) and needs({"Network": "x"})  # a file field is marked too (ADR 0047)
 
 
 def patch(client, db, custom, **parameters):

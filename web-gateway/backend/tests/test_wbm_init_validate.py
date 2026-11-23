@@ -88,9 +88,15 @@ def test_an_inert_path_is_refused():
 
 
 # (a dataset field the tree marks `subcategory`, MT_Precip.Primary, is offered a choice: tests/test_wbm_dataset_choices.py)
-@pytest.mark.parametrize("path", ["Network", "Irrigation.CropParFile", "Reservoirs.File"])
+@pytest.mark.parametrize("path", ["Reservoirs.File"])
 def test_a_field_the_wizard_only_shows_is_refused(path):
     assert check({path: "1"})[path] == "This parameter cannot be changed here."
+
+
+@pytest.mark.parametrize("path", ["Network", "Irrigation.CropParFile"])
+def test_a_file_field_is_chosen_from_the_model_inputs_so_without_them_it_cannot_be_checked(path):
+    # ADR 0047: a file field the tree marks is offered the files of the descriptors (tests/test_wbm_file_choices.py)
+    assert "could not be read right now" in check({path: "1"})[path]
 
 
 # ---- values -----------------------------------------------------------------------------
@@ -323,8 +329,8 @@ def test_anything_but_a_number_is_refused_for_such_a_field(resolved, values, val
 
 
 def test_a_dataset_that_does_not_accept_a_number_is_still_refused():
-    assert check({"Network": "5"})["Network"] == "This parameter cannot be changed here."
-    assert check({"Irrigation.CropParFile": "5"})["Irrigation.CropParFile"] == "This parameter cannot be changed here."
+    assert check({"Reservoirs.File": "5"})["Reservoirs.File"] == "This parameter cannot be changed here."
+    assert "could not be read right now" in check({"Network": "5"})["Network"]  # a file field: chosen (ADR 0047)
 
 
 def test_such_a_field_follows_its_modules_editable_rules():

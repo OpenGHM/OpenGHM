@@ -156,6 +156,7 @@ def compose_metadata(
     site_url: str,
     cores: int | None,
     facts: Mapping[str, "DatasetFacts"] | None = None,
+    documents: Mapping[str, dict] | None = None,
 ) -> dict:
     """The new snapshot's `metadata.json`, as a plain dict.
 
@@ -176,7 +177,11 @@ def compose_metadata(
     - `simulation.inputVariables`: the base's, except the role of every field the draft changed or
       forked, which is derived from the dataset the run read (`derive_input_variables`, from `facts`:
       `read_facts` of the paths `touched_paths` names). A change that cannot be described fails the
-      compose rather than publishing the base's forcing under another dataset.
+      compose rather than publishing the base's forcing under another dataset;
+    - `simulation.spatialCoverage` and `resolution`: the base's, except for a draft whose `Network` differs from
+      the base's (ADR 0047): those of the chosen network's entry in `networks[]` of the `metadata.json` of the
+      run's model input that holds the file (`documents`: id -> `metadata.json`, the catalogue's). A network whose
+      entry states either is not described there fails the compose, naming the network.
 
     Raises `ComposeError` for an `about` that fails the spec, a variable the base
     has no description of, or a result the generated `OpenGHMSnapshotMetadata`
@@ -210,6 +215,24 @@ def compose_metadata(
             simulation["inputVariables"], parameters, facts or {}
         )
     own_inputs = job.get("model_input_ids")
+    chosen_network = (parameters.get("custom_params") or {}).get("Network")
+    if chosen_network:
+        run_inputs = list(own_inputs or model_input.linked_ids(base))
+        entry = network_entry(chosen_network, run_inputs, documents or {})
+        coverage, resolution = (entry or {}).get("spatialCoverage"), (entry or {}).get("resolution")
+        if not coverage or not resolution:
+            raise ComposeError(
+                [
+                    {
+                        "field": "simulation.spatialCoverage",
+                        "message": f"The river network {chosen_network.rsplit('/', 1)[-1]} does not state its "
+                        "spatial coverage and resolution in its model input (networks[] of metadata.json), so "
+                        "a snapshot on it cannot be published until the model input says them.",
+                    }
+                ]
+            )
+        simulation["spatialCoverage"] = copy.deepcopy(coverage)
+        simulation["resolution"] = copy.deepcopy(resolution)
     if own_inputs:
         document["uses"] = {**(document.get("uses") or {}), "modelInputs": [{"id": i} for i in own_inputs]}
 
@@ -332,6 +355,19 @@ def derive_input_variables(
             entry["unit"] = unit
         out.append(entry)
     return out
+
+
+def network_entry(path: str, model_input_ids: Sequence[str], documents: Mapping[str, dict]) -> dict | None:
+    """The `networks[]` entry of the model input (the first of `model_input_ids` that lists it) for the river network
+    file at the container path `path`, or None when no listed input has one. `documents` is id -> `metadata.json`."""
+    for mi_id in model_input_ids:
+        location = model_input.locate(model_input.Source("", (mi_id,)), path)
+        if location is None:
+            continue
+        for entry in (documents.get(mi_id) or {}).get("networks") or []:
+            if isinstance(entry, dict) and entry.get("file") == location.path:
+                return entry
+    return None
 
 
 async def read_facts(
