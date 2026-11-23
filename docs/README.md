@@ -147,6 +147,7 @@ and 0012 were folded into 0010.
 | [0045](decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md) | A model input holds one category of datasets, and a snapshot links the inputs it reads | accepted — supersedes 0015 in part; section 8 decided by 0046 |
 | [0046](decisions/0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md) | A draft chooses its datasets, and its model inputs follow | accepted — the network exclusion reversed by 0047 |
 | [0047](decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md) | A draft chooses the files its file fields read, the network included | accepted |
+| [0048](decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md) | A draft asks for the compute its run needs | accepted |
 
 ## Missions
 

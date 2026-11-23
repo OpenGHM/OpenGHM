@@ -1,0 +1,135 @@
+# ADR 0048 — A draft asks for the compute its run needs
+
+| | |
+|---|---|
+| **Status** | accepted |
+| **Date** | 2026-11-24 |
+| **Affects** | `schemas/snapshot-spec/metadata/1.0.0.json` (`simulation.recommendedCompute`); `schemas/model-input-spec/metadata/1.0.0.json` (`networks[]`); [`../reference/metadata-format.md`](../reference/metadata-format.md) ("`recommendedCompute`", "Walltime fields"); the gateway's `slurm.resolve_compute`, `job_script.with_headroom` and `publish.compose_metadata`; the wizard's run-time line and its compute note ([ADR 0047](0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md) section 2) |
+
+## Context
+
+A gateway job asks SLURM for the snapshot's `recommendedCompute.cores` (or the draft's) and its
+`walltime` plus 50%, capped at one job's 96 hours (`slurm.resolve_compute`). It asks for no
+memory: on Anvil's `shared` partition memory comes with cores, at most 1896 MiB each, and
+`cores` was set from the reference run's peak memory times 1.25 (metadata-format.md). So:
+
+- The walltime is the whole reference period's, whatever the draft's period. A one-month
+  Wyoming draft asks for 6:45:00 (SLURM 22364895); its WBM ran 3 min 14 s, after a wait of
+  1 h 42 min on `Priority`.
+- A draft on another network (ADR 0047) or with another dataset (ADR 0046) asks for the
+  snapshot's numbers, though its run is another size.
+- Publish copies the base's `recommendedCompute` (`publish.compose_metadata`), so a snapshot
+  published from such a draft states numbers no run of it measured.
+
+Measured on Anvil on toolkit `681cadb`, 2026-11-23, one month (2000-01, spin-up to 01-10, one
+loop; 41 simulated days), `sacct` of the run's own step, WBM's "Time used", and the `wbm.pl`
+process's resident memory sampled during the run:
+
+| Network | Cells | Run | Step elapsed | Step MaxRSS | WBM time | `wbm.pl` peak | SLURM |
+|---|---|---|---|---|---|---|---|
+| Merrimack (Wyoming draft) | 154 | first | 0:58 | 0.95 GB | 54 s | — | 22367637.0 |
+| Merrimack (Wyoming draft) | 154 | again | 0:12 | 0.28 GB | 8 s | — | 22367637.1 |
+| Wyoming | 67,480 | first | 5:07 | 2.64 GB | 3 min 21 s | 2.0 GB | 22370486.0 |
+| Wyoming | 67,480 | again | 2:55 | 2.13 GB | 2 min 34 s | 2.0 GB | 22370486.1 |
+| Global | 2,302,331 | first | 1:04:48 | 35.1 GB | 58 min 20 s | 34.0 GB | 22367937.0 |
+
+What they show:
+
+- **A run has two costs.** The first run of a spool variant fetches or builds its days and
+  WBM's glacier scaling; a run after it links them from the cache. The v2 snapshot showed the
+  same: 9 min 49 s warm, 11 min 52 s with the published spool downloaded, 15 min 20 s with a
+  spool WBM built itself (metadata-format.md).
+- **Memory grows with the network, not in proportion to it.** From Wyoming to Global, `wbm.pl`
+  grows about 14.3 KB a cell (2.0 GB to 34 GB). Merrimack lies below that line. Before
+  `681cadb`, every Wyoming-configured run peaked at about 4.2 GB whatever its network, from
+  GDAL's block cache in WBM's glacier scaling (fixed in `681cadb`, simulation-reuse.md); the published `cores` values
+  were set before that fix.
+- **Time grows with the network, not in proportion to it either.** From Wyoming to Global, WBM
+  takes about 3.7e-5 s more a cell and simulated day (3,346 s over 41 days and 2,234,851
+  cells). Merrimack again lies below the line.
+- **Which spool variant a draft has is known only on the compute node.** It hashes the run's
+  init as the toolkit evaluates it in the image (`spool.variant`), which `openghm spool prepare`
+  does when the job starts. `openghm spool status` lists the cached variants, not the one a draft
+  would have.
+- What sets the cost is split between the two documents a run reads. The network's cell count is
+  a fact of the model input, the same for every run. The modules that are on, the datasets
+  chosen, the output variables and the period are the snapshot's or the draft's.
+
+## Decision
+
+### 1. The snapshot records what its runs measured, first and again
+
+`recommendedCompute` keeps `cores` and `walltime`, and gains `measured`: what runs of the
+snapshot's own configuration took on Anvil, one entry per kind of run:
+
+```json
+"measured": {
+  "first": { "period": {"start": "2000-01-01", "end": "2000-01-31"}, "simulatedDays": 41,
+             "cores": 4, "elapsedWalltime": "5:07", "maxRss": "2638092K",
+             "slurmJobId": "22370486.0" },
+  "again": { "period": {"start": "2000-01-01", "end": "2000-01-31"}, "simulatedDays": 41,
+             "cores": 4, "elapsedWalltime": "2:55", "maxRss": "2130064K",
+             "slurmJobId": "22370486.1" }
+}
+```
+
+*first* is a run whose spool variant the toolkit's cache did not hold (its days downloaded or
+built, its `glAreaFrac.tif` built); *again* is one that linked them all. `simulatedDays` counts
+spin-up days times loops plus the run period, the days WBM steps through. Either entry may be
+absent. They are observations with the job that gave them; `cores` and `walltime` stay the
+recommendation they are today. This is the development phase (ADR 0044): the spec is edited in
+place at 1.0.0, and the three published snapshots are measured on `681cadb` and rewritten.
+
+### 2. The model input records each network's cells
+
+A `networks[]` entry gains `cells`: the number of cells WBM simulates on that network, as WBM
+logs it ("WBM Network cells"), recorded once per network file.
+
+### 3. A draft's request is estimated from the snapshot's `first` entry
+
+The gateway estimates from `measured.first`, the larger cost, since the draft's variant is not
+known before the job starts. Shown and asked for:
+
+- **Time.** The entry's elapsed time, scaled by the draft's simulated days over the entry's
+  when the draft's are more (never scaled down: part of a run is fixed). On another network it
+  adds 3.7e-5 s per cell of difference per simulated day, and never goes below the snapshot's
+  own.
+- **Memory.** The entry's `maxRss`; on another network plus 14.3 KB per cell of difference,
+  and never below the snapshot's own.
+- **The request.** Cores enough for the memory with 25% headroom at 1896 MiB a core, never fewer
+  than one; walltime the time with 50% headroom, at most one job's 96 hours (a longer run
+  continues, ADR 0037).
+
+The two per-cell figures are the gateway's, stated with the runs they came from, and hold for
+the WBM 22.1.1 water-tracking configuration they were measured on. A snapshot with no `first`
+entry keeps today's request. The wizard shows the time and the cores, and says whether they were
+measured for this snapshot or scaled to another network. Asking for the *again* cost when the
+cache holds the draft's variant is left for later: it needs the variant before the job starts.
+
+### 4. Publish records the run's own measurement
+
+A snapshot published from a draft gets the entry of the kind its run was (from the run's
+`simulation.json`: whether any day or `glAreaFrac.tif` was fetched or built), with the run's
+`sacct` elapsed and MaxRSS, and `cores` and `walltime` derived from it by section 3's rule. It no
+longer copies the base's.
+
+## Alternatives considered
+
+| Option | Why it lost |
+|---|---|
+| Keep the measurement on the model input, per network | A run's cost depends on its modules and datasets too: before the GDAL fix, two networks 400 times apart cost the same 4.2 GB |
+| Scale time and memory by the ratio of cells | Wyoming to Global is 34 times the cells, 17 times the memory and 17 to 23 times the WBM time; Merrimack to Wyoming is 438 times the cells and 3 times the memory. A ratio under-asks going down |
+| A probe job before every draft's run | Costs a queue wait (1 h 42 min that day) for a number a stored measurement already gives |
+| Ask for the *again* cost by default | Under-asks every first run, and a run killed at its walltime costs more than a longer wait |
+| Ask SLURM for `--mem` instead of cores | On Anvil's `shared` partition memory comes with cores, at most 1896 MiB each (metadata-format.md); how a larger `--mem` is granted and charged was not checked |
+
+## Consequences
+
+- The spec, `just codegen`, the three snapshots' `metadata.json` (measured again), and the
+  Digital river network input's `networks[]` (cells for its four networks) change. The S3
+  writes need the user's approval.
+- A draft's walltime follows its period, so a short draft asks for minutes, not the reference
+  period's hours.
+- The per-cell figures are measurements of one configuration; another model version or
+  configuration needs its own.
+- metadata-format.md's `recommendedCompute` text is rewritten around `measured`.
