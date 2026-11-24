@@ -5,6 +5,7 @@ vi.mock("@/lib/repository/actions", () => ({ fetchDatasetById: vi.fn(async () =>
 
 import type { ComputeEstimate } from "@/lib/jobs/types";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
+import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 import { DraftReviewStep } from "@/components/workspace/draft-review-step";
 import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer";
 import { fromJob, type DraftLocal } from "@/lib/workspace/draft-state";
@@ -664,6 +665,61 @@ describe("DraftReviewStep: the estimate of the snapshot's measured run (ADR 0048
     expect(row("Estimated run time").textContent).toContain(
       "Asks SLURM for 4 d; the run goes on in more than one job."
     );
+  });
+
+  describe("with the spool check's answer (ADR 0049)", () => {
+    const WITH_AGAIN = { ...ESTIMATE, estimated_seconds_again: 9000 };
+    const answer = (state: "cached" | "partial" | "none" | "unknown"): SpoolCheckState => ({
+      status: "ready",
+      check: {
+        state,
+        variant: "192d4da7",
+        needed: 730,
+        missing: state === "cached" ? 0 : 12,
+        years: [2000, 2001],
+        checked_at: new Date(2026, 10, 24, 9, 5).toISOString(),
+      },
+    });
+    const time = () => row("Estimated run time").textContent ?? "";
+
+    it("shows the cached run's time alone, with when it was checked", () => {
+      review({ checks: ready(WITH_AGAIN), spool: answer("cached") });
+      expect(time()).toContain("2 h 30 min · measured for this model snapshot");
+      expect(time()).not.toContain("–");
+      expect(time()).toContain("This draft's days are in the cache (checked 09:05)");
+      expect(time()).not.toContain("the shorter time");
+      expect(time()).toContain("Asks SLURM for 6 h 45 min.");
+    });
+
+    it("shows the first run's time alone when nothing is cached", () => {
+      review({ checks: ready(WITH_AGAIN), spool: answer("none") });
+      expect(time()).toContain("4 h 30 min · measured");
+      expect(time()).not.toContain("–");
+      expect(time()).toContain("The first run of these inputs builds its days");
+    });
+
+    it("shows the first run's time alone when part is cached", () => {
+      review({ checks: ready(WITH_AGAIN), spool: answer("partial") });
+      expect(time()).toContain("4 h 30 min · measured");
+      expect(time()).toContain("Part of this draft's days are cached; the first run builds the rest");
+    });
+
+    it("keeps the range when the answer is unknown or failed, or there is none", () => {
+      for (const spool of [answer("unknown"), { status: "failed" } as SpoolCheckState, { status: "none" } as SpoolCheckState, undefined]) {
+        cleanup();
+        review({ checks: ready(WITH_AGAIN), spool });
+        expect(time()).toContain("2 h 30 min – 4 h 30 min");
+        expect(time()).toContain("the shorter time is when the cache already holds this draft's inputs");
+        expect(time()).not.toContain("Checking the cache");
+      }
+    });
+
+    it("keeps the range and says it is checking while the answer is pending", () => {
+      review({ checks: ready(WITH_AGAIN), spool: { status: "pending" } });
+      expect(time()).toContain("2 h 30 min – 4 h 30 min");
+      expect(time()).toContain("Checking the cache…");
+      expect(screen.getByTestId("submit-area")).toBeTruthy();
+    });
   });
 
   it("keeps the recommendation's lines without an estimate", () => {

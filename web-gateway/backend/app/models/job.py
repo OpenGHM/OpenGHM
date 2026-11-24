@@ -817,6 +817,22 @@ class DraftChecksRequest(BaseModel):
     slurm_config: SlurmConfigUpdate | None = None
 
 
+class SpoolCheckResponse(BaseModel):
+    """Whether the toolkit's spool cache on Anvil holds the days of a draft's run (ADR 0049), as of
+    `checked_at`. A convenience of the display, not a decision: it is `unknown` whenever Anvil could not
+    say, never an error."""
+
+    state: Literal["cached", "partial", "none", "unknown"]
+    #: The spool variant's id (the toolkit's `spool has`).
+    variant: str | None = None
+    #: Files the run needs and files of those the cache lacks.
+    needed: int | None = None
+    missing: int | None = None
+    #: The first and last year the run reads (the spin-up start included).
+    years: tuple[int | None, int | None] | None = None
+    checked_at: datetime
+
+
 class ComputeEstimateResponse(BaseModel):
     """What a submit of the draft would ask SLURM for and why (ADR 0048): the estimate of
     `app.services.compute_estimate`. Absent (`null` in `DraftChecksResponse.compute`) when the

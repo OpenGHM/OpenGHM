@@ -341,6 +341,23 @@ export interface ComputeEstimate {
   reference: Record<string, unknown>;
 }
 
+/** `SpoolCheckResponse` (app/models/job.py), `POST /repository/datasets/{id}/spool-check` (ADR 0049):
+ *  whether the toolkit's spool cache on Anvil holds the days of the draft's run, as of `checked_at`.
+ *  `cached`: all of them; `partial`: some; `none`: none; `unknown`: Anvil could not say (never an
+ *  error). A convenience of the display: it can change before the job starts. */
+export type SpoolState = "cached" | "partial" | "none" | "unknown";
+
+export interface SpoolCheck {
+  state: SpoolState;
+  variant: string | null;
+  /** Files the run needs, and how many of them the cache lacks. */
+  needed: number | null;
+  missing: number | null;
+  /** The first and last year the run reads (the spin-up start included). */
+  years: [number | null, number | null] | null;
+  checked_at: string;
+}
+
 /** What a draft asks SLURM for: the cores, or null for the snapshot's own
  *  `simulation.recommendedCompute`. The walltime is never the user's, and the
  *  account and partition are the gateway's, not the user's (app/models/job.py). */

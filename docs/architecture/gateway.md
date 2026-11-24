@@ -1378,6 +1378,18 @@ one job's limit goes on in more than one job), and the cores with the memory the
 Datasets card's note on a changed network keeps "not estimated" unless the estimate is scaled to it.
 Without `compute` the lines above are unchanged.
 
+Review then asks whether the draft's spool is in the toolkit's cache ([ADR 0049](../decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md)):
+`POST /repository/datasets/{id}/spool-check` takes the checks' body and returns `state`
+(`cached`, `partial`, `none`, `unknown`), `variant`, `needed`, `missing`, `years` and `checked_at`.
+It writes the draft's changes file (the one a submit writes, `jobs.run_changes`) to a `mktemp -d`
+directory on Anvil and runs `openghm spool has` over SSH (`anvil_scratch.spool_has`, 20 s), and
+reads every failure (Anvil not set up, unreachable, a toolkit error, a snapshot not on Anvil) as
+`unknown` with status 200. Answers are kept 5 minutes per (dataset, changes, model inputs);
+each user may make 6 calls a minute, then 429 `rate_limited`. The wizard asks once per draft body after
+the estimate renders and never holds Submit: `cached` shows the *again* time, `none` and `partial`
+the *first* time, `unknown` and a pending answer the range. The request to SLURM is the *first* one
+whatever the answer.
+
 **How a job ends** ([ADR 0026](../decisions/0026-how-a-job-verdict-is-reached.md)).
 The first time the sweep sees a terminal SLURM state it reads `outcome.json`
 and the stderr tail once, and `web-gateway/backend/app/services/job_verdict.py`'s `classify`

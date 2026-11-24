@@ -423,18 +423,15 @@ def render_job_body(
     changes_file = render_changes_file(changes, code_version, forks) if (changes or forks) else None
 
     own = tuple(snapshot_model_input_ids)
-    listed = tuple(model_input_ids) if model_input_ids is not None else own
-    for mi_id in listed:
-        _check_id("model input id", mi_id)
-    own_list = listed == own
-    extra = [i for i in listed if i not in own] if not own_list else []
+    listed, extra = run_model_inputs(model_input_ids, own)
+    own_list = listed is None
 
     run = [
         'step run "$OPENGHM" sim run --config "$CONFIG"',
         f'"$CACHE/snapshots/{snapshot_id}"',
         f"--id {sim_id}",
     ]
-    if not own_list:
+    if listed is not None:
         run.extend(f"--model-input {mi_id}" for mi_id in listed)
     if changes_file is not None:
         run.append(f'--changes "$OG_WORK_DIR/{CHANGES_FILENAME}"')
@@ -487,6 +484,23 @@ POST_PROCESSING_KEY = "PostProcessing.Run"
 # `post_processing` choice -> `PostProcessing.Run`, the toolkit's own mapping
 # (`POST_PROCESSING_CHOICES`): standard is Run 0, climatology is Run 1.
 _POST_PROCESSING_RUN = {"standard": 0, "climatology": 1}
+
+
+def run_model_inputs(
+    model_input_ids: Sequence[str] | None, snapshot_model_input_ids: Sequence[str]
+) -> tuple[tuple[str, ...] | None, list[str]]:
+    """`(listed, extra)`: the ids a run passes as `--model-input`, in order, and the ones of them the
+    snapshot does not link (fetched separately). `listed` is None when the draft's list is the
+    snapshot's own (as an ordered list) or there is none: the run then passes no `--model-input`.
+    Shared by the job body and the spool check (ADR 0049), so both give the toolkit the same list.
+    Raises `SubmitInputError` for an id that is not safe to render."""
+    own = tuple(snapshot_model_input_ids)
+    listed = tuple(model_input_ids) if model_input_ids is not None else own
+    for mi_id in listed:
+        _check_id("model input id", mi_id)
+    if listed == own:
+        return None, []
+    return listed, [i for i in listed if i not in own]
 
 
 def _fetch_step(lock: str, snapshot_id: str, extra_model_inputs: Sequence[str]) -> str:
@@ -583,6 +597,12 @@ def _check_change(key: str, value: ChangeValue) -> ChangeValue:
 
 def _bad_value(key: str):
     raise SubmitInputError(f"The value for {key} must be a string or a number.")
+
+
+def changes_to_file(changes_file: str, target: str) -> str:
+    """Bash that writes the changes file to `target` (a shell word, quoted by the caller) through the
+    same quoted heredoc as a job's: bash expands nothing in the JSON."""
+    return f"cat > {target} <<'{_CHANGES_DELIMITER}'\n{changes_file}\n{_CHANGES_DELIMITER}"
 
 
 def _changes_heredoc(changes_file: str) -> str:

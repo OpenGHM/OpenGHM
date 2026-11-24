@@ -5,6 +5,7 @@ import { describeFailure } from "@/lib/action-failure";
 import type {
   ActionResult,
   DraftChecks,
+  SpoolCheck,
   Job,
   JobListResponse,
   JobLogChunk,
@@ -33,6 +34,8 @@ const PUBLISHED_ANSWER_TIMEOUT_MS = 20_000;
 /** The first check of a snapshot reads its datasets' folders in the public bucket
  *  (about 9 s for the global run on 2026-10-23, a repeated one under 1 s). */
 const DRAFT_CHECKS_TIMEOUT_MS = 40_000;
+/** The backend gives the SSH call 20 s (ADR 0049); the wizard never waits on it. */
+const SPOOL_CHECK_TIMEOUT_MS = 30_000;
 
 /**
  * Runs one backend call and folds its failures into an ActionResult, so a
@@ -175,6 +178,30 @@ export async function draftChecks(
     },
     [404],
     DRAFT_CHECKS_TIMEOUT_MS
+  );
+}
+
+/**
+ * Whether Anvil's spool cache holds the days of a run of this draft (ADR 0049): the same body as
+ * `draftChecks`, and an answer that is `unknown` rather than an error whenever Anvil could not say.
+ * A server action cannot be aborted: the caller drops an answer it no longer wants. A failure of
+ * the request itself is "no answer" to the caller, never a reason to stop a submit.
+ */
+export async function spoolCheck(
+  datasetId: string,
+  parameters: JobParameters,
+  modelInputIds: string[] | null = null
+): Promise<ActionResult<SpoolCheck>> {
+  return run(
+    async (client) => {
+      const res = await client.post<SpoolCheck>(
+        `/api/v1/repository/datasets/${encodeURIComponent(datasetId)}/spool-check`,
+        { parameters, ...(modelInputIds === null ? {} : { model_input_ids: modelInputIds }) }
+      );
+      return res.data;
+    },
+    [404, 429],
+    SPOOL_CHECK_TIMEOUT_MS
   );
 }
 

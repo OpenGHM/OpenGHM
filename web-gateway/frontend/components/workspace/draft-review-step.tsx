@@ -18,7 +18,8 @@ import {
   describeEstimateWalltime,
   estimateBasisLabel,
   describeDuration,
-  describeEstimateRange,
+  describeEstimateWithCache,
+  spoolForDisplay,
   ESTIMATE_RANGE_NOTE,
   effectiveCompute,
   estimatedRunLabel,
@@ -34,6 +35,7 @@ import { ChangeList } from "@/components/workspace/model-parameters/change-list"
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import { listDiffers } from "@/lib/workspace/dataset-choices";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
+import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer";
 import type { DraftContext, DraftField, DraftLocal } from "@/lib/workspace/draft-state";
@@ -230,6 +232,7 @@ export function DraftReviewStep({
   submitArea,
   publishedAnswer = { status: "none" },
   checks = { status: "none" },
+  spool,
   modelParameters,
   disabled = false,
 }: {
@@ -243,6 +246,8 @@ export function DraftReviewStep({
   publishedAnswer?: PublishedAnswerState;
   /** The rules of the parameter tree the draft fails, for the notes and the date errors. */
   checks?: DraftChecksState;
+  /** Whether the spool cache holds this draft's days (`useSpoolCheck`, ADR 0049); refines the run time. */
+  spool?: SpoolCheckState;
   /** The snapshot's parameter tree, for the names of the changed parameters;
    *  without it a change is listed by its key. */
   modelParameters?: ModelParametersState;
@@ -256,6 +261,7 @@ export function DraftReviewStep({
   // The estimate from the snapshot's measured run (ADR 0048), when the checks have one: it
   // replaces the recommendation's lines, and the cores it asks for are never below the draft's.
   const measured = checks.status === "ready" ? checks.compute : null;
+  const cached = measured ? describeEstimateWithCache(measured, spoolForDisplay(spool)) : { time: "", notes: [] as string[] };
   const coresWarning = measured ? null : describeCoresBelowRecommendedShort(slurm, recommended);
   const spatial = parameters.spatial_domain;
   const changes = describeChanges(
@@ -366,15 +372,15 @@ export function DraftReviewStep({
             </Row>
             <Row mono label="Estimated run time">
               {measured ? (
-                <span title={ESTIMATE_RANGE_NOTE}>{describeEstimateRange(measured)}</span>
+                <span title={ESTIMATE_RANGE_NOTE}>{cached.time}</span>
               ) : estimate !== null ? describeDuration(estimate) : "Not known"}
               {measured ? (
                 <>
                   <span className="text-muted-foreground"> · {estimateBasisLabel(measured)}</span>
                   <span className="block text-xs text-muted-foreground">{describeEstimateWalltime(measured)}</span>
-                  {describeEstimateRange(measured) !== describeDuration(measured.estimated_seconds) && (
-                    <span className="block text-xs text-muted-foreground">Note: {ESTIMATE_RANGE_NOTE}.</span>
-                  )}
+                  {cached.notes.map((note) => (
+                    <span key={note} className="block text-xs text-muted-foreground">{note}</span>
+                  ))}
                 </>
               ) : (
                 estimate !== null && (

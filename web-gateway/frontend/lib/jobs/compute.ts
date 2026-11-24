@@ -16,7 +16,9 @@ import {
   type ComputeEstimate,
   type PostProcessingChoice,
   type SlurmConfig,
+  type SpoolCheck,
 } from "@/lib/jobs/types";
+import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 
 /** Seconds in a SLURM `--time` value, or null if it is not one. Accepts
  *  `M`, `M:S`, `H:M:S`, `D-H`, `D-H:M` and `D-H:M:S`. */
@@ -387,6 +389,53 @@ export function describeEstimateRange(estimate: ComputeEstimate): string {
 
 /** Said beside a range (`describeEstimateRange`): what the shorter time is. */
 export const ESTIMATE_RANGE_NOTE = "the shorter time is when the cache already holds this draft's inputs";
+
+/** The time of an estimate and the lines said beside it, once the cache's state is known (ADR 0049).
+ *  `spool` is the answer of `POST .../spool-check`, "pending" while it is asked, null (or absent)
+ *  when there is none: any of those, and `unknown`, show the range of `describeEstimateRange`.
+ *  `cached` shows the *again* time alone (the range's shorter end; the first time when the estimate
+ *  has none), `none` and `partial` the *first* time alone. Never what SLURM is asked: that stays the
+ *  first run's walltime (`describeEstimateWalltime`). */
+export function describeEstimateWithCache(
+  estimate: ComputeEstimate,
+  spool: SpoolCheck | "pending" | null | undefined
+): { time: string; notes: string[] } {
+  const range = describeEstimateRange(estimate);
+  const first = describeDuration(estimate.estimated_seconds);
+  const rangeNotes = range !== first ? [`Note: ${ESTIMATE_RANGE_NOTE}.`] : [];
+  if (spool === "pending") return { time: range, notes: [...rangeNotes, "Checking the cache…"] };
+  if (!spool) return { time: range, notes: rangeNotes };
+  switch (spool.state) {
+    case "cached": {
+      const again = estimate.estimated_seconds_again;
+      const time = again != null && again < estimate.estimated_seconds ? describeDuration(again) : first;
+      return { time, notes: [`This draft's days are in the cache (checked ${clockTime(spool.checked_at)})`] };
+    }
+    case "none":
+      return { time: first, notes: ["The first run of these inputs builds its days"] };
+    case "partial":
+      return { time: first, notes: ["Part of this draft's days are cached; the first run builds the rest"] };
+    default:
+      return { time: range, notes: rangeNotes };
+  }
+}
+
+/** The argument `describeEstimateWithCache` takes for the wizard's spool state: the answer,
+ *  "pending" while it is asked, or none (not asked, or failed). */
+export function spoolForDisplay(
+  state: SpoolCheckState | undefined
+): SpoolCheck | "pending" | null {
+  if (!state) return null;
+  if (state.status === "ready") return state.check;
+  return state.status === "pending" ? "pending" : null;
+}
+
+/** `HH:MM` in the viewer's time zone; empty for a time that does not parse. */
+function clockTime(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+}
 
 /** What SLURM is asked for as the time, as a sentence: `Asks SLURM for 6 h 45 min.`; a run cut to
  *  the limit for one job says it goes on in more than one. */

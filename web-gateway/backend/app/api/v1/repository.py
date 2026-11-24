@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import logging
 import re
 
 from math import ceil
@@ -18,7 +19,12 @@ from app.core.database import get_db
 from app.core.roles import Permission
 from app.models.generated.model_input import OpenGHMModelInputMetadata
 from app.models.generated.snapshot import OpenGHMSnapshotMetadata
-from app.models.job import ComputeEstimateResponse, DraftChecksRequest, DraftChecksResponse
+from app.models.job import (
+    ComputeEstimateResponse,
+    DraftChecksRequest,
+    DraftChecksResponse,
+    SpoolCheckResponse,
+)
 from app.models.repository import (
     DatasetDetailResponse,
     DatasetResponse,
@@ -51,6 +57,7 @@ from app.services import (
     model_parameters,
     published_answer,
     run_start,
+    spool_check,
     tree_archive,
     tree_browse,
     wbm_code,
@@ -634,6 +641,54 @@ async def get_draft_checks(
         files_checked=checks.files_checked,
         compute=await _compute_estimate(doc["document"], dataset_id, body),
     )
+
+
+@router.post("/datasets/{dataset_id}/spool-check")
+async def post_spool_check(
+    dataset_id: str,
+    body: DraftChecksRequest,
+    user: TokenPayload = Depends(require_permission(Permission.REPO_VIEW)),
+) -> SpoolCheckResponse:
+    """Whether Anvil's spool cache holds the days of a run of this draft (ADR 0049): the body is the
+    draft's, as for ``checks``. The changes file and the list of model inputs are built by the
+    functions a submit uses, and the toolkit's ``spool has`` is asked over SSH. Any failure to answer
+    (Anvil not set up or unreachable, the snapshot not on Anvil, a draft that cannot be rendered, a
+    timeout of 20 s) is ``state: "unknown"`` with 200: the check informs the display and decides
+    nothing. Answers are kept 5 minutes by draft; 429 ``rate_limited`` above 6 asks a minute per
+    person. 404 when the id is not a snapshot."""
+    from app.api.v1 import jobs  # the submit's own rules for the changes file
+
+    doc = await get_db()["datasets"].find_one({"_id": dataset_id})
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
+    if not spool_check.allow(user.sub):
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "rate_limited", "message": "Too many cache checks. Try again in a minute."},
+        )
+    snapshot = doc["document"]
+    try:
+        _, custom_changes, fork_entries = await jobs.settle_run_changes(
+            dataset_id, snapshot, body.parameters, body.model_input_ids
+        )
+        rules = await run_start.read_init_rules(snapshot, dataset_id)
+        changes = jobs.run_changes(
+            body.parameters, snapshot, rules.post_processing if rules else None, custom_changes
+        )
+        code_version = job_script.model_code_version(snapshot)
+        changes_file = (
+            job_script.render_changes_file(changes, code_version, fork_entries)
+            if (changes or fork_entries)
+            else None
+        )
+        listed, _ = job_script.run_model_inputs(body.model_input_ids, model_input.linked_ids(snapshot))
+    except (HTTPException, job_script.SubmitInputError) as exc:
+        logging.getLogger(__name__).warning("spool check of %s: the draft cannot be rendered: %s", dataset_id, exc)
+        return spool_check.unknown()
+    except Exception:  # noqa: BLE001 - a convenience of the display never answers 5xx
+        logging.getLogger(__name__).warning("spool check of %s: the draft could not be read", dataset_id, exc_info=True)
+        return spool_check.unknown()
+    return await spool_check.check(dataset_id, changes_file, listed)
 
 
 @router.get("/datasets/{dataset_id}/files")

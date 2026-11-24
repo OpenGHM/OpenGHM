@@ -12,13 +12,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import posixpath
 import shlex
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from pydantic import ValidationError
 from slurmly.exceptions import SlurmlyError
 
 from app.core.config import settings
+from app.models.job import SpoolCheckResponse
 from app.models.admin import (
     ScratchStatusResponse,
     SpoolCacheClearResponse,
@@ -32,6 +35,9 @@ logger = logging.getLogger(__name__)
 STATUS_TIMEOUT_SECONDS = 120
 #: Deleting is file by file on GPFS: a full cache is tens of thousands of files.
 CLEAR_TIMEOUT_SECONDS = 900
+
+#: A check at Review (ADR 0049): one S3 listing and the init evaluated, seconds; the wizard does not wait.
+SPOOL_HAS_TIMEOUT_SECONDS = 20
 
 _STDERR_TAIL_CHARS = 400
 _NOT_CONFIGURED = "This gateway is not set up to run anything on Anvil yet."
@@ -134,4 +140,74 @@ async def clear_spool_cache(*, dry_run: bool) -> SpoolCacheClearResponse:
         logger.warning("spool prune has an unexpected shape: %s", exc)
         raise AnvilScratchError(
             502, "spool_clear_failed", "The toolkit's answer was not what this gateway expects."
+        ) from exc
+
+
+_SPOOL_STATES = ("cached", "partial", "none", "unknown")
+#: The changes file is written here by the command that uses it, then removed with its directory.
+_CHANGES_PATH = '"$D/changes.json"'
+
+
+def spool_has_command(
+    snapshot_id: str,
+    changes_file: str | None,
+    model_input_ids: Sequence[str] | None,
+) -> str:
+    """The one shell command of a spool check: `openghm spool has <snapshot folder> [--model-input ID ...]
+    [--changes F] --config ... --json`, every word quoted. `model_input_ids` is what `sim run` would be
+    given as `--model-input` (`job_script.run_model_inputs`: none when the draft's list is the
+    snapshot's own). `changes_file` is the JSON text of the changes file a job would write
+    (`job_script.render_changes_file`); it is written to a `mktemp -d` directory by the same command, through the
+    heredoc a job script uses, and the directory is removed when the command ends, however it ends."""
+    if not job_script.is_valid_id(snapshot_id):
+        raise job_script.SubmitInputError(f"snapshot id {snapshot_id!r} is not a valid id")
+    folder = posixpath.join(
+        job_script._check_abs_path("ANVIL_CACHE_DIR", settings.ANVIL_CACHE_DIR), "snapshots", snapshot_id
+    )
+    args = ["spool", "has", folder]
+    for mi_id in model_input_ids or ():
+        args += ["--model-input", job_script._check_id("model input id", mi_id)]
+    command = _toolkit_command(*args)
+    if changes_file is None:
+        return command
+    return "\n".join(
+        [
+            'D=$(mktemp -d) || exit 1',
+            'trap \'rm -rf "$D"\' EXIT',
+            job_script.changes_to_file(changes_file, _CHANGES_PATH),
+            f"{command} --changes {_CHANGES_PATH}",
+        ]
+    )
+
+
+async def spool_has(
+    snapshot_id: str,
+    changes_file: str | None,
+    model_input_ids: Sequence[str] | None,
+) -> SpoolCheckResponse:
+    """`openghm spool has` on Anvil for the draft's run: whether the cache holds its days. Raises
+    `AnvilScratchError` when Anvil is not set up, cannot be reached, the toolkit fails (a snapshot not
+    on Anvil is that) or answers something else; the caller reads all of those as `unknown`."""
+    try:
+        command = spool_has_command(snapshot_id, changes_file, model_input_ids)
+    except job_script.SubmitInputError as exc:
+        raise AnvilScratchError(422, "spool_check_invalid", str(exc)) from exc
+    data = await _run_json(
+        command, operation="spool_has", failed_code="spool_has_failed",
+        timeout=SPOOL_HAS_TIMEOUT_SECONDS,
+    )
+    try:
+        years = data.get("years")
+        return SpoolCheckResponse(
+            state=data["state"] if data["state"] in _SPOOL_STATES else "unknown",
+            variant=data.get("variant"),
+            needed=data.get("needed"),
+            missing=data.get("missing"),
+            years=tuple(years[:2]) if isinstance(years, (list, tuple)) and len(years) >= 2 else None,
+            checked_at=datetime.now(timezone.utc),
+        )
+    except (ValidationError, KeyError, TypeError) as exc:
+        logger.warning("spool has has an unexpected shape: %s", exc)
+        raise AnvilScratchError(
+            502, "spool_has_failed", "The toolkit's answer was not what this gateway expects."
         ) from exc

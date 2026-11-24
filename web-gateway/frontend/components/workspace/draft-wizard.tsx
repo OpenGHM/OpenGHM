@@ -66,6 +66,7 @@ import { useInputCatalogue } from "@/lib/workspace/use-input-catalogue";
 import { useModelParameters } from "@/lib/workspace/use-model-parameters";
 import { type FlushResult, type SaveState, useDraftSaver } from "@/lib/workspace/use-draft-saver";
 import { useDraftChecks } from "@/lib/workspace/use-draft-checks";
+import { useSpoolCheck } from "@/lib/workspace/use-spool-check";
 import { usePublishedAnswer } from "@/lib/workspace/use-published-answer";
 import { useSaveNewDraft } from "@/lib/workspace/use-save-new-draft";
 
@@ -351,6 +352,15 @@ function WizardBody({
     modelInputIds: local.modelInputIds,
     cores: local.slurm.cores,
     enabled: step === "review",
+  });
+
+  // Whether Anvil's spool cache holds the draft's days (ADR 0049): asked once, after Review has its
+  // estimate, so the page never waits for it and Submit is never held by it.
+  const spool = useSpoolCheck({
+    datasetId,
+    parameters: local.parameters,
+    modelInputIds: local.modelInputIds,
+    enabled: step === "review" && checks.status === "ready" && !!checks.compute,
   });
 
   // The field an Edit link or a "fix <field>" link asked to focus, until the
@@ -676,6 +686,7 @@ function WizardBody({
         lastSubmitError={null}
         recommended={recommended}
         estimate={checks.status === "ready" ? checks.compute : null}
+        spool={spool}
         snapshotOutput={snapshotOutput(ctx.dataset)}
         modelParameters={modelParameters}
         flush={newFlush}
@@ -696,6 +707,7 @@ function WizardBody({
         lastSubmitError={lastSubmitError}
         recommended={recommended}
         estimate={checks.status === "ready" ? checks.compute : null}
+        spool={spool}
         snapshotOutput={snapshotOutput(ctx.dataset)}
         modelParameters={modelParameters}
         flush={flush}
@@ -900,6 +912,7 @@ function WizardBody({
                 disabled={submitting}
                 publishedAnswer={publishedState}
                 checks={checks}
+                spool={spool}
                 modelParameters={modelParameters}
                 submitArea={submitCard(publishedState.status === "answered")}
               />

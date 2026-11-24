@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
   describeDuration,
-  describeEstimateRange,
+  describeEstimateWithCache,
   ESTIMATE_RANGE_NOTE,
   describeEstimateMemory,
   describeEstimateWalltime,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/jobs/compute";
 import { ClampedName } from "@/components/common/clamped-name";
 import { describeOutput } from "@/components/workspace/output-choice-field";
-import type { ActionFailure, ComputeEstimate, PostProcessingChoice } from "@/lib/jobs/types";
+import type { ActionFailure, ComputeEstimate, PostProcessingChoice, SpoolCheck } from "@/lib/jobs/types";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import type { ChangedEntry } from "@/lib/workspace/model-parameters";
@@ -93,6 +93,7 @@ export function SubmitSummary({
   estimateIncludesPostProcessing = false,
   coresWarning = null,
   estimate = null,
+  spool = null,
 }: {
   snapshotTitle: string;
   start: string;
@@ -121,7 +122,10 @@ export function SubmitSummary({
   /** What the snapshot's measured run says a submit asks for (ADR 0048); when present it
    *  replaces the cores and the run time above with its own. */
   estimate?: ComputeEstimate | null;
+  /** The spool check's answer, "pending" while asked, or none (ADR 0049). */
+  spool?: SpoolCheck | "pending" | null;
 }) {
+  const cached = estimate ? describeEstimateWithCache(estimate, spool) : null;
   return (
     <>
       <dl className="space-y-1.5 text-sm">
@@ -158,7 +162,7 @@ export function SubmitSummary({
         </SummaryRow>
         <SummaryRow label="Estimated run time">
           {estimate
-            ? <span title={ESTIMATE_RANGE_NOTE}>{describeEstimateRange(estimate)}</span>
+            ? <span title={ESTIMATE_RANGE_NOTE}>{cached?.time}</span>
             : estimatedSeconds !== null
               ? describeDuration(estimatedSeconds)
               : "Not known"}
@@ -171,11 +175,11 @@ export function SubmitSummary({
               {describeEstimateWalltime(estimate)}
             </span>
           )}
-          {estimate && describeEstimateRange(estimate) !== describeDuration(estimate.estimated_seconds) && (
-            <span className="mt-1 block text-xs font-normal text-muted-foreground">
-              Note: {ESTIMATE_RANGE_NOTE}.
+          {cached?.notes.map((note) => (
+            <span key={note} className="mt-1 block text-xs font-normal text-muted-foreground">
+              {note}
             </span>
-          )}
+          ))}
         </SummaryRow>
       </dl>
       <p className="text-sm text-muted-foreground">Runs on the shared ees260008 allocation.</p>

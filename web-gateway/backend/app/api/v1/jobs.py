@@ -786,6 +786,50 @@ def _refuse_list(message: str, field: str = draft_inputs.LIST_FIELD) -> HTTPExce
     )
 
 
+async def settle_run_changes(
+    dataset_id: str,
+    snapshot: dict,
+    parameters,
+    model_input_ids: Sequence[str] | None,
+) -> tuple[_Settled | None, dict[str, job_script.ChangeValue], list[dict]]:
+    """The draft's model parameters, checked against the tree and typed for the changes file:
+    `(settled, custom_changes, fork_entries)`. `settled` is None when the draft has no custom
+    parameters, copies or list (nothing was read). Shared by the submit and the spool check
+    (ADR 0049), so both build the same changes file. Raises what `_settle` raises."""
+    custom_changes: dict[str, job_script.ChangeValue] = {}
+    fork_entries: list[dict] = []
+    if not (parameters.custom_params or parameters.forks or model_input_ids):
+        return None, custom_changes, fork_entries
+    settled = await _settle(
+        dataset_id,
+        snapshot,
+        custom_params=parameters.custom_params or {},
+        forks=parameters.forks or (),
+        variables=parameters.variables,
+        stored_ids=model_input_ids,
+    )
+    if settled.loaded is not None:
+        loaded = settled.loaded
+        custom_changes = wbm_validate.typed_changes(settled.kept, loaded.resolved, loaded.values)
+        # A fork does not repoint the run init by itself: the field's key is set to the copy.
+        fork_entries, repointed = wbm_forks.plan(parameters.forks, loaded.resolved, loaded.values)
+        custom_changes.update(repointed)
+    return settled, custom_changes, fork_entries
+
+
+def run_changes(
+    parameters,
+    snapshot: dict,
+    own_post_processing: str | None,
+    custom_changes: dict[str, job_script.ChangeValue],
+) -> dict[str, job_script.ChangeValue]:
+    """The init edits a run of this draft writes into its changes file: the custom parameters and,
+    over them, the draft's own fields (they never overlap with custom parameters, which refuse a
+    key a draft field owns). Raises `SubmitInputError`."""
+    overrides = job_script.run_overrides(parameters, snapshot, own_post_processing)
+    return {**custom_changes, **overrides.changes}
+
+
 async def _settle(
     dataset_id: str,
     snapshot: dict,
@@ -1255,17 +1299,10 @@ async def submit_simulation(
         # The draft's model parameters, checked again against the tree: the snapshot
         # and the tree do not change under a draft, but nothing else vouches for a
         # stored draft. Typed for the changes file.
-        custom_changes: dict[str, job_script.ChangeValue] = {}
-        fork_entries: list[dict] = []
-        if job.parameters.custom_params or job.parameters.forks or job.model_input_ids:
-            settled = await _settle(
-                job.dataset_id,
-                snapshot,
-                custom_params=job.parameters.custom_params or {},
-                forks=job.parameters.forks or (),
-                variables=job.parameters.variables,
-                stored_ids=job.model_input_ids,
-            )
+        settled, custom_changes, fork_entries = await settle_run_changes(
+            job.dataset_id, snapshot, job.parameters, job.model_input_ids
+        )
+        if settled is not None:
             if settled.model_input_ids != (list(job.model_input_ids) if job.model_input_ids else None):
                 # a save keeps the list in step with the choices: one that is not was not saved by this
                 # version, and the run would read other inputs than the draft shows
@@ -1273,12 +1310,6 @@ async def submit_simulation(
                     "it does not match the datasets chosen for this draft. Save the draft again, "
                     "then submit it."
                 )
-            kept, loaded = settled.kept, settled.loaded
-            if loaded is not None:
-                custom_changes = wbm_validate.typed_changes(kept, loaded.resolved, loaded.values)
-                # A fork does not repoint the run init by itself: the field's key is set to the copy.
-                fork_entries, repointed = wbm_forks.plan(job.parameters.forks, loaded.resolved, loaded.values)
-                custom_changes.update(repointed)
 
         await _refuse_unavailable_post_processing(
             job.dataset_id, snapshot, job.parameters.post_processing
@@ -1306,12 +1337,9 @@ async def submit_simulation(
         home = settings.ANVIL_OPENGHM_HOME.rstrip("/")
         work_dir = posixpath.join(settings.ANVIL_OUTPUT_BASE, sim_id)
         try:
-            overrides = job_script.run_overrides(
-                job.parameters, snapshot, rules.post_processing if rules else None
+            changes = run_changes(
+                job.parameters, snapshot, rules.post_processing if rules else None, custom_changes
             )
-            # The draft's own fields win for their own keys; they never overlap
-            # with custom parameters, which refuse a key a draft field owns.
-            changes = {**custom_changes, **overrides.changes}
             code_version = job_script.model_code_version(snapshot)
             if changes and code_version is None:
                 # The changes file must name the WBM version it was written for

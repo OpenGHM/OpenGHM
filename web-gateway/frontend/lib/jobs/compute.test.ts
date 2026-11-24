@@ -8,7 +8,9 @@ import {
   describeEstimateWalltime,
   describeHours,
   describeEstimateRange,
+  describeEstimateWithCache,
   estimateBasisLabel,
+  ESTIMATE_RANGE_NOTE,
   describeSlurmTime,
   effectiveCompute,
   estimatedRunLabel,
@@ -404,6 +406,38 @@ describe("the estimate (ADR 0048)", () => {
     // not shorter, or reading alike: the single figure
     expect(describeEstimateRange({ ...ESTIMATE, estimated_seconds_again: 16200 })).toBe("4 h 30 min");
     expect(describeEstimateRange({ ...ESTIMATE, estimated_seconds_again: 20000 })).toBe("4 h 30 min");
+  });
+
+  it("refines the range by what the cache holds (ADR 0049)", () => {
+    const e = { ...ESTIMATE, estimated_seconds_again: 9000 };
+    const check = (state: "cached" | "partial" | "none" | "unknown") => ({
+      state,
+      variant: "v",
+      needed: 10,
+      missing: 0,
+      years: null,
+      checked_at: new Date(2026, 10, 24, 14, 7).toISOString(),
+    });
+    expect(describeEstimateWithCache(e, check("cached"))).toEqual({
+      time: "2 h 30 min",
+      notes: ["This draft's days are in the cache (checked 14:07)"],
+    });
+    expect(describeEstimateWithCache(e, check("none"))).toEqual({
+      time: "4 h 30 min",
+      notes: ["The first run of these inputs builds its days"],
+    });
+    expect(describeEstimateWithCache(e, check("partial"))).toEqual({
+      time: "4 h 30 min",
+      notes: ["Part of this draft's days are cached; the first run builds the rest"],
+    });
+    const range = { time: "2 h 30 min – 4 h 30 min", notes: [`Note: ${ESTIMATE_RANGE_NOTE}.`] };
+    expect(describeEstimateWithCache(e, check("unknown"))).toEqual(range);
+    expect(describeEstimateWithCache(e, null)).toEqual(range);
+    expect(describeEstimateWithCache(e, undefined)).toEqual(range);
+    expect(describeEstimateWithCache(e, "pending")).toEqual({ time: range.time, notes: [...range.notes, "Checking the cache…"] });
+    // a cached answer with no shorter time to give shows the first run's
+    expect(describeEstimateWithCache(ESTIMATE, check("cached")).time).toBe("4 h 30 min");
+    expect(describeEstimateWithCache(ESTIMATE, "pending")).toEqual({ time: "4 h 30 min", notes: ["Checking the cache…"] });
   });
 
   it("says how the time came about", () => {

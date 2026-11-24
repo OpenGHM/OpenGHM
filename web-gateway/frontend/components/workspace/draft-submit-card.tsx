@@ -23,6 +23,7 @@ import {
   postProcessingShare,
   runsClimatology,
   type Recommended,
+  spoolForDisplay,
 } from "@/lib/jobs/compute";
 import type { ActionResult, ComputeEstimate, Job, PostProcessingChoice, SubmitError } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
@@ -30,6 +31,7 @@ import { FIELD_LABELS, type DraftStep } from "@/lib/workspace/draft-wizard";
 import { describeChanges } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { FlushResult } from "@/lib/workspace/use-draft-saver";
+import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 
 /** `checking` is the short stretch after a submit whose answer never came: the
  *  card asks the server whether the job went out anyway. */
@@ -80,6 +82,7 @@ export function DraftSubmitCard({
   lastSubmitError,
   recommended,
   estimate = null,
+  spool,
   snapshotOutput = "standard",
   modelParameters,
   flush,
@@ -101,6 +104,8 @@ export function DraftSubmitCard({
   recommended: Recommended | null;
   /** What the snapshot's measured run says the submit asks for (ADR 0048), shown in the summary. */
   estimate?: ComputeEstimate | null;
+  /** Whether the spool cache holds the draft's days (`useSpoolCheck`, ADR 0049): refines the run time. */
+  spool?: SpoolCheckState;
   /** What the snapshot computes on its own (`snapshotOutput`), for a draft with no choice. */
   snapshotOutput?: PostProcessingChoice;
   /** The snapshot's parameter tree, for the names of the changed parameters in
@@ -392,6 +397,7 @@ export function DraftSubmitCard({
               estimateIncludesPostProcessing={postProcessingShare(recommended, postProcessing) > 0}
               coresWarning={estimate ? null : describeCoresBelowRecommended(saved.slurm_config, recommended)}
               estimate={estimate}
+              spool={spoolForDisplay(spool)}
             />
           )}
 
