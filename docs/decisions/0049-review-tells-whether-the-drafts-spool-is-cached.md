@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | proposed |
+| **Status** | accepted |
 | **Date** | 2026-11-24 |
 | **Affects** | the toolkit's `openghm spool` (`has`, `--model-input` on `variant`); a gateway endpoint under `/repository` and `web-gateway/backend/app/services/anvil_scratch.py`; the wizard's Review step and confirmation; [`../architecture/gateway.md`](../architecture/gateway.md) (compute section) |
 
