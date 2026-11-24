@@ -167,7 +167,8 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm model-input publish <folder> --manifest FILE` | `s3cmd`, anonymous HTTPS | publish a folder as `model-inputs/<id>/` (ADR 0045): the folder's files uploaded, `--copy FILE` (`[{path, from, sha256}]`) files copied server-side from published inputs after checking their `SHA256SUMS`, then `SHA256SUMS` and the derived `metadata.json` last; refuses what `validate` refuses before the first write; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`. Exit codes as `snapshot publish` (no 3); module docstring of `openghm.model_input_publish` |
 | `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit`; `--model-input ID` (repeatable, ordered) runs with those model inputs instead of the snapshot's |
 | `openghm sim submit [PATH]` | `sbatch` + `singularity` WBM run | snapshot folder (default cwd) w/ `metadata.json`; split-mount; `--spool cache\|fresh` (default `cache`); writes `simulation.json` |
-| `openghm spool variant [PATH]` | `perl` in the pinned image | print a snapshot's spool variant and what it is made of, as JSON (`--init`, `--changes`) |
+| `openghm spool variant [PATH]` | `perl` in the pinned image | print a snapshot's spool variant and what it is made of, as JSON (`--init`, `--changes`, `--model-input ID`) |
+| `openghm spool has [PATH]` | `perl` in the pinned image, anonymous HTTPS | print whether the spool cache holds what the run would read (`spool variant`'s options): `variant`, `years`, `needed` and `missing` (files) and `state` `cached`, `partial`, `none` or `unknown` (the S3 listing is empty or fails); uses `prepare`'s own selection, writes nothing and runs no WBM (ADR 0049) |
 | `openghm spool prune [--dry-run]` | `myquota` | delete the least recently used years of the spool cache when scratch is nearly full (`--high`, `--low`, `--json`); `--all` deletes every unit no running simulation holds, whatever the quota says |
 | `openghm spool status [--json]` | `myquota` | print the scratch quota (files and bytes) and what the spool cache holds per variant, with the unexpired leases; deletes nothing |
 | `openghm output inventory <work dir>\|--snapshot <id>` | h5py (extra `output`) | describe a run's WBM output: the files and years that exist, each variable with its units and display settings, the grid; see [Reading output](#reading-output-openghm-output) |
@@ -699,7 +700,8 @@ The seven per-key options this replaces (`--run-start`, `--run-end`, `--output-v
   the spinup; `STRIPPED_KEYS` in `openghm/spool.py`). A different image, model code,
   network file, dataset, patch value or projection is a different variant, a different
   period, spinup, variable list, ID or output directory is not. `openghm spool variant
-  <snapshot>` prints it and its inputs.
+  <snapshot>` prints it and its inputs; `openghm spool has <snapshot>` tells whether the cache
+  already holds the days that run would read (`cached`, `partial`, `none`; `unknown` when nothing is published).
   Before WBM starts the run **fills** the cache from the bucket's
   `spools/<input set id>/<network>/<variant>/` (anonymous HTTPS, only the days from
   the spinup start to the year after the run end that the cache lacks; an empty

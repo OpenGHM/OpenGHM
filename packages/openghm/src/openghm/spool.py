@@ -464,6 +464,53 @@ def fill(plan: SpoolPlan, v: Variant, *, listing: Optional[Dict[str, int]] = Non
     return {"downloaded": downloaded, "failed": failed, "error": error}
 
 
+def has(
+    plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None,
+    lister: Optional[Callable[[str, str], list]] = None,
+) -> Dict[str, object]:
+    """Whether the cache holds what the plan's run would read: :func:`prepare`'s question, answered
+    without writing anything or running WBM.
+
+    ``needed`` are the names of the variant's S3 listing that :func:`fill` would take for the run's
+    years (a ``.dat`` whose ``.hdr`` is listed too, passing :func:`_wanted`), ``missing`` those not
+    in the cache directory. Returns ``variant``, ``years`` (``[first, last]``, ``None`` where the
+    init does not say), ``needed`` and ``missing`` (counts) and ``state``:
+
+    * ``cached``: ``needed`` is non-empty, ``missing`` is 0, and a ``glAreaFrac.tif`` the run
+      would take from the cache (:func:`glarea_undated`) is in it;
+    * ``partial``: some of ``needed`` is in the cache, or all of it is but that ``glAreaFrac.tif``
+      is not;
+    * ``none``: ``needed`` is non-empty and none of it is in the cache;
+    * ``unknown``: the listing failed or has nothing the run needs (a variant nobody published).
+
+    ``lister(base, prefix)`` is :func:`fetch.list_objects` by default (tests pass a fake).
+    """
+    v = variant(plan, evaluator=evaluator)
+    prefix = f"spools/{input_set_id(plan.model_input_ids)}/{v.network}/{v.id}/"
+    try:
+        found = (lister or fetch.list_objects)(plan.s3_base.rstrip("/"), prefix)
+    except OpenghmError:
+        found = []
+    sizes = {key[len(prefix):]: size for key, size, _etag in found}
+    needed = sorted(
+        rel for rel in sizes
+        if rel.endswith(".dat") and fetch._safe_rel(rel) and rel + ".hdr" in sizes and _wanted(rel, v.years)
+    )
+    missing = sum(1 for rel in needed if not os.path.exists(os.path.join(v.dir, *rel.split("/"))))
+    if not needed:
+        state = "unknown"
+    elif missing == len(needed):
+        state = "none"
+    elif missing:
+        state = "partial"
+    elif glarea_undated(plan, v.init) and not _glfrac_files(v.dir):
+        state = "partial"       # the days are there; the run still builds glAreaFrac.tif
+    else:
+        state = "cached"
+    return {"variant": v.id, "years": list(v.years), "needed": len(needed), "missing": missing,
+            "state": state}
+
+
 # ── link ──────────────────────────────────────────────────────────────────────
 
 

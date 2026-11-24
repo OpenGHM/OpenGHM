@@ -1828,3 +1828,146 @@ def test_first_stays_false_when_the_glarea_scaling_was_linked_from_the_cache(tmp
     assert (Path(plan2.run_spool) / NET / GLFRAC).is_symlink()
     spool.harvest(plan2)
     assert _first(plan2) is False
+
+
+# ── spool has (ADR 0049) ──────────────────────────────────────────────────────
+
+
+def _lister(plan: SpoolPlan, names, *, sizes=None):
+    """A fake ``fetch.list_objects`` listing ``names`` (each with its .hdr unless it ends in
+    ``!``, which lists the .dat alone) under the variant's prefix."""
+    v = _variant(plan)
+    prefix = f"spools/{SET}/{v.network}/{v.id}/"
+    calls = []
+
+    def lister(base, pfx):
+        calls.append((base, pfx))
+        assert pfx == prefix
+        out = []
+        for n in names:
+            alone = n.endswith("!")
+            n = n.rstrip("!")
+            out.append((prefix + n, 1, "e"))
+            if not alone:
+                out.append((prefix + n + ".hdr", 1, "e"))
+        return out
+
+    lister.calls = calls
+    return lister, v
+
+
+def _has(plan, lister):
+    return spool.has(plan, evaluator=_evaluate, lister=lister)
+
+
+def test_has_cached_when_everything_needed_is_in_the_cache(tmp_path):
+    plan = _plan(tmp_path)
+    names = ["Precip/2000-01-01.dat", "Precip/2001-01-01.dat", "Precip/0000-03-01.dat", "mod_obs/001.dat"]
+    lister, v = _lister(plan, names)
+    for n in names:
+        _put(Path(v.dir), n)
+    got = _has(plan, lister)
+    assert got == {"variant": v.id, "years": [1998, 2002], "needed": 4, "missing": 0, "state": "cached"}
+    assert lister.calls == [(plan.s3_base, f"spools/{SET}/{NET}/{v.id}/")]
+
+
+def test_has_partial_none_and_counts(tmp_path):
+    plan = _plan(tmp_path)
+    names = ["Precip/2000-01-01.dat", "Precip/2001-01-01.dat", "Precip/2002-01-01.dat"]
+    lister, v = _lister(plan, names)
+    assert _has(plan, lister)["state"] == "none"
+    _put(Path(v.dir), names[0])
+    got = _has(plan, lister)
+    assert (got["state"], got["needed"], got["missing"]) == ("partial", 3, 2)
+
+
+def test_has_needs_only_the_runs_years_and_what_has_a_header(tmp_path):
+    plan = _plan(tmp_path)
+    names = ["Precip/1996-01-01.dat", "Precip/1998-01-01.dat", "Precip/2003-01-01.dat",
+             "Precip/2002-05-00.dat", "Precip/0000-03-01.dat", "mod_obs/001.dat",
+             "Precip/2000-01-01.dat!", "Cell_Table.dat", "Precip/readme.txt"]
+    lister, v = _lister(plan, names)
+    got = _has(plan, lister)
+    # 1998 and 2002 (monthly) are inside 1998..2002; 0000 and undated always; 1996, 2003, no .hdr, network level not
+    assert (got["needed"], got["missing"], got["state"]) == (4, 4, "none")
+    for n in ("Precip/1998-01-01.dat", "Precip/2002-05-00.dat", "Precip/0000-03-01.dat", "mod_obs/001.dat"):
+        _put(Path(v.dir), n)
+    assert _has(plan, lister)["state"] == "cached"       # files outside the years are not asked of the cache
+
+
+def test_has_unknown_when_the_listing_is_empty_fails_or_holds_nothing_needed(tmp_path):
+    plan = _plan(tmp_path)
+    lister, _v = _lister(plan, [])
+    got = _has(plan, lister)
+    assert (got["state"], got["needed"], got["missing"]) == ("unknown", 0, 0)
+
+    def failing(base, prefix):
+        raise OpenghmError("cannot list")
+
+    assert _has(plan, failing)["state"] == "unknown"
+    lister, _v = _lister(plan, ["Precip/1990-01-01.dat"])          # published, but not for these years
+    assert _has(plan, lister)["state"] == "unknown"
+
+
+def test_has_writes_nothing(tmp_path):
+    plan = _plan(tmp_path)
+    lister, v = _lister(plan, ["Precip/2000-01-01.dat"])
+    _has(plan, lister)
+    assert not Path(plan.cache_root).exists() and not Path(plan.workdir).exists()
+
+
+def test_has_unbounded_years_are_null(tmp_path):
+    plan = _plan(tmp_path)
+    init = _changed(**{"MT_Code_Name.Run_Start": None, "MT_Code_Name.Run_End": None})
+    v = spool.variant(plan, evaluator=lambda _p: copy.deepcopy(init))
+    prefix = f"spools/{SET}/{v.network}/{v.id}/"
+    got = spool.has(plan, evaluator=lambda _p: copy.deepcopy(init), lister=lambda b, p: [
+        (prefix + "Precip/1950-01-01.dat", 1, "e"), (prefix + "Precip/1950-01-01.dat.hdr", 1, "e")])
+    assert got["years"] == [None, None] and got["needed"] == 1
+
+
+def test_has_wants_the_glarea_scaling_when_the_run_takes_it_from_the_cache(tmp_path):
+    plan, ev = _glaciers_plan(tmp_path, "0000-00-00")
+    v = spool.variant(plan, evaluator=ev)
+    prefix = f"spools/{SET}/{v.network}/{v.id}/"
+    lister = lambda b, p: [(prefix + "Precip/2000-01-01.dat", 1, "e"), (prefix + "Precip/2000-01-01.dat.hdr", 1, "e")]
+    _put(Path(v.dir), "Precip/2000-01-01.dat")
+    assert spool.has(plan, evaluator=ev, lister=lister)["state"] == "partial"
+    _put(Path(v.dir), GLFRAC)
+    assert spool.has(plan, evaluator=ev, lister=lister)["state"] == "cached"
+    plan2, ev2 = _glaciers_plan(tmp_path / "dated", "2000-01-01")        # dated: not a cache unit
+    v2 = spool.variant(plan2, evaluator=ev2)
+    prefix2 = f"spools/{SET}/{v2.network}/{v2.id}/"
+    _put(Path(v2.dir), "Precip/2000-01-01.dat")
+    got = spool.has(plan2, evaluator=ev2, lister=lambda b, p: [
+        (prefix2 + "Precip/2000-01-01.dat", 1, "e"), (prefix2 + "Precip/2000-01-01.dat.hdr", 1, "e")])
+    assert got["state"] == "cached"
+
+
+def test_cli_spool_has_prints_json_and_takes_model_input(tmp_path, bucket, monkeypatch):
+    snap = _runnable(tmp_path, bucket, monkeypatch)
+    monkeypatch.setattr(spool, "container_evaluator", _evaluate)
+    cfg = str(_cli_config(tmp_path))
+    # the argument form the gateway sends: `... --config C --json`
+    out = CliRunner().invoke(cli, ["spool", "has", str(snap), "--config", cfg, "--json"])
+    assert out.exit_code == 0, out.output
+    got = json.loads(out.output)
+    assert list(got) == sorted(got) and got["state"] == "unknown" and got["years"] == [1998, 2002]
+    v = Path(next((tmp_path / "spools" / SET / NET).glob("*"), tmp_path))      # nothing was created
+    assert v == tmp_path
+    _publish(bucket, spool.Variant(got["variant"], "", NET, (1998, 2002), {}, {}), "Precip/2000-01-01.dat")
+    out = CliRunner().invoke(cli, ["spool", "has", str(snap), "--config", cfg, "--model-input", MID])
+    assert out.exit_code == 0, out.output
+    got = json.loads(out.output)
+    assert (got["state"], got["needed"], got["missing"]) == ("none", 1, 1)
+
+
+def test_cli_spool_has_and_variant_list_model_input_and_refuse_a_bad_id(tmp_path, bucket, monkeypatch):
+    snap = _runnable(tmp_path, bucket, monkeypatch)
+    monkeypatch.setattr(spool, "container_evaluator", _evaluate)
+    for cmd in ("has", "variant"):
+        helped = CliRunner().invoke(cli, ["spool", cmd, "--help"])
+        assert helped.exit_code == 0 and "--model-input" in helped.output and "--changes" in helped.output
+        bad = CliRunner().invoke(cli, ["spool", cmd, str(snap), "--config", str(_cli_config(tmp_path)),
+                                       "--model-input", "xyz"])
+        assert bad.exit_code == 2 and "not a model input id" in bad.output

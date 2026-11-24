@@ -32,7 +32,7 @@ from ..sim import (
 )
 from ..spatial import SpatialOptions, build_spatial
 from ..spool import (
-    describe_prune, describe_status, harvest, plan_from_sim_dir, prepare, prune, run_cached, status, variant,
+    describe_prune, describe_status, harvest, has, plan_from_sim_dir, prepare, prune, run_cached, status, variant,
 )
 from ..temporal import TemporalOptions, build_temporal
 from ..network import NetworkOptions
@@ -670,17 +670,54 @@ def spool_group() -> None:
     """the spool cache that `sim --spool cache` runs share."""
 
 
+def _spool_run_options(f):
+    """The options `spool variant` and `spool has` share: the run whose spool they describe."""
+    options = [
+        click.argument("path", default=".", metavar="[PATH]"),
+        click.option("--init", "init", default=None, metavar="NAME",
+                     help="init file in the snapshot's wbm_init/ (default: the metadata's)"),
+        changes_option,
+        _model_input_option,
+        click.option("--config", "config_path", default=None, metavar="PATH",
+                     help="config file (default: ~/.openghm/config.toml)"),
+        click.option("--runtime", type=click.Choice(["singularity", "apptainer", "docker"]),
+                     default=None, help="container runtime"),
+        click.option("--sif", default=None, metavar="PATH",
+                     help="WBM SIF path override (default: the image the snapshot pins, from sif_dir)"),
+        click.option("--json", "as_json", is_flag=True,
+                     help="accepted for the gateway, which gives it to every toolkit command; the output is always JSON"),
+    ]
+    for opt in reversed(options):
+        f = opt(f)
+    return f
+
+
+def _spool_run_result(p: dict, compute: Callable) -> dict:
+    """Build the run `sim run --spool cache` would from ``p`` (the options above), stage it in a
+    scratch directory and return ``compute(built.spool)``."""
+    import tempfile
+
+    from ..run import stage_files
+
+    opts = SubmitOptions(
+        snapshot_dir=p["path"], simulation_id="variant", spool="cache", init=p["init"],
+        model_inputs=list(p["model_input_ids"]) or None,
+    )
+    try:
+        opts.changes = _load_changes(p["changes_path"])
+        cfg = load_config(path=p["config_path"]).config
+        with tempfile.TemporaryDirectory(prefix="openghm-variant-") as scratch:
+            opts.output_base = scratch      # the staged init and an empty spool, thrown away
+            _ctx, built = build_run(opts, cfg, runtime=p["runtime"], sif=p["sif"])
+            stage_files(built)
+            return compute(built.spool)
+    except OpenghmError as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(2)
+
+
 @spool_group.command("variant")
-@click.argument("path", default=".", metavar="[PATH]")
-@click.option("--init", "init", default=None, metavar="NAME",
-              help="init file in the snapshot's wbm_init/ (default: the metadata's)")
-@changes_option
-@click.option("--config", "config_path", default=None, metavar="PATH",
-              help="config file (default: ~/.openghm/config.toml)")
-@click.option("--runtime", type=click.Choice(["singularity", "apptainer", "docker"]),
-              default=None, help="container runtime")
-@click.option("--sif", default=None, metavar="PATH",
-              help="WBM SIF path override (default: the image the snapshot pins, from sif_dir)")
+@_spool_run_options
 def spool_variant_cmd(**p) -> None:
     """print a snapshot's spool variant and what it is made of, as JSON
 
@@ -690,24 +727,21 @@ def spool_variant_cmd(**p) -> None:
     the network file, that is the variant. Needs the pinned image and the linked
     model inputs in their caches.
     """
-    import tempfile
+    result = _spool_run_result(p, lambda plan: variant(plan).to_dict())
+    click.echo(json.dumps(result, indent=2, sort_keys=True))
 
-    from ..run import stage_files
 
-    opts = SubmitOptions(
-        snapshot_dir=p["path"], simulation_id="variant", spool="cache", init=p["init"],
-    )
-    try:
-        opts.changes = _load_changes(p["changes_path"])
-        cfg = load_config(path=p["config_path"]).config
-        with tempfile.TemporaryDirectory(prefix="openghm-variant-") as scratch:
-            opts.output_base = scratch      # the staged init and an empty spool, thrown away
-            _ctx, built = build_run(opts, cfg, runtime=p["runtime"], sif=p["sif"])
-            stage_files(built)
-            result = variant(built.spool).to_dict()
-    except OpenghmError as e:
-        click.echo(f"openghm: {e}", err=True)
-        raise SystemExit(2)
+@spool_group.command("has")
+@_spool_run_options
+def spool_has_cmd(**p) -> None:
+    """print whether the spool cache holds what a run would read, as JSON
+
+    Builds the run as `spool variant` does, lists the variant's S3 prefix and tests
+    the days `spool prepare` would take against the cache: `variant`, `years`, `needed`
+    and `missing` (files) and `state` (cached, partial, none, or unknown when the
+    listing is empty or fails). Writes nothing and runs no WBM.
+    """
+    result = _spool_run_result(p, lambda plan: has(plan))
     click.echo(json.dumps(result, indent=2, sort_keys=True))
 
 

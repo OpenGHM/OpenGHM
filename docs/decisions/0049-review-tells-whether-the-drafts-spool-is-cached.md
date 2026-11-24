@@ -46,12 +46,12 @@ prints JSON: `variant`, `years`, `needed` and `missing` (counts of files), and `
 
 | `state` | When |
 |---|---|
-| `cached` | `needed` is non-empty and `missing` is 0 (and any `glAreaFrac.tif` the run uses is present) |
-| `partial` | some of `needed` is in the cache |
+| `cached` | `needed` is non-empty, `missing` is 0, and the `glAreaFrac.tif` the run uses, if any, is present |
+| `partial` | some of `needed` is in the cache, or all of it is and the run's `glAreaFrac.tif` (never on S3; the run builds it) is not: `missing` is then 0 |
 | `none` | none of it is |
-| `unknown` | the S3 listing is empty or fails (the variant was never published; the run builds its days) |
+| `unknown` | the S3 listing is empty, fails, or holds nothing the run needs (the variant was never published; the run builds its days) |
 
-It uses `prepare`'s own functions, so it cannot disagree with what the job will do. It writes
+The gateway gives every toolkit command `--json`, so `spool variant` and `spool has` accept it (the output is JSON either way). It uses `prepare`'s own functions, so it cannot disagree with what the job will do. It writes
 nothing and runs no WBM.
 
 ### 2. The gateway asks it at Review, once, and says so
