@@ -212,8 +212,10 @@ MaxRSS of the run's own step, and `slurmJobId` is that step (`22370486.0`);
 `simulatedDays` is counted from the run's init. They are observations;
 `cores` and `walltime` stay the recommendation. The `cores` values published so
 far were set before toolkit `681cadb` (which fixed GDAL's block cache holding
-about 4.2 GB in every Wyoming-configured run) and are re-measured by the
-mission that added `measured`.
+about 4.2 GB in every Wyoming-configured run) and were left as they are when the
+three snapshots gained `measured` (2026-11-24, measured on `681cadb`): a draft's
+request is estimated from `measured.first` and, for a period longer than its,
+the snapshot's `runtime.execution` (ADR 0048 section 3), not from them.
 
 `postProcessingWalltime` is optional and measured the same way: how long the
 toolkit's post-processing step (`PostProcessing.pl` with `Run => 1`, one fork
