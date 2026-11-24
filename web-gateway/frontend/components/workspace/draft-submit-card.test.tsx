@@ -757,4 +757,13 @@ describe("DraftSubmitCard: the estimate of the snapshot's measured run (ADR 0048
     expect(text).toContain("Asks SLURM for 6 h 45 min; the run goes on in more than one job.");
     expect(text).not.toContain("model snapshot's recommendation");
   });
+
+  it("shows the run time as a range when the cache makes it shorter", async () => {
+    flush.mockResolvedValue({ ok: true, job: SAVED, withheld: [] });
+    card({ estimate: { ...ESTIMATE, estimated_seconds_again: 9000 } });
+    await openDialog();
+    const text = dialog().textContent ?? "";
+    expect(text).toContain("2 h 30 min – 4 h 30 min (scaled to the chosen river network)");
+    expect(text).toContain("Asks SLURM for 6 h 45 min; the run goes on in more than one job.");
+  });
 });

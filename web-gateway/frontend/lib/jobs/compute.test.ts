@@ -7,6 +7,7 @@ import {
   describeEstimateMemory,
   describeEstimateWalltime,
   describeHours,
+  describeEstimateRange,
   estimateBasisLabel,
   describeSlurmTime,
   effectiveCompute,
@@ -392,6 +393,18 @@ describe("the estimate (ADR 0048)", () => {
     capped: false,
     reference: {},
   };
+
+  it("writes the run time as a range from the cached time up to the first run's", () => {
+    expect(describeEstimateRange(ESTIMATE)).toBe("4 h 30 min");
+    expect(describeEstimateRange({ ...ESTIMATE, estimated_seconds_again: null })).toBe("4 h 30 min");
+    expect(describeEstimateRange({ ...ESTIMATE, estimated_seconds_again: 175, estimated_seconds: 307 })).toBe(
+      "2 min 55 s – 5 min 7 s"
+    );
+    expect(describeEstimateRange({ ...ESTIMATE, estimated_seconds_again: 9000 })).toBe("2 h 30 min – 4 h 30 min");
+    // not shorter, or reading alike: the single figure
+    expect(describeEstimateRange({ ...ESTIMATE, estimated_seconds_again: 16200 })).toBe("4 h 30 min");
+    expect(describeEstimateRange({ ...ESTIMATE, estimated_seconds_again: 20000 })).toBe("4 h 30 min");
+  });
 
   it("says how the time came about", () => {
     expect(estimateBasisLabel(ESTIMATE)).toBe("measured for this model snapshot");

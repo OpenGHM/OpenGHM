@@ -330,6 +330,9 @@ export interface ComputeEstimate {
   walltime: string;
   walltime_seconds: number;
   estimated_seconds: number;
+  /** The run's estimated time when the toolkit's spool cache already holds the draft's inputs
+   *  (shorter than `estimated_seconds`); absent or null when unknown. Never what SLURM is asked. */
+  estimated_seconds_again?: number | null;
   memory_bytes: number;
   basis: "measured" | "scaled_network" | "network_not_estimated";
   simulated_days: number;

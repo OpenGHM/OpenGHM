@@ -829,6 +829,10 @@ class ComputeEstimateResponse(BaseModel):
     walltime_seconds: int
     #: The run's estimated time without headroom, post-processing included.
     estimated_seconds: int
+    #: The same estimate when the toolkit's spool cache already holds the draft's variant (from the
+    #: snapshot's `measured.again`); absent when unknown or not shorter. Informational: SLURM is
+    #: asked for `walltime`, and the run limit is held against `estimated_seconds`.
+    estimated_seconds_again: int | None = None
     #: The run's estimated peak memory.
     memory_bytes: int
     #: `measured`: the snapshot's own run, scaled to the draft's days; `scaled_network`: also

@@ -588,6 +588,7 @@ async def _compute_estimate(snapshot: dict, dataset_id: str, body: DraftChecksRe
         walltime=found.walltime,
         walltime_seconds=job_script.parse_slurm_time(found.walltime),
         estimated_seconds=found.time_seconds,
+        estimated_seconds_again=found.time_seconds_again,
         memory_bytes=found.memory_bytes,
         basis=found.basis,
         simulated_days=found.simulated_days,

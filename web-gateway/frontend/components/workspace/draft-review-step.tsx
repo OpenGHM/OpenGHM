@@ -18,6 +18,8 @@ import {
   describeEstimateWalltime,
   estimateBasisLabel,
   describeDuration,
+  describeEstimateRange,
+  ESTIMATE_RANGE_NOTE,
   effectiveCompute,
   estimatedRunLabel,
   estimatedRunSeconds,
@@ -363,11 +365,16 @@ export function DraftReviewStep({
               {coresWarning && <span className="block text-xs text-warning">{coresWarning}</span>}
             </Row>
             <Row mono label="Estimated run time">
-              {measured ? describeDuration(measured.estimated_seconds) : estimate !== null ? describeDuration(estimate) : "Not known"}
+              {measured ? (
+                <span title={ESTIMATE_RANGE_NOTE}>{describeEstimateRange(measured)}</span>
+              ) : estimate !== null ? describeDuration(estimate) : "Not known"}
               {measured ? (
                 <>
                   <span className="text-muted-foreground"> · {estimateBasisLabel(measured)}</span>
                   <span className="block text-xs text-muted-foreground">{describeEstimateWalltime(measured)}</span>
+                  {describeEstimateRange(measured) !== describeDuration(measured.estimated_seconds) && (
+                    <span className="block text-xs text-muted-foreground">Note: {ESTIMATE_RANGE_NOTE}.</span>
+                  )}
                 </>
               ) : (
                 estimate !== null && (

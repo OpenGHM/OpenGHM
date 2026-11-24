@@ -107,6 +107,49 @@ def test_the_network_term_is_added_to_the_two_point_time():
     assert found.time_seconds == pytest.approx(plain + 3.7e-5 * (CELLS[GLOBAL] - CELLS[WYOMING]) * 2000, abs=1)
 
 
+# The measured Wyoming run that linked the spool: 41 days, 2:55.
+AGAIN = {**FIRST, "elapsedWalltime": "2:55", "slurmJobId": "22370486.1"}
+
+
+def with_again(snap: dict | None = None, entry=AGAIN) -> dict:
+    snap = copy.deepcopy(snap or snapshot())
+    snap["simulation"]["recommendedCompute"]["measured"]["again"] = entry
+    return snap
+
+
+def test_the_again_time_is_the_shorter_time_with_the_spool_cached_and_asks_for_nothing_else():
+    found = ce.estimate(with_again(), shape())
+    assert (found.time_seconds, found.time_seconds_again) == (307, 175)
+    plain = ce.estimate(snapshot(), shape())
+    assert (found.walltime, found.cores, found.memory_bytes) == (plain.walltime, plain.cores, plain.memory_bytes)
+
+
+def test_no_again_entry_or_one_that_is_not_shorter_or_unusable_gives_none():
+    assert ce.estimate(snapshot(), shape()).time_seconds_again is None
+    assert ce.estimate(with_again(entry={**AGAIN, "elapsedWalltime": "5:07"}), shape()).time_seconds_again is None
+    assert ce.estimate(with_again(entry={**AGAIN, "elapsedWalltime": "9:00"}), shape()).time_seconds_again is None
+    assert ce.estimate(with_again(entry={**AGAIN, "elapsedWalltime": "soon"}), shape()).time_seconds_again is None
+    assert ce.estimate(with_again(entry={**AGAIN, "simulatedDays": 0}), shape()).time_seconds_again is None
+    assert ce.estimate(with_again(entry={"period": {}}), shape()).time_seconds_again is None
+
+
+def test_the_network_term_and_post_processing_apply_to_both_figures():
+    snap = with_again()
+    snap["simulation"]["recommendedCompute"]["postProcessingWalltime"] = "10:00"
+    plain = ce.estimate(with_again(), shape(days=2000, network=WYOMING))
+    found = ce.estimate(snap, shape(days=2000, network=GLOBAL), post_processing=True)
+    term = 3.7e-5 * (CELLS[GLOBAL] - CELLS[WYOMING]) * 2000
+    assert found.time_seconds == pytest.approx(plain.time_seconds + term + 600, abs=1)
+    assert found.time_seconds_again == pytest.approx(plain.time_seconds_again + term + 600, abs=1)
+    assert found.time_seconds_again < found.time_seconds
+
+
+def test_a_ten_year_wyoming_draft_has_a_shorter_again_time():
+    snap = with_again(with_reference())
+    found = ce.estimate(snap, ce.DraftShape(3653, reference_run_days=REF_DAYS))
+    assert 307 < found.time_seconds_again < found.time_seconds <= 14466
+
+
 def test_a_draft_shorter_than_the_entry_is_not_scaled_down():
     assert ce.estimate(snapshot(), shape(days=10)).time_seconds == 307
 
@@ -350,7 +393,7 @@ def test_the_checks_carry_the_estimate_the_wizard_shows(api, db, snapshots):
 
     body = ask(api, db, snapshots, "wyoming", temporal_range_end="2000-01-31").json()["compute"]
     assert set(body) == {
-        "cores", "walltime", "walltime_seconds", "estimated_seconds", "memory_bytes", "basis",
+        "cores", "walltime", "walltime_seconds", "estimated_seconds", "estimated_seconds_again", "memory_bytes", "basis",
         "simulated_days", "reference_days", "capped", "reference",
     }
     assert body["basis"] == "measured" and body["reference"]["slurmJobId"] == "22370486.0"

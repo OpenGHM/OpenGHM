@@ -1074,8 +1074,11 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   (the draft asks for `climatology`, or asks nothing and the snapshot's own init does:
   `job_script.runs_climatology`) adds `postProcessingWalltime` to `T`. The walltime is never
   the user's. `POST /repository/datasets/{id}/checks` returns the estimate as `compute`
-  (`cores`, `walltime`, `walltime_seconds`, `estimated_seconds`, `memory_bytes`, `basis`,
-  `simulated_days`, `reference_days`, `capped`, `reference`); `basis` says whether it is
+  (`cores`, `walltime`, `walltime_seconds`, `estimated_seconds`, `estimated_seconds_again`,
+  `memory_bytes`, `basis`, `simulated_days`, `reference_days`, `capped`, `reference`);
+  `estimated_seconds_again` is the same time from `measured.again` (what a run takes when the
+  toolkit's cache holds the draft's spool variant), null when there is no such entry or it is not
+  shorter; it only informs the display, never the request; `basis` says whether it is
   `measured`, `scaled_network` or `network_not_estimated` (another network whose cells are not
   recorded);
 - a snapshot with no `measured.first` keeps the older request: cores from the draft's
@@ -1369,7 +1372,7 @@ lower it. The message says that turning it off would be enough when it would be.
 
 Where the checks (`POST /repository/datasets/{id}/checks`, which also takes the draft's cores) return
 a `compute` estimate (ADR 0048, a snapshot with `measured.first`), Review and the confirmation show it
-instead: the estimated time with how it came about (measured for the snapshot, scaled to the chosen
+instead: the estimated time (a range, cached run to first run, when `estimated_seconds_again` is set) with how it came about (measured for the snapshot, scaled to the chosen
 river network, or the network's cost not estimated), what SLURM is asked for (and that a run cut to
 one job's limit goes on in more than one job), and the cores with the memory they are for. The
 Datasets card's note on a changed network keeps "not estimated" unless the estimate is scaled to it.

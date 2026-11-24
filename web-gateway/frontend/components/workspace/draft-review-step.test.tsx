@@ -635,6 +635,20 @@ describe("DraftReviewStep: the estimate of the snapshot's measured run (ADR 0048
     expect(row("Estimated run time").textContent).not.toContain("recommendation");
   });
 
+  it("shows a range with its note when the cache makes the run shorter", () => {
+    review({ checks: ready({ ...ESTIMATE, estimated_seconds_again: 9000 }) });
+    const text = row("Estimated run time").textContent ?? "";
+    expect(text).toContain("2 h 30 min – 4 h 30 min · measured for this model snapshot");
+    expect(text).toContain("the shorter time is when the cache already holds this draft's inputs");
+    expect(text).toContain("Asks SLURM for 6 h 45 min.");
+  });
+
+  it("shows the single time without a shorter one", () => {
+    review({ checks: ready({ ...ESTIMATE, estimated_seconds_again: null }) });
+    expect(row("Estimated run time").textContent).not.toContain("–");
+    expect(row("Estimated run time").textContent).not.toContain("the shorter time");
+  });
+
   it("says a time scaled to the chosen river network", () => {
     review({ checks: ready({ ...ESTIMATE, basis: "scaled_network" }) });
     expect(row("Estimated run time").textContent).toContain("4 h 30 min · scaled to the chosen river network");

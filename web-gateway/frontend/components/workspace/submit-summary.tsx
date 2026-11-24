@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import {
   describeDuration,
+  describeEstimateRange,
+  ESTIMATE_RANGE_NOTE,
   describeEstimateMemory,
   describeEstimateWalltime,
   estimateBasisLabel,
@@ -156,7 +158,7 @@ export function SubmitSummary({
         </SummaryRow>
         <SummaryRow label="Estimated run time">
           {estimate
-            ? describeDuration(estimate.estimated_seconds)
+            ? <span title={ESTIMATE_RANGE_NOTE}>{describeEstimateRange(estimate)}</span>
             : estimatedSeconds !== null
               ? describeDuration(estimatedSeconds)
               : "Not known"}
@@ -167,6 +169,11 @@ export function SubmitSummary({
           {estimate && (
             <span className="mt-1 block text-xs font-normal text-muted-foreground">
               {describeEstimateWalltime(estimate)}
+            </span>
+          )}
+          {estimate && describeEstimateRange(estimate) !== describeDuration(estimate.estimated_seconds) && (
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">
+              Note: {ESTIMATE_RANGE_NOTE}.
             </span>
           )}
         </SummaryRow>

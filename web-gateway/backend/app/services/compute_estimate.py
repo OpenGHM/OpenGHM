@@ -121,11 +121,22 @@ class ComputeEstimate:
     reference_days: int
     #: Whether the walltime was cut to one job's limit (the run continues in a next job).
     capped: bool = False
+    #: What the run is estimated to take when the toolkit's spool cache already holds the draft's
+    #: variant, from the snapshot's `measured.again` by the same rule as `time_seconds`. None when
+    #: there is no usable `again` entry or it gives no shorter time. Never asked of SLURM, never
+    #: held against the run limit, and memory is not derived from it.
+    time_seconds_again: int | None = None
 
 
 def measured_first(snapshot: Mapping[str, Any]) -> Mapping[str, Any] | None:
     recommended = (snapshot.get("simulation") or {}).get("recommendedCompute") or {}
     entry = (recommended.get("measured") or {}).get("first")
+    return entry if isinstance(entry, Mapping) else None
+
+
+def measured_again(snapshot: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    recommended = (snapshot.get("simulation") or {}).get("recommendedCompute") or {}
+    entry = (recommended.get("measured") or {}).get("again")
     return entry if isinstance(entry, Mapping) else None
 
 
@@ -157,6 +168,43 @@ def _run_time(
     return elapsed * days / first_days
 
 
+def _total_time(
+    snapshot: Mapping[str, Any],
+    elapsed: int,
+    entry_days: int,
+    days: int,
+    shape: DraftShape,
+    extra_seconds: int,
+) -> float:
+    """Seconds a draft of `days` days takes from one measured entry (`elapsed` over `entry_days`):
+    its `_run_time`, the network term when the draft's network is a scaled one, and the
+    post-processing time `extra_seconds`."""
+    time = _run_time(snapshot, elapsed, entry_days, days, shape.reference_run_days)
+    if not shape.same_network and shape.cells is not None and shape.snapshot_cells is not None:
+        more = max(0, shape.cells - shape.snapshot_cells)
+        time += max(0.0, SECONDS_PER_CELL_DAY * more * days)
+    return time + extra_seconds
+
+
+def _again_seconds(
+    snapshot: Mapping[str, Any], shape: DraftShape, days: int, extra_seconds: int, first_seconds: int
+) -> int | None:
+    """The estimate from `measured.again`, or None when it is absent, unreadable or not shorter
+    than `first_seconds`."""
+    entry = measured_again(snapshot)
+    if entry is None:
+        return None
+    try:
+        elapsed = job_script.parse_slurm_time(str(entry["elapsedWalltime"]))
+        entry_days = int(entry["simulatedDays"])
+    except (KeyError, TypeError, ValueError, job_script.SubmitInputError):
+        return None
+    if entry_days < 1:
+        return None
+    again = math.ceil(_total_time(snapshot, elapsed, entry_days, days, shape, extra_seconds))
+    return again if again < first_seconds else None
+
+
 def estimate(
     snapshot: Mapping[str, Any],
     shape: DraftShape | None = None,
@@ -181,20 +229,17 @@ def estimate(
         return None
     shape = shape or DraftShape()
     days = shape.simulated_days or reference_days
-    time = _run_time(snapshot, elapsed, reference_days, days, shape.reference_run_days)
     memory = float(rss)
     basis: Basis = "measured"
     if not shape.same_network:
         if shape.cells is None or shape.snapshot_cells is None:
             basis = "network_not_estimated"
         else:
-            more = max(0, shape.cells - shape.snapshot_cells)
-            time += max(0.0, SECONDS_PER_CELL_DAY * more * days)
-            memory += max(0.0, BYTES_PER_CELL * more)
+            memory += max(0.0, BYTES_PER_CELL * max(0, shape.cells - shape.snapshot_cells))
             basis = "scaled_network"
     extra = job_script.post_processing_walltime(dict(snapshot)) if post_processing else None
-    if extra is not None:
-        time += job_script.parse_slurm_time(extra)
+    extra_seconds = job_script.parse_slurm_time(extra) if extra is not None else 0
+    time = _total_time(snapshot, elapsed, reference_days, days, shape, extra_seconds)
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
     cores = max(needed, draft_cores or 0)
     wanted = math.ceil(TIME_HEADROOM * time)
@@ -208,6 +253,7 @@ def estimate(
         simulated_days=days,
         reference_days=reference_days,
         capped=wanted > MAX_WALLTIME_SECONDS,
+        time_seconds_again=_again_seconds(snapshot, shape, days, extra_seconds, math.ceil(time)),
     )
 
 

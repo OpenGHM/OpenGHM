@@ -373,6 +373,21 @@ export function estimateBasisLabel(estimate: ComputeEstimate): string {
   }
 }
 
+/** The estimated run time as a range, the shorter time first: `2 min 55 s – 5 min 7 s`, from the
+ *  run with the spool cache already holding the draft's inputs (`estimated_seconds_again`) up to
+ *  the first run (`estimated_seconds`). The single figure when there is no shorter one or both
+ *  read alike. */
+export function describeEstimateRange(estimate: ComputeEstimate): string {
+  const first = describeDuration(estimate.estimated_seconds);
+  const again = estimate.estimated_seconds_again;
+  if (again == null || again >= estimate.estimated_seconds) return first;
+  const shorter = describeDuration(again);
+  return shorter === first ? first : `${shorter} – ${first}`;
+}
+
+/** Said beside a range (`describeEstimateRange`): what the shorter time is. */
+export const ESTIMATE_RANGE_NOTE = "the shorter time is when the cache already holds this draft's inputs";
+
 /** What SLURM is asked for as the time, as a sentence: `Asks SLURM for 6 h 45 min.`; a run cut to
  *  the limit for one job says it goes on in more than one. */
 export function describeEstimateWalltime(estimate: ComputeEstimate): string {
