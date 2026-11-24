@@ -557,7 +557,8 @@ whose datasets are all climatological has no calendar period to report), and
 `networks` describes the river-network files it carries: per file, `spatialCoverage`,
 `resolution` and optionally `cells`, the number of cells WBM simulates on it as WBM logs it
 ("WBM Network cells", [ADR 0048](../decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md)).
-All three are [derived from the files](#where-networks-comes-from).
+`spatialCoverage` and `resolution` are [derived from the files](#where-networks-comes-from);
+`cells` is stated in the manifest only.
 
 The category list is `schemas/model-input-spec/categories/1.0.0.json`, the one
 source the toolkit, the backend and the frontend read: a tree of labels, each
@@ -623,14 +624,17 @@ by `openghm.network_files` (pure Python; classic stripped TIFF, uncompressed or 
 |---|---|
 | `spatialCoverage` | ASC: `xllcorner`/`yllcorner` (or the `center` forms less half a cell), `ncols`/`nrows` x `cellsize`. GeoTIFF: `ModelTiepoint` and `ModelPixelScale` x width/height. Limits rounded to 4 decimals, `units` "Decimal degrees", `projection` "EPSG:4326" (a GeoTIFF declaring another CRS is refused) |
 | `resolution` | the cell size: `{ n, "arc-minute" }` when it is a whole number of arc-minutes (0.08333 degree is 5, 0.1 degree is 6), else `{ degrees, "degree" }` |
-| `cells` | the number of cells that are not nodata (`NODATA_value`; the GeoTIFF `GDAL_NODATA` tag, none meaning every cell) |
+| `cells` | not derived: the manifest states it |
 
-`cells` equals "WBM Network cells" for a flow-direction network. Checked 2026-11-24 on the
-Digital river network input: Wyoming 67480, CONUS 186615, Merrimack 154, global 5 arc-minute
-2302331 (the global ID grid `05min_flwdir_IDs.asc` counts 2302201, a number WBM never logs for
-it). A manifest `networks` entry for a derived file overrides the fields it states and `null`
-drops one (`"cells": null` for a grid that is not a flow-direction network); an entry for any
-other file is kept as written.
+`cells` is "WBM Network cells" and only a flow-direction network has one. The file cannot say
+whether it is one: counting the cells that are not nodata gives WBM's number for a flow-direction
+grid (checked 2026-11-24 on the Digital river network input: Wyoming 67480, CONUS 186615,
+Merrimack 154, global 5 arc-minute 2302331) and a number WBM never logs for any other grid (the
+global ID grid `05min_flwdir_IDs.asc` counts 2302201). So a manifest `networks` entry gives
+`cells` for each flow-direction network, and a grid with no entry has none; the compute estimate
+(ADR 0048) reads no difference in size for a network without one. A manifest entry for a derived
+file adds or replaces the fields it states and `null` drops one; an entry for any other file is
+kept as written.
 
 ### The tree
 

@@ -450,20 +450,21 @@ def test_derive_fills_networks_from_the_files(tmp_path):
     doc = model_input.derive_metadata(tmp_path, manifest())
     assert [n["file"] for n in doc["networks"]] == ["network/a.tif", "network/b.asc"]
     a, b = doc["networks"]
-    assert a["cells"] == 3 and a["resolution"] == {"value": 6, "unit": "arc-minute"}
-    assert b["cells"] == 1 and b["resolution"] == {"value": 6, "unit": "arc-minute"}
+    assert a["resolution"] == {"value": 6, "unit": "arc-minute"}
+    assert b["resolution"] == {"value": 6, "unit": "arc-minute"}
+    assert "cells" not in a and "cells" not in b  # only the manifest says how many cells WBM simulates
     assert spec.validate_document(doc, spec="model-input-spec").ok
 
 
-def test_a_manifest_network_overrides_a_field_and_null_drops_one(tmp_path):
+def test_a_manifest_network_adds_a_field_and_null_drops_one(tmp_path):
     network_tree(tmp_path)
     m = manifest()
-    m["networks"] = [{"file": "network/a.tif", "cells": 99}, {"file": "network/b.asc", "cells": None},
+    m["networks"] = [{"file": "network/a.tif", "cells": 99}, {"file": "network/b.asc", "resolution": None},
                      {"file": "network/other.nc", "cells": 5}]
     doc = model_input.derive_metadata(tmp_path, m)
     by = {n["file"]: n for n in doc["networks"]}
     assert by["network/a.tif"]["cells"] == 99 and "spatialCoverage" in by["network/a.tif"]
-    assert "cells" not in by["network/b.asc"] and "resolution" in by["network/b.asc"]
+    assert "resolution" not in by["network/b.asc"] and "spatialCoverage" in by["network/b.asc"]
     assert by["network/other.nc"] == {"file": "network/other.nc", "cells": 5}
 
 
