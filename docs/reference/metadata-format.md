@@ -557,6 +557,7 @@ whose datasets are all climatological has no calendar period to report), and
 `networks` describes the river-network files it carries: per file, `spatialCoverage`,
 `resolution` and optionally `cells`, the number of cells WBM simulates on it as WBM logs it
 ("WBM Network cells", [ADR 0048](../decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md)).
+All three are [derived from the files](#where-networks-comes-from).
 
 The category list is `schemas/model-input-spec/categories/1.0.0.json`, the one
 source the toolkit, the backend and the frontend read: a tree of labels, each
@@ -608,10 +609,28 @@ Its `id` is 64 zeros, a placeholder; the published Climate input,
 describes.
 
 `openghm model-input derive` writes this file from the tree and a manifest
-(`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); `openghm
+(`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks` overrides); `openghm
 model-input validate` checks the tree as well as the file; `openghm model-input publish` derives it, checks the tree and uploads (ADR 0045 section 7). The rules are
 [`openghm.model_input`](../../packages/openghm/src/openghm/model_input.py)'s
 `check_tree`.
+
+### Where `networks` comes from
+
+One entry per `.asc` and `.tif` under `network/`, sorted by `file`, read from the file itself
+by `openghm.network_files` (pure Python; classic stripped TIFF, uncompressed or LZW):
+
+| Field | Source |
+|---|---|
+| `spatialCoverage` | ASC: `xllcorner`/`yllcorner` (or the `center` forms less half a cell), `ncols`/`nrows` x `cellsize`. GeoTIFF: `ModelTiepoint` and `ModelPixelScale` x width/height. Limits rounded to 4 decimals, `units` "Decimal degrees", `projection` "EPSG:4326" (a GeoTIFF declaring another CRS is refused) |
+| `resolution` | the cell size: `{ n, "arc-minute" }` when it is a whole number of arc-minutes (0.08333 degree is 5, 0.1 degree is 6), else `{ degrees, "degree" }` |
+| `cells` | the number of cells that are not nodata (`NODATA_value`; the GeoTIFF `GDAL_NODATA` tag, none meaning every cell) |
+
+`cells` equals "WBM Network cells" for a flow-direction network. Checked 2026-11-24 on the
+Digital river network input: Wyoming 67480, CONUS 186615, Merrimack 154, global 5 arc-minute
+2302331 (the global ID grid `05min_flwdir_IDs.asc` counts 2302201, a number WBM never logs for
+it). A manifest `networks` entry for a derived file overrides the fields it states and `null`
+drops one (`"cells": null` for a grid that is not a flow-direction network); an entry for any
+other file is kept as written.
 
 ### The tree
 

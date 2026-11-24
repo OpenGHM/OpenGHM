@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import spec, wbm_init
+from . import network_files, spec, wbm_init
 from .errors import OpenghmError
 
 #: Where a run sees the model input's tree. A ``File_Path`` entry starts with it.
@@ -240,11 +240,37 @@ def _union_coverage(datasets: List[Dataset]) -> Optional[Dict[str, str]]:
     return {"start": min(s["start"] for s in spans), "end": max(s["end"] for s in spans)}
 
 
+def derive_networks(folder: Path, overrides: Optional[list] = None) -> List[dict]:
+    """The ``networks[]`` of the model input at ``folder``: one entry per ``.asc`` / ``.tif`` under
+    ``network/``, sorted by path, its ``spatialCoverage``, ``resolution`` and ``cells`` read from
+    the file (:func:`openghm.network_files.describe_network`).
+
+    ``overrides`` is the manifest's ``networks`` list. An entry naming a derived file replaces
+    the fields it states (``null`` drops a field: ``"cells": null`` for a grid that is not a
+    flow-direction network, whose count WBM never logs). An entry naming no such file is kept
+    as written.
+    """
+    folder = Path(folder)
+    if overrides is not None and not (isinstance(overrides, list) and all(isinstance(o, dict) for o in overrides)):
+        raise OpenghmError("the manifest's networks must be a list of objects")
+    by_file: Dict[str, dict] = {}
+    for rel in _tree_files(folder):
+        if network_files.is_network_file(rel):
+            by_file[rel] = {"file": rel, **network_files.describe_network(folder / rel)}
+    for o in overrides or []:
+        entry = by_file.setdefault(o.get("file"), {"file": o.get("file")})
+        entry.update(o)
+        for k in [k for k, v in entry.items() if v is None]:
+            del entry[k]
+    return [by_file[k] for k in sorted(by_file, key=lambda k: (k is None, k))]
+
+
 def derive_metadata(folder: Path, manifest: dict) -> dict:
     """The ``metadata.json`` of the model input at ``folder``.
 
     ``manifest`` carries what the tree cannot say: ``id`` (64 hex), ``slug``, ``about``,
-    ``coverage.spatialCoverage`` and, optionally, ``networks``. Everything else is derived. Raises
+    ``coverage.spatialCoverage`` and, optionally, ``networks`` overrides. Everything else is derived,
+    including each network grid's coverage, resolution and cells (:func:`derive_networks`). Raises
     :class:`OpenghmError` listing the problems when the tree breaks a rule of :func:`check_tree`,
     or when the result is not a valid model-input document.
     """
@@ -269,8 +295,9 @@ def derive_metadata(folder: Path, manifest: dict) -> dict:
         "about": manifest.get("about"),
         "coverage": coverage,
     }
-    if manifest.get("networks"):
-        doc["networks"] = manifest["networks"]
+    networks = derive_networks(folder, manifest.get("networks"))
+    if networks:
+        doc["networks"] = networks
     doc["datasets"] = [d.as_metadata() for d in datasets]
     result = spec.validate_document(doc, spec="model-input-spec")
     if not result.ok:

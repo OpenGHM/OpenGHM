@@ -1452,14 +1452,18 @@ model_input_group.command("validate")(_validate_cmd("model-input-spec"))
 @click.argument("folder", metavar="<folder>")
 @click.option("--manifest", "manifest_path", required=True, metavar="FILE",
               help="JSON with what the tree cannot say: id (64 hex), slug, about, "
-                   "coverage.spatialCoverage and, optionally, networks")
+                   "coverage.spatialCoverage and, optionally, networks "
+                   "(overrides of the entries derived from network/*.asc and *.tif)")
 @click.option("-o", "--output", "out_path", default=None, metavar="FILE",
               help="write metadata.json here (default: standard output)")
 def model_input_derive_cmd(folder: str, manifest_path: str, out_path: Optional[str]) -> None:
     """derive a model input's metadata.json from its tree and a manifest (ADR 0045)
 
     Reads every .init of the tree: category, datasets (sorted by path) and the
-    temporal coverage they span come from them. Refuses a tree `validate`
+    temporal coverage they span come from them. Every .asc and .tif under
+    network/ becomes a networks[] entry: its coverage, resolution and cells
+    (the cells that are not nodata) are read from the file; a manifest entry for
+    the same file overrides a field ("cells": null drops it). Refuses a tree `validate`
     refuses, and a result that is not a valid model-input document.
     """
     from ..model_input import derive_metadata
@@ -1484,7 +1488,7 @@ def model_input_derive_cmd(folder: str, manifest_path: str, out_path: Optional[s
 @click.argument("folder", metavar="<folder>")
 @click.option("--manifest", "manifest_path", required=True, metavar="FILE",
               help="JSON with what the tree cannot say: slug, about, coverage.spatialCoverage and, "
-                   "optionally, networks (see `model-input derive`); its id is replaced by the one published")
+                   "optionally, networks (overrides, see `model-input derive`); its id is replaced by the one published")
 @click.option("--copy", "copy_path", default=None, metavar="FILE",
               help='JSON list [{"path", "from", "sha256"}]: files copied server-side from '
                    "model-inputs/<from>/<path> (checked against that input's SHA256SUMS)")
