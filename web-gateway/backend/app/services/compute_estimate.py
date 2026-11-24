@@ -4,8 +4,14 @@ The snapshot's `simulation.recommendedCompute.measured.first` is one run on Anvi
 simulated (`D`), its elapsed time (`E`), its peak memory (`M`), on the snapshot's own river
 network (`C` cells). A draft simulates `d` days on a network of `c` cells:
 
-    time    T = E * max(1, d / D) + max(0, SECONDS_PER_CELL_DAY * (c - C) * d)
+    time    T = time_for(d) + max(0, SECONDS_PER_CELL_DAY * (c - C) * d)
     memory  R = M + max(0, BYTES_PER_CELL * (c - C))
+
+where `time_for(d)` is `E` for `d <= D`. A one-month run carries a large fixed start-up cost, so
+beyond `D` the snapshot's own reference run (`runtime.execution.elapsedWalltime` `E_ref` over its
+`D_ref` simulated days, with `D_ref > D` and `E_ref > E`) is the second point of a line: per-day
+rate `p = (E_ref - E) / (D_ref - D)`, fixed cost `F = max(0, E - p * D)`, `time_for(d) = F + p * d`.
+Without that second point it is `E * d / D`.
 
 and a run that post-processes adds the snapshot's `postProcessingWalltime` to `T`. The request is
 `cores = max(1, ceil(1.25 * R / 1896 MiB))` (the draft's own cores when set and larger) and a
@@ -93,6 +99,9 @@ class DraftShape:
     cells: int | None = None
     snapshot_cells: int | None = None
     same_network: bool = True
+    #: The days the snapshot's own run simulated (its init with no draft changes), the `D_ref` of
+    #: the reference run's `elapsedWalltime`. None when they cannot be told.
+    reference_run_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -120,6 +129,34 @@ def measured_first(snapshot: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return entry if isinstance(entry, Mapping) else None
 
 
+def _reference_elapsed(snapshot: Mapping[str, Any]) -> int | None:
+    """Seconds the snapshot's own run took (`runtime.execution.elapsedWalltime`), or None."""
+    execution = (snapshot.get("runtime") or {}).get("execution")
+    value = execution.get("elapsedWalltime") if isinstance(execution, Mapping) else None
+    try:
+        return job_script.parse_slurm_time(str(value)) if value else None
+    except (ValueError, job_script.SubmitInputError):
+        return None
+
+
+def _run_time(
+    snapshot: Mapping[str, Any], elapsed: int, first_days: int, days: int, reference_run_days: int | None
+) -> float:
+    """Seconds for `days` simulated days: `elapsed` up to `first_days`; beyond it the line through
+    the first run and the snapshot's reference run when that is a longer, slower run, else
+    `elapsed` in proportion to the days. Never below `elapsed`, and never above the proportional
+    rule: the line's rate per day is at most the first run's (`elapsed / first_days`), so two runs
+    a few days apart cannot make a steep line."""
+    if days <= first_days:
+        return float(elapsed)
+    ref = _reference_elapsed(snapshot)
+    if ref is not None and reference_run_days is not None and reference_run_days > first_days and ref > elapsed:
+        rate = min((ref - elapsed) / (reference_run_days - first_days), elapsed / first_days)
+        fixed = max(0.0, elapsed - rate * first_days)
+        return max(float(elapsed), fixed + rate * days)
+    return elapsed * days / first_days
+
+
 def estimate(
     snapshot: Mapping[str, Any],
     shape: DraftShape | None = None,
@@ -127,7 +164,10 @@ def estimate(
     draft_cores: int | None = None,
 ) -> ComputeEstimate | None:
     """The estimate for a draft of `snapshot`, or None when the snapshot has no usable
-    `measured.first` (the caller keeps `recommendedCompute.cores` and `walltime`)."""
+    `measured.first` (the caller keeps `recommendedCompute.cores` and `walltime`). Time beyond the
+    entry's days follows the line through the entry and the snapshot's reference run when
+    `shape.reference_run_days` and `runtime.execution.elapsedWalltime` give a longer, slower one
+    (the entry's one month carries a large fixed cost), else it is proportional to the days."""
     entry = measured_first(snapshot)
     if entry is None:
         return None
@@ -141,7 +181,7 @@ def estimate(
         return None
     shape = shape or DraftShape()
     days = shape.simulated_days or reference_days
-    time = elapsed * max(1.0, days / reference_days)
+    time = _run_time(snapshot, elapsed, reference_days, days, shape.reference_run_days)
     memory = float(rss)
     basis: Basis = "measured"
     if not shape.same_network:
@@ -212,11 +252,13 @@ async def draft_shape(
         return DraftShape()
     run = cross_rules.effective_run(snapshot, loaded, parameters)
     days = cross_rules.simulated_days(cross_rules.Ctx(run, run.values))
+    own = cross_rules.effective_run(snapshot, loaded, job_script.snapshot_defaults(snapshot))
+    ref_days = cross_rules.simulated_days(cross_rules.Ctx(own, own.values))
     own_path = loaded.values.get("Network") if isinstance(loaded.values.get("Network"), str) else None
     chosen = (parameters.custom_params or {}).get("Network")
     path = chosen if isinstance(chosen, str) and chosen else own_path
     if not own_path or not path or path == own_path:
-        return DraftShape(days)
+        return DraftShape(days, reference_run_days=ref_days)
     linked = list(model_input.linked_ids(snapshot))
     draft_ids = list(model_input_ids or linked)
     documents: dict[str, dict] = {}
@@ -229,4 +271,5 @@ async def draft_shape(
         _cells_of(path, draft_ids, documents),
         _cells_of(own_path, linked, documents),
         same_network=False,
+        reference_run_days=ref_days,
     )

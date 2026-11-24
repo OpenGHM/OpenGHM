@@ -746,8 +746,11 @@ def estimated_run_seconds(snapshot: dict, post_processing: bool = False) -> int 
     against. The slack for a run's uncertainty is already in the jobs the limit
     allows (`MAX_JOBS_PER_SIMULATION` x 96 h); the 50% (`with_headroom`) belongs
     only to what one job asks SLURM for. None when the snapshot has no walltime
-    or one that is not a SLURM time (`resolve_compute` reports that). Mirrored
-    by `estimatedRunSeconds` in the frontend's lib/jobs/compute.ts."""
+    or one that is not a SLURM time (`resolve_compute` reports that). This is
+    the snapshot's reference run: a snapshot with a measured first run is held
+    to its estimate for the draft instead (`compute_estimate.estimate`, ADR
+    0048; `jobs._refuse_run_over_limit`). Mirrored by `estimatedRunSeconds` in
+    the frontend's lib/jobs/compute.ts."""
     try:
         recommended = recommended_walltime(snapshot, post_processing)
         if recommended is None:
@@ -759,7 +762,8 @@ def estimated_run_seconds(snapshot: dict, post_processing: bool = False) -> int 
 
 def run_over_limit(snapshot: dict, post_processing: bool = False) -> int | None:
     """The estimated run time in seconds (`estimated_run_seconds`) when it is
-    over `MAX_RUN_SECONDS`, else None: the draft is refused (`run_over_limit`).
+    over `MAX_RUN_SECONDS`, else None: the draft is refused (`run_over_limit`)
+    when the snapshot has no measured first run to estimate the draft from.
     Mirrored by `submitProblems` in the frontend's lib/workspace/draft-state.ts."""
     seconds = estimated_run_seconds(snapshot, post_processing)
     return seconds if seconds is not None and seconds > MAX_RUN_SECONDS else None

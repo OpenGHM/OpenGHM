@@ -1061,7 +1061,9 @@ markers (`WBM_MARKERS`) in the stderr tail, and a run that did this ends
 SLURM is asked for `--cpus-per-task` and `--time`, which `slurm.resolve_compute` resolves
 once; the same string is `sbatch --time` and `sim run --walltime`:
 - a snapshot with `recommendedCompute.measured.first` is **estimated** (ADR 0048,
-  `compute_estimate`): time `T = E × max(1, d/D)` plus, on another river
+  `compute_estimate`): time `T = E` for `d ≤ D`, else `F + p·d` on the line through the entry and the
+  snapshot's reference run (`runtime.execution.elapsedWalltime` over `DraftShape.reference_run_days`;
+  proportional to the days when that is absent or not longer and slower), plus, on another river
   network, `3.7e-5 s × (c − C) × d` (never below zero); memory `R = M` plus `14.3 KB × (c − C)`
   (never below zero). `E`, `M`, `D` and `C` are the entry's elapsed time, `maxRss` (sacct's
   K, M, G and T are powers of 1024), simulated days and network cells; `d` is the draft's
@@ -1349,18 +1351,21 @@ has a job picker.
 A simulation may take at most two weeks (`MAX_RUN_SECONDS`, the gateway's own
 limit, decided 2026-10-19), which `MAX_JOBS_PER_SIMULATION` enforces as
 `ceil(MAX_RUN_SECONDS / MAX_WALLTIME_SECONDS)` jobs. The limit is held against an
-estimate made before the run: the snapshot's recommended walltime, with the post-processing
-time when the run post-processes, as it is (no headroom) and not capped at one
-job's 96 h (`job_script.estimated_run_seconds`). The slack for a run's
+estimate made before the run, as it is (no headroom) and not capped at one
+job's 96 h. For a snapshot with a measured first run it is the draft's own estimate
+(`compute_estimate.estimate`, ADR 0048: its days and network scaled from the measured run,
+with the post-processing time when the run post-processes), the same one the job is
+submitted with; for any other, the snapshot's recommended walltime with the
+post-processing time (`job_script.estimated_run_seconds`). The slack for a run's
 uncertainty is already in the jobs the limit allows (4 x 96 h = 384 h); the 50%
 belongs only to what one job asks SLURM for. A submit whose estimate is over the limit
 is refused with `422 run_over_limit` (kept as `last_submit_error`, nothing
 queued), and the wizard lists the same as a problem of the whole draft
-(`submitProblems`) and shows the estimate, with no walltime and no job count, as
-"Estimated run time" on Review and in the confirmation. The estimate is the
-snapshot's reference run, not the draft's period, so a shorter period does not
-change it; only turning post-processing off can, and the message says so when
-that would be enough.
+(`submitProblems`, from the checks' `compute` when there is one) and shows the estimate,
+with no walltime and no job count, as "Estimated run time" on Review and in the
+confirmation. A shorter period lowers a measured snapshot's estimate; for any
+other the estimate is the reference run's, and only turning post-processing off can
+lower it. The message says that turning it off would be enough when it would be.
 
 Where the checks (`POST /repository/datasets/{id}/checks`, which also takes the draft's cores) return
 a `compute` estimate (ADR 0048, a snapshot with `measured.first`), Review and the confirmation show it

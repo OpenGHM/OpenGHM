@@ -12,8 +12,7 @@
  * server normalises never makes the two differ for ever.
  */
 import {
-  describeRunOverLimit,
-  runOverLimit,
+  runOverLimitFor,
   runsClimatology,
   validateSlurmConfig,
 } from "@/lib/jobs/compute";
@@ -21,6 +20,7 @@ import { checkAggregationWindowFor } from "@/lib/jobs/aggregation-window";
 import { checkRunStartFor, isRealDate } from "@/lib/jobs/run-start";
 import type {
   AboutUpdate,
+  ComputeEstimate,
   Job,
   JobParameters,
   DraftUpdateRequest,
@@ -535,13 +535,15 @@ const VARIABLE_NAME = /^[A-Za-z0-9_]+$/;
  * (`submit_simulation` and `job_script.run_overrides`), so a person is told
  * before the click. Empty means the draft may be submitted. `withheld` and
  * `saving` come from the save itself: a value that is not saved is not what a
- * submit would run.
+ * submit would run. `compute` is the checks' estimate for the draft, which the
+ * two-week limit is held against when there is one.
  */
 export function submitProblems(
   local: DraftLocal,
   ctx: DraftContext,
   blockedReason: string | null,
-  save: { withheld: readonly DraftField[]; saving: boolean }
+  save: { withheld: readonly DraftField[]; saving: boolean },
+  compute: ComputeEstimate | null = null
 ): SubmitProblem[] {
   const whole: SubmitProblem[] = [];
   const byField: SubmitProblem[] = [];
@@ -557,13 +559,13 @@ export function submitProblems(
     });
   }
 
-  // The snapshot's reference run, as recommended and without headroom, is
-  // longer than one simulation may be (`run_over_limit`). The estimate is the snapshot's, not the
-  // draft's period, so no one field is at fault and the problem is the draft's.
+  // The run is estimated to take longer than one simulation may (`run_over_limit`): from the
+  // checks' estimate for this draft when there is one (`compute`, ADR 0048), else from the
+  // snapshot's reference run. No one field is at fault, so the problem is the draft's.
   const recommended = ctx.dataset?.simulation.recommendedCompute ?? null;
   const postProcessing = runsClimatology(local.parameters.post_processing, ctx.dataset?.postProcessing);
-  const over = runOverLimit(recommended, postProcessing);
-  if (over !== null) whole.push({ step: "run", message: describeRunOverLimit(over, recommended, postProcessing) });
+  const over = runOverLimitFor(recommended, postProcessing, compute);
+  if (over !== null) whole.push({ step: "run", message: over.message });
 
   const { temporal_range_start: start, temporal_range_end: end } = local.parameters;
   const startReal = isRealDate(start);

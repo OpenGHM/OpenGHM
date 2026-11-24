@@ -147,33 +147,56 @@ export function estimatedRunSeconds(recommended: Recommended | null, postProcess
 
 /** The estimated run time (`estimatedRunSeconds`) when it is over the limit for
  *  one simulation (`MAX_RUN_SECONDS`), else null: a submit refuses it
- *  (`run_over_limit` in app/api/v1/jobs.py). */
+ *  (`run_over_limit` in app/api/v1/jobs.py). This is the snapshot's reference
+ *  run, used when the snapshot has no measured run to estimate the draft from;
+ *  with one, `runOverLimitFor` holds the limit against that estimate. */
 export function runOverLimit(recommended: Recommended | null, postProcessing = false): number | null {
   const seconds = estimatedRunSeconds(recommended, postProcessing);
   return seconds !== null && seconds > MAX_RUN_SECONDS ? seconds : null;
 }
 
-/** What to tell a person when `runOverLimit` applies: how long it is estimated
- *  to take and why. The estimate is the snapshot's reference run, so the run
- *  period does not change it; the one thing to drop is the post-processing,
- *  said only when the run alone would fit. The same sentence as the backend's
- *  `run_over_limit` refusal. */
-export function describeRunOverLimit(
-  seconds: number,
+/** What `run_over_limit` holds against the limit, and what to say about it. */
+export interface RunOverLimit {
+  seconds: number;
+  message: string;
+}
+
+/** The run's problem with the two-week limit, or null. With the checks' `compute` estimate (ADR
+ *  0048: the draft's period and network, from the snapshot's measured run, post-processing
+ *  included) the limit is held against `estimated_seconds`; without it, against the snapshot's
+ *  reference run (`runOverLimit`). The message is the backend's `run_over_limit` sentence: the
+ *  duration, what it is for, and "Turn post-processing off" only when the run alone would fit. */
+export function runOverLimitFor(
   recommended: Recommended | null,
-  postProcessing = false
-): string {
+  postProcessing: boolean,
+  compute: ComputeEstimate | null = null
+): RunOverLimit | null {
   const includesPostProcessing = postProcessingShare(recommended, postProcessing) > 0;
   const weeks = MAX_RUN_SECONDS / (7 * 24 * 3600);
-  const advice =
-    includesPostProcessing && runOverLimit(recommended, false) === null
-      ? " Turn post-processing off to run it."
-      : "";
-  return (
-    `This simulation is estimated to take about ${describeHours(seconds)} ` +
-    `(the reference run${includesPostProcessing ? " and its post-processing" : ""}), ` +
-    `over the ${weeks}-week limit for one simulation.${advice}`
-  );
+  let seconds: number | null;
+  let fitsWithout: boolean;
+  let what: string;
+  if (compute) {
+    seconds = compute.estimated_seconds > MAX_RUN_SECONDS ? compute.estimated_seconds : null;
+    // The post-processing is a flat time added to the estimate.
+    fitsWithout =
+      compute.estimated_seconds - postProcessingShare(recommended, postProcessing) <= MAX_RUN_SECONDS;
+    what =
+      `estimated for this draft's period${compute.basis === "scaled_network" ? " and network" : ""} ` +
+      `from the snapshot's measured run${includesPostProcessing ? " and its post-processing" : ""}`;
+  } else {
+    seconds = runOverLimit(recommended, postProcessing);
+    fitsWithout = runOverLimit(recommended, false) === null;
+    what = `the reference run${includesPostProcessing ? " and its post-processing" : ""}`;
+  }
+  if (seconds === null) return null;
+  const advice = includesPostProcessing && fitsWithout ? " Turn post-processing off to run it." : "";
+  return {
+    seconds,
+    message:
+      `This simulation is estimated to take about ${describeHours(seconds)} ` +
+      `(${what}), over the ${weeks}-week limit for one simulation.${advice}`,
+  };
 }
 
 /** Memory SLURM gives one core on Anvil's `shared` partition, in MB. Verified

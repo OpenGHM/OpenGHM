@@ -57,6 +57,56 @@ def test_one_month_of_wyoming_asks_for_one_and_a_half_times_its_measured_five_mi
     assert (found.simulated_days, found.reference_days, found.capped) == (41, 41, False)
 
 
+# Wyoming's own reference run: 2000-2009 with its spin-up, 7307 days, 4:01:06 (14466 s).
+REF_DAYS = 7307
+
+
+def with_reference(elapsed="4:01:06") -> dict:
+    snap = snapshot()
+    snap["runtime"] = {"execution": {"elapsedWalltime": elapsed}}
+    return snap
+
+
+def test_a_long_draft_follows_the_line_through_the_first_run_and_the_reference_run():
+    snap = with_reference()
+
+    def at(days, **kw):
+        return ce.estimate(snap, ce.DraftShape(days, reference_run_days=REF_DAYS, **kw)).time_seconds
+
+    assert abs(at(REF_DAYS) - 14466) <= 1
+    assert at(41) == 307
+    assert at(10) == 307
+    year = at(366 + 1827)  # 2000 with a 2000-2004 spin-up
+    assert 307 < year < 14466
+    assert at(REF_DAYS) < 15 * 3600 + 11 * 60  # proportional scaling asked 15 h 11 min
+
+
+def test_without_a_reference_run_or_its_days_time_stays_proportional():
+    prop = ce.estimate(snapshot(), ce.DraftShape(410, reference_run_days=REF_DAYS)).time_seconds
+    assert prop == 3070
+    assert ce.estimate(with_reference(), ce.DraftShape(410)).time_seconds == 3070
+    assert ce.estimate({**with_reference(), "runtime": {"execution": {}}}, ce.DraftShape(410, reference_run_days=REF_DAYS)).time_seconds == 3070
+
+
+def test_a_reference_run_no_longer_or_no_slower_than_the_first_is_not_a_second_point():
+    for days, elapsed in ((41, "9:00:00"), (30, "9:00:00"), (REF_DAYS, "5:07"), (REF_DAYS, "3:00")):
+        found = ce.estimate(with_reference(elapsed), ce.DraftShape(410, reference_run_days=days))
+        assert found.time_seconds == 3070
+
+
+def test_a_reference_run_a_few_days_longer_never_makes_a_steeper_line_than_proportional():
+    # 13:53 one day after a 10:26 first run would be 207 s a day: the rate is held to the first run's.
+    found = ce.estimate(with_reference("9:00:00"), ce.DraftShape(4100, reference_run_days=42))
+    assert found.time_seconds == ce.estimate(snapshot(), ce.DraftShape(4100)).time_seconds == 30700
+
+
+def test_the_network_term_is_added_to_the_two_point_time():
+    snap = with_reference()
+    plain = ce.estimate(snap, ce.DraftShape(2000, reference_run_days=REF_DAYS)).time_seconds
+    found = ce.estimate(snap, ce.DraftShape(2000, CELLS[GLOBAL], CELLS[WYOMING], False, REF_DAYS))
+    assert found.time_seconds == pytest.approx(plain + 3.7e-5 * (CELLS[GLOBAL] - CELLS[WYOMING]) * 2000, abs=1)
+
+
 def test_a_draft_shorter_than_the_entry_is_not_scaled_down():
     assert ce.estimate(snapshot(), shape(days=10)).time_seconds == 307
 
@@ -206,6 +256,11 @@ def test_the_days_of_a_draft_are_its_spinup_loops_and_its_run(wyoming):
     assert shape_of(wyoming, **ONE_MONTH).simulated_days == 41  # 10 + 31, as measured
     # the snapshot's own: two loops of 2000-2004 (1827 days) and 2000-2009 (3653)
     assert shape_of(wyoming).simulated_days == 2 * 1827 + 3653
+
+
+def test_the_snapshots_own_run_days_are_the_reference_days(wyoming):
+    assert shape_of(wyoming, **ONE_MONTH).reference_run_days == REF_DAYS
+    assert shape_of(wyoming).reference_run_days == REF_DAYS
 
 
 def test_a_one_month_wyoming_draft_asks_for_minutes(wyoming):

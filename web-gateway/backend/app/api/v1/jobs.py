@@ -967,33 +967,47 @@ async def _refuse_unavailable_post_processing(
         )
 
 
-def _refuse_run_over_limit(snapshot: dict, post_processing: bool) -> None:
+def _refuse_run_over_limit(
+    snapshot: dict, post_processing: bool, shape: compute_estimate.DraftShape | None = None
+) -> None:
     """422 `run_over_limit` when the run is estimated to take longer than one
-    simulation may (`MAX_RUN_SECONDS`, 2 weeks): the snapshot's recommended
-    walltime, with the post-processing time when the run post-processes, as it is
-    (`job_script.estimated_run_seconds`), not capped at one job's limit. Only a
-    submit refuses it, like the run-date checks: the wizard says it before the
-    click (`submitProblems`). A snapshot with no usable walltime blocks nothing
-    here (`resolve_compute` reports that)."""
-    over = job_script.run_over_limit(snapshot, post_processing)
+    simulation may (`MAX_RUN_SECONDS`, 2 weeks), as it is (not capped at one job's
+    limit). A snapshot with a measured first run is held to the estimate of this
+    draft (`compute_estimate.estimate` for its days and network, post-processing
+    included when the run post-processes: the same estimate the job is submitted
+    with); any other to the snapshot's recommended walltime
+    (`job_script.run_over_limit`). Only a submit refuses it, like the run-date
+    checks: the wizard says it before the click (`submitProblems`). A snapshot
+    with no usable estimate blocks nothing here (`resolve_compute` reports that)."""
+    found = compute_estimate.estimate(snapshot, shape, post_processing)
+    if found is not None:
+        over = found.time_seconds if found.time_seconds > MAX_RUN_SECONDS else None
+        without = compute_estimate.estimate(snapshot, shape, False)
+        fits_without = without is not None and without.time_seconds <= MAX_RUN_SECONDS
+        basis = found.basis
+    else:
+        over = job_script.run_over_limit(snapshot, post_processing)
+        fits_without = job_script.run_over_limit(snapshot, False) is None
+        basis = None
     if over is None:
         return
     # The post-processing is in the estimate only when the snapshot measured it.
     includes_post_processing = post_processing and job_script.post_processing_walltime(snapshot) is not None
-    # The estimate is the snapshot's reference run, not the draft's period, so a
-    # shorter period does not change it. The one thing a draft can drop is the
-    # post-processing, and the sentence says so only when that would be enough.
-    advice = (
-        " Turn post-processing off to run it."
-        if includes_post_processing and job_script.run_over_limit(snapshot, False) is None
-        else ""
-    )
+    # What a draft can drop is the post-processing, and the sentence says so only
+    # when that would be enough.
+    advice = " Turn post-processing off to run it." if includes_post_processing and fits_without else ""
+    if basis is None:
+        what = f"the reference run{' and its post-processing' if includes_post_processing else ''}"
+    else:
+        what = (
+            f"estimated for this draft's period{' and network' if basis == 'scaled_network' else ''} "
+            f"from the snapshot's measured run{' and its post-processing' if includes_post_processing else ''}"
+        )
     raise _error(
         status.HTTP_422_UNPROCESSABLE_ENTITY,
         "run_over_limit",
         f"This simulation is estimated to take about {job_script.describe_hours(over)} "
-        f"(the reference run{' and its post-processing' if includes_post_processing else ''}), "
-        f"over the {MAX_RUN_SECONDS // (7 * 24 * 3600)}-week limit for one simulation.{advice}",
+        f"({what}), over the {MAX_RUN_SECONDS // (7 * 24 * 3600)}-week limit for one simulation.{advice}",
         estimated_seconds=over,
         limit_seconds=MAX_RUN_SECONDS,
     )
@@ -1274,7 +1288,8 @@ async def submit_simulation(
         post_processing = job_script.runs_climatology(
             job.parameters, rules.post_processing if rules else None
         )
-        _refuse_run_over_limit(snapshot, post_processing)
+        shape = await _draft_shape(job, snapshot)
+        _refuse_run_over_limit(snapshot, post_processing, shape)
         await _refuse_unaligned_start(
             job.dataset_id, snapshot, job.parameters.temporal_range_start
         )
@@ -1313,7 +1328,6 @@ async def submit_simulation(
             # job's 96 h is capped there (`with_headroom`): the run continues in
             # a next job when SLURM stops it (ADR 0037), up to the 2-week limit
             # the refusal above holds a draft to.
-            shape = await _draft_shape(job, snapshot)
             cores, walltime = slurm.resolve_compute(job.slurm_config, snapshot, post_processing, shape)
             body = job_script.render_job_body(
                 snapshot_id=job.dataset_id,

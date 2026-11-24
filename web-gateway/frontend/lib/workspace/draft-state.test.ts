@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Job } from "@/lib/jobs/types";
+import type { ComputeEstimate, Job } from "@/lib/jobs/types";
 import {
   buildDraftPatch,
   canonical,
@@ -715,6 +715,17 @@ describe("submitProblems", () => {
       expect(problem.message).toBe(
         "This simulation is estimated to take about 350 h (the reference run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
       );
+    });
+
+    it("holds the limit against the checks' estimate for the draft when there is one", () => {
+      const estimate = (hours: number) =>
+        ({ estimated_seconds: hours * 3600, basis: "measured" }) as unknown as ComputeEstimate;
+      const long = withWalltime("1:00:00");
+      const [problem] = submitProblems(fromJob(ok), long, null, quiet, estimate(480));
+      expect(problem.message).toBe(
+        "This simulation is estimated to take about 480 h (estimated for this draft's period from the snapshot's measured run), over the 2-week limit for one simulation."
+      );
+      expect(submitProblems(fromJob(ok), withWalltime("450:00:00"), null, quiet, estimate(100))).toEqual([]);
     });
 
     it("is not a problem when the post-processing is not measured", () => {

@@ -425,8 +425,15 @@ function WizardBody({
   // `saving` is left out: Submit saves first, so a pause in the middle of a
   // save is not something to fix, and it must not flash a warning on every key.
   const problems = useMemo(
-    () => submitProblems(local, ctx, blockedReason, { withheld: isNew ? NO_FIELDS : saver.withheld, saving: false }),
-    [local, ctx, blockedReason, isNew, saver.withheld]
+    () =>
+      submitProblems(
+        local,
+        ctx,
+        blockedReason,
+        { withheld: isNew ? NO_FIELDS : saver.withheld, saving: false },
+        checks.status === "ready" ? (checks.compute ?? null) : null
+      ),
+    [local, ctx, blockedReason, isNew, saver.withheld, checks]
   );
   // The errors among the checks stop a submit like the problems above do, and are listed with
   // them; the steps' strip is about what the client knows, so they stay out of it.

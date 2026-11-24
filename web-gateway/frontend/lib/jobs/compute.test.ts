@@ -8,7 +8,6 @@ import {
   describeEstimateWalltime,
   describeHours,
   estimateBasisLabel,
-  describeRunOverLimit,
   describeSlurmTime,
   effectiveCompute,
   estimatedRunLabel,
@@ -19,6 +18,7 @@ import {
   postProcessingShare,
   recommendedSeconds,
   runOverLimit,
+  runOverLimitFor,
   runsClimatology,
   sharedMemoryGb,
   submitBlockedReason,
@@ -152,20 +152,66 @@ describe("the estimated run time and its limit", () => {
 
   it("says how long it is estimated to take, and the limit, as the backend does", () => {
     const rec = snapshot("450:00:00");
-    expect(describeRunOverLimit(runOverLimit(rec)!, rec)).toBe(
+    expect(runOverLimitFor(rec, false)!.message).toBe(
       "This simulation is estimated to take about 450 h (the reference run), over the 2-week limit for one simulation."
     );
   });
 
   it("names the post-processing, and offers to turn it off only when the run alone would fit", () => {
     const fits = snapshot("320:00:00", "30:00:00");
-    expect(describeRunOverLimit(runOverLimit(fits, true)!, fits, true)).toBe(
+    expect(runOverLimitFor(fits, true)!.message).toBe(
       "This simulation is estimated to take about 350 h (the reference run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
     );
     const never = snapshot("360:00:00", "30:00:00");
-    expect(describeRunOverLimit(runOverLimit(never, true)!, never, true)).toBe(
+    expect(runOverLimitFor(never, true)!.message).toBe(
       "This simulation is estimated to take about 390 h (the reference run and its post-processing), over the 2-week limit for one simulation."
     );
+  });
+});
+
+describe("the limit held against the draft's estimate", () => {
+  const rec = { cores: 16, walltime: "400:00:00", postProcessingWalltime: "30:00:00" };
+  const estimate = (hours: number, basis: ComputeEstimate["basis"] = "measured"): ComputeEstimate => ({
+    cores: 4,
+    walltime: "96:00:00",
+    walltime_seconds: 96 * 3600,
+    estimated_seconds: hours * 3600,
+    memory_bytes: 0,
+    basis,
+    simulated_days: 1,
+    reference_days: 1,
+    capped: true,
+    reference: {},
+  });
+
+  it("refuses a long draft by its estimate whatever the reference walltime", () => {
+    expect(runOverLimitFor({ cores: 4, walltime: "1:00:00" }, false, estimate(480))).toEqual({
+      seconds: 480 * 3600,
+      message:
+        "This simulation is estimated to take about 480 h (estimated for this draft's period from the snapshot's measured run), over the 2-week limit for one simulation.",
+    });
+  });
+
+  it("does not refuse a short draft of a snapshot whose reference run is over two weeks", () => {
+    expect(runOverLimitFor(rec, false, estimate(100))).toBeNull();
+  });
+
+  it("names the network when the estimate is scaled to it", () => {
+    expect(runOverLimitFor(rec, false, estimate(400, "scaled_network"))!.message).toContain(
+      "estimated for this draft's period and network from the snapshot's measured run"
+    );
+  });
+
+  it("offers to turn post-processing off only when the estimate without it fits", () => {
+    expect(runOverLimitFor(rec, true, estimate(350))!.message).toBe(
+      "This simulation is estimated to take about 350 h (estimated for this draft's period from the snapshot's measured run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
+    );
+    expect(runOverLimitFor(rec, true, estimate(370))!.message).not.toContain("Turn post-processing off");
+  });
+
+  it("falls back to the reference run without an estimate", () => {
+    expect(runOverLimitFor(rec, false)!.seconds).toBe(400 * 3600);
+    expect(runOverLimitFor(rec, false, null)!.message).toContain("(the reference run)");
   });
 });
 

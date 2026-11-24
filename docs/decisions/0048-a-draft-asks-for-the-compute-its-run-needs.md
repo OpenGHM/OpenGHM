@@ -90,10 +90,16 @@ logs it ("WBM Network cells"), recorded once per network file.
 The gateway estimates from `measured.first`, the larger cost, since the draft's variant is not
 known before the job starts. Shown and asked for:
 
-- **Time.** The entry's elapsed time, scaled by the draft's simulated days over the entry's
-  when the draft's are more (never scaled down: part of a run is fixed). On another network it
-  adds 3.7e-5 s per cell of difference per simulated day, and never goes below the snapshot's
-  own.
+- **Time.** The entry's elapsed time `E` for a draft of its days `D` or fewer (never scaled
+  down: part of a run is fixed). Beyond `D`, a line through two points: the entry, and the
+  snapshot's own reference run (`runtime.execution.elapsedWalltime`, `E_ref`, over the days
+  `D_ref` its own init simulates), when `D_ref > D` and `E_ref > E`: rate `p = (E_ref - E) /
+  (D_ref - D)`, at most the entry's own `E / D` (two runs a few days apart give no steep line), fixed cost `F = max(0, E - p D)`, time `F + p d`. A one-month run carries a large
+  fixed start-up cost, so scaling it in proportion over-asks: Wyoming's entry is 5:07 over 41
+  days, its full reference run 4:01:06 over 7,307, and proportional scaling asked 15 h 11 min for
+  the 10-year period (Global's would have refused a 20-year draft against the two-week limit).
+  Without that second point the time is proportional to the days. On another network it adds
+  3.7e-5 s per cell of difference per simulated day, and never goes below the snapshot's own.
 - **Memory.** The entry's `maxRss`; on another network plus 14.3 KB per cell of difference,
   and never below the snapshot's own.
 - **The request.** Cores enough for the memory with 25% headroom at 1896 MiB a core, never fewer

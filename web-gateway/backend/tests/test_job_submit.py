@@ -28,7 +28,7 @@ from app.models.job import (
     JobDB,
     SlurmConfig,
 )
-from app.services import job_script, slurm
+from app.services import compute_estimate, job_script, slurm
 
 from conftest import REMOTE_BASE
 from route_helpers import NOW, changes_in, make_job, make_user, token_for
@@ -379,6 +379,51 @@ def test_a_run_estimated_over_two_weeks_is_refused_and_stays_a_draft(client, db,
     assert sent == []
     stored = db.jobs.docs["job-1"]
     assert stored["status"] == "DRAFT" and stored["last_submit_error"]["code"] == "run_over_limit"
+
+
+def _measure(db, monkeypatch, days: int, walltime: str = "1:00:00"):
+    """ds-1 measured a first run (100 simulated days in 10 h, 2 GiB), recommending `walltime`;
+    the draft simulates `days`."""
+    compute = db.datasets.docs["ds-1"]["document"]["simulation"]["recommendedCompute"]
+    compute["walltime"] = walltime
+    compute["measured"] = {
+        "first": {"simulatedDays": 100, "elapsedWalltime": "10:00:00", "maxRss": "2097152K", "cores": 4}
+    }
+
+    async def shape(job, snapshot):
+        return compute_estimate.DraftShape(days)
+
+    monkeypatch.setattr(jobs_router, "_draft_shape", shape)
+
+
+def test_a_long_draft_of_a_measured_snapshot_is_refused_by_its_estimate(client, db, draft, sent, monkeypatch):
+    """5000 days at 10 h per 100 is 500 h, though the snapshot's reference walltime is 1 h."""
+    _measure(db, monkeypatch, days=5000)
+    response = client.post(SUBMIT, headers=HEADERS)
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "run_over_limit"
+    assert detail["message"] == (
+        "This simulation is estimated to take about 500 h (estimated for this draft's period "
+        "from the snapshot's measured run), over the 2-week limit for one simulation."
+    )
+    assert detail["estimated_seconds"] == 500 * 3600 and detail["limit_seconds"] == MAX_RUN_SECONDS
+    assert sent == []
+
+
+def test_a_short_draft_of_a_measured_snapshot_is_not_refused_for_its_reference_walltime(
+    client, db, draft, sent, monkeypatch
+):
+    """The reference run (400 h) is over two weeks; this draft's 100 days (10 h) is not."""
+    _measure(db, monkeypatch, days=100, walltime="400:00:00")
+    assert client.post(SUBMIT, headers=HEADERS).status_code == 202
+    assert db.jobs.docs["job-1"]["status"] == "SUBMITTED"
+
+
+def test_a_snapshot_without_a_measured_run_is_still_held_to_its_reference_walltime(client, db, draft, sent):
+    _recommend(db, "400:00:00")
+    detail = client.post(SUBMIT, headers=HEADERS).json()["detail"]
+    assert detail["code"] == "run_over_limit" and "(the reference run)" in detail["message"]
 
 
 def test_the_estimate_is_not_capped_at_one_jobs_limit(client, db, draft, sent):
