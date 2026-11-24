@@ -97,8 +97,9 @@ changes file and model-input list the job is about to write:
 - If the cache is pruned between the check and the job, the run is slower than asked for, and is
   killed at its walltime like any other. A TIMEOUT of a job that asked the *again* time takes the
   same path as any TIMEOUT: when WBM saved a newer state, the simulation continues in a next job
-  (ADR 0037), which submits the stored `submit_script` unchanged, so every continuation job asks that
-  same walltime, up to four jobs; otherwise it ends `timeout`.
+  (ADR 0037), which submits the stored `submit_script` with its `continuation_walltime`: the full
+  first-estimate walltime, since the cache the first job counted on may be gone. The job's spool lease
+  is rendered for that full time too. Otherwise it ends `timeout`.
 
 ## Alternatives considered
 
@@ -118,5 +119,5 @@ changes file and model-input list the job is about to write:
 - The estimate's *again* end (ADR 0048) remains the figure for `cached`; its accuracy for long drafts
   is not measured.
 - A submit asks the *again* walltime on a fresh `cached` answer (section 4). The cost of a wrong
-  answer is a TIMEOUT and a continuation, whose jobs ask that same shorter walltime: a run whose cache
-  was pruned in the seconds between the check and the job may need more of its four jobs. Not measured.
+  answer is a TIMEOUT and a continuation, whose jobs ask the full
+  first-estimate walltime (`continuation_walltime`).

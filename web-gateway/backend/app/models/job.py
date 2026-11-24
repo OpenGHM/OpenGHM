@@ -240,6 +240,10 @@ class SubmitScript(BaseModel):
     body: str
     cores: int
     walltime: str
+    #: What each continuation job asks when the first one asked the shorter *again* time
+    #: (ADR 0049 section 4): the cache the first job counted on may be gone by the time the
+    #: next one runs. Null when the first job asked the full time.
+    continuation_walltime: str | None = None
 
 
 class PreviousJob(BaseModel):

@@ -1403,6 +1403,12 @@ async def submit_simulation(
             cores, walltime = slurm.resolve_compute(
                 job.slurm_config, snapshot, post_processing, shape, again=again
             )
+            # A continuation asks the full time: its cache may have been pruned meanwhile.
+            continuation_walltime = None
+            if again:
+                _, continuation_walltime = slurm.resolve_compute(
+                    job.slurm_config, snapshot, post_processing, shape
+                )
             logger.info("Job %s asks the %s time: --time %s, %s cores", job_id, compute_asked, walltime, cores)
             body = job_script.render_job_body(
                 snapshot_id=job.dataset_id,
@@ -1414,7 +1420,7 @@ async def submit_simulation(
                 changes=changes,
                 forks=fork_entries,
                 code_version=code_version,
-                walltime=walltime,
+                walltime=continuation_walltime or walltime,
                 model_input_ids=job.model_input_ids,
                 snapshot_model_input_ids=model_input.linked_ids(snapshot),
             )
@@ -1435,7 +1441,12 @@ async def submit_simulation(
                 "work_dir": work_dir,
                 # What this submit sends, kept for the continuation (ADR 0037):
                 # the next job runs this same script with these same cores and walltime.
-                "submit_script": {"body": body, "cores": cores, "walltime": walltime},
+                "submit_script": {
+                    "body": body,
+                    "cores": cores,
+                    "walltime": walltime,
+                    "continuation_walltime": continuation_walltime,
+                },
                 "compute_asked": compute_asked,
                 "status_reason": None,
                 "updated_at": now,

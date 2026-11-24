@@ -305,7 +305,7 @@ def build_continuation_spec(doc: dict) -> JobSpec:
         name=doc.get("slurm_job_name") or doc["sim_id"],
         body=script["body"],
         cores=int(script["cores"]),
-        walltime=str(script["walltime"]),
+        walltime=str(script.get("continuation_walltime") or script["walltime"]),
     )
 
 

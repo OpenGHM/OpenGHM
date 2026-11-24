@@ -335,7 +335,12 @@ def test_a_recommendation_over_the_limit_is_submitted_at_the_cap_and_the_script_
     stored = db.jobs.docs["job-1"]
     assert stored["status"] == "SUBMITTED" and "last_submit_error" not in stored
     # What was sent is stored, to be sent again by a continuation.
-    assert stored["submit_script"] == {"body": call[2], "cores": 16, "walltime": "96:00:00"}
+    assert stored["submit_script"] == {
+        "body": call[2],
+        "cores": 16,
+        "walltime": "96:00:00",
+        "continuation_walltime": None,
+    }
 
 
 def test_a_walltime_stored_in_a_draft_before_it_went_is_ignored_at_submit(client, db, draft, sent):
@@ -477,9 +482,13 @@ def test_a_cached_draft_asks_one_and_a_half_times_the_again_time(client, db, dra
     _measure(db, monkeypatch, days=100)
     _with_again(db)
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
-    assert _asked(sent, db) == ("6:00:00", "6:00:00")  # 1.5 x 4 h, not 1.5 x 10 h
+    # 1.5 x 4 h, not 1.5 x 10 h, for the first job; its spool lease and every continuation
+    # keep the full 15 h, as the cache may be pruned before the next job
+    assert _asked(sent, db) == ("6:00:00", "15:00:00")
     stored = db.jobs.docs["job-1"]
     assert stored["compute_asked"] == "again" and stored["submit_script"]["walltime"] == "6:00:00"
+    assert stored["submit_script"]["continuation_walltime"] == "15:00:00"
+    assert slurm.build_continuation_spec(stored).time_limit == "15:00:00"
     assert spool["calls"] == [{"dataset_id": "ds-1", "fresh": True}]
     # cores are the first estimate's
     assert stored["submit_script"]["cores"] == compute_estimate.estimate(
