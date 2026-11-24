@@ -13,6 +13,7 @@ import asyncio
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from slurmly import JobSpec
@@ -433,6 +434,95 @@ def test_the_estimate_is_not_capped_at_one_jobs_limit(client, db, draft, sent):
     assert response.status_code == 422
     assert "about 450 h" in response.json()["detail"]["message"]
     assert sent == []
+
+
+# ---- the spool cache holds the draft's days: the again time (ADR 0049 section 4) ----
+
+
+@pytest.fixture
+def spool(monkeypatch) -> dict:
+    """Fake the submit's spool check: `answer` is a state, an Exception to raise, or "hang"."""
+    fake: dict = {"answer": "cached", "calls": []}
+
+    async def check(dataset_id, changes_file, model_input_ids, fresh=False):
+        fake["calls"].append({"dataset_id": dataset_id, "fresh": fresh})
+        if fake["answer"] == "hang":
+            await asyncio.sleep(3600)
+        if isinstance(fake["answer"], Exception):
+            raise fake["answer"]
+        return SimpleNamespace(state=fake["answer"])
+
+    monkeypatch.setattr(jobs_router.spool_check, "check", check)
+    return fake
+
+
+def _with_again(db, elapsed: str = "4:00:00"):
+    """ds-1's measured first run is 10 h over 100 days; its again run took `elapsed`."""
+    compute = db.datasets.docs["ds-1"]["document"]["simulation"]["recommendedCompute"]
+    compute["measured"]["again"] = {
+        "simulatedDays": 100, "elapsedWalltime": elapsed, "maxRss": "2097152K", "cores": 4,
+    }
+
+
+def _asked(sent, db, days: int = 100) -> tuple[str, str]:
+    """`(sbatch --time, sim run --walltime)` of the one submit."""
+    ((job, snapshot, script),) = sent
+    assert job.compute_asked == db.jobs.docs["job-1"]["compute_asked"]
+    return slurm.build_job_spec(
+        job, snapshot, "x", False, compute_estimate.DraftShape(days)
+    ).time_limit, re.search(r"--walltime (\S+)", script).group(1)
+
+
+def test_a_cached_draft_asks_one_and_a_half_times_the_again_time(client, db, draft, sent, monkeypatch, spool):
+    _measure(db, monkeypatch, days=100)
+    _with_again(db)
+    assert client.post(SUBMIT, headers=HEADERS).status_code == 202
+    assert _asked(sent, db) == ("6:00:00", "6:00:00")  # 1.5 x 4 h, not 1.5 x 10 h
+    stored = db.jobs.docs["job-1"]
+    assert stored["compute_asked"] == "again" and stored["submit_script"]["walltime"] == "6:00:00"
+    assert spool["calls"] == [{"dataset_id": "ds-1", "fresh": True}]
+    # cores are the first estimate's
+    assert stored["submit_script"]["cores"] == compute_estimate.estimate(
+        db.datasets.docs["ds-1"]["document"], compute_estimate.DraftShape(100)
+    ).cores
+
+
+@pytest.mark.parametrize(
+    "answer", ["none", "partial", "unknown", RuntimeError("ssh"), asyncio.TimeoutError(), "hang"]
+)
+def test_any_other_answer_keeps_the_first_time(client, db, draft, sent, monkeypatch, spool, answer):
+    monkeypatch.setattr(jobs_router, "_SUBMIT_SPOOL_CHECK_SECONDS", 0.05)
+    _measure(db, monkeypatch, days=100)
+    _with_again(db)
+    spool["answer"] = answer
+    assert client.post(SUBMIT, headers=HEADERS).status_code == 202
+    assert _asked(sent, db) == ("15:00:00", "15:00:00")
+    assert db.jobs.docs["job-1"]["compute_asked"] == "first"
+    assert len(spool["calls"]) == 1
+
+
+def test_no_again_figure_makes_no_check_at_all(client, db, draft, sent, monkeypatch, spool):
+    _measure(db, monkeypatch, days=100)
+    assert client.post(SUBMIT, headers=HEADERS).status_code == 202
+    assert _asked(sent, db) == ("15:00:00", "15:00:00")
+    assert spool["calls"] == [] and db.jobs.docs["job-1"]["compute_asked"] == "first"
+
+
+def test_the_run_limit_stays_held_against_the_first_estimate(client, db, draft, sent, monkeypatch, spool):
+    """5000 days: the first estimate is 500 h (refused); the again one, 200 h, would fit."""
+    _measure(db, monkeypatch, days=5000)
+    _with_again(db)
+    response = client.post(SUBMIT, headers=HEADERS)
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "run_over_limit"
+    assert sent == [] and spool["calls"] == []
+
+
+def test_the_again_walltime_is_capped_at_one_jobs_limit(client, db, draft, sent, monkeypatch, spool):
+    _measure(db, monkeypatch, days=1000)  # first 100 h; again 7 h per 100 days is 70 h, 1.5 x = 105 h
+    _with_again(db, "7:00:00")
+    assert client.post(SUBMIT, headers=HEADERS).status_code == 202
+    assert _asked(sent, db, 1000) == ("96:00:00", "96:00:00")
+    assert db.jobs.docs["job-1"]["compute_asked"] == "again"
 
 
 # ---- Anvil does not take it: the draft stays a draft ------------------------

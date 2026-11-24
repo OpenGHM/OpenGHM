@@ -216,8 +216,12 @@ def resolve_compute(
     snapshot: dict,
     post_processing: bool = False,
     shape: compute_estimate.DraftShape | None = None,
+    again: bool = False,
 ) -> tuple[int, str]:
     """`(cores, walltime)` a job asks SLURM for.
+
+    `again` asks for the walltime of the estimate's *again* time (`ComputeEstimate.walltime_again`,
+    ADR 0049 section 4) when the snapshot has one; the cores are the first estimate's either way.
 
     A snapshot with a `simulation.recommendedCompute.measured.first` entry is asked for from the
     estimate (`compute_estimate.estimate`, ADR 0048): the draft's days and network (`shape`;
@@ -233,7 +237,7 @@ def resolve_compute(
     """
     found = compute_estimate.estimate(snapshot, shape, post_processing, slurm_config.cores)
     if found is not None:
-        return found.cores, found.walltime
+        return found.cores, (found.walltime_again if again and found.walltime_again else found.walltime)
     recommended = snapshot.get("simulation", {}).get("recommendedCompute") or {}
     cores = slurm_config.cores or recommended.get("cores")
     base = recommended_walltime(snapshot, post_processing)
@@ -258,7 +262,9 @@ def build_job_spec(
     asks for cores itself. The account and partition are the gateway's.
     `post_processing` is whether the run will post-process, which the walltime
     allows for (`resolve_compute`)."""
-    cores, walltime = resolve_compute(job.slurm_config, snapshot, post_processing, shape)
+    cores, walltime = resolve_compute(
+        job.slurm_config, snapshot, post_processing, shape, again=job.compute_asked == "again"
+    )
     return _run_spec(
         job_id=job.id,
         dataset_id=job.dataset_id,

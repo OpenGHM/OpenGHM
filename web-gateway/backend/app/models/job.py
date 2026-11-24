@@ -460,6 +460,9 @@ class JobDB(BaseModel):
     # job running now, or the last one); `continuation` is set while the next
     # job is being submitted.
     submit_script: SubmitScript | None = None
+    # Which estimate the first submit's walltime came from (ADR 0049 section 4): `again` when the
+    # spool cache held the draft's days at submit. None on a job stored before, or one never submitted.
+    compute_asked: Literal["first", "again"] | None = None
     previous_jobs: list[PreviousJob] = Field(default_factory=list)
     continuation: Continuation | None = None
 

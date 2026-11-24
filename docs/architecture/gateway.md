@@ -1078,9 +1078,16 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   `memory_bytes`, `basis`, `simulated_days`, `reference_days`, `capped`, `reference`);
   `estimated_seconds_again` is the same time from `measured.again` (what a run takes when the
   toolkit's cache holds the draft's spool variant), null when there is no such entry or it is not
-  shorter; it only informs the display, never the request; `basis` says whether it is
+  shorter; it informs the display, and asks SLURM for something only through a submit's own spool
+  check (below); `basis` says whether it is
   `measured`, `scaled_network` or `network_not_estimated` (another network whose cells are not
   recorded);
+- a submit of a snapshot with a usable `measured.again` asks the toolkit once more, fresh (ADR 0049
+  section 4: `spool_check.check(fresh=True)`, at most 20 s, soft), whether the cache holds the
+  draft's days; on `cached` it asks `1.5 × estimated_seconds_again` (`resolve_compute(again=True)`,
+  `ComputeEstimate.walltime_again`) instead of `walltime`, and records `compute_asked: "again"` on
+  the job (`"first"` otherwise). Cores and memory stay the first estimate's, and the 2-week run
+  limit is held against the first one;
 - a snapshot with no `measured.first` keeps the older request: cores from the draft's
   `slurm_config`, else `recommendedCompute.cores`, and walltime the snapshot's recommended
   walltime × 1.5 (`with_headroom`), plus `postProcessingWalltime` when the run

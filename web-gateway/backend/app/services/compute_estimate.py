@@ -123,9 +123,14 @@ class ComputeEstimate:
     capped: bool = False
     #: What the run is estimated to take when the toolkit's spool cache already holds the draft's
     #: variant, from the snapshot's `measured.again` by the same rule as `time_seconds`. None when
-    #: there is no usable `again` entry or it gives no shorter time. Never asked of SLURM, never
+    #: there is no usable `again` entry or it gives no shorter time. Asked of SLURM only by a submit
+    #: that found the cache holding the draft's days (`walltime_again`), never
     #: held against the run limit, and memory is not derived from it.
     time_seconds_again: int | None = None
+    #: `time_seconds_again` as a request, by the rule of `walltime`: 1.5 times it, at most one job's
+    #: limit. What a submit asks SLURM for when the spool cache holds the draft's days (ADR 0049
+    #: section 4); cores are never derived from it.
+    walltime_again: str | None = None
 
 
 def measured_first(snapshot: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -243,6 +248,7 @@ def estimate(
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
     cores = max(needed, draft_cores or 0)
     wanted = math.ceil(TIME_HEADROOM * time)
+    again = _again_seconds(snapshot, shape, days, extra_seconds, math.ceil(time))
     return ComputeEstimate(
         cores=cores,
         walltime=job_script.format_slurm_time(min(wanted, MAX_WALLTIME_SECONDS)),
@@ -253,7 +259,12 @@ def estimate(
         simulated_days=days,
         reference_days=reference_days,
         capped=wanted > MAX_WALLTIME_SECONDS,
-        time_seconds_again=_again_seconds(snapshot, shape, days, extra_seconds, math.ceil(time)),
+        time_seconds_again=again,
+        walltime_again=(
+            job_script.format_slurm_time(min(math.ceil(TIME_HEADROOM * again), MAX_WALLTIME_SECONDS))
+            if again is not None
+            else None
+        ),
     )
 
 

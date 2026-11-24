@@ -208,3 +208,14 @@ def test_an_unknown_snapshot_is_a_404_and_a_bad_body_a_422(api, db, snapshots, r
     assert api.post(url.format("nope"), json={"parameters": parameters}, headers=HEADERS).status_code == 404
     assert api.post(url.format(snapshots["wyoming"]), json={"parameters": {}}, headers=HEADERS).status_code == 422
     assert remote.calls == []
+
+
+def test_a_fresh_check_skips_the_kept_answer_and_keeps_the_new_one(api, db, snapshots, remote):
+    ask(api, db, snapshots)
+    ask(api, db, snapshots)
+    assert len(remote.calls) == 1  # the second was answered from the kept one
+    remote.say({**ANSWER, "state": "none"})
+    answer = asyncio.run(spool_check.check(snapshots["wyoming"], None, None, fresh=True))
+    assert answer.state == "none" and len(remote.calls) == 2
+    assert asyncio.run(spool_check.check(snapshots["wyoming"], None, None)).state == "none"
+    assert len(remote.calls) == 2

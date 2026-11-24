@@ -73,16 +73,39 @@ the page never waits for it:
 The period it sends includes the draft's spin-up start. With the answer in: `cached` shows the
 *again* time alone ("this draft's days are in the cache"), `none` and `partial` the *first* time
 alone ("the first run of these inputs builds its days", with the missing years for `partial`),
-`unknown` or no answer the range of ADR 0048. The request to SLURM stays the *first* walltime: a
-run killed at its walltime costs more than a longer wait (ADR 0048, alternatives), and the cache can
-change between Review and the job.
+`unknown` or no answer the range of ADR 0048. Review's own request to SLURM
+stays the *first* walltime; only a submit that finds the cache holding the days asks less (section 4).
+
+### 4. Submit asks the again time when the cache holds the draft's days
+
+A run killed at its walltime costs more than a longer wait (ADR 0048, alternatives), and the cache can
+change between Review and the job, so the answer Review showed is not trusted. A submit whose snapshot
+has a usable `measured.again` (the estimate has `time_seconds_again`) asks the toolkit again, with the
+Review check's own function (`spool_check.check(..., fresh=True)`: the kept answer is skipped), for the
+changes file and model-input list the job is about to write:
+
+- `cached` -> `--time` and `sim run --walltime` (one string, `resolve_compute(..., again=True)`) are
+  `ceil(1.5 x time_seconds_again)`, at most one job's limit (`ComputeEstimate.walltime_again`). Any
+  other state (`partial`, `none`, `unknown`) keeps the *first* walltime.
+- It fails soft and waits at most 20 s (the toolkit's own limit): a failure, a timeout or any
+  exception is read as not cached, logged as a warning, and never fails or delays the submit beyond
+  that. A snapshot with no `again` figure makes no check at all.
+- Cores and memory are the *first* estimate's: nothing is derived from the *again* run.
+- The 2-week run limit (ADR 0037, `MAX_RUN_SECONDS`) is held against the *first* estimate, before the
+  check: the check can only shorten the request, never admit a run the first estimate refuses.
+- The job records `compute_asked` (`first` or `again`); nothing in the UI shows it.
+- If the cache is pruned between the check and the job, the run is slower than asked for, and is
+  killed at its walltime like any other. A TIMEOUT of a job that asked the *again* time takes the
+  same path as any TIMEOUT: when WBM saved a newer state, the simulation continues in a next job
+  (ADR 0037), which submits the stored `submit_script` unchanged, so every continuation job asks that
+  same walltime, up to four jobs; otherwise it ends `timeout`.
 
 ## Alternatives considered
 
 | Option | Why it lost |
 |---|---|
 | Check at every wizard load | An SSH round trip of seconds on a page that works without Anvil today; most loads are not Review |
-| Check only inside Submit, and ask for the *again* walltime on a hit | Under-asks if the cache is pruned before the job starts; the user sees nothing before committing |
+| Check only inside Submit, and ask for the *again* walltime on a hit | The user sees nothing before committing (section 4 does the submit check as well, and keeps Review's check for the display) |
 | Predict from past jobs' `outcome.spool_first` | Knows that a variant ran, not which years it read, and is blind to prunes and to runs outside the gateway |
 | `spool status` plus calendar-day arithmetic in the gateway | Datasets are daily, monthly, yearly, climatology and undated; and it could disagree with `prepare` |
 
@@ -94,4 +117,6 @@ change between Review and the job.
   `anvil_scratch` has, and fails soft.
 - The estimate's *again* end (ADR 0048) remains the figure for `cached`; its accuracy for long drafts
   is not measured.
-- Asking SLURM for the *again* walltime on a `cached` answer stays open (the Next list).
+- A submit asks the *again* walltime on a fresh `cached` answer (section 4). The cost of a wrong
+  answer is a TIMEOUT and a continuation, whose jobs ask that same shorter walltime: a run whose cache
+  was pruned in the seconds between the check and the job may need more of its four jobs. Not measured.

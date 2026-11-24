@@ -111,7 +111,8 @@ the WBM 22.1.1 water-tracking configuration they were measured on. A snapshot wi
 entry keeps today's request. The wizard shows the time and the cores, and says whether they were
 measured for this snapshot or scaled to another network. The wizard shows the time as a range, the *again* estimate (same rule on `measured.again`) up to the *first*
 one; the request stays the *first* one. Asking for the *again* cost when the cache holds the
-draft's variant is left for later: it needs the variant before the job starts.
+draft's variant is done by a submit that checks the cache itself
+([ADR 0049](0049-review-tells-whether-the-drafts-spool-is-cached.md) section 4).
 
 ### 4. Publish records the run's own measurement
 

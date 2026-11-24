@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import math
 
 import pytest
 
@@ -122,6 +123,14 @@ def test_the_again_time_is_the_shorter_time_with_the_spool_cached_and_asks_for_n
     assert (found.time_seconds, found.time_seconds_again) == (307, 175)
     plain = ce.estimate(snapshot(), shape())
     assert (found.walltime, found.cores, found.memory_bytes) == (plain.walltime, plain.cores, plain.memory_bytes)
+
+
+def test_the_again_walltime_is_the_same_rule_as_the_first_and_none_without_an_again_time():
+    found = ce.estimate(with_again(), shape())
+    assert found.walltime_again == ce.job_script.format_slurm_time(math.ceil(1.5 * 175)) == "4:23"
+    assert ce.estimate(snapshot(), shape()).walltime_again is None
+    long = ce.estimate(with_again(), ce.DraftShape(simulated_days=41 * 2000))
+    assert long.walltime_again is not None and job_script.parse_slurm_time(long.walltime_again) <= 96 * 3600
 
 
 def test_no_again_entry_or_one_that_is_not_shorter_or_unusable_gives_none():

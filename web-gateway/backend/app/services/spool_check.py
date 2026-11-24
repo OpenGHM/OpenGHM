@@ -60,14 +60,18 @@ def unknown() -> SpoolCheckResponse:
 
 
 async def check(
-    dataset_id: str, changes_file: str | None, model_input_ids: Sequence[str] | None
+    dataset_id: str,
+    changes_file: str | None,
+    model_input_ids: Sequence[str] | None,
+    fresh: bool = False,
 ) -> SpoolCheckResponse:
     """The cache's state for this run: the kept answer, or the toolkit's, or `unknown`. Only an answer
-    the toolkit gave is kept, so a failure is retried on the next ask."""
+    the toolkit gave is kept, so a failure is retried on the next ask. `fresh` skips the kept answer
+    and asks the toolkit (a submit decides on it, ADR 0049 section 4)."""
     key = key_of(dataset_id, changes_file, model_input_ids)
     now = time.monotonic()
     kept = _answers.get(key)
-    if kept is not None and kept[0] > now:
+    if not fresh and kept is not None and kept[0] > now:
         return kept[1]
     try:
         answer = await anvil_scratch.spool_has(dataset_id, changes_file, model_input_ids)

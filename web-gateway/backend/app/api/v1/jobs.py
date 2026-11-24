@@ -62,6 +62,7 @@ from app.models.job import (
 )
 from app.models.user import TokenPayload
 from app.services import (
+    anvil_scratch,
     compute_estimate,
     job_live,
     job_script,
@@ -72,6 +73,7 @@ from app.services import (
     run_start,
     sbatch_refusal,
     slurm,
+    spool_check,
     wbm_code,
 )
 from app.wbm_init import cross_rules, model_input
@@ -1098,6 +1100,38 @@ async def _draft_shape(job: JobDB, snapshot: dict) -> compute_estimate.DraftShap
     )
 
 
+#: What a submit waits for the spool check at most (ADR 0049 section 4): the toolkit's own limit.
+_SUBMIT_SPOOL_CHECK_SECONDS = anvil_scratch.SPOOL_HAS_TIMEOUT_SECONDS
+
+
+async def _cache_holds_days(
+    job: JobDB,
+    snapshot: dict,
+    shape: compute_estimate.DraftShape | None,
+    post_processing: bool,
+    changes_file: str | None,
+    listed: Sequence[str] | None,
+) -> bool:
+    """Whether a submit may ask SLURM for the *again* time (ADR 0049 section 4): the snapshot has a
+    usable `measured.again` for this draft and a fresh spool check, made now, says `cached`. Never
+    raises and never waits past `_SUBMIT_SPOOL_CHECK_SECONDS`; any failure, timeout or other state is
+    False (the first time stays asked). No check is made when there is no again figure."""
+    found = compute_estimate.estimate(snapshot, shape, post_processing, job.slurm_config.cores)
+    if found is None or found.walltime_again is None:
+        return False
+    try:
+        answer = await asyncio.wait_for(
+            spool_check.check(job.dataset_id, changes_file, listed, fresh=True),
+            timeout=_SUBMIT_SPOOL_CHECK_SECONDS,
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001 - the check never fails or delays a submit (a timeout included)
+        logger.warning("Job %s: spool check at submit failed; asking the first time", job.id, exc_info=True)
+        return False
+    return getattr(answer, "state", None) == "cached"
+
+
 async def _run_facts(doc: dict, snapshot: dict) -> publish.RunFacts:
     """What the draft's run measured that a publish records (`publish.RunFacts`): the days it
     simulated, the largest peak memory over its jobs (the continuations' included), and whether it
@@ -1356,7 +1390,20 @@ async def submit_simulation(
             # job's 96 h is capped there (`with_headroom`): the run continues in
             # a next job when SLURM stops it (ADR 0037), up to the 2-week limit
             # the refusal above holds a draft to.
-            cores, walltime = slurm.resolve_compute(job.slurm_config, snapshot, post_processing, shape)
+            # The spool cache holding this draft's days asks the *again* walltime instead
+            # (ADR 0049 section 4); the run limit above stays held against the first estimate.
+            changes_file = (
+                job_script.render_changes_file(changes, code_version, fork_entries)
+                if (changes or fork_entries)
+                else None
+            )
+            listed, _ = job_script.run_model_inputs(job.model_input_ids, model_input.linked_ids(snapshot))
+            again = await _cache_holds_days(job, snapshot, shape, post_processing, changes_file, listed)
+            compute_asked = "again" if again else "first"
+            cores, walltime = slurm.resolve_compute(
+                job.slurm_config, snapshot, post_processing, shape, again=again
+            )
+            logger.info("Job %s asks the %s time: --time %s, %s cores", job_id, compute_asked, walltime, cores)
             body = job_script.render_job_body(
                 snapshot_id=job.dataset_id,
                 sim_id=sim_id,
@@ -1389,6 +1436,7 @@ async def submit_simulation(
                 # What this submit sends, kept for the continuation (ADR 0037):
                 # the next job runs this same script with these same cores and walltime.
                 "submit_script": {"body": body, "cores": cores, "walltime": walltime},
+                "compute_asked": compute_asked,
                 "status_reason": None,
                 "updated_at": now,
             },
