@@ -17,7 +17,7 @@ export const snapshotHref = (datasetId: string) => `/repository/${encodeURICompo
 
 /**
  * What the draft is based on, read-only (a draft's starting point cannot
- * change), as a small card at the top of Region & data, the one that overlaps the
+ * change), as a small card at the top of Period & spin-up, the one that overlaps the
  * band: the snapshot's map thumbnail, its title (two lines at most, the whole
  * title on hover), one muted line of facts (model and version, years,
  * resolution), and a button to its repository page. Three states, as
@@ -39,7 +39,7 @@ export function DraftBasis({
   datasetId: string;
   /** The draft's `dataset_title`, for when there is no snapshot to read it from. */
   fallbackTitle: string;
-  /** What goes after the repository link: Region & data puts its Help button here. */
+  /** What goes after the repository link: Period & spin-up puts its Help button here. */
   action?: React.ReactNode;
   disabled?: boolean;
 }) {
@@ -62,12 +62,12 @@ export function DraftBasis({
           </div>
         )}
         <div className="min-w-[min(100%,17.5rem)] max-w-full flex-1 space-y-1">
-          <p className="font-mono text-[11.5px] tracking-[0.06em] text-primary uppercase">Based on</p>
+          <p className="font-mono text-xs tracking-[0.06em] text-primary uppercase">Based on</p>
           <ClampedName as="p" lines={2} className="text-base leading-snug font-[650] tracking-[-0.01em] text-foreground">
             {title}
           </ClampedName>
           {facts.length > 0 && (
-            <p className={cn(clampClass(2), "text-[13px] text-muted-foreground")}>
+            <p className={cn(clampClass(2), "text-sm text-muted-foreground")}>
               {facts.map((fact, i) => (
                 <span key={fact}>
                   {i > 0 && " · "}
@@ -81,7 +81,7 @@ export function DraftBasis({
           {dataset || ctx.snapshotState === "unavailable" ? (
             <Link
               href={href}
-              className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-[10px] bg-muted px-3.5 text-[13.5px] font-semibold text-foreground outline-none transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-[10px] bg-muted px-3.5 text-sm font-semibold text-foreground outline-none transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               View in repository
               <ArrowUpRight className="size-3.5" aria-hidden="true" />

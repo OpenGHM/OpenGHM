@@ -152,7 +152,7 @@ describe("Review, with the checks of the rules", () => {
     expect(screen.getAllByText(MSK.message)).toHaveLength(1);
     // its Fix goes to the output variables
     fireEvent.click(screen.getByRole("button", { name: "Fix output variables" }));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Model & output" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Output" })).toBeTruthy());
   });
 
   it("lists every error, and an error no field mends has no Fix", async () => {
@@ -192,13 +192,13 @@ describe("Review, with the checks of the rules", () => {
   });
 });
 
-describe("Region & data, with the checks of the rules", () => {
+describe("Period & spin-up, with the checks of the rules", () => {
   it("shows the date error beside the date it concerns once Review has asked, and Fix goes there", async () => {
     answer({ errors: [COVERAGE] });
     stored();
     await waitFor(() => expect(submit().disabled).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Fix end date" }));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Region & data" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Period & spin-up" })).toBeTruthy());
     expect(screen.getByLabelText("End").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByText(COVERAGE.message).id).toMatch(/-end-error$/);
     expect(screen.getByLabelText("Start").getAttribute("aria-invalid")).toBeNull();

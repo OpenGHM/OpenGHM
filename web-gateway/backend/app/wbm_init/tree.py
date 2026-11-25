@@ -137,6 +137,9 @@ class Resolved:
     #: init key path -> why a custom parameter may not name it: `version`, `draft_field`,
     #: `inert` or `locked`.
     refused: dict[str, str]
+    #: The derived modules of this version (no init key; on when an output name matches their trigger):
+    #: `{key, name, doc, on_if}` in the tree's order. `derived_modules` serves them.
+    derived: tuple[dict, ...] = ()
 
 
 def _marks(nodes: list[dict]):
@@ -257,6 +260,7 @@ def resolve(version: str) -> Resolved:
         raise ValueError(f"The parameter tree has no WBM version {version!r}.")
     fields: dict[str, Node] = {}
     refused: dict[str, str] = {}
+    derived: list[dict] = []
 
     def build(raws, parent_tier, in_module, owned, inert, modules) -> list[Node]:
         out: list[Node] = []
@@ -286,7 +290,13 @@ def resolve(version: str) -> Resolved:
             path = raw.get("wbm")
             is_module = path is not None and ("module" in raw or raw.get("editable") == "switch_off")
             if "module" in raw and path is None:
-                continue  # derived from an output name: no init key to show or switch off
+                # derived from an output name: no init key to show or switch off
+                if raw.get("derived") and raw.get("on_if"):
+                    derived.append({
+                        "key": raw["module"], "name": raw.get("name") or _label(raw["module"]),
+                        "doc": raw.get("doc"), "on_if": raw["on_if"],
+                    })
+                continue
             if is_module or children_raw or "group" in raw:
                 inner = modules + ((path,) if is_module else ())
                 children = build(
@@ -356,7 +366,7 @@ def resolve(version: str) -> Resolved:
         return out
 
     groups = build(doc["tree"], None, False, False, False, ())
-    return Resolved(version, tuple(groups), fields, refused)
+    return Resolved(version, tuple(groups), fields, refused, tuple(derived))
 
 
 def cross_rules(version: str) -> list[dict]:
@@ -786,6 +796,13 @@ def _choices_json(node: Node, values: dict, choices: Choices, resolved: Resolved
     return out or None
 
 
+def derived_modules(resolved: Resolved) -> list[dict]:
+    """The derived modules of the version, as the `derived_modules` of GET .../model-parameters: each
+    `{key, name, doc, on_if}`, `on_if` being `{output_match}` (a regex) or `{output_suffix}` (a list).
+    They have no switch: an output variable of the draft turns them on."""
+    return [dict(item) for item in resolved.derived]
+
+
 def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> list[dict]:
     """The resolved nodes as the `groups` of GET .../model-parameters. `choices` are the datasets
     of the snapshot's model input (None when not read): a module the snapshot has off carries
@@ -846,6 +863,7 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
                 "switch_off": node.editable and state == "on",
                 "switch_on": decision.offered if decision else False,
                 "switch_on_reason": decision.reason if decision else None,
+                "unlocks_outputs": list(node.unlocks_outputs),
                 "edit_as": "number" if node.type == "dataset" and "number" in node.accepts else None,
                 "forkable": forkable(node),
                 # a module whose own key is the dataset (`openWaterEvap`) is switched on by choosing one;

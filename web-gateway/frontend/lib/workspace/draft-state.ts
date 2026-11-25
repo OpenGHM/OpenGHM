@@ -566,7 +566,7 @@ export function submitProblems(
   const recommended = ctx.dataset?.simulation.recommendedCompute ?? null;
   const postProcessing = runsClimatology(local.parameters.post_processing, ctx.dataset?.postProcessing);
   const over = runOverLimitFor(recommended, postProcessing, compute);
-  if (over !== null) whole.push({ step: "run", message: over.message });
+  if (over !== null) whole.push({ step: "review", message: over.message });
 
   const { temporal_range_start: start, temporal_range_end: end } = local.parameters;
   const startReal = isRealDate(start);

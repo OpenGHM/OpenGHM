@@ -49,6 +49,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
+import type { DraftStep } from "@/lib/workspace/draft-wizard";
 import { DraftWizard } from "@/components/workspace/draft-wizard";
 import { clearDraftCache } from "@/lib/workspace/draft-cache";
 import {
@@ -116,7 +117,7 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-function open(step: "data" | "run" | "review" = "data") {
+function open(step: DraftStep = "data") {
   window.history.replaceState(null, "", `/workspace/job-1?step=${step}`);
   return render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep={step} />);
 }
@@ -127,8 +128,8 @@ async function choosePrecipB() {
   fireEvent.click(within(within(sheet).getByRole("region", { name: "Climate B" })).getByRole("button"));
 }
 
-describe("the wizard with the datasets of Region & data", () => {
-  it("shows a skeleton while the tree loads, then the climate forcing and the other data in Region & data", async () => {
+describe("the wizard with the datasets of the Data step", () => {
+  it("shows a skeleton while the tree loads, then the climate forcing and the other data on Data", async () => {
     let resolve: (value: unknown) => void = () => {};
     fetchModelParameters.mockImplementation(() => new Promise((r) => (resolve = r)));
     open();
@@ -141,8 +142,8 @@ describe("the wizard with the datasets of Region & data", () => {
     expect(screen.getByRole("button", { name: "Change Soil available water capacity" })).toBeTruthy();
   });
 
-  it("keeps the datasets off Model & output, which has the model parameters", async () => {
-    open("run");
+  it("keeps the datasets off Model, which has the model parameters", async () => {
+    open("model");
     expect(await screen.findByRole("heading", { name: "Model parameters" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change Precipitation" })).toBeNull();
   });

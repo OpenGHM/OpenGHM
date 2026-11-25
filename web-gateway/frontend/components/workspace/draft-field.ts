@@ -1,6 +1,6 @@
 import { stepHeadingId } from "@/components/workspace/draft-step-heading";
 import type { DraftField } from "@/lib/workspace/draft-state";
-import type { DraftStep } from "@/lib/workspace/draft-wizard";
+import type { WizardStep } from "@/lib/workspace/draft-wizard";
 
 const ATTRIBUTE = "data-draft-field";
 const REVEALS = "data-draft-reveals";
@@ -27,7 +27,7 @@ const FOCUSABLE =
  * the step does not render the control at all (a disabled spatial box, no
  * variables to list), focus goes to the step's heading instead.
  */
-export function focusDraftField(field: DraftField, step: DraftStep): void {
+export function focusDraftField(field: DraftField, step: WizardStep): void {
   const find = () => document.querySelector<HTMLElement>(`[${ATTRIBUTE}="${field}"]`);
   const focus = () => {
     const marked = find();

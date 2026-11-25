@@ -25,7 +25,7 @@ export type ModelParametersState =
 type Settled = Exclude<ModelParametersState, { status: "loading" }>;
 
 /** A tree is a fact about a published snapshot and a code version, so a tree
- *  that was read is kept for the page's life: going back to Run settings, or
+ *  that was read is kept for the page's life: going back to the Model step, or
  *  opening another draft of the same snapshot, does not ask again. */
 const kept = new Map<string, ModelParameters>();
 

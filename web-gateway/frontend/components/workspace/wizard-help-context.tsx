@@ -5,7 +5,6 @@ import {
   useCallback,
   useContext,
   useMemo,
-  useRef,
   useState,
   type PointerEvent,
   type ReactNode,
@@ -27,9 +26,6 @@ interface WizardHelp {
   /** Show a topic chosen from the panel's index: a section, or null for the
    *  step's overview. It stays like a focused section. */
   showSection: (section: HelpSection | null) => void;
-  /** Run `focus` without it counting as the person going to a section (the
-   *  wizard focusing the Name input as the step opens). */
-  quietly: (focus: () => void) => void;
 }
 
 const WizardHelpContext = createContext<WizardHelp | null>(null);
@@ -62,20 +58,9 @@ export function WizardHelpProvider({
     setSection(null);
   }
 
-  const ignoreFocus = useRef(false);
-  const focusSection = useCallback((next: HelpSection) => {
-    if (!ignoreFocus.current) setSection(next);
-  }, []);
+  const focusSection = useCallback((next: HelpSection) => setSection(next), []);
   const hoverSection = useCallback((next: HelpSection) => setSection(next), []);
   const showSection = useCallback((next: HelpSection | null) => setSection(next), []);
-  const quietly = useCallback((focus: () => void) => {
-    ignoreFocus.current = true;
-    try {
-      focus();
-    } finally {
-      ignoreFocus.current = false;
-    }
-  }, []);
 
   const climatologyAvailable = facts.climatologyAvailable;
   const value = useMemo<WizardHelp>(
@@ -86,9 +71,8 @@ export function WizardHelpProvider({
       focusSection,
       hoverSection,
       showSection,
-      quietly,
     }),
-    [step, climatologyAvailable, section, focusSection, hoverSection, showSection, quietly]
+    [step, climatologyAvailable, section, focusSection, hoverSection, showSection]
   );
 
   return <WizardHelpContext.Provider value={value}>{children}</WizardHelpContext.Provider>;

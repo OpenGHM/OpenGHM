@@ -582,8 +582,9 @@ describe("the Model parameters section: modules", () => {
   it("shows the module's own settings in place, while it is on", () => {
     section();
     reach();
-    // no Settings disclosure
-    expect(within(card()).queryByRole("button", { name: "Settings" })).toBeNull();
+    // closed until asked for, unless the draft changes something in it
+    expect(within(card()).queryByLabelText("Glacier melt ratio")).toBeNull();
+    fireEvent.click(within(card()).getByRole("button", { name: "Show settings of Runoff from Glaciated Areas" }));
     expect(within(card()).getByLabelText("Glacier melt ratio")).toBeTruthy();
     fireEvent.change(within(card()).getByLabelText("Glacier melt ratio"), { target: { value: "2" } });
     expect(card().getAttribute("data-changed")).toBe("true");
@@ -636,6 +637,57 @@ describe("the Model parameters section: modules", () => {
     reach();
     expect(within(card()).getByText("WBM reads rasterized glacier area and glacier runoff.").className).not.toContain("line-clamp-2");
     expect(within(card()).queryByRole("button", { name: "More" })).toBeNull();
+  });
+});
+
+describe("the Model parameters section: module cards are collapsed", () => {
+  const card = () => document.querySelector('[data-param-path="Glaciers"]') as HTMLElement;
+  const header = () =>
+    within(card()).getByRole("button", { name: /settings of Runoff from Glaciated Areas$/ });
+  const reach = () => {
+    open();
+    openGroup(PARAMS);
+  };
+
+  it("is collapsed by default, with a one-line summary, and opens on the toggle", () => {
+    section();
+    reach();
+    expect(header().getAttribute("aria-expanded")).toBe("false");
+    expect(header().textContent).toMatch(/^\d+ settings?/);
+    expect(within(card()).queryByLabelText("Glacier melt ratio")).toBeNull();
+    fireEvent.click(header());
+    expect(header().getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(header().getAttribute("aria-controls")!)).toBeTruthy();
+    expect(within(card()).getByLabelText("Glacier melt ratio")).toBeTruthy();
+    fireEvent.click(header());
+    expect(within(card()).queryByLabelText("Glacier melt ratio")).toBeNull();
+  });
+
+  it("starts open when the draft changes one of its keys, and says how many", () => {
+    section({ initial: { "Glaciers.glRatio": "2" } });
+    reach();
+    expect(header().getAttribute("aria-expanded")).toBe("true");
+    expect(header().textContent).toContain("1 changed");
+    expect(within(card()).getByLabelText("Glacier melt ratio")).toBeTruthy();
+  });
+
+  it("is open when the backend has a message about one of its keys", () => {
+    section({ errors: { "Glaciers.glRatio": "Out of range" } });
+    openGroup(PARAMS);
+    expect(header().getAttribute("aria-expanded")).toBe("true");
+    expect(within(card()).getByLabelText("Glacier melt ratio")).toBeTruthy();
+    expect(within(card()).getByText("Out of range")).toBeTruthy();
+  });
+
+  it("opens a module the person has just switched on", () => {
+    section({ state: { status: "ready", tree: fakeSwitchOnTree() } });
+    open();
+    openGroup(/^Modules/);
+    const glaciers = () => document.querySelector('[data-param-path="Glaciers"]') as HTMLElement;
+    fireEvent.click(within(glaciers()).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
+    const toggle = within(glaciers()).getByRole("button", { name: "Hide settings of Runoff from Glaciated Areas" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(glaciers()).getByText("Glacier melt discharge")).toBeTruthy();
   });
 });
 

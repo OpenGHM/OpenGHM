@@ -532,6 +532,7 @@ async def get_dataset_model_parameters(
     return {
         "code_version": loaded.code_version,
         "groups": parameter_tree.render(loaded.resolved, loaded.values, loaded.choices),
+        "derived_modules": parameter_tree.derived_modules(loaded.resolved),
     }
 
 

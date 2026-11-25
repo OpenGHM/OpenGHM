@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CheckFinding } from "@/lib/jobs/types";
-import { checkField, checkProblems, dateMessages } from "./draft-checks";
+import { checkField, checkProblems, customStep, dateMessages } from "./draft-checks";
+import { fakeChoiceTree, fakeFileTree, fakeModelParameters } from "./fixtures";
 import { changedPaths } from "./model-parameters";
 
 const finding = (paths: string[], message = "m"): CheckFinding => ({
@@ -47,9 +48,24 @@ describe("checkProblems", () => {
         null
       )
     ).toEqual([
-      { field: "end", step: "data", message: "ends late" },
-      { field: "variables", step: "run", message: "needs a block" },
-      { step: "run", message: "no network" },
+      { field: "end", step: "period", message: "ends late" },
+      { field: "variables", step: "output", message: "needs a block" },
+      { step: "data", message: "no network" },
+    ]);
+  });
+
+  it("sends a model parameter problem to the step that holds the key: spin-up to Period, a dataset to Data", () => {
+    const tree = fakeChoiceTree();
+    expect(
+      checkProblems(
+        [finding(["Spinup.Start"], "s"), finding(["MT_Precip.Primary"], "p"), finding(["wbmParam.alpha"], "a")],
+        { "Spinup.Start": "2000-01-01", "MT_Precip.Primary": "x", "wbmParam.alpha": "1" },
+        tree
+      )
+    ).toEqual([
+      { field: "custom", step: "period", message: "s" },
+      { field: "custom", step: "data", message: "p" },
+      { field: "custom", step: "model", message: "a" },
     ]);
   });
 
@@ -67,5 +83,33 @@ describe("dateMessages", () => {
     ]);
     expect(out).toEqual({ start: "also starts early", end: "ends late also starts early" });
     expect(dateMessages([])).toEqual({ start: null, end: null });
+  });
+});
+
+describe("customStep", () => {
+  it("is Model for a plain parameter, and without a key or a tree", () => {
+    expect(customStep(["wbmParam.alpha"], fakeModelParameters())).toBe("model");
+    expect(customStep([], fakeModelParameters())).toBe("model");
+    expect(customStep(["MT_Precip.Primary"], null)).toBe("model");
+  });
+
+  it("is Period for a spin-up key, with or without the tree", () => {
+    expect(customStep(["Spinup.Loops"], null)).toBe("period");
+    expect(customStep(["wbmParam.alpha", "Spinup.End"], fakeModelParameters())).toBe("period");
+  });
+
+  it("is Data for a dataset the tree marks, a file field and the river network", () => {
+    expect(customStep(["MT_Precip.Primary"], fakeChoiceTree())).toBe("data");
+    expect(customStep(["Network"], null)).toBe("data");
+    expect(customStep(["Network"], fakeFileTree())).toBe("data");
+  });
+
+  it("is Output for the aggregation polygons' pair", () => {
+    expect(customStep(["Runoff_mask.attFile"], fakeFileTree())).toBe("output");
+    expect(customStep(["Runoff_mask.maskFile"], null)).toBe("output");
+  });
+
+  it("is decided by the first key that is not a plain parameter", () => {
+    expect(customStep(["wbmParam.alpha", "MT_Precip.Primary", "Spinup.Start"], fakeChoiceTree())).toBe("data");
   });
 });

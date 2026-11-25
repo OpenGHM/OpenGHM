@@ -649,12 +649,12 @@ describe("submitProblems", () => {
     // start in or before 2001 and end on or after 2001-12-31.
     const aggregated: DraftContext = { snapshotState: "found", dataset: { ...dataset, aggregationStartYear: 2001 } };
 
-    it("puts an end that is too early on the End field, at the run step", () => {
+    it("puts an end that is too early on the End field, at the period step", () => {
       const local = edited(ok, { params: { temporal_range_start: "2000-01-01", temporal_range_end: "2000-12-31" } });
       expect(problems(local, aggregated)).toEqual([
         {
           field: "end",
-          step: "data",
+          step: "period",
           message:
             "This snapshot's model also aggregates its results over multi-year periods that begin in 2001, so a simulation must end on or after 2001-12-31 (allowed: 2001-12-31 to 2004-12-31).",
         },
@@ -701,7 +701,7 @@ describe("submitProblems", () => {
     it("is a problem of the whole draft above two weeks: the recommendation as it is, not capped at one job", () => {
       const [problem, ...rest] = problems(fromJob(ok), withWalltime("336:00:01"));
       expect(rest).toEqual([]);
-      expect(problem).toMatchObject({ step: "run" });
+      expect(problem).toMatchObject({ step: "review" });
       expect(problem.field).toBeUndefined();
       expect(problem.message).toBe(
         "This simulation is estimated to take about 336 h (the reference run), over the 2-week limit for one simulation."
@@ -746,7 +746,7 @@ describe("submitProblems", () => {
   it("the snapshot is gone", () => {
     const [problem, ...rest] = problems(fromJob(ok), GONE);
     expect(rest).toEqual([]);
-    expect(problem).toMatchObject({ step: "data" });
+    expect(problem).toMatchObject({ step: "period" });
     expect(problem.field).toBeUndefined();
     expect(problem.message).toMatch(/no longer in the repository/);
   });
@@ -758,35 +758,35 @@ describe("submitProblems", () => {
   it("a value that is not saved, by field, at the step that edits it", () => {
     const out = problems(fromJob(ok), FOUND, null, { withheld: ["cores", "name"], saving: false });
     expect(out).toEqual([
-      { field: "cores", step: "run", message: "Cores isn't saved yet. Fix it to continue." },
-      { field: "name", step: "data", message: "Name isn't saved yet. Fix it to continue." },
+      { field: "cores", step: "review", message: "Cores isn't saved yet. Fix it to continue." },
+      { field: "name", step: "review", message: "Name isn't saved yet. Fix it to continue." },
     ]);
   });
 
   it("a start after the end, on the end date", () => {
     const local = edited(ok, { params: { temporal_range_start: "2003-01-01", temporal_range_end: "2001-12-31" } });
     expect(problems(local)).toEqual([
-      { field: "end", step: "data", message: "The end date is before the start date." },
+      { field: "end", step: "period", message: "The end date is before the start date." },
     ]);
   });
 
   it("no output variable", () => {
     expect(problems(edited(ok, { params: { variables: [] } }))).toEqual([
-      { field: "variables", step: "run", message: "Choose at least one output variable." },
+      { field: "variables", step: "output", message: "Choose at least one output variable." },
     ]);
   });
 
   it("a variable the toolkit cannot take", () => {
     const [problem] = problems(edited(ok, { params: { variables: ["discharge", "bad name"] } }));
-    expect(problem).toMatchObject({ field: "variables", step: "run" });
+    expect(problem).toMatchObject({ field: "variables", step: "output" });
     expect(problem.message).toMatch(/letters, digits and underscores/);
   });
 
   it("a date that does not exist, or none", () => {
     const out = problems(edited(ok, { params: { temporal_range_start: "2001-02-30", temporal_range_end: "" } }));
     expect(out).toEqual([
-      { field: "start", step: "data", message: "Choose a start date that exists." },
-      { field: "end", step: "data", message: "Choose an end date that exists." },
+      { field: "start", step: "period", message: "Choose a start date that exists." },
+      { field: "end", step: "period", message: "Choose an end date that exists." },
     ]);
   });
 
@@ -794,7 +794,7 @@ describe("submitProblems", () => {
     const legacy = draft({ parameters: { ...ok.parameters, temporal_range_start: "2001-03-15" } });
     const [problem, ...rest] = problems(fromJob(legacy));
     expect(rest).toEqual([]);
-    expect(problem).toMatchObject({ field: "start", step: "data" });
+    expect(problem).toMatchObject({ field: "start", step: "period" });
     expect(problem.message).toMatch(/January 1/);
   });
 
@@ -813,7 +813,7 @@ describe("submitProblems", () => {
   it("a spatial subset, unless it is the snapshot's own domain", () => {
     const subset = edited(ok, { params: { spatial_domain: { north: 5, south: 1, east: 3, west: -3 } } });
     expect(problems(subset)).toEqual([
-      { field: "spatial", step: "run", message: "A spatial subset can't run yet. Switch it off to submit." },
+      { field: "spatial", step: "model", message: "A spatial subset can't run yet. Switch it off to submit." },
     ]);
     const whole = edited(ok, { params: { spatial_domain: { north: 10, south: -10, east: 10, west: -10 } } });
     expect(problems(whole)).toEqual([]);
@@ -829,7 +829,7 @@ describe("submitProblems", () => {
   it("a custom parameter the server refused is not saved, so a submit waits for it", () => {
     expect(
       problems(edited(ok, { params: { custom_params: { A: "1" } } }), FOUND, null, { withheld: ["custom"], saving: false })
-    ).toEqual([{ field: "custom", step: "run", message: "Model parameters isn't saved yet. Fix it to continue." }]);
+    ).toEqual([{ field: "custom", step: "model", message: "Model parameters isn't saved yet. Fix it to continue." }]);
   });
 
   it("still saving, last", () => {

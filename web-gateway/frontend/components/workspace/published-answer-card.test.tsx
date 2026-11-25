@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { PublishedAnswerCard, PublishedAnswerNotice } from "@/components/workspace/published-answer-card";
 import type { PublishedAnswer, PublishedFile } from "@/lib/jobs/types";
@@ -131,5 +131,43 @@ describe("PublishedAnswerNotice", () => {
     expect(notice.textContent).toContain("Download the published files below");
     expect(notice.className).toMatch(/border-warning/);
     expect(notice.className).toMatch(/bg-warning/);
+  });
+
+  it("says it of running the snapshot as it is, on Reproduce", () => {
+    render(<PublishedAnswerNotice reproduce />);
+    expect(screen.getByRole("status").textContent).toContain("running it as it is");
+  });
+});
+
+describe("PublishedAnswerCard, compact", () => {
+  it("is a summary line per time step folder and no file until Show files", () => {
+    render(<PublishedAnswerCard answer={ANSWER} draftStart="2000-01-01" compact />);
+    expect(screen.getByText("Daily · 2 files · 1.3 GB")).toBeTruthy();
+    expect(screen.getByText(/^Monthly · 3 files/)).toBeTruthy();
+    expect(screen.getByText(/^Yearly · 2 files/)).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(screen.queryAllByRole("heading", { level: 4 })).toHaveLength(0);
+    // the period and the simulation stay
+    expect(screen.getByText("Published period").nextElementSibling?.textContent).toBe("2000-01-01 → 2001-12-31");
+  });
+
+  it("opens the existing file list with Show files, and closes it with Hide files", () => {
+    render(<PublishedAnswerCard answer={ANSWER} draftStart="2000-01-01" compact />);
+    const toggle = screen.getByRole("button", { name: "Show files" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Hide files" }).getAttribute("aria-expanded")).toBe("true");
+    expect(within(section("Daily files")).getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
+      "Download daily 2000",
+      "Download daily 2001",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Hide files" }));
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+  });
+
+  it("is not what the default card does: Review lists every file at once with no toggle", () => {
+    render(<PublishedAnswerCard answer={ANSWER} draftStart="2000-01-01" />);
+    expect(screen.queryByRole("button", { name: /files$/ })).toBeNull();
+    expect(screen.getAllByRole("link").length).toBeGreaterThan(0);
   });
 });

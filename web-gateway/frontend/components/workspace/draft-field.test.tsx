@@ -10,8 +10,8 @@ function Part() {
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <h2 id="draft-step-run-heading" tabIndex={-1}>
-        Run settings
+      <h2 id="draft-step-model-heading" tabIndex={-1}>
+        Model
       </h2>
       <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} {...revealsDraftField("cores", "end")}>
         Change
@@ -30,13 +30,13 @@ describe("focusDraftField", () => {
   it("focuses the control marked for the field", () => {
     render(
       <>
-        <h2 id="draft-step-run-heading" tabIndex={-1}>
-          Run settings
+        <h2 id="draft-step-model-heading" tabIndex={-1}>
+          Model
         </h2>
         <input aria-label="Start" {...draftField("start")} />
       </>
     );
-    focusDraftField("start", "run");
+    focusDraftField("start", "model");
     expect(document.activeElement).toBe(screen.getByLabelText("Start"));
   });
 
@@ -44,7 +44,7 @@ describe("focusDraftField", () => {
     render(<Part />);
     expect(screen.queryByLabelText("End")).toBeNull();
     await act(async () => {
-      focusDraftField("end", "run");
+      focusDraftField("end", "model");
       await Promise.resolve();
     });
     expect(document.activeElement).toBe(screen.getByLabelText("End"));
@@ -54,11 +54,11 @@ describe("focusDraftField", () => {
   it("does not close a part that is already open", async () => {
     render(<Part />);
     await act(async () => {
-      focusDraftField("cores", "run");
+      focusDraftField("cores", "model");
       await Promise.resolve();
     });
     await act(async () => {
-      focusDraftField("end", "run");
+      focusDraftField("end", "model");
       await Promise.resolve();
     });
     expect(screen.getByRole("button", { name: "Change" }).getAttribute("aria-expanded")).toBe("true");
@@ -67,7 +67,7 @@ describe("focusDraftField", () => {
 
   it("falls back to the step's heading when nothing renders the field", () => {
     render(<Part />);
-    focusDraftField("spatial", "run");
-    expect(document.activeElement?.id).toBe("draft-step-run-heading");
+    focusDraftField("spatial", "model");
+    expect(document.activeElement?.id).toBe("draft-step-model-heading");
   });
 });

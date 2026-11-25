@@ -31,7 +31,7 @@ export function CoverageBar({
   if (!layout) return null;
   return (
     <div aria-hidden="true" data-testid="coverage-bar" className={cn("flex items-center gap-2", className)}>
-    <span className="w-8 shrink-0 text-right font-mono text-[10.5px] text-muted-foreground tabular-nums">{layout.axis.from}</span>
+    <span className="w-9 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">{layout.axis.from}</span>
     <div className="relative h-3 min-w-0 flex-1">
       <div className="absolute inset-x-0 top-[5px] h-0.5 rounded-full bg-border" />
       <div
@@ -51,7 +51,7 @@ export function CoverageBar({
         />
       )}
     </div>
-    <span className="w-8 shrink-0 font-mono text-[10.5px] text-muted-foreground tabular-nums">{layout.axis.to}</span>
+    <span className="w-9 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{layout.axis.to}</span>
     </div>
   );
 }

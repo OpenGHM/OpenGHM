@@ -97,7 +97,7 @@ const stored = (props: Partial<React.ComponentProps<typeof DraftWizard>> = {}) =
   window.history.replaceState(null, "", "/workspace/job-1?step=review");
   return render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="review" {...props} />);
 };
-const fresh = (step: "data" | "review" = "review") => {
+const fresh = (step: "period" | "review" | "reproduce" = "review") => {
   window.history.replaceState(null, "", `/workspace/new/${dataset.id}?step=${step}`);
   return render(
     <DraftWizard
@@ -249,12 +249,12 @@ describe("Review, for a stored draft", () => {
     expect(submitButton()).toBeNull();
   });
 
-  it("asks again after the period is edited on Region & data, and not when nothing changed", async () => {
+  it("asks again after the period is edited on Period & spin-up, and not when nothing changed", async () => {
     stored();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    // Out to Region & data and back with nothing changed: no new question.
+    // Out to Period & spin-up and back with nothing changed: no new question.
     fireEvent.click(screen.getByRole("button", { name: "Edit run period" }));
-    await screen.findByRole("heading", { level: 2, name: "Region & data" });
+    await screen.findByRole("heading", { level: 2, name: "Period & spin-up" });
     fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     await screen.findByRole("heading", { name: "This simulation has already been run" });
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
@@ -304,8 +304,8 @@ describe("Review, for a new snapshot draft that is not saved", () => {
     expect(screen.getByText(/couldn't check whether this is already published/)).toBeTruthy();
   });
 
-  it("asks nothing while Region & data is showing, and when Review opens", async () => {
-    fresh("data");
+  it("asks nothing while Period & spin-up is showing, and when Review opens", async () => {
+    fresh("period");
     await Promise.resolve();
     expect(publishedAnswer).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
@@ -330,5 +330,34 @@ describe("Review, for a new snapshot draft that is not saved", () => {
     expect(toast.error).toHaveBeenCalledWith(
       expect.stringContaining("Your snapshot draft was saved, but it was not submitted. The model snapshot already publishes these results")
     );
+  });
+});
+
+describe("Reproduce, with published results", () => {
+  it("shows the card compact: a line per time step folder, the files behind Show files", async () => {
+    fresh("reproduce");
+    await screen.findByRole("heading", { name: "Published results" });
+    expect(screen.getByText(/^Daily · 1 file · /)).toBeTruthy();
+    expect(screen.getByText(/^Monthly · 1 file · /)).toBeTruthy();
+    expect(screen.getByText(/^Yearly · 1 file · /)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Download daily 2001" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show files" }));
+    expect(screen.getByRole("link", { name: "Download daily 2001" })).toBeTruthy();
+  });
+
+  it("keeps Review's card whole: every file at once", async () => {
+    stored();
+    await screen.findByRole("heading", { name: "Published results" });
+    expect(screen.getByRole("link", { name: "Download daily 2001" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show files" })).toBeNull();
+  });
+
+  it("says the cores and the estimated run time once, in Compute, not under What will run", async () => {
+    fresh("reproduce");
+    const will = screen.getByRole("heading", { name: "What will run" }).closest("section")!;
+    expect(within(will).queryByText("Cores")).toBeNull();
+    expect(within(will).queryByText("Estimated run time")).toBeNull();
+    expect(screen.getAllByText("Cores")).toHaveLength(1);
+    expect(screen.getByLabelText("Cores")).toBeTruthy();
   });
 });

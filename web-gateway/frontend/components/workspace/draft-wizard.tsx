@@ -9,10 +9,14 @@ import { JobStatusBadge } from "@/components/jobs/job-status-badge";
 import { Button } from "@/components/ui/button";
 import { ActionError } from "@/components/workspace/action-error";
 import { focusDraftField } from "@/components/workspace/draft-field";
-import { DraftProgress } from "@/components/workspace/draft-progress";
+import { DraftProgress, ReproduceProgress } from "@/components/workspace/draft-progress";
 import { DraftReviewStep } from "@/components/workspace/draft-review-step";
+import { DraftReproduceStep } from "@/components/workspace/draft-reproduce-step";
+import { basisTitle } from "@/components/workspace/draft-basis";
 import { DraftDataStep } from "@/components/workspace/draft-data-step";
-import { DraftRunStep } from "@/components/workspace/draft-run-step";
+import { DraftModelStep } from "@/components/workspace/draft-model-step";
+import { DraftOutputStep } from "@/components/workspace/draft-output-step";
+import { DraftPeriodStep } from "@/components/workspace/draft-period-step";
 import { stepHeadingId } from "@/components/workspace/draft-step-heading";
 import { snapshotOutput } from "@/components/workspace/output-choice-field";
 import { DraftSubmitCard } from "@/components/workspace/draft-submit-card";
@@ -44,17 +48,21 @@ import {
   FIRST_STEP,
   FIELD_LABELS,
   FIELD_STEP,
+  REPRODUCE_STEP,
   isRetiredStep,
   newStepHref,
   newWizardPath,
+  parseNewStep,
   parseStep,
   recommendedComputeFor,
+  reproduceName,
   stepHref,
   type DraftStep,
+  type WizardStep,
 } from "@/lib/workspace/draft-wizard";
 import { useLeaveGuard, type LeaveTarget } from "@/lib/workspace/leave-guard";
 import { describeNotSaved } from "@/lib/workspace/save-new-draft";
-import { checkProblems, dateMessages } from "@/lib/workspace/draft-checks";
+import { checkProblems, customStep, dateMessages } from "@/lib/workspace/draft-checks";
 import { changedPaths } from "@/lib/workspace/model-parameters";
 import {
   categoryOfInputs,
@@ -83,6 +91,7 @@ const noop = () => {};
 /** What nothing is saved for: the new mode has no server answers to show. */
 const NO_ERRORS: Partial<Record<DraftField, string>> = {};
 const NO_FIELDS: DraftField[] = [];
+const NO_KEYS: Record<string, string> = {};
 
 /** After a submit went through, how long Next gets to show the job's page by
  *  itself before the wizard checks the server and steps in. */
@@ -138,6 +147,18 @@ function stepFromLocation(fallback?: DraftStep): DraftStep {
   return parseStep(new URLSearchParams(window.location.search).get("step"), fallback);
 }
 
+/** The same for a new snapshot draft, which also has Reproduce (and opens at it). */
+function newStepFromLocation(): WizardStep {
+  return parseNewStep(new URLSearchParams(window.location.search).get("step"));
+}
+
+/** A new snapshot draft that opens at Reproduce starts with a name, "Reproduce <snapshot title>",
+ *  as its saved baseline too: leaving the screen it was given is not leaving unsaved work. */
+function withReproduceName(job: Job, ctx: DraftContext, initialStep: WizardStep): Job {
+  if (initialStep !== REPRODUCE_STEP || job.about?.name?.trim()) return job;
+  return { ...job, about: { ...job.about, name: reproduceName(basisTitle(ctx, job.dataset_title)) } };
+}
+
 /**
  * A draft, edited in place: the wizard behind `/workspace/<id>?step=...` (ADR
  * 0028). It owns the local copy of the draft, which step is showing, and the
@@ -153,12 +174,14 @@ function stepFromLocation(fallback?: DraftStep): DraftStep {
  *   different job later (after Reload), or the tab comes back into view with
  *   nothing unsaved and the server's copy has moved on, the wizard starts over
  *   from it.
- * - **Steps.** The URL says which one (Region & data, Model & output or Review); Next, Back and
+ * - **Steps.** The URL says which one (Period & spin-up, Data, Model, Output or Review; a new
+ *   snapshot draft also Reproduce, its default: one screen that runs the snapshot as it is, outside
+ *   the five steps and the strip. A stored draft has no Reproduce: `?step=reproduce` opens Review); Next, Back and
  *   the progress strip change it with `history.pushState`, so there is no server
  *   round trip. Each change moves focus to the step's heading and saves
  *   nothing. Nothing blocks a step: what stands in the way of a submit is flagged
  *   on the strip and listed beside the Submit button. An address that still says
- *   `?step=model` (the step this replaced) is rewritten to `?step=data`.
+ *   `?step=run` (the step this replaced) is rewritten to `?step=model`.
  *
  * `mode` `new` is a snapshot draft nobody has saved: `job` is the draft the server
  * would create (it has no id), everything stays in the browser, and "Save as
@@ -176,7 +199,7 @@ export function DraftWizard({
   ctx: DraftContext;
   /** Why this user cannot submit (ADR 0024), or null. */
   blockedReason: string | null;
-  initialStep: DraftStep;
+  initialStep: WizardStep;
   mode?: WizardMode;
 }) {
   const [seen, setSeen] = useState(job);
@@ -194,12 +217,14 @@ export function DraftWizard({
     setStart((s) => ({ job: fresh, step: stepFromLocation(), epoch: s.epoch + 1 }));
   }, []);
 
+  const seeded = useMemo(() => withReproduceName(job, ctx, initialStep), [job, ctx, initialStep]);
+
   if (mode.kind === "new") {
     // The preview is the baseline for good: no cache, no reload.
     return (
       <WizardBody
         key={mode.datasetId}
-        initialJob={job}
+        initialJob={seeded}
         mode={mode}
         ctx={ctx}
         blockedReason={blockedReason}
@@ -234,7 +259,7 @@ function WizardBody({
   mode: WizardMode;
   ctx: DraftContext;
   blockedReason: string | null;
-  initialStep: DraftStep;
+  initialStep: WizardStep;
   onReload: (job: Job) => void;
 }) {
   const router = useRouter();
@@ -242,20 +267,16 @@ function WizardBody({
   const newDatasetId = mode.kind === "new" ? mode.datasetId : null;
   const isNew = newDatasetId !== null;
   // A new snapshot draft has no job id (the preview's is meaningless): its steps
-  // are addressed by the snapshot, and it opens on Region & data.
+  // are addressed by the snapshot, and it opens on the first step.
   const jobId = isNew ? "" : initialJob.id;
   const datasetId = newDatasetId ?? initialJob.dataset_id;
-  const defaultStep: DraftStep = isNew ? FIRST_STEP : "review";
+  const defaultStep: WizardStep = isNew ? REPRODUCE_STEP : "review";
   const hrefFor = useCallback(
-    (target: DraftStep) => (newDatasetId !== null ? newStepHref(newDatasetId, target) : stepHref(jobId, target)),
+    (target: WizardStep) => (newDatasetId !== null ? newStepHref(newDatasetId, target) : stepHref(jobId, target === REPRODUCE_STEP ? "review" : target)),
     [newDatasetId, jobId]
   );
 
   const [local, setLocal] = useState<DraftLocal>(() => fromJob(initialJob));
-  // A draft nobody has named, opened on Region & data (a new one is): the Name
-  // is the first thing on the page, so it takes focus. Read once; a draft that
-  // has a name, or that opens on Review, is left alone.
-  const [focusNameOnOpen] = useState(() => initialStep === FIRST_STEP && !initialJob.about?.name?.trim());
   const [submitting, setSubmitting] = useState(false);
   const [lastSubmitError, setLastSubmitError] = useState<SubmitError | null>(
     initialJob.last_submit_error ?? null
@@ -317,8 +338,8 @@ function WizardBody({
   // `useSearchParams` catches up with them), and anything else that moves the
   // URL, the browser's back/forward included, comes through `useSearchParams`.
   // Back/forward is also heard directly, so the step does not wait for Next.
-  const [step, setStep] = useState<DraftStep>(initialStep);
-  const urlStep = parseStep(searchParams.get("step"), defaultStep);
+  const [step, setStep] = useState<WizardStep>(initialStep);
+  const urlStep = isNew ? parseNewStep(searchParams.get("step")) : parseStep(searchParams.get("step"), "review");
   const [seenUrlStep, setSeenUrlStep] = useState(urlStep);
   if (urlStep !== seenUrlStep) {
     setSeenUrlStep(urlStep);
@@ -328,11 +349,14 @@ function WizardBody({
   useEffect(() => {
     const onPopState = () => {
       // A move out of the wizard is not a step change.
-      if (window.location.pathname === ownPath) setStep(stepFromLocation(defaultStep));
+      if (window.location.pathname === ownPath) setStep(isNew ? newStepFromLocation() : stepFromLocation(defaultStep as DraftStep));
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [defaultStep, ownPath]);
+  }, [defaultStep, ownPath, isNew]);
+
+  // What ends a run is asked on Review and on Reproduce, the two screens that submit.
+  const submits = step === "review" || step === REPRODUCE_STEP;
 
   // The snapshot's published results for what is on screen, asked once the
   // Review step shows (saved or not: the question is the parameters).
@@ -340,18 +364,18 @@ function WizardBody({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
-    enabled: step === "review",
+    enabled: submits,
   });
 
   // What the rules of the parameter tree say about the draft on screen (a dataset that ends
   // before the run does, an output that needs a block). Asked once Review shows, and kept for
-  // the same parameters so Region & data can show a date error beside its input.
+  // the same parameters so Period & spin-up can show a date error beside its input.
   const checks = useDraftChecks({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
     cores: local.slurm.cores,
-    enabled: step === "review",
+    enabled: submits,
   });
 
   // Whether Anvil's spool cache holds the draft's days (ADR 0049): asked once, after Review has its
@@ -360,7 +384,7 @@ function WizardBody({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
-    enabled: step === "review" && checks.status === "ready" && !!checks.compute,
+    enabled: submits && checks.status === "ready" && !!checks.compute,
   });
 
   // The field an Edit link or a "fix <field>" link asked to focus, until the
@@ -368,8 +392,15 @@ function WizardBody({
   // step (the step does not change, so nothing else would re-run the effect).
   const focusRequest = useRef<DraftField | null>(null);
   const [focusTick, setFocusTick] = useState(0);
+  const stepNow = useRef(step);
+  useEffect(() => {
+    stepNow.current = step;
+  });
   const goTo = useCallback(
-    (next: DraftStep, field?: DraftField) => {
+    (wanted: DraftStep, field?: DraftField) => {
+      // A fix for a field of Review (the name, the cores) is on Reproduce itself when that is where
+      // the person is: they are on the same screen.
+      const next: WizardStep = wanted === "review" && stepNow.current === REPRODUCE_STEP ? REPRODUCE_STEP : wanted;
       const url = hrefFor(next);
       // A native pushState adds an entry even for the URL we are on.
       if (url !== window.location.pathname + window.location.search) {
@@ -381,6 +412,13 @@ function WizardBody({
     },
     [hrefFor]
   );
+  /** To Reproduce and back: only a new snapshot draft has it. */
+  const goToReproduce = useCallback(() => {
+    const url = hrefFor(REPRODUCE_STEP);
+    if (url !== window.location.pathname + window.location.search) window.history.pushState(null, "", url);
+    focusRequest.current = null;
+    setStep(REPRODUCE_STEP);
+  }, [hrefFor]);
 
   // A new step (from a button, the strip, or the browser's back/forward): send
   // focus to its heading. Not on the first render. Changing step saves nothing.
@@ -401,11 +439,11 @@ function WizardBody({
     focusDraftField(field, step);
   }, [step, focusTick]);
 
-  // The retired "model" step opens Region & data; say so in the address bar.
+  // The retired "run" step opens Model; say so in the address bar.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (!isRetiredStep(params.get("step"))) return;
-    window.history.replaceState(null, "", hrefFor("data"));
+    window.history.replaceState(null, "", hrefFor("model"));
   }, [hrefFor]);
 
   // ── Back in view ──────────────────────────────────────────────────────────
@@ -432,6 +470,9 @@ function WizardBody({
   }, [isNew, jobId, router, onReload]);
 
   // ── What is wrong with the draft ──────────────────────────────────────────
+  // Where the model parameters the server refused are edited: by the first key it named.
+  const refusedKeys = isNew ? NO_KEYS : saver.customErrors;
+  const stepOfCustom = useMemo(() => customStep(Object.keys(refusedKeys), tree), [refusedKeys, tree]);
   // `saving` is left out: Submit saves first, so a pause in the middle of a
   // save is not something to fix, and it must not flash a warning on every key.
   const problems = useMemo(
@@ -442,17 +483,21 @@ function WizardBody({
         blockedReason,
         { withheld: isNew ? NO_FIELDS : saver.withheld, saving: false },
         checks.status === "ready" ? (checks.compute ?? null) : null
+      ).map((problem) =>
+        // A model parameter the server refused: the step of the key it refused (a spin-up key is on
+        // Period, a dataset on Data), else Model.
+        problem.field === "custom" ? { ...problem, step: stepOfCustom } : problem
       ),
-    [local, ctx, blockedReason, isNew, saver.withheld, checks]
+    [local, ctx, blockedReason, isNew, saver.withheld, checks, stepOfCustom]
   );
   // The errors among the checks stop a submit like the problems above do, and are listed with
   // them; the steps' strip is about what the client knows, so they stay out of it.
   const submitBlockers = useMemo(
     () => [
       ...problems,
-      ...(checks.status === "ready" ? checkProblems(checks.errors, changedPaths(local.parameters)) : []),
+      ...(checks.status === "ready" ? checkProblems(checks.errors, changedPaths(local.parameters), tree) : []),
     ],
-    [problems, checks, local.parameters]
+    [problems, checks, local.parameters, tree]
   );
   const problemSteps = useMemo(
     () => DRAFT_STEPS.filter((s) => problems.some((p) => p.step === s)),
@@ -462,7 +507,7 @@ function WizardBody({
   const recommended = recommendedComputeFor(ctx.dataset);
   const source = draftSource({ dataset_id: datasetId, dataset_title: initialJob.dataset_title });
   const name = isNew ? local.name.trim() || "New snapshot" : liveName(local.name, initialJob);
-  const index = DRAFT_STEPS.indexOf(step);
+  const index = step === REPRODUCE_STEP ? -1 : DRAFT_STEPS.indexOf(step);
 
   // ── Saving, and leaving ───────────────────────────────────────────────────
   // Saving is always a button: nothing is sent by itself. A new snapshot draft is
@@ -503,7 +548,7 @@ function WizardBody({
     else toast.success("Snapshot draft saved");
     setDeparting(true);
     guard.stay();
-    if (go === null) router.replace(stepHref(result.job.id, step));
+    if (go === null) router.replace(stepHref(result.job.id, step === REPRODUCE_STEP ? "review" : step));
     else follow(go);
     return true;
   };
@@ -752,7 +797,11 @@ function WizardBody({
         {deleteExpired && <SessionExpiredBanner className="w-full sm:max-w-md" />}
         {deleteError && <ActionError>{deleteError}</ActionError>}
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-          <DraftProgress hrefFor={hrefFor} current={step} problemSteps={problemSteps} onSelectStep={goTo} />
+          {step === REPRODUCE_STEP ? (
+            <ReproduceProgress />
+          ) : (
+            <DraftProgress hrefFor={hrefFor} current={step} problemSteps={problemSteps} onSelectStep={goTo} />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {isNew ? (
               <>
@@ -773,7 +822,7 @@ function WizardBody({
                 <SaveStatus
                   state={state}
                   onRetry={saver.retry}
-                  onGoToField={(field) => goTo(FIELD_STEP[field], field)}
+                  onGoToField={(field) => goTo(field === "custom" ? stepOfCustom : FIELD_STEP[field], field)}
                 />
                 <SaveDraftButton
                   variant="on-dark"
@@ -809,7 +858,7 @@ function WizardBody({
                 />
               </>
             )}
-            {step === "run" && (
+            {step === "output" && (
               <Button
                 type="button"
                 onClick={() => goTo("review")}
@@ -870,25 +919,33 @@ function WizardBody({
           )}
 
           <>
-            {step === "data" && (
-              <DraftDataStep
+            {step === "period" && (
+              <DraftPeriodStep
                 datasetId={datasetId}
                 datasetTitle={initialJob.dataset_title}
                 ctx={ctx}
                 parameters={local.parameters}
+                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
+                customErrors={isNew ? undefined : saver.customErrors}
+                startRefusal={isNew ? null : saver.startRefusal}
+                checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
+                modelParameters={modelParameters}
+                onRetryModelParameters={retryModelParameters}
+                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
+                disabled={submitting}
+                onBackToReproduce={isNew ? goToReproduce : undefined}
+              />
+            )}
+            {step === "data" && (
+              <DraftDataStep
+                ctx={ctx}
+                parameters={local.parameters}
                 modelInputIds={local.modelInputIds}
                 inputCatalogue={inputCatalogue}
-                name={local.name}
-                description={local.description}
-                autoFocusName={focusNameOnOpen}
-                onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
-                onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
                 serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
                 customErrors={isNew ? undefined : saver.customErrors}
                 modelParameters={modelParameters}
                 onRetryModelParameters={retryModelParameters}
-                startRefusal={isNew ? null : saver.startRefusal}
-                checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
                 estimate={checks.status === "ready" ? checks.compute : null}
                 onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
                 onSwapModelInput={(parameters, list) =>
@@ -897,21 +954,57 @@ function WizardBody({
                 disabled={submitting}
               />
             )}
-            {step === "run" && (
-              <DraftRunStep
+            {step === "model" && (
+              <DraftModelStep
                 datasetId={datasetId}
-                ctx={ctx}
                 parameters={local.parameters}
-                slurm={local.slurm}
-                recommended={recommended}
-                modelInputIds={local.modelInputIds}
                 serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
                 customErrors={isNew ? undefined : saver.customErrors}
                 modelParameters={modelParameters}
                 onRetryModelParameters={retryModelParameters}
                 onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
                 disabled={submitting}
+              />
+            )}
+            {step === "output" && (
+              <DraftOutputStep
+                ctx={ctx}
+                parameters={local.parameters}
+                modelInputIds={local.modelInputIds}
+                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
+                customErrors={isNew ? undefined : saver.customErrors}
+                modelParameters={modelParameters}
+                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
+                disabled={submitting}
+              />
+            )}
+            {step === REPRODUCE_STEP && (
+              <DraftReproduceStep
+                datasetId={datasetId}
+                datasetTitle={initialJob.dataset_title}
+                ctx={ctx}
+                local={local}
+                recommended={recommended}
+                onChangeSettings={() => goTo(FIRST_STEP)}
+                onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
+                onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
+                onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
+                serverErrors={NO_ERRORS}
+                disabled={submitting}
+                publishedAnswer={publishedState}
+                checks={checks}
+                spool={spool}
+                modelParameters={modelParameters}
+                submitArea={submitCard(publishedState.status === "answered")}
+                footer={
+                  <SaveDraftButton
+                    saving={saving}
+                    disabled={saveDisabled}
+                    reason={saveReason}
+                    label={saveLabel}
+                    onClick={saveNow}
+                  />
+                }
               />
             )}
             {step === "review" && (
@@ -922,6 +1015,10 @@ function WizardBody({
                 local={local}
                 recommended={recommended}
                 onEditStep={goTo}
+                onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
+                onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
+                onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
+                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
                 disabled={submitting}
                 publishedAnswer={publishedState}
                 checks={checks}
@@ -932,9 +1029,10 @@ function WizardBody({
             )}
           </>
 
-          {/* Never blocked: a step with problems says so on the strip. Region &
-              data has no Back (the browser's goes to Start from), Review no
+          {/* Never blocked: a step with problems says so on the strip. The first
+              step has no Back (the browser's goes to Start from), Review no
               Next. */}
+          {step !== REPRODUCE_STEP && (
           <div className="mt-8 flex items-center justify-between gap-3">
             {step === FIRST_STEP ? (
               <SaveDraftButton
@@ -963,6 +1061,7 @@ function WizardBody({
               </Button>
             )}
           </div>
+          )}
         </WizardLayout>
       </PageBody>
 

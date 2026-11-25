@@ -117,7 +117,7 @@ def test_the_v2_tree_is_resolved_for_23_9_0(api, snapshots):
 
 def test_the_response_is_the_contract_and_serialises(api, snapshots):
     body = api.get(f"/api/v1/repository/datasets/{snapshots['wyoming']}/model-parameters").json()
-    assert set(body) == {"code_version", "groups"}
+    assert set(body) == {"code_version", "groups", "derived_modules"}
     first = body["groups"][0]
     assert first["kind"] == "group" and set(first) == {"kind", "key", "label", "doc", "tier", "children"}
 

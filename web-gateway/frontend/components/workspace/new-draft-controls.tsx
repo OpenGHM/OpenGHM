@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
- * The Save button of the draft wizard, in the header and under Run settings:
+ * The Save button of the draft wizard, in the header and under the first step:
  * "Save as draft" for a snapshot draft that is not stored yet (the one way it
  * becomes a draft apart from Submit), "Save draft" for a stored one. Both are
  * the same button. Disabled with a `reason` it says why, in a tooltip on its

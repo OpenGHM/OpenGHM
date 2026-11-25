@@ -1,6 +1,8 @@
-import { Download, TriangleAlert } from "lucide-react";
+import { useId, useState } from "react";
+import { ChevronRight, Download, TriangleAlert } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PublishedAnswer, PublishedFile, PublishedFileGroup } from "@/lib/jobs/types";
+import { cn } from "@/lib/utils";
 import { formatBytes } from "@/lib/workspace/format";
 
 const GROUPS: { group: PublishedFileGroup; title: string }[] = [
@@ -55,7 +57,7 @@ function FileRow({ file, label }: { file: PublishedFile; label: string }) {
  * notice (`role="status"`, not an alert), in the `warning` tokens like the other
  * cautions. The files themselves are in `PublishedAnswerCard`.
  */
-export function PublishedAnswerNotice() {
+export function PublishedAnswerNotice({ reproduce = false }: { reproduce?: boolean }) {
   return (
     <section
       role="status"
@@ -68,9 +70,9 @@ export function PublishedAnswerNotice() {
           This simulation has already been run
         </h3>
         <p className="break-words text-sm">
-          This model snapshot already publishes the results these settings would compute, so there is no need to
-          run it again. Download the published files below. Run it again only to check that the results
-          reproduce: that uses compute time on your allocation.
+          {reproduce
+            ? "This model snapshot already publishes the results of running it as it is, so there is usually no need to run it again. Download the published files below. Reproduce it only to check that the results come out the same: that uses compute time on your allocation."
+            : "This model snapshot already publishes the results these settings would compute, so there is no need to run it again. Download the published files below. Run it again only to check that the results reproduce: that uses compute time on your allocation."}
         </p>
       </div>
     </section>
@@ -90,11 +92,17 @@ export function PublishedAnswerNotice() {
 export function PublishedAnswerCard({
   answer,
   draftStart,
+  compact = false,
 }: {
   answer: PublishedAnswer;
   /** The run period start on the draft being reviewed. */
   draftStart: string;
+  /** One summary line per time step folder (files and size), the files behind "Show files": Reproduce
+   *  uses it, where a long list would push the name and the submit area down. */
+  compact?: boolean;
 }) {
+  const [showFiles, setShowFiles] = useState(false);
+  const listId = useId();
   const grouped = GROUPS.map(({ group, title }) => ({
     group,
     title,
@@ -137,43 +145,76 @@ export function PublishedAnswerCard({
           </p>
         )}
 
-        <div className="space-y-4">
-          {grouped.map(({ group, title, files }) => (
-            <section key={group} aria-label={`${title} files`} className="space-y-2">
-              <h4 className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-semibold text-foreground">
-                <span>{title}</span>
-                <span className="text-xs font-normal text-muted-foreground">
-                  {files.length} {files.length === 1 ? "file" : "files"} ·{" "}
+        {compact && (
+          <div className="space-y-2">
+            <ul className="space-y-1 text-sm text-foreground">
+              {grouped.map(({ group, title, files }) => (
+                <li key={group}>
+                  {title} · {files.length} {files.length === 1 ? "file" : "files"} ·{" "}
                   {formatBytes(files.reduce((n, f) => n + f.size, 0))}
-                </span>
-              </h4>
-              <div className="space-y-3 rounded-xl bg-muted px-3.5 py-1">
-                {blocksOf(files).map((block) => (
-                  <div key={block.variable ?? "all"}>
-                    {block.variable && (
-                      <div className="pt-2 font-mono text-xs font-semibold text-muted-foreground">
-                        {block.variable}
-                      </div>
-                    )}
-                    <ul>
-                      {block.files.map((file) => (
-                        <FileRow
-                          key={file.key}
-                          file={file}
-                          label={block.variable ? `${group} ${block.variable}` : group}
-                        />
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              aria-expanded={showFiles}
+              aria-controls={listId}
+              onClick={() => setShowFiles((v) => !v)}
+              className="flex min-h-10 items-center gap-1.5 rounded-md px-1 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
+            >
+              <ChevronRight
+                className={cn(
+                  "size-4 shrink-0 transition-transform motion-reduce:transition-none",
+                  showFiles && "rotate-90",
+                )}
+                aria-hidden="true"
+              />
+              {showFiles ? "Hide files" : "Show files"}
+            </button>
+          </div>
+        )}
 
-        <p className="text-xs text-muted-foreground">
-          Files are per year, and a daily file holds every published variable, not only the ones you chose.
-        </p>
+        {(!compact || showFiles) && (
+          <div id={listId} className="space-y-5">
+            <div className="space-y-4">
+              {grouped.map(({ group, title, files }) => (
+                <section key={group} aria-label={`${title} files`} className="space-y-2">
+                  <h4 className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-semibold text-foreground">
+                    <span>{title}</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {files.length} {files.length === 1 ? "file" : "files"} ·{" "}
+                      {formatBytes(files.reduce((n, f) => n + f.size, 0))}
+                    </span>
+                  </h4>
+                  <div className="space-y-3 rounded-xl bg-muted px-3.5 py-1">
+                    {blocksOf(files).map((block) => (
+                      <div key={block.variable ?? "all"}>
+                        {block.variable && (
+                          <div className="pt-2 font-mono text-xs font-semibold text-muted-foreground">
+                            {block.variable}
+                          </div>
+                        )}
+                        <ul>
+                          {block.files.map((file) => (
+                            <FileRow
+                              key={file.key}
+                              file={file}
+                              label={block.variable ? `${group} ${block.variable}` : group}
+                            />
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Files are per year, and a daily file holds every published variable, not only the ones you chose.
+            </p>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

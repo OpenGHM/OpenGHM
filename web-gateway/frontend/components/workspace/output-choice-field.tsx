@@ -172,7 +172,7 @@ function InitSettingsList({ settings }: { settings: PostProcessingSettings }) {
 }
 
 /**
- * The "Post-processing" part of Run settings: whether WBM's post-processing runs
+ * The "Post-processing" part of the Output step: whether WBM's post-processing runs
  * after the simulation, as one checkbox ("Run post-processing after the
  * simulation"). WBM writes daily, monthly and yearly output whenever the init has a
  * post-processing block; the checkbox is the init's `PostProcessing => { Run }`,

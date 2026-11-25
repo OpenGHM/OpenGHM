@@ -64,8 +64,8 @@ describe("SignInRequired, session ended", () => {
   });
 
   it("links Sign in again back to the same page", () => {
-    render(<SignInRequired reason="expired" here="/workspace/j1?step=run" />);
-    expect(href("Sign in again")).toBe("/auth/signin?callbackUrl=%2Fworkspace%2Fj1%3Fstep%3Drun");
+    render(<SignInRequired reason="expired" here="/workspace/j1?step=model" />);
+    expect(href("Sign in again")).toBe("/auth/signin?callbackUrl=%2Fworkspace%2Fj1%3Fstep%3Dmodel");
   });
 
   it("offers no other way out than signing in again", () => {

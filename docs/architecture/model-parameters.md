@@ -186,9 +186,15 @@ answer, are in [gateway.md](gateway.md#4-where-state-lives) (drafts) and
 ## 5. What the wizard renders
 
 Built (`web-gateway/frontend/components/workspace/model-parameters/`,
-`web-gateway/frontend/lib/workspace/model-parameters.ts`, `web-gateway/frontend/lib/workspace/use-model-parameters.ts`). The Model & output
-step has a **Model parameters** section, collapsed by default and held open while the backend
-has a message in it. `locked` and `inert` fields, and the keys a draft field owns, are not in the
+`web-gateway/frontend/lib/workspace/model-parameters.ts`, `web-gateway/frontend/lib/workspace/use-model-parameters.ts`). The tree is drawn in three places, and a
+key is in exactly one (`splitTree`): the `spinup` group, a group of `run`, is the **Spin-up** section of
+the Period & spin-up step (`spinup-section.tsx`: the loops, the spin-up start and end and, where the code
+version has it, `Save_Vars`, drawn by the tree's own field row, so a value is written, checked and reset
+under the same init key); the `modules` group is the **Modules** section at the top of the Model step
+(see below: every module as a row, no toolbar); and everything else is the
+**Model parameters** section below it, collapsed by default and held open while the backend has a
+message in it. The sections below describe that last one, which is the whole tree wherever the section is
+given no scope. Its changed count and Reset all leave the other two's keys alone. `locked` and `inert` fields, and the keys a draft field owns, are not in the
 response at all. A field of a module is shown while the module is on.
 
 At the top of the open section are a search over labels, init keys and help text (a matching
@@ -199,8 +205,29 @@ change starts open, and a search or a filter opens every card with a match. Grou
 level are headings inside their card, not further disclosures. A node is advanced when its `tier`
 or an ancestor's is; advanced nodes are hidden until Show advanced is on, except where they hold a
 change, a fork or a message, or match the search (`web-gateway/frontend/lib/workspace/param-filter.ts`).
-Modules that are off, cannot be switched on and hold nothing are gathered at the end of their
-level, one line each with the reason.
+Outside the Modules section, modules that are off, cannot be switched on and hold nothing are gathered
+at the end of their level, one line each with the reason.
+
+The **Modules section** (`ModulesSection`) lists every non-derived module of the group for the draft's code
+version, whatever its tier, those that are on first. An off module is one line: name, Off, and its switch
+where it can be switched on; where it cannot, no switch and the reason inline (`switch_on_reason`). An on
+module is a card whose settings are closed behind a one-line summary ("3 settings · 1 changed") and a toggle, open from the start when the draft changes one of its keys, the backend has a message in it or it was just switched on. The advanced tier gates only a module's inner advanced settings:
+"Show advanced" (with a count) is shown when an on module has some. The derived modules (no init key; an
+output variable turns them on: water age, the tracking families) are not nodes of the tree: the response
+carries them as `derived_modules` (`key`, `name`, `doc`, `on_if`, per code version), and the section shows
+them as a "Turned on by output variables" line, each On when one of the draft's output variables matches its
+`on_if` (`derivedModuleOn`), with no switch. A module also carries `unlocks_outputs`.
+
+**Natural-flow preset** (`natural-flow-preset.tsx`, `naturalFlowModules`, `planNaturalFlow`). Shown at the top
+of the Modules section while a human water-use module is on and can be switched off (`irrigated_crops`,
+`reservoirs`, `inter_basin_transfers`, `water_demand`). "Switch off human water use" switches off those that
+are on in one change: for each, what its own switch writes (`switchOffModule`, or `resetModule` for a module the
+draft switched on), and the copies of its datasets dropped. A module's `unlocks_outputs` that the draft still
+lists would make the backend refuse the switch-off, so then the action first lists those output variables and
+asks; confirming removes them from `variables` in the same change. Afterwards the section says which modules
+were switched off (and which variables removed), with one Undo that restores what was set below them, their
+copies and the variables. Tracking outputs that WBM drops without an error when Irrigation is off
+(`irrigation_reuse_tracking`) are not touched.
 
 Each field shows its label and init key, the tree's help text, its control (the unit inside a
 number box), the snapshot's value when the draft changed it, WBM's default for the version when it
@@ -292,8 +319,8 @@ repair fork when it needs one) and refuses any other value at the field; a candi
 input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). The checks judge coverage with the
 chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2018/2019 descriptors.
 
-The wizard shows them on **Region & data**, not as a list of init keys: the step is arranged as where, when
-and which climate forcing, and the rest stays the snapshot's
+The wizard shows them on **Data**, not as a list of init keys: the step is arranged as the region, the
+climate forcing and the other data, and the rest stays the snapshot's
 (`web-gateway/frontend/components/workspace/draft-data-step.tsx`, `dataset-row.tsx`, `dataset-picker.tsx`;
 the pure sorting is `web-gateway/frontend/lib/workspace/data-view.ts`). A row is the dataset's plain name under a plain title
 ("Precipitation"), one line ("Daily · mm/day · 1980–2018", "Climatology · mm/day" for a climatology) and a
@@ -322,7 +349,7 @@ the region and the climate datasets.
 `Runoff_mask.basinIDFile` (Digital river network basin ID) and `Irrigation.CropParFile` (Crop parameter file).
 The wizard presents them by what they are: `Network` is the **Region** (its candidate's name without a
 trailing "flow direction"), with the basin IDs as a line under it that can be changed; the mask and its table
-are one **Aggregation polygons** row on Model & output; the crop file is a row under Crops.
+are one **Aggregation polygons** row on Output; the crop file is a row under Crops.
 Its candidates are built from the descriptors whose subcategory, else category, is the label
 (`model_parameters._file_candidates`, kept apart in `Choices.files`): the descriptor's `File_Path` entry of the
 field's kind (a raster: `.tif .tiff .asc .ascii .nc .nc4 .grd .img`; a table: `.csv .txt`), valued by its
@@ -547,7 +574,7 @@ will be.
   ones on screen, saved or not, and answers `{errors, warnings, files_checked}`; the wizard asks
   it when the Review step opens. The Review step lists the errors with the submit card, each with
   a link to the field that mends it, and the submit button stays off; says an error about a date
-  under the run period, and again beside the date on Region & data; and shows the warnings and
+  under the run period, and again beside the date on Period & spin-up; and shows the warnings and
   notes as "Heads up". A submit asks the same and refuses an error with `422 cross_rules_failed`,
   one entry per failed rule. When the model inputs cannot be read, coverage is reported as not
   checked, a warning, and nothing is refused for it; the other rules still run. On the global

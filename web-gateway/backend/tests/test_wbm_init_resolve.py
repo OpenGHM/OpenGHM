@@ -23,7 +23,7 @@ NODE_KEYS = {
     "group": {"kind", "key", "label", "doc", "tier", "children"},
     "module": {
         "kind", "key", "name", "doc", "tier", "path", "state", "switch_off", "switch_on",
-        "switch_on_reason", "edit_as", "forkable", "candidates", "children",
+        "switch_on_reason", "unlocks_outputs", "edit_as", "forkable", "candidates", "children",
     },
     "field": {
         "kind", "key", "label", "doc", "tier", "path", "type", "editable", "edit_as", "forkable", "required",
@@ -305,3 +305,18 @@ def test_pet_options_that_need_datasets_the_init_lacks_are_not_offered():
     assert option_values(by_path("22.1.1", full)["PET"]) == ["Hamon", "Penman-Monteith", "FAO-56"]
     # the option the init already has stays, whatever it needs
     assert "Penman-Monteith" in option_values(by_path("22.1.1", {"PET": "Penman-Monteith"})["PET"])
+
+
+def test_derived_modules_are_served_beside_the_tree_with_their_triggers():
+    names = {d["key"]: d for d in tree.derived_modules(tree.resolve("23.9.0"))}
+    assert names["water_age"]["on_if"] == {"output_match": "^streamAge$"}
+    assert "_ps" in names["primary_source_tracking"]["on_if"]["output_suffix"]
+    assert "endorheic_components" in names
+    assert "endorheic_components" not in {d["key"] for d in tree.derived_modules(tree.resolve("22.1.1"))}
+    assert not [n for n in walk(rendered("23.9.0", V2)) if n.get("key") == "water_age"]
+
+
+def test_a_module_says_which_outputs_need_it():
+    mods = {n["key"]: n for n in walk(rendered("23.9.0", V2)) if n["kind"] == "module"}
+    assert "irrigationGross" in mods["irrigated_crops"]["unlocks_outputs"]
+    assert mods["reservoirs"]["unlocks_outputs"] == []

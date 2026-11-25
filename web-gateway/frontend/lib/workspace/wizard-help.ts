@@ -7,22 +7,27 @@
  * longest simulation, the days Anvil keeps unused files), so the text cannot drift from them. Write
  * for a hydrologist: plain words, no names of files, settings or decisions.
  *
- * A topic is the help for one step (its overview) or, on Region & data and on
- * Model & output, for one section of it. `helpTopic` picks it and `helpIndex` lists a step's topics;
+ * A topic is the help for one step (its overview) or, on every step after Start, for one
+ * section of it. `helpTopic` picks it and `helpIndex` lists a step's topics;
  * the panel only draws them.
  */
 import { ANVIL_SHARED_MB_PER_CORE } from "@/lib/jobs/compute";
 import { MAX_RUN_SECONDS, MAX_WALLTIME_SECONDS } from "@/lib/jobs/types";
-import type { DraftStep } from "@/lib/workspace/draft-wizard";
+import type { WizardStep } from "@/lib/workspace/draft-wizard";
 import { RETENTION_DAYS } from "@/lib/workspace/format";
 
-/** The screens the panel helps with: the Start screen, then the wizard's own steps. */
-export type HelpStep = "start" | DraftStep;
+/** The screens the panel helps with: the Start screen, then the wizard's own screens (the five
+ *  steps and Reproduce). */
+export type HelpStep = "start" | WizardStep;
 
-/** The parts of the two editing steps that have help of their own, in the order the panel lists them. */
+/** The parts of the steps that have help of their own, in the order the panel lists them. */
 export const HELP_SECTIONS_BY_STEP = {
-  data: ["about", "region", "period", "climate", "data"],
-  run: ["variables", "output", "polygons", "parameters", "compute"],
+  period: ["period", "spinup"],
+  data: ["region", "climate", "data"],
+  model: ["modules", "parameters"],
+  output: ["variables", "output", "polygons"],
+  review: ["about", "compute"],
+  reproduce: ["about", "compute"],
 } as const;
 export type HelpSection = (typeof HELP_SECTIONS_BY_STEP)[keyof typeof HELP_SECTIONS_BY_STEP][number];
 
@@ -57,7 +62,7 @@ const START: HelpTopic = {
       "A model snapshot is a published WBM simulation, kept together with what it was made from: the model code, the model inputs it ran on, its init (the run configuration) and the output it produced."
     ),
     text(
-      "Your snapshot draft starts from the one you choose, and you can change its settings on the next step. Choosing does not create or save anything yet."
+      "Choosing one opens Reproduce, which runs it as it was published. From there you can change its settings instead. Choosing does not create or save anything yet."
     ),
     list(
       "Search looks in titles, descriptions and keywords. Filters narrows the list further; the chips under the bar show what is applied.",
@@ -67,12 +72,12 @@ const START: HelpTopic = {
   ],
 };
 
-const DATA: HelpTopic = {
-  id: "data",
-  title: "Region & data",
+const PERIOD: HelpTopic = {
+  id: "period",
+  title: "Period & spin-up",
   blocks: [
     text(
-      "Choose where the simulation runs, for which period, and which climate forcing it reads. Everything starts from the snapshot's own choices: change only what your question needs."
+      "Start with when the simulation runs and whether the model is spun up first. Everything starts from the snapshot's own choices: change only what your question needs."
     ),
     list(
       "Nothing is saved automatically. Use Save as draft (Save draft once it is stored) or press Ctrl/Cmd+S. If you leave with unsaved changes, you are asked first.",
@@ -83,12 +88,34 @@ const DATA: HelpTopic = {
   ],
 };
 
-const RUN: HelpTopic = {
-  id: "run",
-  title: "Model & output",
+const DATA: HelpTopic = {
+  id: "data",
+  title: "Data",
   blocks: [
     text(
-      "Choose what the simulation writes, the model parameters, and how much compute to ask Anvil for. The settings start from the snapshot's own values."
+      "Choose where the simulation runs and which data it reads: the river network, the climate forcing, and the soil, crop and other datasets. Each starts from the snapshot's own choice."
+    ),
+    text("Point at a section, or click into one, to see help for it here."),
+  ],
+};
+
+const MODEL: HelpTopic = {
+  id: "model",
+  title: "Model",
+  blocks: [
+    text(
+      "Choose which parts of the model are on, then the parameters WBM reads from the snapshot's init. Modules come first because they decide which parameters apply. Everything starts at the snapshot's value."
+    ),
+    text("Point at a section, or click into one, to see help for it here."),
+  ],
+};
+
+const OUTPUT: HelpTopic = {
+  id: "output",
+  title: "Output",
+  blocks: [
+    text(
+      "Choose what the simulation writes: which variables, whether post-processing runs after it, and the polygons the output is summed over."
     ),
     text("Point at a section, or click into one, to see help for it here."),
   ],
@@ -96,17 +123,46 @@ const RUN: HelpTopic = {
 
 const SECTIONS: Record<HelpSection, HelpTopic> = {
   about: {
-    id: "data.about",
+    id: "review.about",
     title: "Name and description",
     blocks: [
       text(
-        "The name is how this snapshot draft is listed in My snapshot drafts and shown at the top of the page. The description is a note, for you, on what it is for."
+        "The name is how this snapshot draft is listed in My snapshot drafts and shown at the top of the page. The description is a note, for you, on what it is for. Both are entered here, before the summary of what will run."
       ),
       text(
         "A name is not required to submit: an unnamed draft is listed as Untitled with a short id. A name makes it easier to find."
       ),
       text(
         "If you publish the finished simulation as a snapshot, the publish form starts from this name and description."
+      ),
+    ],
+  },
+  spinup: {
+    id: "period.spinup",
+    title: "Spin-up",
+    blocks: [
+      text(
+        "Spin-up runs the model over a period before your run starts, so that soil moisture, groundwater and storages settle into a state that fits the climate instead of starting from the snapshot's initial values."
+      ),
+      list(
+        "Loops is how many times the spin-up period is run. 0 means no spin-up, and then its dates are not used.",
+        "Spin-up start is moved to the first day of its month and spin-up end to the last day of its month. The end must be after the start.",
+        "The climate datasets must cover the spin-up as well as the run: Review checks this, and the Climate forcing rows on the Data step show where a dataset starts or ends.",
+        "Save spin-up aggregates is offered only for snapshots whose WBM version supports it. It writes monthly and yearly aggregates during the spin-up."
+      ),
+    ],
+  },
+  modules: {
+    id: "model.modules",
+    title: "Modules",
+    blocks: [
+      text(
+        "A module is a part of the model that is on or off. Each card says which it is and whether this draft changes it, and a module that is on shows its own settings under it."
+      ),
+      list(
+        "Every module is listed, those that are on first. Switching one off removes it from the simulation; the switch, or its Reset, puts it back. A module the snapshot has off can be switched on where everything it requires can be chosen from the snapshot's model inputs; one that cannot has no switch and says why. Show advanced adds the advanced settings of the modules that are on.",
+        "Switch off human water use (shown while Irrigation, Reservoirs, Inter-basin transfers or Water demand is on) switches off whichever of them are on, to compare against a natural-flow baseline. It uses each module's own switch; output variables that need one of them are listed first and removed with it. Undo puts everything back.",
+        "Modules turned on by output variables (water age, the tracking families) have no switch: they are On while an output variable you chose needs them."
       ),
     ],
   },
@@ -124,7 +180,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   period: {
-    id: "data.period",
+    id: "period.period",
     title: "Run period",
     blocks: [
       text(
@@ -166,7 +222,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   variables: {
-    id: "run.variables",
+    id: "output.variables",
     title: "Output variables",
     blocks: [
       text(
@@ -180,7 +236,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   output: {
-    id: "run.output",
+    id: "output.output",
     title: "Post-processing",
     blocks: [
       text(
@@ -195,7 +251,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   polygons: {
-    id: "run.polygons",
+    id: "output.polygons",
     title: "Aggregation polygons",
     blocks: [
       text(
@@ -205,11 +261,11 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   parameters: {
-    id: "run.parameters",
+    id: "model.parameters",
     title: "Model parameters",
     blocks: [
       text(
-        "The parameters and inputs WBM reads from the snapshot's init, grouped as the model uses them. Each starts at the snapshot's value: change only what your simulation needs."
+        "The parameters and inputs WBM reads from the snapshot's init, grouped as the model uses them. Each starts at the snapshot's value: change only what your simulation needs. Spin-up is on Period and the modules are above, so they are not repeated here."
       ),
       list(
         "Search finds a parameter by its name, its key in the init or its description. All, Editable and Changed narrow the list; Changed shows only what this snapshot draft changes.",
@@ -218,15 +274,12 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
         "Where the WBM paper suggests a range for a parameter, a bar shows that range and where your value lies, and a note says when it is outside."
       ),
       text(
-        "A module is a part of the model that is on or off. Its switch changes that where this snapshot allows it; a module that cannot be switched on here says why."
-      ),
-      text(
         "Edit dataset gives the simulation its own copy of a dataset with a new scale, offset or units. The original in the snapshot's model inputs is not changed. The scale is the whole factor the file's values are multiplied by, so for 10 % more, multiply the original by 1.1."
       ),
     ],
   },
   compute: {
-    id: "run.compute",
+    id: "review.compute",
     title: "Compute",
     blocks: [
       text(
@@ -234,7 +287,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
       ),
       list(
         `Cores are for memory. On Anvil's shared partition a core brings ${ANVIL_SHARED_MB_PER_CORE} MB, and memory comes only with cores, so the snapshot recommends the number that gives its simulation enough. With fewer, the simulation may be stopped for running out of memory. You get a warning, and can still submit.`,
-        `You do not choose a walltime. A simulation may take at most ${MAX_RUN_WEEKS} weeks. The review step shows how long yours is estimated to take, the snapshot's recommended time, and a snapshot draft estimated to take longer cannot be submitted.`,
+        `You do not choose a walltime. A simulation may take at most ${MAX_RUN_WEEKS} weeks. The estimated run time beside it shows how long yours should take, and a snapshot draft estimated to take longer cannot be submitted.`,
         `Anvil stops a SLURM job after ${MAX_WALLTIME_HOURS} hours. A simulation stopped there continues automatically where it stopped, so a long simulation needs nothing from you.`
       ),
     ],
@@ -246,7 +299,7 @@ const REVIEW: HelpTopic = {
   title: "Review and submit",
   blocks: [
     text(
-      "Check what will run. Each Edit link takes you back to that setting. Submit stays off while the Submit section lists something to fix, and each item has a Fix link."
+      "Name the snapshot draft, set the cores, and check what will run. Each Edit link takes you back to that setting. Submit stays off while the Submit section lists something to fix, and each item has a Fix link."
     ),
     list(
       "Submit to Anvil saves the draft first, then asks you to confirm what it holds. Confirming starts a SLURM job on Anvil that fetches the snapshot and runs WBM with the OpenGHM toolkit. It spends compute time.",
@@ -254,6 +307,23 @@ const REVIEW: HelpTopic = {
       `The simulation's output stays on Anvil scratch, and the simulation page shows where. Anvil deletes files that are not used for ${RETENTION_DAYS} days, so copy what you need.`,
       "When the simulation has completed, its simulation page offers to publish it as a snapshot in the Data Repository. A published snapshot is public and cannot be changed."
     ),
+  ],
+};
+
+const REPRODUCE: HelpTopic = {
+  id: "reproduce",
+  title: "Reproduce this snapshot",
+  blocks: [
+    text(
+      "Runs the model snapshot exactly as it was published: its region, period, climate forcing, modules, output and post-processing are the snapshot's own, and nothing here changes them."
+    ),
+    list(
+      "If the snapshot already publishes results for these settings, a Published results card lists the files to download. Submitting then repeats a published result, to check that it reproduces, and asks you to confirm. It spends compute time.",
+      "Name it so you can find the simulation later. The name starts as Reproduce and the snapshot's title and can be changed.",
+      "Change settings and run opens Period & spin-up on the same snapshot draft, keeping the name and description you typed. From there you can edit any setting, and Back to reproduce returns here.",
+      "Nothing is saved automatically. Use Save as draft to keep it without running, or Submit, which saves it first and asks you to confirm."
+    ),
+    text("Point at a section, or click into one, to see help for it here."),
   ],
 };
 
@@ -269,29 +339,36 @@ function outputTopic({ climatologyAvailable = false }: HelpFacts): HelpTopic {
   return { ...base, blocks: [intro, availability, ...rest] };
 }
 
-/** The sections a step has help for: none for Start and Review. */
+/** The sections a step has help for: none for Start. */
 const sectionsOf = (step: HelpStep): readonly HelpSection[] =>
-  step === "data" || step === "run" ? HELP_SECTIONS_BY_STEP[step] : [];
+  step === "start" ? [] : HELP_SECTIONS_BY_STEP[step];
+
+const OVERVIEWS: Record<Exclude<HelpStep, "start">, HelpTopic> = {
+  reproduce: REPRODUCE,
+  period: PERIOD,
+  data: DATA,
+  model: MODEL,
+  output: OUTPUT,
+  review: REVIEW,
+};
 
 /**
- * The help for a step, or, on Region & data and Model & output, for one of its
+ * The help for a step, or, on every step after Start, for one of its
  * sections. A section the step does not have is ignored: the step's overview
  * is shown.
  */
 export function helpTopic(step: HelpStep, section: HelpSection | null = null, facts: HelpFacts = {}): HelpTopic {
   if (step === "start") return START;
-  if (step === "review") return REVIEW;
-  const overview = step === "data" ? DATA : RUN;
+  const overview = OVERVIEWS[step];
   if (section === null || !sectionsOf(step).includes(section)) return overview;
   if (section === "output") return outputTopic(facts);
   return SECTIONS[section];
 }
 
 /**
- * The topics of a step, in the order the panel's index lists them: on the two
- * editing steps the overview (section null) and then each of the step's
- * sections. A step with no sections (Start, Review) has none, so its index is
- * empty. Titles are the topics' own.
+ * The topics of a step, in the order the panel's index lists them: the overview
+ * (section null) and then each of the step's sections. Start has no sections,
+ * so its index is empty. Titles are the topics' own.
  */
 export function helpIndex(
   step: HelpStep,

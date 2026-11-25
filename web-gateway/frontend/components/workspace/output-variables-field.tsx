@@ -175,7 +175,7 @@ function VariablesSummary({
 }
 
 /**
- * The output variables of a draft, as a part of Run settings that most people
+ * The output variables of a draft, as a part of the Output step that most people
  * leave alone: a line saying what is chosen (`VariablesSummary`) and a
  * "Choose…" button that opens the list to tick. What is wrong stays in view
  * with the list closed: none chosen, a message from the server. A variable the

@@ -22,6 +22,7 @@ import {
   resetPath,
   sameValue,
   setFieldValue,
+  splitTree,
   switchOffModule,
   switchOnModule,
   type ParamField,
@@ -32,6 +33,7 @@ import {
   FORK_REPAIRED_INIT,
   fakeForkTree,
   fakeModelParameters,
+  fakeStepTree,
   fakeSwitchOnTree,
 } from "@/lib/workspace/fixtures";
 
@@ -394,5 +396,45 @@ describe("calibrationBar", () => {
     expect(bar.outside).toBe(false);
     expect(Number.isFinite(bar.band.left + bar.band.width)).toBe(true);
     expect(calibrationBar([1, 20], none, "/wbm/x.init", "abc").snapshot).toBeNull();
+  });
+});
+
+describe("splitTree", () => {
+  const tree = fakeStepTree();
+  const paths = (nodes: Parameters<typeof allFields>[0]) => [...allFields(nodes).map((f) => f.path), ...allModules(nodes).map((m) => m.path)];
+
+  it("lifts the spin-up group out of Run and the modules group out of the tree", () => {
+    const { spinup, modules, rest } = splitTree(tree.groups);
+    expect(spinup?.key).toBe("spinup");
+    expect(allFields(spinup!.children).map((f) => f.path)).toEqual([
+      "Spinup.Loops",
+      "Spinup.Start",
+      "Spinup.End",
+      "Spinup.Save_Vars",
+    ]);
+    expect(modules?.key).toBe("modules");
+    expect(allModules(modules!.children).map((m) => m.path)).toEqual(["Glaciers"]);
+    expect(paths(rest)).not.toContain("Spinup.Loops");
+    expect(paths(rest)).not.toContain("Glaciers");
+    expect(paths(rest)).toContain("Comment");
+    expect(paths(rest)).toContain("wbmParam.alpha");
+  });
+
+  it("puts every key in exactly one of the three", () => {
+    const { spinup, modules, rest } = splitTree(tree.groups);
+    const all = [...paths(spinup!.children), ...paths(modules!.children), ...paths(rest)].sort();
+    expect(all).toEqual(paths(tree.groups).sort());
+  });
+
+  it("changes nothing in a tree that has neither group, and drops a group it empties", () => {
+    const plain = { ...tree, groups: tree.groups.filter((g) => g.kind === "group" && g.key === "hydrology_params") };
+    const split = splitTree(plain.groups);
+    expect(split.spinup).toBeNull();
+    expect(split.modules).toBeNull();
+    expect(split.rest).toEqual(plain.groups);
+    const onlySpinup = splitTree(
+      [{ kind: "group", key: "run", label: "Run", doc: null, tier: "basic", children: [tree.groups[0].kind === "group" ? tree.groups[0].children.find((n) => n.kind === "group")! : tree.groups[0]] }]
+    );
+    expect(onlySpinup.rest).toEqual([]);
   });
 });

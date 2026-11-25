@@ -48,7 +48,7 @@ export function AggregationPolygons({
   const error = errors[MASK_PATH] ?? errors[MASK_TABLE_PATH];
   return (
     <DraftSection title="Aggregation polygons" help="polygons">
-      <p className="text-[13px] leading-snug text-muted-foreground">
+      <p className="text-sm leading-snug text-muted-foreground">
         The polygons the output is summed over. Their raster and table are chosen together.
       </p>
       <ul>

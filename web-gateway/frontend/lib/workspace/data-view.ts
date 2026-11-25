@@ -1,8 +1,8 @@
 /**
- * How the "Region & data" step presents the dataset rows (`datasetRows`): a researcher thinks of where
- * (a region), when (a period) and which climate forcing, and leaves the rest as the snapshot has it.
+ * How the "Data" step presents the dataset rows (`datasetRows`): a researcher thinks of where
+ * (a region) and which climate forcing, and leaves the rest as the snapshot has it.
  * Pure rules, no React: which row is the region, which are the climate forcing, which belong to the
- * aggregation polygons of "Model & output", the rest by category; the region's name; and how a
+ * aggregation polygons of "Output", the rest by category; the region's name; and how a
  * dataset's temporal coverage sits against the draft's run period.
  */
 import { resolutionText } from "@/lib/repository/catalogue-format";

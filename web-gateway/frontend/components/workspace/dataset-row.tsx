@@ -10,7 +10,7 @@ import { coverageYears, describeMeta, rowName, rowTitle, type Period } from "@/l
 import { isFileField } from "@/lib/workspace/model-parameters";
 
 const MUTED = "text-xs leading-normal text-muted-foreground";
-const PILL = "rounded-full px-2 py-0.5 text-[11px] leading-none font-semibold";
+const PILL = "rounded-full px-2 py-0.5 text-xs leading-none font-semibold";
 
 /**
  * One dataset the run reads, as a person names it: the plain title ("Precipitation"), the dataset, a
@@ -65,10 +65,10 @@ export function DatasetRowItem({
       <div className="grid gap-x-5 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[13.5px] leading-snug font-semibold text-foreground">{title}</span>
+            <span className="text-sm leading-snug font-semibold text-foreground">{title}</span>
             {changed && <span className={cn(PILL, "bg-primary/10 text-primary")}>Changed</span>}
           </div>
-          <p className="mt-1 text-[13px] leading-snug break-words text-foreground">{rowName(row)}</p>
+          <p className="mt-1 text-sm leading-snug break-words text-foreground">{rowName(row)}</p>
           {meta !== "" && <p className={cn(MUTED, "mt-0.5")}>{meta}</p>}
           {!file && <CoverageView coverage={candidate?.temporal_coverage} period={period} className="mt-1.5 max-w-sm" />}
           {changed && (() => {
@@ -105,8 +105,8 @@ export function DatasetRowItem({
           </button>
           {open && (
             <div id={detailsId} data-testid="dataset-details" className="space-y-0.5 pb-1">
-              <code className="block font-mono text-[11px] leading-snug break-all text-muted-foreground">{field.path}</code>
-              <code className="block font-mono text-[11px] leading-snug break-all text-muted-foreground">{row.value}</code>
+              <code className="block font-mono text-xs leading-snug break-all text-muted-foreground">{field.path}</code>
+              <code className="block font-mono text-xs leading-snug break-all text-muted-foreground">{row.value}</code>
               {file && candidate && <p className={cn(MUTED, "break-all")}>File: {initName(row.value)}</p>}
               <p className={MUTED}>
                 {input ? `from ${input.name}` : "the snapshot's own file, not in the repository's list"}

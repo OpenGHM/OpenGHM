@@ -27,7 +27,7 @@ const click = (target: Element, init: MouseEventInit = {}) => {
 };
 
 beforeEach(() => {
-  window.history.replaceState(null, "", OWN + "?step=run");
+  window.history.replaceState(null, "", OWN + "?step=model");
 });
 afterEach(() => {
   cleanup();
@@ -62,12 +62,12 @@ describe("leavingHref", () => {
 
   it("leaves the wizard's own links alone, whatever their query: the steps", () => {
     expect(hrefOf(link(`${OWN}?step=review`).a)).toBeNull();
-    expect(hrefOf(link(`${OWN}?step=run`).a)).toBeNull();
+    expect(hrefOf(link(`${OWN}?step=model`).a)).toBeNull();
     expect(hrefOf(link("#heading").a)).toBeNull();
   });
 
   it("is not fooled by a path that only starts like the wizard's", () => {
-    expect(hrefOf(link("/workspace/new/snap-10?step=run").a)).toBe("/workspace/new/snap-10?step=run");
+    expect(hrefOf(link("/workspace/new/snap-10?step=model").a)).toBe("/workspace/new/snap-10?step=model");
     expect(hrefOf(link("/workspace/new").a)).toBe("/workspace/new");
   });
 
@@ -169,7 +169,7 @@ describe("useLeaveGuard", () => {
 describe("useLeaveGuard, the browser's Back and Forward", () => {
   const BEFORE = "/workspace";
   const AFTER = "/repository";
-  const RUN = `${OWN}?step=run`;
+  const RUN = `${OWN}?step=model`;
   const REVIEW = `${OWN}?step=review`;
 
   let nav: FakeNavigation;

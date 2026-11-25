@@ -93,7 +93,7 @@ export function DatasetPicker({
             </SheetHeader>
             <SheetBody className="space-y-5">
               {changed && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-[13px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
                   <span className="min-w-0 break-words">
                     Snapshot&apos;s own: <span className="font-medium">{nameOf(snapshotDatasetName(field))}</span>
                   </span>
@@ -109,7 +109,7 @@ export function DatasetPicker({
               )}
               {groups.map((group) => (
                 <section key={group.input.id} aria-label={group.input.name} className="space-y-2">
-                  <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     {group.input.name}
                     {group.input.category && !group.input.name.toLowerCase().includes(group.input.category.toLowerCase())
                       ? ` · ${group.input.category}`
@@ -139,13 +139,13 @@ export function DatasetPicker({
                             )}
                           >
                             <span className="min-w-0 flex-1 space-y-0.5">
-                              <span className="block text-[13.5px] leading-snug font-semibold break-words text-foreground">
+                              <span className="block text-sm leading-snug font-semibold break-words text-foreground">
                                 {nameOf(c.name)}
                               </span>
                               {meta !== "" && <span className="block text-xs text-muted-foreground">{meta}</span>}
                               <CoverageView coverage={c.temporal_coverage} period={period} axis={axis} className="pt-0.5" />
                               {duplicate && (
-                                <code className="block font-mono text-[11px] leading-snug break-all text-muted-foreground">
+                                <code className="block font-mono text-xs leading-snug break-all text-muted-foreground">
                                   {c.value}
                                 </code>
                               )}

@@ -27,7 +27,7 @@ import type {
   PreviousJob,
 } from "@/lib/jobs/types";
 import type { Dataset } from "@/lib/repository/types";
-import type { DatasetCandidate, ModelParameters, ParamField } from "@/lib/workspace/model-parameters";
+import type { DatasetCandidate, ModelParameters, ParamField, ParamGroup } from "@/lib/workspace/model-parameters";
 
 const HOUR = 3_600_000;
 
@@ -867,6 +867,61 @@ export function fakeModelParameters(): ModelParameters {
           },
         ],
       },
+    ],
+  };
+}
+
+/**
+ * `fakeModelParameters` in the shape the backend really serves: the spin-up fields in a `spinup`
+ * group of `run` (loops, start, end, and Save_Vars, which a 23.9.0 snapshot has) and the Glaciers
+ * module in the top-level `modules` group, so that the wizard can lift them out of the parameter tree.
+ */
+export function fakeStepTree(): ModelParameters {
+  const tree = fakeModelParameters();
+  const [run, hydrology] = tree.groups as ParamGroup[];
+  const spinupFields = run.children.filter((n): n is ParamField => n.kind === "field" && n.path.startsWith("Spinup."));
+  const glaciers = hydrology.children.filter((n) => n.kind === "module");
+  return {
+    ...tree,
+    groups: [
+      {
+        ...run,
+        children: [
+          ...run.children.filter((n) => !spinupFields.includes(n as ParamField)),
+          {
+            kind: "group",
+            key: "spinup",
+            label: "Spin-up",
+            doc: null,
+            tier: "basic",
+            children: [
+              ...spinupFields,
+              fakeParamField("Spinup.End", {
+                key: "end",
+                label: "Spin-up end",
+                type: "date",
+                current: null,
+                show_if: "loops > 0",
+              }),
+              fakeParamField("Spinup.Save_Vars", {
+                key: "save_vars",
+                label: "Save spin-up aggregates",
+                type: "enum",
+                tier: "advanced",
+                current: null,
+                default: 0,
+                options: [
+                  { value: "0", label: "0" },
+                  { value: "1", label: "1" },
+                  { value: "2", label: "2" },
+                ],
+              }),
+            ],
+          },
+        ],
+      },
+      { ...hydrology, children: hydrology.children.filter((n) => n.kind !== "module") },
+      { kind: "group", key: "modules", label: "Modules", doc: null, tier: "basic", children: glaciers },
     ],
   };
 }

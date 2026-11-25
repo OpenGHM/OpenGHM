@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
-import { STEP_LABELS, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { stepLabel, type WizardStep } from "@/lib/workspace/draft-wizard";
 
 /** The id of a step's `<h2>`, which the wizard moves focus to on a step change. */
-export const stepHeadingId = (step: DraftStep) => `draft-step-${step}-heading`;
+export const stepHeadingId = (step: WizardStep) => `draft-step-${step}-heading`;
 
 /** The title of a step: 19 px, the same as the title of a card in the step. */
 export const STEP_TITLE = "text-[19px] font-[650] tracking-[-0.02em] text-foreground outline-none";
@@ -33,7 +33,7 @@ export function DraftStepHeading({
   quiet = false,
   children,
 }: {
-  step: DraftStep;
+  step: WizardStep;
   quiet?: boolean;
   children: ReactNode;
 }) {
@@ -41,7 +41,7 @@ export function DraftStepHeading({
     return (
       <div className="sr-only">
         <h2 id={stepHeadingId(step)} tabIndex={-1} className={STEP_TITLE}>
-          {STEP_LABELS[step]}
+          {stepLabel(step)}
         </h2>
         <p>{children}</p>
       </div>
@@ -51,7 +51,7 @@ export function DraftStepHeading({
     <StepHeaderCard>
       <div className="flex items-center justify-between gap-3">
         <h2 id={stepHeadingId(step)} tabIndex={-1} className={STEP_TITLE}>
-          {STEP_LABELS[step]}
+          {stepLabel(step)}
         </h2>
         <WizardHelpButton />
       </div>

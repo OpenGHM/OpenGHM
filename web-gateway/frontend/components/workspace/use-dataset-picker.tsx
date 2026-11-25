@@ -18,7 +18,7 @@ import type { DatasetFork } from "@/lib/jobs/types";
  * lists its datasets (`picker`, to be rendered once), and what a choice or a reset sends up
  * (`onChange`). A choice writes `custom_params[field path]` exactly as the Model parameters section
  * does, so the two show one value; going back to the snapshot's dataset removes the key. Both steps
- * that show dataset rows (Region & data, Model & output) use it.
+ * that show dataset rows (Data, Output) use it.
  *
  * `changed` of a field that is half of a pair is the pair's: the mask's raster and its table are one choice.
  */

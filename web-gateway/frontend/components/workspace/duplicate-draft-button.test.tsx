@@ -47,7 +47,7 @@ describe("DuplicateDraftButton", () => {
     await act(async () => fireEvent.click(button()));
     expect(duplicate).toHaveBeenCalledWith("job-1");
     expect(derive).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/workspace/copy-1?step=data");
+    expect(push).toHaveBeenCalledWith("/workspace/copy-1?step=period");
   });
 
   it("is off while the request is out and after it succeeds, so a double click makes one copy", async () => {

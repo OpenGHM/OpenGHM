@@ -35,10 +35,10 @@ function askable(parameters: JobParameters): boolean {
  * saved or not.
  *
  * One request per distinct question while `enabled` (the Review step is showing): the answer is
- * kept for as long as the wizard lives, so going back to Run settings and returning with the same
+ * kept for as long as the wizard lives, so going back to the Model step and returning with the same
  * parameters does not ask again, and a change of period, variables or model parameters does.
  * What was asked for the parameters now on screen is returned even while `enabled` is off, so
- * Run settings can show it beside the fields it concerns; once they change it is gone. An answer
+ * Period & spin-up can show it beside the fields it concerns; once they change it is gone. An answer
  * that arrives after the question has changed is dropped.
  */
 export function useDraftChecks({

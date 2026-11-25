@@ -42,7 +42,12 @@ const LOCAL: DraftLocal = fromJob(
 );
 
 function review(props: Partial<React.ComponentProps<typeof DraftReviewStep>> = {}) {
-  const handlers = { onEditStep: vi.fn() };
+  const handlers = {
+    onEditStep: vi.fn(),
+    onNameChange: vi.fn(),
+    onDescriptionChange: vi.fn(),
+    onSlurmChange: vi.fn(),
+  };
   render(
     <DraftReviewStep
       datasetId="snap-1"
@@ -62,6 +67,9 @@ function review(props: Partial<React.ComponentProps<typeof DraftReviewStep>> = {
 const row = (label: string) => screen.getByText(label, { selector: "dt" }).parentElement as HTMLElement;
 
 describe("DraftReviewStep: name and description", () => {
+  const nameInput = () => screen.getByLabelText("Name") as HTMLInputElement;
+  const descriptionInput = () => screen.getByLabelText(/^Description/) as HTMLTextAreaElement;
+
   it("has a focusable heading for the wizard to move focus to", () => {
     review();
     const heading = screen.getByRole("heading", { level: 2, name: "Review & submit" });
@@ -69,31 +77,50 @@ describe("DraftReviewStep: name and description", () => {
     expect(heading.getAttribute("tabindex")).toBe("-1");
   });
 
-  it("has no form for them: they are summary rows, entered on Region & data", () => {
+  it("starts the step with them, before the summary, an empty Name showing an example and no generated name", () => {
+    review({ local: { ...LOCAL, name: "", description: "" } });
+    const sections = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(sections[0]).toBe("Name and description");
+    expect(nameInput().value).toBe("");
+    expect(nameInput().placeholder).toMatch(/^e\.g\. /);
+    expect(nameInput().placeholder).not.toContain("Untitled");
+    expect(descriptionInput().value).toBe("");
+    const card = nameInput().closest("section")!;
+    expect(card.compareDocumentPosition(row("Based on")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows what it is given, and reports what is typed, whole", () => {
+    const { onNameChange, onDescriptionChange } = review();
+    expect(nameInput().value).toBe("My run");
+    expect(descriptionInput().value).toBe("A test");
+    fireEvent.change(nameInput(), { target: { value: "Renamed" } });
+    fireEvent.change(descriptionInput(), { target: { value: "New text" } });
+    expect(onNameChange).toHaveBeenCalledWith("Renamed");
+    expect(onDescriptionChange).toHaveBeenCalledWith("New text");
+  });
+
+  it("marks both for the wizard's focus", () => {
     review();
-    expect(screen.queryByLabelText("Name")).toBeNull();
-    expect(screen.queryByLabelText("Description")).toBeNull();
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(within(row("Name")).getByText("My run")).toBeTruthy();
-    expect(within(row("Description")).getByText("A test")).toBeTruthy();
+    expect(nameInput().getAttribute("data-draft-field")).toBe("name");
+    expect(descriptionInput().getAttribute("data-draft-field")).toBe("description");
   });
 
-  it("says 'Not named yet', muted, for a draft with no name, and leaves Description out when empty", () => {
-    review({ local: { ...LOCAL, name: "  ", description: "" } });
-    const note = within(row("Name")).getByText("Not named yet");
-    expect(note.className).toContain("text-muted-foreground");
+  it("is not repeated as summary rows: the inputs are where they are edited", () => {
+    review();
+    expect(screen.queryByText("Name", { selector: "dt" })).toBeNull();
     expect(screen.queryByText("Description", { selector: "dt" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit name" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
   });
 
-  it("nudges, muted and without blocking, to name a draft that has no name, beside the Edit that does it", () => {
-    const { onEditStep } = review({ local: { ...LOCAL, name: "  " } });
-    const nudge = within(row("Name")).getByText("Add a name so you can find this snapshot draft later.");
+  it("nudges, muted and without blocking, to name a draft that has no name", () => {
+    review({ local: { ...LOCAL, name: "  " } });
+    const nudge = screen.getByText("Add a name so you can find this snapshot draft later.");
     expect(nudge.className).toContain("text-muted-foreground");
+    expect(nameInput().getAttribute("aria-describedby")).toContain(nudge.id);
     expect(screen.queryByRole("alert")).toBeNull();
     // The submit area is still there and is the caller's: nothing here holds it back.
     expect(screen.getByTestId("submit-area")).toBeTruthy();
-    fireEvent.click(within(row("Name")).getByRole("button", { name: "Edit name" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("data", "name");
   });
 
   it("says nothing about naming a draft that has a name", () => {
@@ -101,27 +128,93 @@ describe("DraftReviewStep: name and description", () => {
     expect(screen.queryByText(/Add a name/)).toBeNull();
   });
 
-  it("sends Edit on each to its input on Region & data", () => {
-    const { onEditStep } = review();
-    fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("data", "name");
-    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("data", "description");
+  it("shows what the server said about each, and ties it to the field", () => {
+    review({ serverErrors: { name: "Name is too long.", description: "Description is too long." } });
+    expect(nameInput().getAttribute("aria-invalid")).toBe("true");
+    expect(nameInput().getAttribute("aria-describedby")).toContain(screen.getByText("Name is too long.").id);
+    expect(descriptionInput().getAttribute("aria-describedby")).toContain(screen.getByText("Description is too long.").id);
   });
 
-  it("offers Edit on the Name of an unnamed draft", () => {
-    const { onEditStep } = review({ local: { ...LOCAL, name: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("data", "name");
+  it("switches both off while a submit is under way", () => {
+    review({ disabled: true });
+    expect(nameInput().matches(":disabled")).toBe(true);
+    expect(descriptionInput().matches(":disabled")).toBe(true);
+  });
+});
+
+describe("DraftReviewStep: compute", () => {
+  const cores = () => screen.getByLabelText("Cores") as HTMLInputElement;
+
+  it("is a Compute section after the summary, with the cores the draft asks for and the recommendation under them", () => {
+    review();
+    const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(titles.slice(0, 2)).toEqual(["Name and description", "Compute"]);
+    expect(cores().value).toBe("8");
+    expect(cores().getAttribute("data-draft-field")).toBe("cores");
+    expect(screen.getByText("Recommended 16").id).toBe(
+      cores().getAttribute("aria-describedby")!.split(" ").find((i) => i.endsWith("-cores-hint"))
+    );
+    const summary = row("Estimated run time").closest("section")!;
+    expect(summary.compareDocumentPosition(cores()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The walltime is not the user's: no field for it.
+    expect(screen.queryByLabelText(/Walltime/i)).toBeNull();
+  });
+
+  it("shows the recommendation as the placeholder of an empty field, and nothing when there is none", () => {
+    const first = review({ local: { ...LOCAL, slurm: { cores: null } } });
+    expect(cores().value).toBe("");
+    expect(cores().getAttribute("placeholder")).toBe("16");
+    expect(first).toBeTruthy();
+    cleanup();
+    review({ recommended: null, local: { ...LOCAL, slurm: { cores: null } } });
+    expect(screen.queryByText(/^Recommended \d/)).toBeNull();
+  });
+
+  it("passes cores on", () => {
+    const { onSlurmChange } = review();
+    fireEvent.change(cores(), { target: { value: "4" } });
+    expect(onSlurmChange).toHaveBeenCalledWith({ cores: 4 });
+    fireEvent.change(cores(), { target: { value: "" } });
+    expect(onSlurmChange).toHaveBeenLastCalledWith({ cores: null });
+  });
+
+  it("keeps a refused value's message under the field, from the checks and from the server", () => {
+    review({ local: { ...LOCAL, slurm: { cores: 0 } } });
+    expect(screen.getByText("Use a whole number from 1 to 128.")).toBeTruthy();
+    expect(cores().getAttribute("aria-invalid")).toBe("true");
+    cleanup();
+    review({ serverErrors: { cores: "Too many cores." } });
+    expect(screen.getByText("Too many cores.").previousElementSibling).toBe(cores());
+  });
+
+  it("warns next to the field when the cores are below the recommendation, and is not an error", () => {
+    review({
+      recommended: { cores: 64, walltime: "15:00" },
+      local: { ...LOCAL, slurm: { cores: 1 } },
+    });
+    const warning = screen.getAllByText(/1 core is below the recommended 64/);
+    expect(warning.length).toBeGreaterThan(0);
+    expect(cores().getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Why?" }));
+    expect(screen.getByText(/On Anvil's shared partition memory comes with cores/)).toBeTruthy();
+  });
+
+  it("says nothing about the time or about jobs, however long the reference simulation took", () => {
+    review({ recommended: { cores: 16, walltime: "111:30:00" } });
+    expect(screen.queryByText(/\d+ jobs/)).toBeNull();
+    expect(screen.queryByText(/limit for one job|reference simulation took/)).toBeNull();
+  });
+
+  it("switches off while a submit is under way", () => {
+    review({ disabled: true });
+    expect(cores().matches(":disabled")).toBe(true);
   });
 });
 
 describe("DraftReviewStep: the summary", () => {
-  it("is one list: name, description, based on, run period, output variables, output, cores, estimated run time", () => {
+  it("is one list: based on, run period, output variables, output, cores, estimated run time", () => {
     review();
     expect(screen.getAllByRole("term").map((t) => t.textContent)).toEqual([
-      "Name",
-      "Description",
       "Based on",
       "Run period",
       "Output variables",
@@ -132,7 +225,6 @@ describe("DraftReviewStep: the summary", () => {
     // Nothing is repeated as a card of its own.
     expect(screen.queryByRole("heading", { name: "Model snapshot" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Model input" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Compute" })).toBeNull();
     expect(screen.queryByText("Needs attention")).toBeNull();
   });
 
@@ -155,9 +247,8 @@ describe("DraftReviewStep: the summary", () => {
   it("sends each editable line to its field on the step that has it", () => {
     const { onEditStep } = review();
     const edits = [
-      ["Edit run period", "data", "start"],
-      ["Edit output variables", "run", "variables"],
-      ["Edit cores", "run", "cores"],
+      ["Edit run period", "period", "start"],
+      ["Edit output variables", "output", "variables"],
     ] as const;
     for (const [name, step, field] of edits) {
       fireEvent.click(screen.getByRole("button", { name }));
@@ -205,9 +296,9 @@ describe("DraftReviewStep: the summary", () => {
     expect(within(row("Model parameters")).getByText("b = 2")).toBeTruthy();
     expect(within(row("Output variables")).getByText("None chosen")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Edit spatial subset" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("run", "spatial");
+    expect(onEditStep).toHaveBeenLastCalledWith("model", "spatial");
     fireEvent.click(screen.getByRole("button", { name: "Edit model parameters" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("run", "custom");
+    expect(onEditStep).toHaveBeenLastCalledWith("model", "custom");
   });
 
   describe("the changed model parameters", () => {
@@ -388,14 +479,16 @@ describe("DraftReviewStep: the rest", () => {
     review();
     const area = screen.getByTestId("submit-area");
     expect(area.textContent).toBe("submit here");
-    expect(area.previousElementSibling?.textContent).toContain("Estimated run time");
+    // After the summary and the cores beside its estimated run time.
+    expect(area.previousElementSibling?.textContent).toContain("Compute");
+    expect(area.previousElementSibling?.previousElementSibling?.textContent).toContain("Estimated run time");
   });
 
   it("switches its Edit buttons off while a submit is under way", () => {
     review({ disabled: true });
     const off = (el: Element) => el.matches(":disabled");
-    expect(off(screen.getByRole("button", { name: "Edit name" }))).toBe(true);
     expect(off(screen.getByRole("button", { name: "Edit run period" }))).toBe(true);
+    expect(off(screen.getByLabelText("Name"))).toBe(true);
   });
 });
 
@@ -532,10 +625,10 @@ describe("DraftReviewStep: output", () => {
     expect(within(row("Post-processing")).getByText("Off")).toBeTruthy();
   });
 
-  it("sends Edit to the Post-processing control on Run settings", () => {
+  it("sends Edit to the Post-processing control on Output", () => {
     const { onEditStep } = review();
     fireEvent.click(screen.getByRole("button", { name: "Edit post-processing" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("run", "postProcessing");
+    expect(onEditStep).toHaveBeenLastCalledWith("output", "postProcessing");
   });
 });
 

@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   DRAFT_STEPS,
+  REPRODUCE_LABEL,
   START_STEP_LABEL,
   STEP_LABELS,
   stepHref,
@@ -153,6 +154,32 @@ export function StartProgress() {
           </li>
         </Fragment>
       ))}
+    </Strip>
+  );
+}
+
+/**
+ * The strip on the Reproduce screen of a new snapshot draft: "Start from" is done, "Reproduce" is the
+ * current screen. The five editing steps are not in it: Reproduce is not one of them, and
+ * "Change settings and run" is what opens the first.
+ */
+export function ReproduceProgress() {
+  return (
+    <Strip>
+      <li className={`min-w-0 ${STEP_IDLE}`}>
+        <span className={DONE}>
+          <Check className="size-4" aria-hidden="true" />
+        </span>
+        <span className="sr-only sm:not-sr-only">{START_STEP_LABEL}</span>
+        <span className="sr-only">(done)</span>
+      </li>
+      <Connector done />
+      <li>
+        <span aria-current="step" className={STEP_CURRENT}>
+          <span className={CURRENT}>2</span>
+          {REPRODUCE_LABEL}
+        </span>
+      </li>
     </Strip>
   );
 }

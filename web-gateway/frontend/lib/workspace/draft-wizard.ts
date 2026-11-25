@@ -3,17 +3,19 @@
  * that names one, and which step owns which field. No React here, so both the
  * server page and the pure save logic (`draft-state.ts`) can use it.
  *
+ * A new snapshot draft also has the Reproduce screen (`REPRODUCE_STEP`), which it opens at.
+ *
  * Step 1, "Start from", is `/workspace/new` and is over once a draft exists, so
- * only the three steps of a draft are addressable: "Region & data" (where, when
- * and which climate forcing), "Model & output" and "Review & submit". There
- * used to be a "Model & input" step, then "Run settings" held everything; `?step=model`
- * still opens and is read as Region & data (what it showed was the data), and
- * `?step=run` is Model & output.
+ * only the five steps of a draft are addressable, in the order a hydrologist
+ * decides them: "Period & spin-up", "Data" (region and datasets), "Model"
+ * (modules, then the parameters), "Output" and "Review & submit". Earlier
+ * versions had three steps; `?step=run` (Model & output then) still opens and is
+ * read as Model.
  */
 import type { Recommended } from "@/lib/jobs/compute";
 import type { Dataset } from "@/lib/repository/types";
 
-export const DRAFT_STEPS = ["data", "run", "review"] as const;
+export const DRAFT_STEPS = ["period", "data", "model", "output", "review"] as const;
 export type DraftStep = (typeof DRAFT_STEPS)[number];
 
 /** The first step of a draft: a new snapshot draft opens here. */
@@ -23,17 +25,44 @@ export const FIRST_STEP: DraftStep = DRAFT_STEPS[0];
  *  ours. (A new snapshot draft passes `FIRST_STEP` instead.) */
 const DEFAULT_STEP: DraftStep = "review";
 
+/** The screen a new snapshot draft opens at (`?step=reproduce`): not one of the five editing
+ *  steps but a single-screen mode of the unsaved wizard that runs the snapshot as it is. It has no
+ *  place in the numbered strip, and a stored draft does not have it (`parseStep` reads it as the
+ *  default, Review). */
+export const REPRODUCE_STEP = "reproduce";
+export type WizardStep = DraftStep | typeof REPRODUCE_STEP;
+
 export const START_STEP_LABEL = "Start from";
+export const REPRODUCE_LABEL = "Reproduce";
+
+/** What a screen of the wizard is called. */
+export const stepLabel = (step: WizardStep): string => (step === REPRODUCE_STEP ? REPRODUCE_LABEL : STEP_LABELS[step]);
+
+/** The longest name a new snapshot draft is given for itself. */
+export const REPRODUCE_NAME_MAX = 100;
+
+/** The name a Reproduce screen starts with: "Reproduce <snapshot title>", cut to `REPRODUCE_NAME_MAX`
+ *  at a word end when it is longer and ended with an ellipsis. */
+export function reproduceName(title: string): string {
+  const full = `Reproduce ${title.trim()}`.trim();
+  if (full.length <= REPRODUCE_NAME_MAX) return full;
+  const cut = full.slice(0, REPRODUCE_NAME_MAX - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > "Reproduce ".length ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
 
 export const STEP_LABELS: Record<DraftStep, string> = {
-  data: "Region & data",
-  run: "Model & output",
+  period: "Period & spin-up",
+  data: "Data",
+  model: "Model",
+  output: "Output",
   review: "Review & submit",
 };
 
-/** The retired step's name: a link or a bookmark that still says it opens Region & data,
- *  where what it showed now lives. */
-const RETIRED_STEP = "model";
+/** The retired step's name and the step that took over what it held: a link or a bookmark
+ *  that still says `run` opens Model, and the address bar is rewritten. */
+const RETIRED_STEP = "run";
+const RETIRED_STEP_TARGET: DraftStep = "model";
 
 /** `?step=` as Next hands it over (a repeated key is an array). Anything that
  *  is not a step is the default, so a stale or hand-typed link still opens. */
@@ -42,7 +71,19 @@ export function parseStep(
   fallback: DraftStep = DEFAULT_STEP
 ): DraftStep {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  if (value === RETIRED_STEP) return "data";
+  if (value === RETIRED_STEP) return RETIRED_STEP_TARGET;
+  return DRAFT_STEPS.find((step) => step === value) ?? fallback;
+}
+
+/** `?step=` of a new snapshot draft: the five steps, or Reproduce, which is also what an address
+ *  without a (known) step opens. */
+export function parseNewStep(
+  raw: string | string[] | null | undefined,
+  fallback: WizardStep = REPRODUCE_STEP
+): WizardStep {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === REPRODUCE_STEP) return REPRODUCE_STEP;
+  if (value === RETIRED_STEP) return RETIRED_STEP_TARGET;
   return DRAFT_STEPS.find((step) => step === value) ?? fallback;
 }
 
@@ -52,17 +93,17 @@ export function isRetiredStep(raw: string | string[] | null | undefined): boolea
   return (Array.isArray(raw) ? raw[0] : raw) === RETIRED_STEP;
 }
 
-/** `retired` is the old "model" step, accepted so that a caller that still
- *  names it gets the address of Region & data. */
+/** `retired` is the old "run" step, accepted so that a caller that still
+ *  names it gets the address of Model. */
 export function stepHref(id: string, step: DraftStep | typeof RETIRED_STEP): string {
-  const target: DraftStep = step === RETIRED_STEP ? "data" : step;
+  const target: DraftStep = step === RETIRED_STEP ? RETIRED_STEP_TARGET : step;
   return `/workspace/${encodeURIComponent(id)}?step=${target}`;
 }
 
 /** The address of a step of a snapshot draft that is not saved yet:
  *  `/workspace/new/<snapshot id>?step=...`. The same steps as a stored
  *  draft's, under the snapshot's id because there is no job id. */
-export function newStepHref(datasetId: string, step: DraftStep): string {
+export function newStepHref(datasetId: string, step: WizardStep): string {
   return `/workspace/new/${encodeURIComponent(datasetId)}?step=${step}`;
 }
 
@@ -93,18 +134,20 @@ export const DRAFT_FIELDS = [
 ] as const;
 export type DraftField = (typeof DRAFT_FIELDS)[number];
 
-/** Where a field is edited: what a problem with it links to. */
+/** Where a field is edited: what a problem with it links to. A model parameter (`custom`) is
+ *  on Model unless its key says otherwise (`customStep` in `draft-checks.ts`: a spin-up key is
+ *  on Period, a dataset or file key on Data). */
 export const FIELD_STEP: Record<DraftField, DraftStep> = {
   modelInput: "data",
-  start: "data",
-  end: "data",
-  variables: "run",
-  spatial: "run",
-  custom: "run",
-  postProcessing: "run",
-  cores: "run",
-  name: "data",
-  description: "data",
+  start: "period",
+  end: "period",
+  variables: "output",
+  spatial: "model",
+  custom: "model",
+  postProcessing: "output",
+  cores: "review",
+  name: "review",
+  description: "review",
 };
 
 export const FIELD_LABELS: Record<DraftField, string> = {

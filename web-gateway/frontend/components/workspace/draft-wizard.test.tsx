@@ -48,7 +48,7 @@ vi.mock("next/navigation", () => ({
 import { DraftWizard } from "@/components/workspace/draft-wizard";
 import { clearDraftCache, readDraftCache, writeDraftCache } from "@/lib/workspace/draft-cache";
 import { fetchModelParameters } from "@/lib/repository/actions";
-import { fakeDataset, fakeDraft, fakeModelParameters } from "@/lib/workspace/fixtures";
+import { fakeDataset, fakeDraft, fakeModelParameters, fakeStepTree } from "@/lib/workspace/fixtures";
 import { forgetModelParameters } from "@/lib/workspace/use-model-parameters";
 import { FakeNavigation } from "@/lib/workspace/fake-navigation";
 
@@ -149,7 +149,7 @@ const variableBoxes = () =>
 
 describe("the header", () => {
   it("names the draft by the list's rule, with the live typed name first", () => {
-    const { again } = wizard({ step: "data" });
+    const { again } = wizard({ step: "review" });
     const h1 = () => screen.getByRole("heading", { level: 1 }).textContent;
     expect(h1()).toBe("Untitled (job-1)");
     type("  My run ");
@@ -210,7 +210,7 @@ describe("the page", () => {
   });
 
   it("follows the name as it is typed, and falls back to the slug, then to a placeholder", () => {
-    wizard({ step: "data", job: { ...JOB, slug: "my-slug" } });
+    wizard({ step: "review", job: { ...JOB, slug: "my-slug" } });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("my-slug");
     type("  Colorado basin  ");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Colorado basin");
@@ -220,7 +220,7 @@ describe("the page", () => {
   });
 
   it("keeps the Name input empty for an unnamed draft: the header's fallback is never put in it", () => {
-    const { again } = wizard({ step: "data" });
+    const { again } = wizard({ step: "review" });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Untitled (job-1)");
     expect(nameInput().value).toBe("");
     expect(nameInput().placeholder).toMatch(/^e\.g\. /);
@@ -230,21 +230,16 @@ describe("the page", () => {
     expect(nameInput().placeholder).not.toContain("my-slug");
   });
 
-  it("focuses the empty Name when Region & data opens on an unnamed draft, and not on a named one", () => {
-    const first = wizard({ step: "data" });
-    expect(document.activeElement).toBe(nameInput());
-    first.unmount();
-    wizard({ step: "data", job: { ...JOB, about: { name: "Stored name" } } });
+  it("does not move focus to the Name on any step it opens: the Name is on Review", () => {
+    const first = wizard({ step: "period" });
     expect(document.activeElement).toBe(document.body);
-  });
-
-  it("does not focus the Name when the draft opens on Review", () => {
+    first.unmount();
     wizard({ step: "review" });
     expect(document.activeElement).toBe(document.body);
   });
 
   it("shows a saved name from the start", () => {
-    wizard({ step: "data", job: { ...JOB, about: { name: "Stored name" } } });
+    wizard({ step: "review", job: { ...JOB, about: { name: "Stored name" } } });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Stored name");
     expect(nameInput().value).toBe("Stored name");
   });
@@ -252,8 +247,10 @@ describe("the page", () => {
 
 describe("the step", () => {
   it.each([
-    ["data", "Region & data"],
-    ["run", "Model & output"],
+    ["period", "Period & spin-up"],
+    ["data", "Data"],
+    ["model", "Model"],
+    ["output", "Output"],
     ["review", "Review & submit"],
   ] as const)("opens at %s when the server says so", (step, title) => {
     wizard({ step });
@@ -261,42 +258,46 @@ describe("the step", () => {
     expect(stepLink(title).getAttribute("aria-current")).toBe("step");
   });
 
-  it("has three steps after Start from: Region & data, Model & output, Review & submit", () => {
-    wizard({ step: "data" });
-    expect(screen.queryByRole("link", { name: /Model & input/ })).toBeNull();
+  it("has five steps after Start from, in the order a hydrologist decides them", () => {
+    wizard({ step: "period" });
+    expect(screen.queryByRole("link", { name: /Model & input|Region & data|Model & output/ })).toBeNull();
     expect(screen.getAllByRole("link", { name: /^\d/ }).map((l) => l.textContent)).toEqual([
-      expect.stringContaining("Region & data"),
-      expect.stringContaining("Model & output"),
+      expect.stringContaining("Period & spin-up"),
+      expect.stringContaining("Data"),
+      expect.stringContaining("Model"),
+      expect.stringContaining("Output"),
       expect.stringContaining("Review & submit"),
     ]);
   });
 
-  it("opens Region & data for the retired ?step=model, and rewrites the address", () => {
+  it("opens Model for the retired ?step=run, and rewrites the address", () => {
     const replaceState = vi.spyOn(window.history, "replaceState");
-    window.history.replaceState(null, "", "/workspace/job-1?step=model");
-    // What the server page passes: parseStep("model") is "data".
-    render(<DraftWizard job={JOB} ctx={FOUND} blockedReason={null} initialStep="data" />);
-    expect(heading()).toBe("Region & data");
-    expect(search()).toBe("?step=data");
+    window.history.replaceState(null, "", "/workspace/job-1?step=run");
+    // What the server page passes: parseStep("run") is "model".
+    render(<DraftWizard job={JOB} ctx={FOUND} blockedReason={null} initialStep="model" />);
+    expect(heading()).toBe("Model");
+    expect(search()).toBe("?step=model");
     replaceState.mockRestore();
   });
 
   it("saves nothing just by being opened", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "period" });
     await pause(1_000);
     expect(updateDraft).not.toHaveBeenCalled();
   });
 
-  it("has no Back on Region & data (the draft's start cannot change), both on Model & output, and no Next on Review", () => {
-    const first = wizard({ step: "data" });
+  it("has no Back on Period & spin-up (the draft's start cannot change), both in the middle, and no Next on Review", () => {
+    const first = wizard({ step: "period" });
     expect(button("Back")).toBeNull();
     expect(button("Next")).not.toBeNull();
     first.unmount();
 
-    const middle = wizard({ step: "run" });
-    expect(button("Back")).not.toBeNull();
-    expect(button("Next")).not.toBeNull();
-    middle.unmount();
+    for (const step of ["data", "model", "output"] as const) {
+      const middle = wizard({ step });
+      expect(button("Back")).not.toBeNull();
+      expect(button("Next")).not.toBeNull();
+      middle.unmount();
+    }
 
     wizard({ step: "review" });
     expect(button("Back")).not.toBeNull();
@@ -305,24 +306,29 @@ describe("the step", () => {
 
   it("goes forward and back with pushState, without asking the server for anything", () => {
     const pushState = vi.spyOn(window.history, "pushState");
-    wizard({ step: "data" });
+    wizard({ step: "period" });
     const entries = window.history.length;
 
-    fireEvent.click(button("Next")!);
-    expect(heading()).toBe("Model & output");
-    expect(search()).toBe("?step=run");
-    expect(window.history.length).toBe(entries + 1);
-    fireEvent.click(button("Next")!);
-    expect(heading()).toBe("Review & submit");
-    expect(search()).toBe("?step=review");
+    const forward = [
+      ["Data", "?step=data"],
+      ["Model", "?step=model"],
+      ["Output", "?step=output"],
+      ["Review & submit", "?step=review"],
+    ] as const;
+    for (const [title, query] of forward) {
+      fireEvent.click(button("Next")!);
+      expect(heading()).toBe(title);
+      expect(search()).toBe(query);
+    }
+    expect(window.history.length).toBe(entries + 4);
 
-    fireEvent.click(button("Back")!);
-    expect(heading()).toBe("Model & output");
-    fireEvent.click(button("Back")!);
-    expect(heading()).toBe("Region & data");
-    expect(search()).toBe("?step=data");
+    for (const [title, query] of [["Output", "?step=output"], ["Model", "?step=model"], ["Data", "?step=data"], ["Period & spin-up", "?step=period"]] as const) {
+      fireEvent.click(button("Back")!);
+      expect(heading()).toBe(title);
+      expect(search()).toBe(query);
+    }
 
-    expect(pushState).toHaveBeenCalledTimes(4);
+    expect(pushState).toHaveBeenCalledTimes(8);
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
@@ -331,9 +337,9 @@ describe("the step", () => {
 
   it("changes step from the strip, and pushes nothing when the URL would not change", () => {
     const pushState = vi.spyOn(window.history, "pushState");
-    wizard({ step: "data" });
+    wizard({ step: "period" });
 
-    fireEvent.click(stepLink("Region & data"));
+    fireEvent.click(stepLink("Period & spin-up"));
     expect(pushState).not.toHaveBeenCalled();
 
     fireEvent.click(stepLink("Review & submit"));
@@ -344,16 +350,16 @@ describe("the step", () => {
   });
 
   it("follows the browser's back and forward", async () => {
-    wizard({ step: "run" });
+    wizard({ step: "output" });
     fireEvent.click(button("Next")!);
     expect(heading()).toBe("Review & submit");
 
     // Back: the address bar goes first, then the event.
     act(() => {
-      window.history.replaceState(null, "", "/workspace/job-1?step=run");
+      window.history.replaceState(null, "", "/workspace/job-1?step=output");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    expect(heading()).toBe("Model & output");
+    expect(heading()).toBe("Output");
 
     act(() => {
       window.history.replaceState(null, "", "/workspace/job-1?step=review");
@@ -365,6 +371,13 @@ describe("the step", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it("has no Reproduce: ?step=reproduce on a stored draft opens Review", () => {
+    window.history.replaceState(null, "", "/workspace/job-1?step=reproduce");
+    render(<DraftWizard job={JOB} ctx={FOUND} blockedReason={null} initialStep="review" />);
+    expect(heading()).toBe("Review & submit");
+    expect(screen.queryByRole("button", { name: "Change settings and run" })).toBeNull();
+  });
+
   it("opens Review for a step it does not know", () => {
     window.history.replaceState(null, "", "/workspace/job-1?step=bogus");
     render(<DraftWizard job={JOB} ctx={FOUND} blockedReason={null} initialStep="review" />);
@@ -372,11 +385,11 @@ describe("the step", () => {
   });
 
   it("moves focus to the step's heading, and does not on the first render", async () => {
-    wizard({ step: "data", job: { ...JOB, about: { name: "Named" } } });
+    wizard({ step: "period", job: { ...JOB, about: { name: "Named" } } });
     expect(document.activeElement).toBe(document.body);
     fireEvent.click(button("Next")!);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2 })));
-    expect(document.activeElement?.id).toBe("draft-step-run-heading");
+    expect(document.activeElement?.id).toBe("draft-step-data-heading");
   });
 
   describe("a Fix link in the submit area", () => {
@@ -386,14 +399,15 @@ describe("the step", () => {
     it("goes to the step and focuses the field's control", async () => {
       wizard({ ctx: { dataset: yearly, snapshotState: "found" }, job: badStart });
       fireEvent.click(fix("Fix start date"));
-      expect(heading()).toBe("Region & data");
-      expect(search()).toBe("?step=data");
+      expect(heading()).toBe("Period & spin-up");
+      expect(search()).toBe("?step=period");
       await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Start")));
     });
 
     it("focuses the first checkbox of a short list of variables", async () => {
       wizard({ job: { ...JOB, parameters: { ...JOB.parameters, variables: [] } } });
       fireEvent.click(fix("Fix output variables"));
+      expect(heading()).toBe("Output");
       await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("checkbox")[0]));
     });
 
@@ -410,7 +424,7 @@ describe("the step", () => {
         job: { ...JOB, parameters: { ...JOB.parameters, variables: [] } },
       });
       fireEvent.click(fix("Fix output variables"));
-      await waitFor(() => expect(document.activeElement?.id).toBe("draft-step-run-heading"));
+      await waitFor(() => expect(document.activeElement?.id).toBe("draft-step-output-heading"));
     });
 
     it("focuses once: later steps go to their heading again", async () => {
@@ -418,70 +432,69 @@ describe("the step", () => {
       fireEvent.click(fix("Fix start date"));
       await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Start")));
       fireEvent.click(button("Next")!);
-      await waitFor(() => expect(document.activeElement?.id).toBe("draft-step-run-heading"));
+      await waitFor(() => expect(document.activeElement?.id).toBe("draft-step-data-heading"));
+      fireEvent.click(stepLink("Output"));
       fireEvent.click(button("Next")!);
       await waitFor(() => expect(document.activeElement?.id).toBe("draft-step-review-heading"));
       fireEvent.click(button("Back")!);
-      await waitFor(() => expect(document.activeElement?.id).toBe("draft-step-run-heading"));
+      await waitFor(() => expect(document.activeElement?.id).toBe("draft-step-output-heading"));
     });
   });
 
   it("goes from an Edit line on Review to the field on the step that has it", async () => {
     wizard({ step: "review" });
-    fireEvent.click(button("Edit cores")!);
-    expect(heading()).toBe("Model & output");
-    expect(search()).toBe("?step=run");
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Cores")));
-    fireEvent.click(stepLink("Review & submit"));
     fireEvent.click(button("Edit run period")!);
-    expect(heading()).toBe("Region & data");
-    expect(search()).toBe("?step=data");
+    expect(heading()).toBe("Period & spin-up");
+    expect(search()).toBe("?step=period");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Start")));
+    fireEvent.click(stepLink("Review & submit"));
+    fireEvent.click(button("Edit post-processing")!);
+    expect(heading()).toBe("Output");
+    expect(search()).toBe("?step=output");
   });
 
-  it("shows the name typed on Region & data as a row on Review, and Edit returns focus to the Name input", async () => {
-    wizard({ step: "data" });
+  it("has the name and the cores on Review itself: the Name takes what is typed, and the header follows it", () => {
+    wizard({ step: "review" });
+    expect(heading()).toBe("Review & submit");
     type("Colorado");
-    fireEvent.click(stepLink("Review & submit"));
+    expect(nameInput().value).toBe("Colorado");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Colorado");
+    expect(screen.getByLabelText("Cores")).toBeTruthy();
+    // Not on the steps before it.
+    fireEvent.click(stepLink("Period & spin-up"));
     expect(screen.queryByLabelText("Name")).toBeNull();
-    const row = screen.getByText("Name", { selector: "dt" }).parentElement as HTMLElement;
-    expect(within(row).getByText("Colorado")).toBeTruthy();
-    fireEvent.click(button("Edit name")!);
-    expect(heading()).toBe("Region & data");
-    await waitFor(() => expect(document.activeElement).toBe(nameInput()));
+    expect(screen.queryByLabelText("Cores")).toBeNull();
+    // A name typed on Review is still there on coming back.
+    fireEvent.click(stepLink("Review & submit"));
     expect(nameInput().value).toBe("Colorado");
   });
 
-  it("says 'Not named yet' on Review for an unnamed draft, and lists no problem about it", () => {
+  it("says why a name helps on Review for an unnamed draft, and lists no problem about it", () => {
     wizard({ step: "review" });
-    const row = screen.getByText("Name", { selector: "dt" }).parentElement as HTMLElement;
-    expect(within(row).getByText("Not named yet")).toBeTruthy();
+    expect(nameInput().value).toBe("");
+    expect(screen.getByText(/Add a name so you can find this snapshot draft later/)).toBeTruthy();
     expect(screen.queryByText("Fix this to submit:")).toBeNull();
     expect((screen.getByRole("button", { name: "Submit to Anvil" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("sends focus to the field an Edit line names, opening the closed part of Model & output that holds it", async () => {
+  it("sends focus to the field an Edit line names, opening the closed part of the step that holds it", async () => {
     wizard({ step: "review" });
-    fireEvent.click(button("Edit cores")!);
-    // The compute fields are always on the page; the variables are a line and a button until asked for.
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Cores/)));
-    expect(variableBoxes()).toHaveLength(0);
-
-    fireEvent.click(stepLink("Review & submit"));
     fireEvent.click(button("Edit output variables")!);
+    // The variables are a line and a button until asked for.
     await waitFor(() => expect(document.activeElement?.closest("[data-draft-field]")?.getAttribute("data-draft-field")).toBe("variables"));
     expect(variableBoxes().length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Done with output variables" })).toBeTruthy();
   });
 
   it("marks the step that has a problem, and nothing is blocked by it", () => {
-    wizard({ step: "data", ctx: { dataset: yearly, snapshotState: "found" }, job: {
+    wizard({ step: "period", ctx: { dataset: yearly, snapshotState: "found" }, job: {
       ...JOB,
       parameters: { ...JOB.parameters, temporal_range_start: "2001-03-15" },
     } });
-    expect(stepLink("Region & data").textContent).toContain("(needs attention)");
-    expect(stepLink("Model & output").textContent).not.toContain("(needs attention)");
-    expect(stepLink("Review & submit").textContent).not.toContain("(needs attention)");
+    expect(stepLink("Period & spin-up").textContent).toContain("(needs attention)");
+    for (const other of ["Data", "Model", "Output", "Review & submit"]) {
+      expect(stepLink(other).textContent).not.toContain("(needs attention)");
+    }
     fireEvent.click(stepLink("Review & submit"));
     expect(heading()).toBe("Review & submit");
     // The list of what is in the way is beside the Submit button.
@@ -525,7 +538,7 @@ const keydown = (init: KeyboardEventInit) => {
 
 describe("saving is a button", () => {
   it("says Unsaved changes after an edit, sends nothing, and the button is on", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     expect(screen.getByText("Saved", { exact: false, ignore: HELP_ASIDE })).toBeTruthy();
     type("Colorado");
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
@@ -538,10 +551,10 @@ describe("saving is a button", () => {
   it("Save draft sends the edit in one request, shows Saving… and then Saved, and says so in a toast", async () => {
     let answer!: (r: ActionResult<Job>) => void;
     updateDraft.mockReturnValue(new Promise((r) => (answer = r)));
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(1));
     expect(screen.getByText("Saving…", { selector: "span span, span" })).toBeTruthy();
     expect(saveButtons().every((b) => b.disabled)).toBe(true);
     await act(async () => answer({ ok: true, data: { ...JOB, about: { name: "Colorado" }, updated_at: "2026-10-01T12:00:05.000Z" } }));
@@ -555,7 +568,7 @@ describe("saving is a button", () => {
   });
 
   it("is off when there is nothing to save, and says why in a tooltip and to a screen reader", () => {
-    wizard({ step: "data" });
+    wizard({ step: "period" });
     const [header, bottom] = saveButtons();
     expect(header.disabled).toBe(true);
     expect(bottom.disabled).toBe(true);
@@ -565,7 +578,7 @@ describe("saving is a button", () => {
   });
 
   it("is on again for the next edit, and off again once saved", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     await waitFor(() => expect(saveButtons()[0].disabled).toBe(true));
@@ -574,18 +587,19 @@ describe("saving is a button", () => {
     expect(saveButtons()[0].disabled).toBe(false);
   });
 
-  it("is also under Region & data, and does the same; Review has the header's only", async () => {
-    wizard({ step: "data" });
+  it("is also under Period & spin-up, and does the same; the other steps have the header's only", async () => {
+    wizard({ step: "period" });
     expect(saveButtons()).toHaveLength(2);
-    type("Colorado");
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "2001-06-30" } });
     fireEvent.click(saveButtons()[1]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
     fireEvent.click(button("Next")!);
+    expect(heading()).toBe("Data");
     expect(saveButtons()).toHaveLength(1);
   });
 
   it("is not pressed twice by a double click", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     pressSave();
@@ -595,26 +609,27 @@ describe("saving is a button", () => {
   });
 
   it("changing step saves nothing: not Next, not the strip, not the browser's back, not focus leaving", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     const input = nameInput();
     input.focus();
     type("Colorado");
     fireEvent.blur(input, { relatedTarget: document.body });
-    fireEvent.click(stepLink("Review & submit"));
-    expect(heading()).toBe("Review & submit");
+    fireEvent.click(stepLink("Period & spin-up"));
+    expect(heading()).toBe("Period & spin-up");
     act(() => {
-      window.history.replaceState(null, "", "/workspace/job-1?step=data");
+      window.history.replaceState(null, "", "/workspace/job-1?step=output");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    expect(heading()).toBe("Region & data");
+    expect(heading()).toBe("Output");
     fireEvent.click(button("Next")!);
+    expect(heading()).toBe("Review & submit");
     await pause(1_500);
     expect(updateDraft).not.toHaveBeenCalled();
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
   });
 
   it("the tab being hidden or the page being hidden saves nothing", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     hold("hidden");
     fireEvent(document, new Event("visibilitychange"));
@@ -625,7 +640,7 @@ describe("saving is a button", () => {
   });
 
   it("closing the page without saving sends nothing", async () => {
-    const view = wizard({ step: "data" });
+    const view = wizard({ step: "review" });
     type("Colorado");
     view.unmount();
     await pause(1_200);
@@ -637,7 +652,7 @@ describe("the Post-processing choice is saved like the run period", () => {
   const climatology = () => screen.getByRole("checkbox", { name: "Run post-processing after the simulation" });
 
   it("is Unsaved changes at once, sent by nothing until Save draft, and then sent inside parameters", async () => {
-    wizard({ step: "run" });
+    wizard({ step: "output" });
     fireEvent.click(climatology());
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
     await pause(1_500);
@@ -651,7 +666,7 @@ describe("the Post-processing choice is saved like the run period", () => {
   });
 
   it("is saved by Ctrl+S too", async () => {
-    wizard({ step: "run" });
+    wizard({ step: "output" });
     fireEvent.click(climatology());
     expect(keydown({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
@@ -661,7 +676,7 @@ describe("the Post-processing choice is saved like the run period", () => {
   });
 
   it("sends nothing for a draft nobody chose an output for", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
@@ -685,7 +700,7 @@ describe("model parameters are saved like the run period", () => {
   });
 
   it("loads the snapshot's tree, and a change is Unsaved changes, sent by Save draft inside parameters", async () => {
-    wizard({ step: "run" });
+    wizard({ step: "model" });
     expect(await screen.findByText("WBM 22.1.1 · No parameters changed")).toBeTruthy();
     expect(params).toHaveBeenCalledWith(dataset.id);
     await reach();
@@ -711,7 +726,7 @@ describe("model parameters are saved like the run period", () => {
       message: "Some model parameters are not valid.",
       fieldErrors: { "wbmParam.alpha": "Enter a number." },
     });
-    wizard({ step: "run" });
+    wizard({ step: "model" });
     await reach();
     fireEvent.change(alpha(), { target: { value: "abc" } });
     pressSave();
@@ -741,17 +756,89 @@ describe("model parameters are saved like the run period", () => {
 
   it("keeps the rest of the wizard working when the parameters are unavailable", async () => {
     params.mockResolvedValue({ ok: false, reason: "error", status: 503, code: "init_unavailable", message: "x" });
-    wizard({ step: "run" });
+    wizard({ step: "model" });
     expect(await screen.findByText("Not available for this snapshot")).toBeTruthy();
+    fireEvent.click(stepLink("Review & submit"));
     fireEvent.change(screen.getByLabelText("Cores"), { target: { value: "16" } });
     pressSave();
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
   });
 });
 
+describe("the spin-up and the modules are lifted out of the model parameters", () => {
+  const params = vi.mocked(fetchModelParameters);
+  const loops = () => screen.findByLabelText("Spin-up loops") as Promise<HTMLInputElement>;
+
+  beforeEach(() => {
+    forgetModelParameters();
+    params.mockReset();
+    params.mockResolvedValue({ ok: true, data: fakeStepTree() });
+  });
+
+  it("edits the spin-up on Period under the tree's own key, saved by Save draft inside parameters", async () => {
+    wizard({ step: "period" });
+    fireEvent.change(await loops(), { target: { value: "2" } });
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    pressSave();
+    await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
+    expect(updateDraft).toHaveBeenCalledWith("job-1", {
+      parameters: { ...JOB.parameters, custom_params: { "Spinup.Loops": "2" } },
+    });
+  });
+
+  it("has no spin-up on Model, and the modules first there", async () => {
+    wizard({ step: "model" });
+    expect(await screen.findByRole("heading", { level: 3, name: "Modules" })).toBeTruthy();
+    const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(titles.indexOf("Modules")).toBeGreaterThanOrEqual(0);
+    expect(titles.indexOf("Model parameters")).toBe(titles.indexOf("Modules") + 1);
+    expect(screen.queryByLabelText("Spin-up loops")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit model parameters" }));
+    expect(screen.queryByLabelText("Spin-up loops")).toBeNull();
+    // A module switch writes the module's own key, from the Modules card.
+    fireEvent.click(screen.getByRole("switch", { name: "Runoff from Glaciated Areas" }));
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    pressSave();
+    await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
+    expect(updateDraft).toHaveBeenCalledWith("job-1", {
+      parameters: { ...JOB.parameters, custom_params: { Glaciers: "" } },
+    });
+  });
+
+  it("sends the link of a refused spin-up key to Period, and of a plain parameter to Model", async () => {
+    const refuse = (path: string) =>
+      updateDraft.mockResolvedValueOnce({
+        ok: false,
+        reason: "error",
+        status: 422,
+        code: "invalid_custom_params",
+        message: "Some model parameters are not valid.",
+        fieldErrors: { [path]: "Not valid." },
+      });
+    refuse("Spinup.Loops");
+    const first = wizard({ step: "period" });
+    fireEvent.change(await loops(), { target: { value: "x" } });
+    pressSave();
+    fireEvent.click(await screen.findByRole("button", { name: /^fix / }));
+    expect(heading()).toBe("Period & spin-up");
+    await waitFor(() => expect(document.activeElement?.closest("[data-draft-field]")?.getAttribute("data-draft-field")).toBe("custom"));
+    first.unmount();
+
+    forgetModelParameters();
+    refuse("wbmParam.alpha");
+    wizard({ step: "model" });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit model parameters" }));
+    fireEvent.click(screen.getByRole("button", { name: /^WBM parameters/ }));
+    fireEvent.change(screen.getByLabelText("Soil moisture drying coefficient"), { target: { value: "abc" } });
+    pressSave();
+    fireEvent.click(await screen.findByRole("button", { name: /^fix / }));
+    expect(heading()).toBe("Model");
+  });
+});
+
 describe("Ctrl/Cmd+S", () => {
   it("saves, and keeps the browser's own save-page dialog away, with Ctrl and with Cmd", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     const event = keydown({ key: "s", ctrlKey: true });
     expect(event.defaultPrevented).toBe(true);
@@ -764,14 +851,14 @@ describe("Ctrl/Cmd+S", () => {
   });
 
   it("still keeps the browser's dialog away when there is nothing to save, and sends nothing", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     expect(keydown({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
     await settle();
     expect(updateDraft).not.toHaveBeenCalled();
   });
 
   it("is only the plain chord: Ctrl+Shift+S, Alt and a bare S are left alone", () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     expect(keydown({ key: "s", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
     expect(keydown({ key: "s", ctrlKey: true, altKey: true }).defaultPrevented).toBe(false);
@@ -780,7 +867,7 @@ describe("Ctrl/Cmd+S", () => {
   });
 
   it("is stopped when the page is gone from under it: the listener is removed on unmount", () => {
-    const view = wizard({ step: "data" });
+    const view = wizard({ step: "review" });
     view.unmount();
     expect(keydown({ key: "s", ctrlKey: true }).defaultPrevented).toBe(false);
   });
@@ -790,7 +877,7 @@ describe("leaving a stored draft", () => {
   afterEach(() => document.body.querySelectorAll("a").forEach((a) => a.remove()));
 
   it("asks nothing while nothing is unsaved: links just go, and the browser is not asked", () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     expect(click(screen.getByRole("link", { name: "My snapshot drafts" }))).toBe(false);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const unload = new Event("beforeunload", { cancelable: true });
@@ -799,7 +886,7 @@ describe("leaving a stored draft", () => {
   });
 
   it("holds back a link click once something is unsaved, and offers Save draft, Discard changes and Keep editing", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     expect(click(screen.getByRole("link", { name: "My snapshot drafts" }))).toBe(true);
     const dialog = await screen.findByRole("alertdialog");
@@ -811,7 +898,7 @@ describe("leaving a stored draft", () => {
   });
 
   it("asks the browser once, before a reload, while something is unsaved", () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
@@ -819,18 +906,19 @@ describe("leaving a stored draft", () => {
   });
 
   it("does not ask when the edit was undone, or about the wizard's own step links", () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     click(stepLink("Review & submit"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(heading()).toBe("Review & submit");
-    click(stepLink("Region & data"));
+    click(stepLink("Period & spin-up"));
+    click(stepLink("Review & submit"));
     type("");
     expect(click(screen.getByRole("link", { name: "My snapshot drafts" }))).toBe(false);
   });
 
   it("Keep editing closes it, goes nowhere and keeps the edit", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     click(outsideLink("/repository"));
     const dialog = await screen.findByRole("alertdialog");
@@ -842,7 +930,7 @@ describe("leaving a stored draft", () => {
   });
 
   it("Discard changes goes to the link without saving", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     click(outsideLink("/repository?q=wbm"));
     const dialog = await screen.findByRole("alertdialog");
@@ -855,7 +943,7 @@ describe("leaving a stored draft", () => {
   });
 
   it("Save draft saves it, then goes to the link", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     click(outsideLink("/repository"));
     const dialog = await screen.findByRole("alertdialog");
@@ -868,7 +956,7 @@ describe("leaving a stored draft", () => {
 
   it("stays when the save fails: the dialog closes, the edit and the failure are on the page", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "error", message: "Server error", status: 503 });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     click(outsideLink("/repository"));
     const dialog = await screen.findByRole("alertdialog");
@@ -880,7 +968,7 @@ describe("leaving a stored draft", () => {
   });
 
   it("does not ask while the Delete dialog has saving suspended", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await openDeleteDialog();
     expect(screen.getByText("Saving is paused")).toBeTruthy();
@@ -891,18 +979,18 @@ describe("leaving a stored draft", () => {
 });
 
 describe("leaving a stored draft with the browser's Back and Forward", () => {
-  const RUN = "/workspace/job-1?step=data";
+  const RUN = "/workspace/job-1?step=review";
   const at = () => window.location.pathname + window.location.search;
   let nav: FakeNavigation;
   const press = (delta: number) => act(async () => nav.go(delta));
   beforeEach(() => {
-    // The list, then the draft on Region & data.
+    // The list, then the draft on Review.
     nav = new FakeNavigation(["/workspace", RUN]);
   });
   afterEach(() => nav.uninstall());
 
   it("asks, with Save draft, Discard changes and Keep editing, when Back would leave an unsaved draft", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await press(-1);
     const dialog = await screen.findByRole("alertdialog");
@@ -917,7 +1005,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
   });
 
   it("Keep editing stays with the edit, and a later Back asks again", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await press(-1);
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep editing" }));
@@ -930,7 +1018,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
   });
 
   it("Discard changes goes where Back was going, without saving", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await press(-1);
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard changes" }));
@@ -941,7 +1029,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
   });
 
   it("Save draft saves it, then goes where Back was going", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await press(-1);
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save draft" }));
@@ -954,7 +1042,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
 
   it("stays when the save fails: the dialog closes, the address is the draft's, the failure is on the page", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "error", message: "Server error", status: 503 });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await press(-1);
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save draft" }));
@@ -966,16 +1054,16 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
   });
 
   it("never asks about its own steps, and the entry out of them is still the one asked about", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
-    fireEvent.click(button("Next")!);
-    expect(heading()).toBe("Model & output");
+    fireEvent.click(stepLink("Output"));
+    expect(heading()).toBe("Output");
     fireEvent.click(button("Next")!);
     expect(heading()).toBe("Review & submit");
     await press(-1);
-    await waitFor(() => expect(heading()).toBe("Model & output"));
+    await waitFor(() => expect(heading()).toBe("Output"));
     await press(-1);
-    await waitFor(() => expect(heading()).toBe("Region & data"));
+    await waitFor(() => expect(heading()).toBe("Review & submit"));
     await press(1);
     await press(1);
     await waitFor(() => expect(heading()).toBe("Review & submit"));
@@ -989,7 +1077,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
   });
 
   it("does nothing while everything is saved: Back just goes, and the step does not flip on the way out", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     await press(-1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(at()).toBe("/workspace");
@@ -997,7 +1085,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
   });
 
   it("does not ask again once the draft is saved by its button", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     fireEvent.click(screen.getAllByRole("button", { name: "Save draft" })[0]);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Snapshot draft saved"));
@@ -1010,7 +1098,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
 describe("the status and the button for each state", () => {
   it("failed: Couldn't save with Retry, which does not retry by itself", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "error", message: "Server error", status: 503 });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     expect(await screen.findByText("Couldn't save")).toBeTruthy();
@@ -1026,7 +1114,7 @@ describe("the status and the button for each state", () => {
 
   it("refused: names the field, and the button is off with its reason", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "error", message: "Too many cores", status: 422, fields: ["slurm_config.cores"] });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     expect(await screen.findByRole("button", { name: /^fix / })).toBeTruthy();
@@ -1038,18 +1126,19 @@ describe("the status and the button for each state", () => {
 describe("when the draft cannot be saved", () => {
   it("says the session expired, and keeps what was typed", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "session_expired" });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     expect(await screen.findByText("Your session has expired.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
-    fireEvent.click(stepLink("Region & data"));
+    fireEvent.click(stepLink("Period & spin-up"));
+    fireEvent.click(stepLink("Review & submit"));
     expect(nameInput().value).toBe("Colorado");
   });
 
   it("says it was submitted or changed elsewhere, and Reload asks the server for the page again", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "error", message: "Only drafts can be edited", status: 409 });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     const banner = await screen.findByText("This snapshot draft was submitted or changed elsewhere");
@@ -1061,7 +1150,7 @@ describe("when the draft cannot be saved", () => {
 
   it("says it was deleted, with a way back to the list", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "not_found" });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     pressSave();
     expect(await screen.findByText("This snapshot draft was deleted")).toBeTruthy();
@@ -1084,7 +1173,7 @@ async function openDeleteDialog() {
 describe("deleting the draft", () => {
   it("stops saving, deletes, and goes to the list", async () => {
     deleteDraft.mockResolvedValue({ ok: true, data: null });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await openDeleteDialog();
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete snapshot draft" }));
@@ -1098,7 +1187,7 @@ describe("deleting the draft", () => {
   });
 
   it("allows saving again when the dialog is cancelled, and saves nothing by itself", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await openDeleteDialog();
     // Nothing is saved behind an open Delete dialog.
@@ -1118,7 +1207,7 @@ describe("deleting the draft", () => {
 
   it("allows saving again, and says why, when the delete is refused", async () => {
     deleteDraft.mockResolvedValue({ ok: false, reason: "error", message: "Anvil can't be reached." });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     await openDeleteDialog();
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete snapshot draft" }));
@@ -1137,7 +1226,7 @@ describe("coming back to the tab", () => {
 
   it("loads the server's copy when it moved on and nothing is unsaved", async () => {
     fetchJob.mockResolvedValue({ ok: true, data: later });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     expect(nameInput().value).toBe("");
     hold("visible");
     fireEvent(document, new Event("visibilitychange"));
@@ -1152,12 +1241,12 @@ describe("coming back to the tab", () => {
 
   it("stays on the step it was on", async () => {
     fetchJob.mockResolvedValue({ ok: true, data: later });
-    wizard({ step: "data" });
+    wizard({ step: "period" });
     fireEvent.click(button("Next")!);
     hold("visible");
     fireEvent(document, new Event("visibilitychange"));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Changed elsewhere"));
-    expect(heading()).toBe("Model & output");
+    expect(heading()).toBe("Data");
   });
 
   it("asks the server for the page again when the job is not a draft any more", async () => {
@@ -1169,7 +1258,7 @@ describe("coming back to the tab", () => {
   });
 
   it("changes nothing when the server's copy is the one it has", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     hold("visible");
     fireEvent(document, new Event("visibilitychange"));
     await waitFor(() => expect(fetchJob).toHaveBeenCalledTimes(1));
@@ -1179,7 +1268,7 @@ describe("coming back to the tab", () => {
   });
 
   it("does not look while something is unsaved", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     hold("visible");
     fireEvent(document, new Event("visibilitychange"));
@@ -1191,7 +1280,7 @@ describe("coming back to the tab", () => {
   it("does not replace an edit made while it was looking", async () => {
     let answer!: (r: ActionResult<Job>) => void;
     fetchJob.mockReturnValue(new Promise((r) => (answer = r)));
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     hold("visible");
     fireEvent(document, new Event("visibilitychange"));
     type("Colorado");
@@ -1211,18 +1300,18 @@ describe("coming back to the tab", () => {
 describe("where it starts from", () => {
   it("takes the copy this tab last saw saved when it is newer than the server's", () => {
     writeDraftCache({ ...JOB, about: { name: "Saved in this tab" }, updated_at: "2026-10-01T12:30:00.000Z" });
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     expect(nameInput().value).toBe("Saved in this tab");
   });
 
   it("takes the server's copy when that is the newer one", () => {
     writeDraftCache({ ...JOB, about: { name: "Old" }, updated_at: "2026-10-01T11:00:00.000Z" });
-    wizard({ step: "data", job: { ...JOB, about: { name: "Server's" } } });
+    wizard({ step: "review", job: { ...JOB, about: { name: "Server's" } } });
     expect(nameInput().value).toBe("Server's");
   });
 
   it("starts over from a different copy the server page sends later", () => {
-    const view = wizard({ step: "data" });
+    const view = wizard({ step: "review" });
     expect(nameInput().value).toBe("");
     view.again({ job: { ...JOB, about: { name: "Fresh from the server" }, updated_at: "2026-10-01T14:00:00.000Z" } });
     expect(nameInput().value).toBe("Fresh from the server");
@@ -1240,7 +1329,7 @@ describe("submitting", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Submit to Anvil" }));
 
   it("saves first, shows what is saved, and Cancel sends nothing", async () => {
-    wizard({ step: "data" });
+    wizard({ step: "review" });
     type("Colorado");
     fireEvent.click(stepLink("Review & submit"));
     const dialog = await openSubmitDialog();
@@ -1254,7 +1343,6 @@ describe("submitting", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(submitDraft).not.toHaveBeenCalled();
     // Cancelling leaves saving available, and sends nothing by itself.
-    fireEvent.click(stepLink("Region & data"));
     type("Colorado 2");
     await pause(1_200);
     expect(updateDraft).toHaveBeenCalledTimes(1);
@@ -1306,6 +1394,7 @@ describe("submitting", () => {
     expect(updateDraft).not.toHaveBeenCalled();
 
     fireEvent.click(edit);
+    fireEvent.click(stepLink("Review & submit"));
     type("After the failure");
     await pause(1_200);
     expect(updateDraft).not.toHaveBeenCalled();

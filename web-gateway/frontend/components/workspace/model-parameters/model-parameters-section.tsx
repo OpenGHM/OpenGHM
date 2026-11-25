@@ -32,7 +32,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { draftField } from "@/components/workspace/draft-field";
-import { DraftCollapsible } from "@/components/workspace/draft-section";
+import { DraftCollapsible, DraftSection } from "@/components/workspace/draft-section";
+import { NaturalFlowPreset } from "@/components/workspace/model-parameters/natural-flow-preset";
 import { ParamFieldRow } from "@/components/workspace/model-parameters/registry";
 import { cn } from "@/lib/utils";
 import {
@@ -48,15 +49,19 @@ import {
 import {
   changedBelow,
   chooseDataset,
+  derivedModuleOn,
   indexByPath,
   isSwitchedOn,
   moduleIsOn,
+  naturalFlowModules,
   pathsBelow,
   resetModule,
   resetPath,
+  splitTree,
   switchOffModule,
   switchOnModule,
   type CustomParams,
+  type DerivedModule,
   type ParamField,
   type ParamGroup,
   type ParamModule,
@@ -99,6 +104,10 @@ interface Ctx {
   narrowed: boolean;
   setShowAdvanced: (on: boolean) => void;
 }
+
+/** What the Modules section says above the cards. */
+const MODULES_INTRO =
+  "A module is a part of the model that is on or off. Switching one on or off changes what the simulation computes, and a module that is on shows its own settings.";
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -200,31 +209,68 @@ function Level({ nodes, ctx, depth }: { nodes: readonly ParamNode[]; ctx: Ctx; d
   return <div className="space-y-4">{blocks}</div>;
 }
 
-/** A field, wired to the draft: a value goes to `custom_params` (and, for a dataset chosen from the
- *  model input, to the copy it needs), and its copy to `forks`. */
-function FieldView({ field, ctx }: { field: ParamField; ctx: Ctx }) {
+/**
+ * A field, wired to the draft: a value goes to `custom_params` (and, for a dataset chosen from the
+ * model input, to the copy it needs), and its copy to `forks`. `update` gets the new `custom_params`,
+ * and the new forks only when they change too. The tree's own rows and the Period step's Spin-up
+ * section both draw their fields with it, so a key is written, validated and reset one way.
+ */
+export function ParamFieldView({
+  field,
+  custom,
+  forks,
+  datasetId,
+  error,
+  highlight,
+  advanced,
+  update,
+}: {
+  field: ParamField;
+  custom: CustomParams | null;
+  forks: readonly DatasetFork[] | null;
+  datasetId: string;
+  error?: string;
+  highlight?: string;
+  advanced?: boolean;
+  update: (next: CustomParams | null, forks?: DatasetFork[] | null) => void;
+}) {
   return (
     <ParamFieldRow
       field={field}
+      custom={custom}
+      fork={forkAt(forks, field.path)}
+      datasetId={datasetId}
+      error={error}
+      highlight={highlight}
+      advanced={advanced}
+      onChange={(value) => {
+        const next = chooseDataset(custom, forks, field, value);
+        if (JSON.stringify(next.forks) === JSON.stringify(canonicalForks(forks))) update(next.custom);
+        else update(next.custom, next.forks);
+      }}
+      onReset={() => {
+        const had = forkAt(forks, field.path) !== null;
+        if (had) update(resetPath(custom, field.path), withoutFork(forks, field.path));
+        else update(resetPath(custom, field.path));
+      }}
+      onForkChange={(fork) =>
+        update(custom, fork === null ? withoutFork(forks, field.path) : withFork(forks, fork))
+      }
+    />
+  );
+}
+
+function FieldView({ field, ctx }: { field: ParamField; ctx: Ctx }) {
+  return (
+    <ParamFieldView
+      field={field}
       custom={ctx.custom}
-      fork={forkAt(ctx.forks, field.path)}
+      forks={ctx.forks}
       datasetId={ctx.datasetId}
       error={ctx.errors[field.path]}
       highlight={ctx.query || undefined}
       advanced={ctx.info.get(field)?.advanced || undefined}
-      onChange={(value) => {
-        const next = chooseDataset(ctx.custom, ctx.forks, field, value);
-        if (JSON.stringify(next.forks) === JSON.stringify(canonicalForks(ctx.forks))) ctx.update(next.custom);
-        else ctx.update(next.custom, next.forks);
-      }}
-      onReset={() => {
-        const had = forkAt(ctx.forks, field.path) !== null;
-        if (had) ctx.update(resetPath(ctx.custom, field.path), withoutFork(ctx.forks, field.path));
-        else ctx.update(resetPath(ctx.custom, field.path));
-      }}
-      onForkChange={(fork) =>
-        ctx.update(ctx.custom, fork === null ? withoutFork(ctx.forks, field.path) : withFork(ctx.forks, fork))
-      }
+      update={ctx.update}
     />
   );
 }
@@ -433,7 +479,7 @@ function ClampedText({ text }: { text: string }) {
  * While it is on, the module's own dataset (`Impervious`) and its settings are drawn under it,
  * in place.
  */
-function ModuleRow({ mod, ctx, depth }: { mod: ParamModule; ctx: Ctx; depth: number }) {
+function ModuleRow({ mod, ctx, depth, listed = false }: { mod: ParamModule; ctx: Ctx; depth: number; listed?: boolean }) {
   const on = moduleIsOn(mod, ctx.custom, ctx.opened);
   const switchedOff = mod.state === "on" && !on;
   const switchedOn = isSwitchedOn(mod, ctx.custom, ctx.opened);
@@ -442,11 +488,30 @@ function ModuleRow({ mod, ctx, depth }: { mod: ParamModule; ctx: Ctx; depth: num
   const status = on ? (switchedOn ? "Switched on" : "On") : switchedOff ? "Switched off" : "Off";
   const own = switchedOn ? ownDatasetField(mod) : null;
   const hasSettings = on && mod.children.some((child) => ctx.info.get(child)?.visible);
+  const toggleable = canToggleModule(mod, ctx.custom, ctx.opened);
+  const panelId = useId();
+  const changedCount = changedBelow(mod, ctx.custom, ctx.forks).length;
+  const failed = hasErrorBelow(mod, ctx.errors);
+  const [initiallyOpen] = useState(changedCount > 0);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const expandable = Boolean(own) || hasSettings;
+  // Settings start closed; the draft's changes, a message from the backend, a module just switched on
+  // and a search that finds something inside open them, and after that the person's own clicks decide.
+  const open = expandable && (failed || ctx.narrowed || (chosen ?? (initiallyOpen || switchedOn)));
+  const settingCount = (ctx.info.get(mod)?.fields ?? 0) + (own ? 1 : 0);
+  const summary = [count(settingCount, "setting"), changedCount > 0 ? `${changedCount} changed` : null]
+    .filter(Boolean)
+    .join(" · ");
+  // In the Modules list a module that is off is one quiet line (no path, no help), and one that cannot
+  // be switched on says why instead of having a switch.
+  const compact = listed && !on;
+  const reason = compact && !toggleable ? (mod.switch_on_reason ?? "Can't be switched on here.") : null;
 
   const toggle = (next: boolean) => {
     if (next) {
       if (switchedOff) ctx.update(resetPath(ctx.custom, mod.path));
       else if (mod.state === "off" && mod.switch_on) {
+        setChosen(true);
         ctx.setOpened(mod.path, true);
         ctx.update(switchOnModule(ctx.custom, mod));
       }
@@ -463,7 +528,8 @@ function ModuleRow({ mod, ctx, depth }: { mod: ParamModule; ctx: Ctx; depth: num
       data-param-path={mod.path}
       data-changed={changed || undefined}
       className={cn(
-        "rounded-xl border px-3.5 py-3",
+        "rounded-xl border px-3.5",
+        compact ? "py-2.5" : "py-3",
         changed ? "border-primary/50 bg-primary/[0.03]" : "border-border/70 bg-muted/20"
       )}
     >
@@ -483,25 +549,45 @@ function ModuleRow({ mod, ctx, depth }: { mod: ParamModule; ctx: Ctx; depth: num
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Changed</span>
             )}
           </div>
-          <code className="block font-mono text-[11.5px] break-all text-muted-foreground">{mod.path}</code>
+          {!compact && (
+            <code className="block font-mono text-[11.5px] break-all text-muted-foreground">{mod.path}</code>
+          )}
+          {reason && <p className="text-xs leading-normal text-muted-foreground">{reason}</p>}
         </div>
-        <span className="flex min-h-6 items-center pt-0.5">
-          <SwitchBox
-            aria-label={mod.name}
-            checked={on}
-            disabled={!canToggleModule(mod, ctx.custom, ctx.opened)}
-            onChange={toggle}
-          />
-        </span>
+        {!reason && (
+          <span className="flex min-h-6 items-center pt-0.5">
+            <SwitchBox aria-label={mod.name} checked={on} disabled={!toggleable} onChange={toggle} />
+          </span>
+        )}
       </div>
-      {mod.doc && (
+      {mod.doc && !compact && (
         <div className="mt-1.5">
           <ClampedText text={mod.doc} />
         </div>
       )}
       {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
-      {(own || hasSettings) && (
-        <div className="mt-3 space-y-4 border-t border-border/60 pt-1">
+      {expandable && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={`${open ? "Hide" : "Show"} settings of ${mod.name}`}
+          onClick={() => setChosen(!open)}
+          className={cn(
+            "mt-2 flex min-h-10 w-full items-center gap-1.5 rounded-md px-1 text-left text-xs text-muted-foreground hover:text-foreground sm:min-h-8",
+            FOCUS_RING
+          )}
+        >
+          <ChevronRight
+            className={cn("size-4 shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-90")}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate">{summary}</span>
+          <span className="shrink-0 font-medium">{open ? "Hide settings" : "Show settings"}</span>
+        </button>
+      )}
+      {open && (
+        <div id={panelId} className="mt-1 space-y-4 border-t border-border/60 pt-1">
           {own && (
             <div className="divide-y divide-border/60">
               <FieldView field={own} ctx={ctx} />
@@ -511,6 +597,95 @@ function ModuleRow({ mod, ctx, depth }: { mod: ParamModule; ctx: Ctx; depth: num
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The Modules section: every module of the tree (not the derived ones) as a row, whatever its tier,
+ * those that are on first. The advanced tier does not decide whether a module is listed, only whether
+ * its own advanced settings are (Show advanced). A module that is off and cannot be switched on has
+ * no switch and says why on its row. The derived modules (no init key: an output variable turns them
+ * on) are one line below, each marked On or Off, with no switch. The natural-flow preset is above.
+ */
+function ModulesSection({
+  nodes,
+  ctx,
+  derived,
+  variables,
+  showAdvanced,
+  setShowAdvanced,
+  onPreset,
+}: {
+  nodes: readonly ParamNode[];
+  ctx: Ctx;
+  derived: readonly DerivedModule[];
+  variables?: readonly string[];
+  showAdvanced: boolean;
+  setShowAdvanced: (on: boolean) => void;
+  onPreset: (custom: CustomParams | null, forks: DatasetFork[] | null, variables?: string[]) => void;
+}) {
+  const modules = nodes.filter((node): node is ParamModule => node.kind === "module");
+  const others = nodes.filter((node) => node.kind !== "module");
+  const isOn = (mod: ParamModule) => moduleIsOn(mod, ctx.custom, ctx.opened);
+  const listed = [...modules.filter(isOn), ...modules.filter((mod) => !isOn(mod))];
+  const advancedInner = modules
+    .filter(isOn)
+    .reduce((n, mod) => n + treeTotals(mod.children, ctx.info).advancedTotal, 0);
+  const active = derived.filter((mod) => variables !== undefined && derivedModuleOn(mod, variables));
+  const inactive = derived.filter((mod) => !active.includes(mod));
+
+  return (
+    <DraftSection title="Modules" help="modules">
+      <p className="text-sm leading-snug text-muted-foreground">{MODULES_INTRO}</p>
+      <div {...draftField("custom")} className="space-y-3">
+        <NaturalFlowPreset
+          mods={naturalFlowModules(nodes, ctx.custom, ctx.opened)}
+          custom={ctx.custom}
+          forks={ctx.forks}
+          variables={variables}
+          opened={ctx.opened}
+          onApply={onPreset}
+          onOpenedChange={ctx.setOpened}
+        />
+        <div className="space-y-2">
+          {listed.map((mod) => (
+            <ModuleRow key={mod.path} mod={mod} ctx={ctx} depth={0} listed />
+          ))}
+        </div>
+        {others.length > 0 && <Level nodes={others} ctx={ctx} depth={0} />}
+        {advancedInner > 0 && (
+          <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[13px] font-medium text-foreground sm:min-h-8">
+            <SwitchBox checked={showAdvanced} onChange={setShowAdvanced} />
+            <span>
+              Show advanced <span className="font-normal text-muted-foreground tabular-nums">· {advancedInner}</span>
+            </span>
+          </label>
+        )}
+        {derived.length > 0 && variables !== undefined && (
+          <div data-derived-modules className="space-y-1.5 border-t border-border/60 pt-3">
+            <p className="text-xs font-semibold text-foreground">Turned on by output variables</p>
+            <ul className="flex flex-wrap gap-1.5">
+              {[...active, ...inactive].map((mod) => {
+                const on = active.includes(mod);
+                return (
+                  <li
+                    key={mod.key}
+                    title={mod.doc ?? undefined}
+                    className={cn(
+                      "rounded-full px-2.5 py-0.5 text-xs",
+                      on ? "bg-success/10 font-medium text-success" : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    {mod.name}
+                    <span className="ml-1 font-semibold">{on ? "On" : "Off"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+    </DraftSection>
   );
 }
 
@@ -814,7 +989,7 @@ function EmptyResult({
 }
 
 /**
- * The "Model parameters" part of Run settings: the parameters WBM reads from the
+ * The "Model parameters" part of the Model step: the parameters WBM reads from the
  * init, as the gateway's tree has them for this snapshot's WBM version. It is closed
  * until asked for, with a line that says the code version and how many parameters the
  * draft changes; an open message from the backend keeps it open.
@@ -827,6 +1002,12 @@ function EmptyResult({
  * Every change is `custom_params[init key path] = text` (`onChange` gets the new
  * whole object, or null for none): a field's value, `""` for a module switched
  * off. A value that equals the snapshot's is not kept. Reset takes a key out.
+ *
+ * `scope` says how much of the tree this section is. `"all"` is every group. The wizard
+ * draws the tree in three places: the spin-up group on the Period step (`SpinupSection`),
+ * `"modules"` (the modules group, as the top of the Model step: just the module rows, no
+ * toolbar) and `"parameters"` (everything else, with the toolbar). A key is in exactly one of
+ * them; "Reset all" and the changed count of `"parameters"` leave the other two's keys alone.
  *
  * `errors` is the backend's message by key path (`invalid_custom_params`) and
  * `error` its message for the whole set. Where the tree could not be read the
@@ -842,6 +1023,9 @@ export function ModelParametersSection({
   error = null,
   onChange,
   onRetry,
+  scope = "all",
+  variables,
+  onModulesChange,
 }: {
   state: ModelParametersState;
   /** The snapshot, which the Edit dataset panel reads the original datasets of. */
@@ -855,8 +1039,21 @@ export function ModelParametersSection({
    *  dataset's copy is made, kept or dropped), else `undefined` and the forks stay. */
   onChange: (custom: CustomParams | null, forks?: DatasetFork[] | null) => void;
   onRetry?: () => void;
+  scope?: "all" | "parameters" | "modules";
+  /** The draft's output variables, for the Modules section: the derived modules they turn on, and the
+   *  outputs the natural-flow preset takes out with the modules that unlock them. */
+  variables?: readonly string[];
+  /** The Modules section's change of `custom_params`, forks and output variables in one call; without
+   *  it the preset changes the first two through `onChange` and leaves the variables alone. */
+  onModulesChange?: (custom: CustomParams | null, forks: DatasetFork[] | null, variables?: string[]) => void;
 }) {
-  const changed = new Set([...Object.keys(custom ?? {}), ...forkPaths(forks)]).size;
+  const split = state.status === "ready" ? splitTree(state.tree.groups) : null;
+  const moduleKeys = new Set(split?.modules ? pathsBelow(split.modules) : []);
+  const spinupKeys = new Set(split?.spinup ? pathsBelow(split.spinup) : []);
+  /** Whether a key of the draft belongs to this section. */
+  const owns = (path: string) =>
+    scope === "all" ? true : scope === "modules" ? moduleKeys.has(path) : !moduleKeys.has(path) && !spinupKeys.has(path);
+  const changed = new Set([...Object.keys(custom ?? {}), ...forkPaths(forks)].filter(owns)).size;
   const [opened, setOpenedSet] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ParamFilter>("all");
@@ -870,7 +1067,14 @@ export function ModelParametersSection({
     });
   const trimmed = query.trim();
   const input: FilterInput = { query: trimmed, filter, showAdvanced, custom, forks, errors, opened };
-  const nodes = state.status === "ready" ? state.tree.groups : [];
+  const nodes: ParamNode[] =
+    state.status !== "ready" || !split
+      ? []
+      : scope === "modules"
+        ? split.modules?.children ?? []
+        : scope === "parameters"
+          ? split.rest
+          : state.tree.groups;
   const info = analyzeTree(nodes, input);
   const totals = treeTotals(nodes, info);
   const ctx: Ctx = {
@@ -888,21 +1092,58 @@ export function ModelParametersSection({
     setShowAdvanced,
   };
   const known = state.status === "ready" ? indexByPath(state.tree) : null;
-  const extraKeys = [...new Set([...Object.keys(custom ?? {}), ...forkPaths(forks)])].filter((key) => !known?.has(key));
+  const extraKeys = [...new Set([...Object.keys(custom ?? {}), ...forkPaths(forks)])].filter(
+    (key) => owns(key) && !known?.has(key)
+  );
   // A message for a key the tree lacks is shown with that key, and one for a
   // key that is not even in the draft has nowhere to be: it is listed.
   const strayErrors = Object.entries(errors).filter(
-    ([path]) => !(custom && path in custom) && !forkAt(forks, path) && !known?.has(path)
+    ([path]) => scope !== "modules" && !(custom && path in custom) && !forkAt(forks, path) && !known?.has(path)
   );
   const changedText = changed === 0 ? "No parameters changed" : `${count(changed, "parameter")} changed`;
   const resetAll = () => {
     setOpenedSet(new Set());
-    onChange(null, null);
+    if (scope === "all") {
+      onChange(null, null);
+      return;
+    }
+    // Only this section's keys: the spin-up and the modules (or the parameters) are not its to reset.
+    const kept = Object.fromEntries(Object.entries(custom ?? {}).filter(([path]) => !owns(path)));
+    const keptForks = (forks ?? []).filter((fork) => !owns(fork.path));
+    onChange(Object.keys(kept).length > 0 ? kept : null, keptForks.length > 0 ? keptForks : null);
   };
   const clearFilters = () => {
     setQuery("");
     setFilter("all");
   };
+
+  if (scope === "modules") {
+    if (state.status === "loading") {
+      return (
+        <DraftSection title="Modules" help="modules">
+          <div role="status" aria-busy="true" className="space-y-3">
+            <span className="sr-only">Loading the modules…</span>
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="h-16 w-full" />
+          </div>
+        </DraftSection>
+      );
+    }
+    if (!split?.modules || nodes.length === 0) return null;
+    return (
+      <ModulesSection
+        nodes={nodes}
+        ctx={ctx}
+        derived={state.status === "ready" ? (state.tree.derived_modules ?? []) : []}
+        variables={variables}
+        showAdvanced={showAdvanced}
+        setShowAdvanced={setShowAdvanced}
+        onPreset={(next, nextForks, nextVariables) =>
+          onModulesChange ? onModulesChange(next, nextForks, nextVariables) : onChange(next, nextForks)
+        }
+      />
+    );
+  }
 
   let summary: ReactNode;
   let body: ReactNode;
@@ -1006,7 +1247,7 @@ export function ModelParametersSection({
       notes={notes}
       fields={["custom"]}
       openLabel="Edit…"
-      forceOpen={Object.keys(errors).length > 0 || error !== null}
+      forceOpen={Object.keys(errors).some(owns) || error !== null}
     >
       <div {...draftField("custom")} className="space-y-3">
         {body}

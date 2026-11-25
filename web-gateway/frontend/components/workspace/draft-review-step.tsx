@@ -1,34 +1,21 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, Info, Loader2 } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ClampedName } from "@/components/common/clamped-name";
 import { basisTitle, snapshotHref } from "@/components/workspace/draft-basis";
 import { describeOutput, snapshotOutput } from "@/components/workspace/output-choice-field";
 import { snapshotFacts } from "@/components/workspace/snapshot-facts";
+import { DraftNameSection } from "@/components/workspace/draft-name-section";
 import { DraftPanel, DraftSection } from "@/components/workspace/draft-section";
 import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
+import { DraftSubmitSection } from "@/components/workspace/draft-submit-section";
+import { RunComputeRows, SummaryRow as Row, VariablesValue } from "@/components/workspace/draft-summary";
 import { PublishedAnswerCard, PublishedAnswerNotice } from "@/components/workspace/published-answer-card";
-import {
-  describeCoresBelowRecommendedShort,
-  describeEstimateMemory,
-  describeEstimateWalltime,
-  estimateBasisLabel,
-  describeDuration,
-  describeEstimateWithCache,
-  spoolForDisplay,
-  ESTIMATE_RANGE_NOTE,
-  effectiveCompute,
-  estimatedRunLabel,
-  estimatedRunSeconds,
-  postProcessingShare,
-  runsClimatology,
-  type Recommended,
-} from "@/lib/jobs/compute";
-import { cn } from "@/lib/utils";
+import type { Recommended } from "@/lib/jobs/compute";
+import type { SlurmConfig } from "@/lib/jobs/types";
 import { dateMessages } from "@/lib/workspace/draft-checks";
 import { describeChanges } from "@/lib/workspace/model-parameters";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
@@ -42,42 +29,7 @@ import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer"
 import type { DraftContext, DraftField, DraftLocal } from "@/lib/workspace/draft-state";
 import type { DraftStep } from "@/lib/workspace/draft-wizard";
 
-/** How many output variables the summary names before "show all". */
-const PREVIEW_VARIABLES = 4;
-
-/** Under "Not named yet": a nudge, not a rule (`submitProblems` has none for the
- *  name). Without one the draft is called by the name the header and the list
- *  generate for it, which says nothing about what it is. */
-export const NAME_NUDGE = "Add a name so you can find this snapshot draft later.";
-
-/** One line of the summary: what it is, its value, and the way back to edit it. */
-function Row({
-  label,
-  edit,
-  mono = false,
-  children,
-}: {
-  label: string;
-  edit?: ReactNode;
-  /** A value that is a date or a number: set in mono. */
-  mono?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-0.5 py-3 sm:grid-cols-[9rem_1fr_auto] sm:gap-x-6">
-      <dt className="text-sm text-muted-foreground sm:pt-0.5">{label}</dt>
-      <dd
-        className={cn(
-          "order-last col-span-2 min-w-0 break-words text-sm text-foreground sm:order-none sm:col-span-1",
-          mono && "font-mono text-[13px]"
-        )}
-      >
-        {children}
-      </dd>
-      <dd className="col-start-2 row-start-1 sm:col-start-3">{edit}</dd>
-    </div>
-  );
-}
+export { NAME_NUDGE } from "@/components/workspace/draft-name-section";
 
 function EditLink({
   step,
@@ -104,112 +56,17 @@ function EditLink({
   );
 }
 
-/** The output variables as a count, the first few by name, and the rest behind
- *  "show all". */
-function VariablesValue({ names }: { names: readonly string[] }) {
-  const [all, setAll] = useState(false);
-  if (names.length === 0) return <span className="text-warning">None chosen</span>;
-  const rest = names.length - PREVIEW_VARIABLES;
-  const long = rest > 0;
-  return (
-    <>
-      <span className="font-medium">{names.length} selected</span>
-      <span className="text-muted-foreground">
-        {" · "}
-        {(all || !long ? names : names.slice(0, PREVIEW_VARIABLES)).join(", ")}
-        {long && !all && ` and ${rest} more`}
-      </span>
-      {long && (
-        <>
-          {" "}
-          <button
-            type="button"
-            aria-expanded={all}
-            onClick={() => setAll((v) => !v)}
-            className="inline-flex min-h-8 items-center rounded text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            {all ? "show fewer" : "show all"}
-          </button>
-        </>
-      )}
-    </>
-  );
-}
-
-/** While the published results are being looked up: the shape of the card that
- *  will replace it, in the place of the submit area. Submitting waits for it, so
- *  a draft that is answered is never offered for submission first. */
-function AnswerSkeleton() {
-  return (
-    <DraftSection title="Published results">
-      <div role="status" aria-busy="true" className="space-y-3">
-        <span className="sr-only">Checking whether this is already published…</span>
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-      </div>
-    </DraftSection>
-  );
-}
-
-/** What the checks of the run say that the summary does not: still being asked, the
- *  warnings and notes, or that they could not be asked. The errors are not here: the submit
- *  card lists them, each with a way to fix it. */
-function CheckNotes({ checks }: { checks: DraftChecksState }) {
-  if (checks.status === "loading") {
-    return (
-      <p role="status" className="flex items-start gap-2 px-1 text-xs text-muted-foreground">
-        <Loader2 className="mt-0.5 size-3.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-        Checking that the datasets cover the run…
-      </p>
-    );
-  }
-  if (checks.status === "error") {
-    return (
-      <p role="status" className="flex items-start gap-2 px-1 text-xs text-muted-foreground">
-        <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        We couldn&apos;t check the run against its datasets. You can still submit it; the submit checks it too.
-      </p>
-    );
-  }
-  if (checks.status !== "ready" || checks.warnings.length === 0) return null;
-  return (
-    <DraftSection title="Heads up">
-      <ul className="space-y-2">
-        {checks.warnings.map((note) => (
-          <li
-            key={note.rule}
-            className={cn(
-              "flex items-start gap-2 text-sm",
-              note.level === "info" ? "text-muted-foreground" : "text-warning"
-            )}
-          >
-            {note.level === "info" ? (
-              <Info className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <AlertTriangle className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
-            )}
-            <span className="min-w-0 break-words">{note.message}</span>
-          </li>
-        ))}
-      </ul>
-    </DraftSection>
-  );
-}
-
 /**
- * Step 3, "Review & submit": one list that says what will run, each line with
- * a way back to the step that edits it, and, last, the submit area
- * (`submitArea`, a `DraftSubmitCard`: it lists what stands in the way, each
- * with a link to fix it, and has the button).
+ * Step 5, "Review & submit": the snapshot draft's name and description, then one list that says what
+ * will run, each line with a way back to the step that edits it, then the cores (`ComputeSection`)
+ * beside the estimated run time they change, and, last, the submit area (`submitArea`, a
+ * `DraftSubmitCard`: it lists what stands in the way, each with a link to fix it, and has the button).
  *
- * Nothing is edited here. The name and the description are entered on Run
- * settings, and show as rows whose Edit sends focus to them; an unnamed draft
- * reads "Not named yet", with a muted line under it that says why a name helps
- * (`NAME_NUDGE`; its Edit is the way to give one), and still submits (it keeps
- * the name the header and the list give it). "Based on" has no Edit (a draft's starting point cannot
- * change), only its repository link. `onEditStep` receives the field too so the
- * wizard can focus it.
+ * The name, the description and the cores are the only things edited here: the name is the first
+ * thing on the step, so a draft nobody has named says why a name helps (`NAME_NUDGE`) and still
+ * submits (it keeps the name the header and the list give it). "Based on" has no Edit (a draft's
+ * starting point cannot change), only its repository link. `onEditStep` receives the field too so
+ * the wizard can focus it.
  *
  * `publishedAnswer` is what the wizard learned about the snapshot's published
  * results for this draft (`usePublishedAnswer`). Answered: a warning notice comes first, the panel ends with
@@ -230,6 +87,10 @@ export function DraftReviewStep({
   local,
   recommended,
   onEditStep,
+  onNameChange,
+  onDescriptionChange,
+  onSlurmChange,
+  serverErrors = {},
   submitArea,
   publishedAnswer = { status: "none" },
   checks = { status: "none" },
@@ -243,6 +104,11 @@ export function DraftReviewStep({
   local: DraftLocal;
   recommended: Recommended | null;
   onEditStep: (step: DraftStep, field?: DraftField) => void;
+  onNameChange: (name: string) => void;
+  onDescriptionChange: (description: string) => void;
+  onSlurmChange: (slurm: SlurmConfig) => void;
+  /** What the server said about a field it did not take. */
+  serverErrors?: Partial<Record<DraftField, string>>;
   submitArea: ReactNode;
   publishedAnswer?: PublishedAnswerState;
   /** The rules of the parameter tree the draft fails, for the notes and the date errors. */
@@ -256,14 +122,6 @@ export function DraftReviewStep({
   disabled?: boolean;
 }) {
   const { parameters, slurm } = local;
-  const postProcessing = runsClimatology(parameters.post_processing, ctx.dataset?.postProcessing);
-  const compute = effectiveCompute(slurm, recommended, postProcessing);
-  const estimate = estimatedRunSeconds(recommended, postProcessing);
-  // The estimate from the snapshot's measured run (ADR 0048), when the checks have one: it
-  // replaces the recommendation's lines, and the cores it asks for are never below the draft's.
-  const measured = checks.status === "ready" ? checks.compute : null;
-  const cached = measured ? describeEstimateWithCache(measured, spoolForDisplay(spool)) : { time: "", notes: [] as string[] };
-  const coresWarning = measured ? null : describeCoresBelowRecommendedShort(slurm, recommended);
   const spatial = parameters.spatial_domain;
   const changes = describeChanges(
     parameters.custom_params,
@@ -273,8 +131,6 @@ export function DraftReviewStep({
   const found = ctx.snapshotState === "found" ? ctx.dataset : null;
   const title = basisTitle(ctx, datasetTitle);
   const facts = found ? snapshotFacts(found) : [];
-  const name = local.name.trim();
-  const description = local.description.trim();
   // The data the draft reads, by name: the region and the climate forcing (the rest is the snapshot's
   // unless the draft changed it, which the model inputs and the changed parameters say).
   const dataView = viewRows(
@@ -297,28 +153,16 @@ export function DraftReviewStep({
       {publishedAnswer.status === "answered" && <PublishedAnswerNotice />}
 
       <DraftPanel>
+        <DraftNameSection
+          name={local.name}
+          description={local.description}
+          serverErrors={serverErrors}
+          onNameChange={onNameChange}
+          onDescriptionChange={onDescriptionChange}
+        />
+
         <DraftSection>
           <dl className="-my-3 divide-y">
-            <Row label="Name" edit={<EditLink step="data" field="name" label="name" onEditStep={onEditStep} />}>
-              {name ? (
-                <ClampedName lines={3} className="font-medium">
-                  {name}
-                </ClampedName>
-              ) : (
-                <>
-                  <span className="text-muted-foreground">Not named yet</span>
-                  <span className="block text-[13px] text-muted-foreground">{NAME_NUDGE}</span>
-                </>
-              )}
-            </Row>
-            {description && (
-              <Row
-                label="Description"
-                edit={<EditLink step="data" field="description" label="description" onEditStep={onEditStep} />}
-              >
-                <span className="line-clamp-3 whitespace-pre-line">{description}</span>
-              </Row>
-            )}
             <Row
               label="Based on"
               edit={
@@ -350,7 +194,7 @@ export function DraftReviewStep({
             <Row
               mono
               label="Run period"
-              edit={<EditLink step="data" field="start" label="run period" onEditStep={onEditStep} />}
+              edit={<EditLink step="period" field="start" label="run period" onEditStep={onEditStep} />}
             >
               {parameters.temporal_range_start || "No start date"} → {parameters.temporal_range_end || "No end date"}
               {Array.from(new Set([dateErrors.start, dateErrors.end])).map(
@@ -377,55 +221,21 @@ export function DraftReviewStep({
             )}
             <Row
               label="Output variables"
-              edit={<EditLink step="run" field="variables" label="output variables" onEditStep={onEditStep} />}
+              edit={<EditLink step="output" field="variables" label="output variables" onEditStep={onEditStep} />}
             >
               <VariablesValue names={parameters.variables} />
             </Row>
             <Row
               label="Post-processing"
-              edit={<EditLink step="run" field="postProcessing" label="post-processing" onEditStep={onEditStep} />}
+              edit={<EditLink step="output" field="postProcessing" label="post-processing" onEditStep={onEditStep} />}
             >
               {describeOutput(parameters.post_processing ?? snapshotOutput(ctx.dataset))}
             </Row>
-            <Row
-              mono
-              label="Cores"
-              edit={<EditLink step="run" field="cores" label="cores" onEditStep={onEditStep} />}
-            >
-              {measured ? measured.cores : (compute.cores ?? "Not known")}
-              {measured && (
-                <span className="text-muted-foreground"> · {describeEstimateMemory(measured)}</span>
-              )}
-              {!measured && compute.coresSource === "snapshot" && compute.cores !== null && (
-                <span className="text-muted-foreground"> · recommended</span>
-              )}
-              {coresWarning && <span className="block text-xs text-warning">{coresWarning}</span>}
-            </Row>
-            <Row mono label="Estimated run time">
-              {measured ? (
-                <span title={ESTIMATE_RANGE_NOTE}>{cached.time}</span>
-              ) : estimate !== null ? describeDuration(estimate) : "Not known"}
-              {measured ? (
-                <>
-                  <span className="text-muted-foreground"> · {estimateBasisLabel(measured)}</span>
-                  <span className="block text-xs text-muted-foreground">{describeEstimateWalltime(measured)}</span>
-                  {cached.notes.map((note) => (
-                    <span key={note} className="block text-xs text-muted-foreground">{note}</span>
-                  ))}
-                </>
-              ) : (
-                estimate !== null && (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {estimatedRunLabel(postProcessingShare(recommended, postProcessing) > 0)}
-                  </span>
-                )
-              )}
-            </Row>
+            <RunComputeRows local={local} ctx={ctx} recommended={recommended} checks={checks} spool={spool} />
             {spatial && (
               <Row
                 label="Spatial subset"
-                edit={<EditLink step="run" field="spatial" label="spatial subset" onEditStep={onEditStep} />}
+                edit={<EditLink step="model" field="spatial" label="spatial subset" onEditStep={onEditStep} />}
               >
                 <span className="font-mono text-xs">
                   N{spatial.north} S{spatial.south} E{spatial.east} W{spatial.west}
@@ -443,7 +253,7 @@ export function DraftReviewStep({
             {changes.length > 0 && (
               <Row
                 label="Model parameters"
-                edit={<EditLink step="run" field="custom" label="model parameters" onEditStep={onEditStep} />}
+                edit={<EditLink step="model" field="custom" label="model parameters" onEditStep={onEditStep} />}
               >
                 <span className="font-medium">
                   {changes.length} changed
@@ -454,19 +264,16 @@ export function DraftReviewStep({
           </dl>
         </DraftSection>
 
-        <CheckNotes checks={checks} />
-
-        {publishedAnswer.status === "loading" && <AnswerSkeleton />}
-        {publishedAnswer.status === "error" && (
-          <p
-            role="status"
-            className="flex items-start gap-2 px-1 text-xs text-muted-foreground"
-          >
-            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            We couldn&apos;t check whether this is already published. You can still submit it.
-          </p>
-        )}
-        {publishedAnswer.status !== "loading" && publishedAnswer.status !== "answered" && submitArea}
+        <DraftSubmitSection
+          slurm={slurm}
+          recommended={recommended}
+          coresError={serverErrors.cores}
+          onSlurmChange={onSlurmChange}
+          checks={checks}
+          publishedAnswer={publishedAnswer}
+          submitArea={submitArea}
+          submitInPanel={publishedAnswer.status !== "answered"}
+        />
       </DraftPanel>
 
       {publishedAnswer.status === "answered" && (

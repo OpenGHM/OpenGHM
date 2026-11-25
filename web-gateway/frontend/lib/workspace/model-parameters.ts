@@ -138,7 +138,18 @@ export interface ParamModule {
    *  (datasets in its unit), or by a constant where `edit_as` is `"number"`. */
   candidates?: DatasetCandidate[] | null;
   edit_as?: "number" | null;
+  /** The output variables that need this module: switching it off is refused while the draft lists one. */
+  unlocks_outputs?: string[];
   children: ParamNode[];
+}
+
+/** A process with no init key: an output variable of the draft turns it on (`on_if`: a regex over the
+ *  names, or a list of suffixes). Served beside the tree as `derived_modules`. */
+export interface DerivedModule {
+  key: string;
+  name: string;
+  doc: string | null;
+  on_if: { output_match?: string; output_suffix?: string[] };
 }
 
 export interface ParamGroup {
@@ -156,6 +167,7 @@ export interface ModelParameters {
   /** The snapshot's WBM version: "22.1.1" or "23.9.0". */
   code_version: string;
   groups: ParamNode[];
+  derived_modules?: DerivedModule[];
 }
 
 export type CustomParams = Record<string, string>;
@@ -212,6 +224,47 @@ export function pathsBelow(node: ParamNode): string[] {
   if (node.kind === "field") return [node.path];
   const own = node.kind === "module" ? [node.path] : [];
   return [...own, ...node.children.flatMap(pathsBelow)];
+}
+
+/** The tree's spin-up group (a group of `run`) and its modules group, which the wizard lifts out of the
+ *  parameter tree: spin-up is a decision of the Period step, the modules are the top of the Model step. */
+export const SPINUP_GROUP = "spinup";
+export const MODULES_GROUP = "modules";
+
+/** The first group of that key, at any depth. */
+function findGroup(nodes: readonly ParamNode[], key: string): ParamGroup | null {
+  for (const node of nodes) {
+    if (node.kind !== "group") continue;
+    if (node.key === key) return node;
+    const inner = findGroup(node.children, key);
+    if (inner) return inner;
+  }
+  return null;
+}
+
+/** The nodes without the group of that key; a group that is left empty goes too. */
+function withoutGroup(nodes: readonly ParamNode[], key: string): ParamNode[] {
+  return nodes.flatMap((node): ParamNode[] => {
+    if (node.kind !== "group") return [node];
+    if (node.key === key) return [];
+    const children = withoutGroup(node.children, key);
+    if (children.length === 0 && node.children.length > 0) return [];
+    return [children.length === node.children.length ? node : { ...node, children }];
+  });
+}
+
+/** The tree as the wizard shows it in three places: `spinup` (Period), `modules` (the top of Model) and
+ *  `rest`, the parameters, which have neither. Every field is in exactly one of them. */
+export function splitTree(groups: readonly ParamNode[]): {
+  spinup: ParamGroup | null;
+  modules: ParamGroup | null;
+  rest: ParamNode[];
+} {
+  return {
+    spinup: findGroup(groups, SPINUP_GROUP),
+    modules: findGroup(groups, MODULES_GROUP),
+    rest: withoutGroup(withoutGroup(groups, SPINUP_GROUP), MODULES_GROUP),
+  };
 }
 
 /** A field or module of the tree, by init key path. */
@@ -272,6 +325,64 @@ export function moduleIsOn(
   if (has(custom, mod.path)) return custom![mod.path] !== "";
   if (mod.state === "on") return true;
   return opened?.has(mod.path) === true || mod.children.flatMap(pathsBelow).some((path) => has(custom, path));
+}
+
+/** The names of the modules of the tree's modules group that are on in this draft, in the tree's order. */
+export function modulesOn(tree: ModelParameters, custom: CustomParams | null | undefined): string[] {
+  const group = splitTree(tree.groups).modules;
+  return group ? allModules(group.children).filter((mod) => moduleIsOn(mod, custom)).map((mod) => mod.name) : [];
+}
+
+/** Whether one of the draft's output variables turns a derived module on. */
+export function derivedModuleOn(mod: DerivedModule, variables: readonly string[]): boolean {
+  const { output_match: match, output_suffix: suffixes } = mod.on_if;
+  let re: RegExp | null = null;
+  try {
+    re = match ? new RegExp(match) : null;
+  } catch {
+    re = null;
+  }
+  return variables.some((name) => (re ? re.test(name) : false) || (suffixes ?? []).some((end) => name.endsWith(end)));
+}
+
+/** The human water-use modules (by key) that the natural-flow preset switches off. */
+export const HUMAN_WATER_USE_MODULES: readonly string[] = [
+  "irrigated_crops",
+  "reservoirs",
+  "inter_basin_transfers",
+  "water_demand",
+];
+
+/** The human water-use modules the draft has on and can switch off, as the module's own switch would:
+ *  the snapshot's own modules that are on, and the ones the draft switched on. */
+export function naturalFlowModules(
+  nodes: readonly ParamNode[],
+  custom: CustomParams | null | undefined,
+  opened?: ReadonlySet<string>
+): ParamModule[] {
+  return allModules(nodes).filter(
+    (mod) =>
+      HUMAN_WATER_USE_MODULES.includes(mod.key) &&
+      moduleIsOn(mod, custom, opened) &&
+      (isSwitchedOn(mod, custom, opened) || mod.switch_off)
+  );
+}
+
+/** What the natural-flow preset changes: `custom` as each module's own off switch would leave it (a
+ *  module the draft switched on goes back to its reset; one the snapshot has on is switched off), the
+ *  output variables the modules unlock and the draft still lists (`removedVariables`, which the
+ *  backend would refuse the switch-off for), and `variables` without them. */
+export function planNaturalFlow(
+  mods: readonly ParamModule[],
+  custom: CustomParams | null,
+  variables: readonly string[],
+  opened?: ReadonlySet<string>
+): { custom: CustomParams | null; variables: string[]; removedVariables: string[] } {
+  let next = custom;
+  for (const mod of mods) next = isSwitchedOn(mod, custom, opened) ? resetModule(next, mod) : switchOffModule(next, mod);
+  const needed = new Set(mods.flatMap((mod) => mod.unlocks_outputs ?? []));
+  const removedVariables = variables.filter((name) => needed.has(name));
+  return { custom: next, variables: variables.filter((name) => !needed.has(name)), removedVariables };
 }
 
 /** Whether the draft switches on a module the snapshot has off. */

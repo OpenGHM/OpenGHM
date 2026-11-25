@@ -3,75 +3,90 @@ import { ANVIL_SHARED_MB_PER_CORE } from "@/lib/jobs/compute";
 import { RETENTION_DAYS } from "@/lib/workspace/format";
 import { HELP_SECTIONS_BY_STEP, helpIndex, helpTopic, type HelpBlock, type HelpTopic } from "@/lib/workspace/wizard-help";
 
+const STEPS = ["period", "data", "model", "output", "review"] as const;
+
 const ALL: HelpTopic[] = [
   helpTopic("start"),
-  helpTopic("data"),
-  ...HELP_SECTIONS_BY_STEP.data.map((section) => helpTopic("data", section)),
-  helpTopic("run"),
-  ...HELP_SECTIONS_BY_STEP.run.map((section) => helpTopic("run", section)),
-  helpTopic("review"),
+  ...STEPS.flatMap((step) => [
+    helpTopic(step),
+    ...HELP_SECTIONS_BY_STEP[step].map((section) => helpTopic(step, section)),
+  ]),
 ];
 
 const words = (topic: HelpTopic) =>
   topic.blocks.map((b: HelpBlock) => (b.kind === "text" ? b.text : b.items.join(" "))).join(" ");
 
 describe("helpTopic", () => {
-  it("gives each step its overview", () => {
-    expect(helpTopic("start").id).toBe("start");
-    expect(helpTopic("data").id).toBe("data");
-    expect(helpTopic("run").id).toBe("run");
-    expect(helpTopic("run", null).id).toBe("run");
-    expect(helpTopic("review").id).toBe("review");
+  it("has an entry for Reproduce, which shares Review's sections for the name and the compute", () => {
+    expect(helpTopic("reproduce").title).toBe("Reproduce this snapshot");
+    expect(helpIndex("reproduce").map((i) => i.section)).toEqual([null, "about", "compute"]);
   });
 
-  it("gives each section of Region & data and of Model & output its own topic, titled as the section is", () => {
-    const titles = (step: "data" | "run") =>
+  it("gives each step its overview", () => {
+    expect(helpTopic("start").id).toBe("start");
+    for (const step of STEPS) {
+      expect(helpTopic(step).id).toBe(step);
+      expect(helpTopic(step, null).id).toBe(step);
+    }
+  });
+
+  it("gives each section of each step its own topic, titled as the section is", () => {
+    const titles = (step: (typeof STEPS)[number]) =>
       Object.fromEntries(HELP_SECTIONS_BY_STEP[step].map((s) => [s, helpTopic(step, s).title]));
+    expect(titles("period")).toEqual({ period: "Run period", spinup: "Spin-up" });
     expect(titles("data")).toEqual({
-      about: "Name and description",
       region: "Region",
-      period: "Run period",
       climate: "Climate forcing",
       data: "Other data and model inputs",
     });
-    expect(titles("run")).toEqual({
+    expect(titles("model")).toEqual({ modules: "Modules", parameters: "Model parameters" });
+    expect(titles("output")).toEqual({
       variables: "Output variables",
       output: "Post-processing",
       polygons: "Aggregation polygons",
-      parameters: "Model parameters",
-      compute: "Compute",
     });
-    const ids = [...HELP_SECTIONS_BY_STEP.data.map((s) => helpTopic("data", s).id), ...HELP_SECTIONS_BY_STEP.run.map((s) => helpTopic("run", s).id)];
+    expect(titles("review")).toEqual({ about: "Name and description", compute: "Compute" });
+    const ids = STEPS.flatMap((step) => HELP_SECTIONS_BY_STEP[step].map((s) => helpTopic(step, s).id));
     expect(new Set(ids).size).toBe(ids.length);
+    for (const step of STEPS) {
+      for (const section of HELP_SECTIONS_BY_STEP[step]) expect(helpTopic(step, section).id).toBe(`${step}.${section}`);
+    }
   });
 
   it("ignores a section on a step that has none", () => {
-    expect(helpTopic("review", "compute").id).toBe("review");
     expect(helpTopic("start", "period").id).toBe("start");
-    // a section of the other editing step is not this step's
+    // a section of another step is not this step's
     expect(helpTopic("data", "compute").id).toBe("data");
-    expect(helpTopic("run", "period").id).toBe("run");
+    expect(helpTopic("model", "period").id).toBe("model");
+    expect(helpTopic("review", "polygons").id).toBe("review");
+  });
+
+  it("says the spin-up is one decision, and where the modules and spin-up are not", () => {
+    expect(words(helpTopic("period", "spinup"))).toContain("Loops");
+    expect(words(helpTopic("period", "spinup"))).toContain("0 means no spin-up");
+    expect(words(helpTopic("model", "modules"))).toContain("on or off");
+    expect(words(helpTopic("model", "parameters"))).toContain("Spin-up is on Period");
   });
 
   it("says post-processing is not available unless the snapshot offers it", () => {
-    expect(words(helpTopic("run", "output"))).toContain("Post-processing is not available yet");
-    expect(words(helpTopic("run", "output", { climatologyAvailable: false }))).toContain("not available yet");
-    const offered = words(helpTopic("run", "output", { climatologyAvailable: true }));
+    expect(words(helpTopic("output", "output"))).toContain("Post-processing is not available yet");
+    expect(words(helpTopic("output", "output", { climatologyAvailable: false }))).toContain("not available yet");
+    const offered = words(helpTopic("output", "output", { climatologyAvailable: true }));
     expect(offered).not.toContain("not available");
     expect(offered).toContain("estimated run time then includes it");
   });
 
   it("explains the checkbox: output is always written, what post-processing makes depends on the init, and it is never published", () => {
-    const output = words(helpTopic("run", "output", { climatologyAvailable: true }));
+    const output = words(helpTopic("output", "output", { climatologyAvailable: true }));
     expect(output).toContain("always writes daily, monthly and yearly output");
     expect(output).toContain("depends on the snapshot's init");
     expect(output).toContain("always means a new simulation");
   });
 
   it("reads its numbers from where the code keeps them", () => {
-    expect(words(helpTopic("run", "compute"))).toContain(`${ANVIL_SHARED_MB_PER_CORE} MB`);
-    expect(words(helpTopic("run", "compute"))).toContain("at most 2 weeks");
-    expect(words(helpTopic("run", "compute"))).toContain("96 hours");
+    expect(words(helpTopic("review", "compute"))).toContain(`${ANVIL_SHARED_MB_PER_CORE} MB`);
+    expect(words(helpTopic("review", "compute"))).toContain("at most 2 weeks");
+    expect(words(helpTopic("review", "compute"))).toContain("96 hours");
     expect(words(helpTopic("review"))).toContain(`${RETENTION_DAYS} days`);
   });
 
@@ -94,22 +109,20 @@ describe("helpTopic", () => {
 });
 
 describe("helpIndex", () => {
-  it("lists the overview and then each section of Region & data, with the topics' own titles", () => {
-    const index = helpIndex("data");
-    expect(index.map((e) => e.section)).toEqual([null, ...HELP_SECTIONS_BY_STEP.data]);
-    expect(index.map((e) => e.title)).toEqual(index.map((e) => helpTopic("data", e.section).title));
-    expect(index[0]).toEqual({ section: null, title: "Region & data" });
+  it.each([
+    ["period", "Period & spin-up"],
+    ["data", "Data"],
+    ["model", "Model"],
+    ["output", "Output"],
+    ["review", "Review and submit"],
+  ] as const)("lists the overview and then each section of %s, with the topics' own titles", (step, title) => {
+    const index = helpIndex(step);
+    expect(index.map((e) => e.section)).toEqual([null, ...HELP_SECTIONS_BY_STEP[step]]);
+    expect(index.map((e) => e.title)).toEqual(index.map((e) => helpTopic(step, e.section).title));
+    expect(index[0]).toEqual({ section: null, title });
   });
 
-  it("lists the overview and then each section of Model & output", () => {
-    const index = helpIndex("run");
-    expect(index.map((e) => e.section)).toEqual([null, ...HELP_SECTIONS_BY_STEP.run]);
-    expect(index.map((e) => e.title)).toEqual(index.map((e) => helpTopic("run", e.section).title));
-    expect(index[0]).toEqual({ section: null, title: "Model & output" });
-  });
-
-  it("is empty for the steps that have no sections", () => {
+  it("is empty for Start, which has no sections", () => {
     expect(helpIndex("start")).toEqual([]);
-    expect(helpIndex("review")).toEqual([]);
   });
 });

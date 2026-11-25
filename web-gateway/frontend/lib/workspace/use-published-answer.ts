@@ -39,7 +39,7 @@ function askable(parameters: JobParameters): boolean {
  *
  * One request per distinct question while `enabled` (the Review step is
  * showing): the answer is kept for as long as the wizard lives, so going back to
- * Run settings and returning with the same parameters does not ask again, and a
+ * the Model step and returning with the same parameters does not ask again, and a
  * change of period, variables or model inputs does. There is no debounce because
  * nothing is typed on Review. An answer that arrives after the question has
  * changed is dropped. `refresh()` asks again (after a submit was refused as
