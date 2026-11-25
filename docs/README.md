@@ -149,6 +149,7 @@ and 0012 were folded into 0010.
 | [0047](decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md) | A draft chooses the files its file fields read, the network included | accepted |
 | [0048](decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md) | A draft asks for the compute its run needs | accepted |
 | [0049](decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md) | Review tells whether the draft's spool is cached | accepted |
+| [0050](decisions/0050-a-draft-can-start-from-a-wbm-code-version.md) | A draft can start from a WBM code version | proposed |
 
 ## Missions
 
