@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { duplicateDraft } from "@/lib/jobs/actions";
 import type { ActionResult, Job } from "@/lib/jobs/types";
-import { stepHref } from "@/lib/workspace/draft-wizard";
+import { FIRST_STEP, stepHref } from "@/lib/workspace/draft-wizard";
 
 type CreateDraftError =
   /** Show `SessionExpiredBanner`. */
@@ -39,7 +39,7 @@ export function useCreateDraft() {
       try {
         const result = await call();
         if (result.ok) {
-          router.push(stepHref(result.data.id, "run"));
+          router.push(stepHref(result.data.id, FIRST_STEP));
           return;
         }
         busy.current = false;

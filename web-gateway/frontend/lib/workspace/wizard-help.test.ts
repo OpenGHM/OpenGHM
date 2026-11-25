@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ANVIL_SHARED_MB_PER_CORE } from "@/lib/jobs/compute";
 import { RETENTION_DAYS } from "@/lib/workspace/format";
-import { HELP_SECTIONS, helpIndex, helpTopic, type HelpBlock, type HelpTopic } from "@/lib/workspace/wizard-help";
+import { HELP_SECTIONS_BY_STEP, helpIndex, helpTopic, type HelpBlock, type HelpTopic } from "@/lib/workspace/wizard-help";
 
 const ALL: HelpTopic[] = [
   helpTopic("start"),
+  helpTopic("data"),
+  ...HELP_SECTIONS_BY_STEP.data.map((section) => helpTopic("data", section)),
   helpTopic("run"),
-  ...HELP_SECTIONS.map((section) => helpTopic("run", section)),
+  ...HELP_SECTIONS_BY_STEP.run.map((section) => helpTopic("run", section)),
   helpTopic("review"),
 ];
 
@@ -16,27 +18,39 @@ const words = (topic: HelpTopic) =>
 describe("helpTopic", () => {
   it("gives each step its overview", () => {
     expect(helpTopic("start").id).toBe("start");
+    expect(helpTopic("data").id).toBe("data");
     expect(helpTopic("run").id).toBe("run");
     expect(helpTopic("run", null).id).toBe("run");
     expect(helpTopic("review").id).toBe("review");
   });
 
-  it("gives each section of Run settings its own topic, titled as the section is", () => {
-    const titles = Object.fromEntries(HELP_SECTIONS.map((s) => [s, helpTopic("run", s).title]));
-    expect(titles).toEqual({
+  it("gives each section of Region & data and of Model & output its own topic, titled as the section is", () => {
+    const titles = (step: "data" | "run") =>
+      Object.fromEntries(HELP_SECTIONS_BY_STEP[step].map((s) => [s, helpTopic(step, s).title]));
+    expect(titles("data")).toEqual({
       about: "Name and description",
+      region: "Region",
       period: "Run period",
+      climate: "Climate forcing",
+      data: "Other data and model inputs",
+    });
+    expect(titles("run")).toEqual({
       variables: "Output variables",
       output: "Post-processing",
+      polygons: "Aggregation polygons",
       parameters: "Model parameters",
       compute: "Compute",
     });
-    expect(new Set(HELP_SECTIONS.map((s) => helpTopic("run", s).id)).size).toBe(HELP_SECTIONS.length);
+    const ids = [...HELP_SECTIONS_BY_STEP.data.map((s) => helpTopic("data", s).id), ...HELP_SECTIONS_BY_STEP.run.map((s) => helpTopic("run", s).id)];
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("ignores a section on a step that has none", () => {
     expect(helpTopic("review", "compute").id).toBe("review");
     expect(helpTopic("start", "period").id).toBe("start");
+    // a section of the other editing step is not this step's
+    expect(helpTopic("data", "compute").id).toBe("data");
+    expect(helpTopic("run", "period").id).toBe("run");
   });
 
   it("says post-processing is not available unless the snapshot offers it", () => {
@@ -80,11 +94,18 @@ describe("helpTopic", () => {
 });
 
 describe("helpIndex", () => {
-  it("lists the overview and then each section of Run settings, with the topics' own titles", () => {
+  it("lists the overview and then each section of Region & data, with the topics' own titles", () => {
+    const index = helpIndex("data");
+    expect(index.map((e) => e.section)).toEqual([null, ...HELP_SECTIONS_BY_STEP.data]);
+    expect(index.map((e) => e.title)).toEqual(index.map((e) => helpTopic("data", e.section).title));
+    expect(index[0]).toEqual({ section: null, title: "Region & data" });
+  });
+
+  it("lists the overview and then each section of Model & output", () => {
     const index = helpIndex("run");
-    expect(index.map((e) => e.section)).toEqual([null, ...HELP_SECTIONS]);
+    expect(index.map((e) => e.section)).toEqual([null, ...HELP_SECTIONS_BY_STEP.run]);
     expect(index.map((e) => e.title)).toEqual(index.map((e) => helpTopic("run", e.section).title));
-    expect(index[0]).toEqual({ section: null, title: "Run settings" });
+    expect(index[0]).toEqual({ section: null, title: "Model & output" });
   });
 
   it("is empty for the steps that have no sections", () => {

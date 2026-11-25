@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /**
  * A job of the signed-in user, as the backend has it. A DRAFT opens the draft
- * wizard (`?step=run|review`, Review when absent); every other status
+ * wizard (`?step=data|run|review`, Review when absent); every other status
  * is the status page. The dev-only design preview (`app/dev/workspace/[state]`)
  * renders the same `JobDetail` for the statuses.
  */

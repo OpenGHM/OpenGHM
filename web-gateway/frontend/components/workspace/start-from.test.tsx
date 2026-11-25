@@ -127,10 +127,10 @@ describe("the snapshot grid", () => {
 });
 
 describe("a model snapshot", () => {
-  it("opens Run settings of a new snapshot draft from a click on its card, and creates nothing", () => {
+  it("opens Region & data of a new snapshot draft from a click on its card, and creates nothing", () => {
     start();
     fireEvent.click(snapshotButton("Used Snapshot"));
-    expect(push).toHaveBeenCalledWith("/workspace/new/snap-used?step=run");
+    expect(push).toHaveBeenCalledWith("/workspace/new/snap-used?step=data");
     expect(push).toHaveBeenCalledTimes(1);
     expect(deriveDraft).not.toHaveBeenCalled();
     expect(duplicateDraft).not.toHaveBeenCalled();
@@ -141,7 +141,7 @@ describe("a model snapshot", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Details: Listed Snapshot/ }));
     const sheet = await screen.findByRole("dialog");
     fireEvent.click(within(sheet).getByRole("button", { name: /select/i }));
-    expect(push).toHaveBeenCalledWith("/workspace/new/snap-listed?step=run");
+    expect(push).toHaveBeenCalledWith("/workspace/new/snap-listed?step=data");
     expect(deriveDraft).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -150,7 +150,7 @@ describe("a model snapshot", () => {
     const odd = snap("a/b c", "Odd Snapshot", "22.1.1");
     start({ picker: { ...SEED, data: response([odd]) } });
     fireEvent.click(snapshotButton("Odd Snapshot"));
-    expect(push).toHaveBeenCalledWith("/workspace/new/a%2Fb%20c?step=run");
+    expect(push).toHaveBeenCalledWith("/workspace/new/a%2Fb%20c?step=data");
   });
 
   it("shows no error or banner of its own: a snapshot that is gone is the next page's not-found", () => {

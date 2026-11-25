@@ -17,7 +17,7 @@ import { errorMessage } from "@/components/workspace/duplicate-draft-button";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { useCreateDraft } from "@/lib/jobs/use-create-draft";
 import type { FilesState } from "@/lib/jobs/types";
-import { newStepHref } from "@/lib/workspace/draft-wizard";
+import { FIRST_STEP, newStepHref } from "@/lib/workspace/draft-wizard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -101,7 +101,7 @@ export function JobActionsMenu({
             </DropdownMenuItem>
           )}
           <DropdownMenuItem asChild className="min-h-10 text-[15px] font-medium">
-            <Link href={newStepHref(datasetId, "run")}>
+            <Link href={newStepHref(datasetId, FIRST_STEP)}>
               <FlaskConical />
               New from this model snapshot
             </Link>

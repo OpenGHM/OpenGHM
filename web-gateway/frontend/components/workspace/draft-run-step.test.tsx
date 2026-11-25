@@ -5,7 +5,15 @@ import type { Dataset, PostProcessingSettings } from "@/lib/repository/types";
 
 import { DraftRunStep } from "@/components/workspace/draft-run-step";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-import { FORK_PRECIP_INIT, fakeDataset, fakeForkTree, fakeModelParameters } from "@/lib/workspace/fixtures";
+import {
+  FORK_PRECIP_INIT,
+  MASK_OTHER,
+  TABLE_OTHER,
+  fakeDataTree,
+  fakeDataset,
+  fakeForkTree,
+  fakeModelParameters,
+} from "@/lib/workspace/fixtures";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 // The Edit dataset panel reads the original dataset through a server action, which needs no network here.
@@ -69,34 +77,23 @@ const PARAMETERS: JobParameters = {
 function step(props: Partial<React.ComponentProps<typeof DraftRunStep>> = {}) {
   const onParametersChange = vi.fn();
   const onSlurmChange = vi.fn();
-  const onNameChange = vi.fn();
-  const onDescriptionChange = vi.fn();
   const view = render(
     <DraftRunStep
       datasetId="snap-1"
-      datasetTitle="Kept title"
       ctx={FOUND}
       parameters={PARAMETERS}
       slurm={{ cores: null }}
       recommended={dataset.simulation.recommendedCompute}
       modelInputIds={null}
-      resolvedModelInput={undefined}
-      name=""
-      description=""
-      onNameChange={onNameChange}
-      onDescriptionChange={onDescriptionChange}
       serverErrors={{}}
-      startRefusal={null}
       onParametersChange={onParametersChange}
       onSlurmChange={onSlurmChange}
       {...props}
     />
   );
-  return { onParametersChange, onSlurmChange, onNameChange, onDescriptionChange, ...view };
+  return { onParametersChange, onSlurmChange, ...view };
 }
 
-const start = () => screen.getByLabelText("Start") as HTMLInputElement;
-const end = () => screen.getByLabelText("End") as HTMLInputElement;
 const checkbox = (name: string | RegExp) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
 /** Output variables are closed until asked for; the compute fields are always there. */
 const openVariables = () => fireEvent.click(screen.getByRole("button", { name: "Choose output variables" }));
@@ -104,58 +101,6 @@ const openVariables = () => fireEvent.click(screen.getByRole("button", { name: "
 /** The output-variable checkboxes: every checkbox but the post-processing one. */
 const variableBoxes = () =>
   screen.queryAllByRole("checkbox").filter((c) => c.getAttribute("data-draft-field") !== "postProcessing");
-
-describe("the draft run step: name and description", () => {
-  it("starts the card with them, an empty Name that shows an example and no generated name", () => {
-    step();
-    const sections = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(sections[0]).toBe("Name and description");
-    const name = screen.getByLabelText("Name") as HTMLInputElement;
-    expect(name.value).toBe("");
-    expect(name.placeholder).toMatch(/^e\.g\. /);
-    expect(name.placeholder).not.toContain("Untitled");
-    expect((screen.getByLabelText(/^Description/) as HTMLTextAreaElement).value).toBe("");
-  });
-
-  it("shows what it is given, and reports what is typed, whole", () => {
-    const { onNameChange, onDescriptionChange } = step({ name: "My run", description: "A test" });
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("My run");
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
-    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "New text" } });
-    expect(onNameChange).toHaveBeenCalledWith("Renamed");
-    expect(onDescriptionChange).toHaveBeenCalledWith("New text");
-  });
-
-  it("marks both for the wizard's focus", () => {
-    step();
-    expect(screen.getByLabelText("Name").getAttribute("data-draft-field")).toBe("name");
-    expect(screen.getByLabelText(/^Description/).getAttribute("data-draft-field")).toBe("description");
-  });
-
-  it("focuses the Name as the step opens when asked to, and not otherwise", () => {
-    const first = step({ autoFocusName: true });
-    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
-    first.unmount();
-    step();
-    expect(document.activeElement).not.toBe(screen.getByLabelText("Name"));
-  });
-
-  it("shows what the server said about each, and ties it to the field", () => {
-    step({ serverErrors: { name: "Name is too long.", description: "Description is too long." } });
-    const name = screen.getByLabelText("Name");
-    expect(name.getAttribute("aria-invalid")).toBe("true");
-    expect(name.getAttribute("aria-describedby")).toContain(screen.getByText("Name is too long.").id);
-    expect(screen.getByLabelText(/^Description/).getAttribute("aria-describedby")).toContain(
-      screen.getByText("Description is too long.").id
-    );
-  });
-
-  it("switches both off while a submit is under way", () => {
-    step({ disabled: true });
-    expect(screen.getByLabelText("Name").matches(":disabled")).toBe(true);
-    expect(screen.getByLabelText(/^Description/).matches(":disabled")).toBe(true);
-  });
-});
 
 describe("the draft run step: fields the wizard can focus", () => {
   it("marks each control an Edit link can send focus to", () => {
@@ -168,8 +113,6 @@ describe("the draft run step: fields the wizard can focus", () => {
     });
     openVariables();
     const marked = (field: string) => document.querySelector(`[data-draft-field="${field}"]`) as HTMLElement;
-    expect(marked("start")).toBe(start());
-    expect(marked("end")).toBe(end());
     expect(marked("cores")).toBe(screen.getByLabelText("Cores"));
     expect(marked("spatial")).toBe(screen.getByRole("button", { name: "Remove" }));
     // Model parameters are closed: the button that opens them is what an Edit link presses.
@@ -194,10 +137,12 @@ describe("the draft run step: fields the wizard can focus", () => {
 describe("the draft run step: the quiet path", () => {
   const marked = (field: string) => document.querySelector(`[data-draft-field="${field}"]`);
 
-  it("shows the run period and the compute fields, and only a line and a button for the variables", () => {
+  it("shows the compute fields, and only a line and a button for the variables; no run period, no name", () => {
     step();
-    expect(start()).toBeTruthy();
-    expect(end()).toBeTruthy();
+    expect(screen.queryByLabelText("Start")).toBeNull();
+    expect(screen.queryByLabelText("End")).toBeNull();
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.queryByTestId("run-period-bar")).toBeNull();
     expect(variableBoxes()).toHaveLength(0);
     expect(screen.getByLabelText("Cores")).toBeTruthy();
     // The walltime is not the user's: no field for it.
@@ -206,19 +151,12 @@ describe("the draft run step: the quiet path", () => {
     expect(screen.queryByRole("button", { name: /compute/i })).toBeNull();
   });
 
-  it("is a white card for each of the five parts, with no tinted band", () => {
+  it("is a white card for each of the three parts, with no tinted band", () => {
     const { container } = step();
     const sections = Array.from(container.querySelectorAll("section"));
-    expect(sections).toHaveLength(5);
+    expect(sections).toHaveLength(3);
     for (const section of sections) expect(section.className).toContain("rounded-card");
     expect(container.innerHTML).not.toContain("bg-muted/40");
-  });
-
-  it("draws the period over the snapshot's coverage, for the eye only", () => {
-    step();
-    const bar = screen.getByTestId("run-period-bar");
-    expect(bar.getAttribute("aria-hidden")).toBe("true");
-    expect(screen.getByTestId("run-period-fill")).toBeTruthy();
   });
 
   it("draws the variables as a bar of segments for the eye only, and says how many are selected", () => {
@@ -320,185 +258,13 @@ describe("the draft run step: the quiet path", () => {
   });
 });
 
-describe("the draft run step: dates", () => {
-  it("has a focusable heading for the wizard to move focus to", () => {
-    step();
-    const heading = screen.getByRole("heading", { level: 2, name: "Run settings" });
-    expect(heading.id).toBe("draft-step-run-heading");
-    expect(heading.getAttribute("tabindex")).toBe("-1");
-  });
-
-  it("bounds the dates by the snapshot's coverage and states the rule", () => {
-    step();
-    expect(start().min).toBe("2001-01-01");
-    expect(start().max).toBe("2001-12-31");
-    expect(end().min).toBe("2001-01-01");
-    // The limits are said once, in one line under the two dates.
-    expect(screen.getByText("Start on January 1 · Coverage 2001-01-01 → 2001-12-31")).toBeTruthy();
-    expect(screen.queryByText(/one file per year/)).toBeNull();
-    expect(start().getAttribute("aria-invalid")).toBeNull();
-    expect(start().getAttribute("aria-describedby")).toBe(end().getAttribute("aria-describedby"));
-  });
-
-  it("passes an edited date on, and nothing else of the parameters", () => {
-    const { onParametersChange } = step();
-    fireEvent.change(end(), { target: { value: "2001-06-30" } });
-    expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, temporal_range_end: "2001-06-30" });
-  });
-
-  it("flags a start the rule forbids and offers the fix", () => {
-    const { onParametersChange } = step({
-      parameters: { ...PARAMETERS, temporal_range_start: "2001-03-15" },
-    });
-    expect(start().getAttribute("aria-invalid")).toBe("true");
-    const error = document.getElementById(start().getAttribute("aria-describedby")!.split(" ")[1]);
-    expect(error?.textContent).toContain("Start on January 1.");
-    fireEvent.click(screen.getByRole("button", { name: "Use 2001-01-01" }));
-    expect(onParametersChange).toHaveBeenCalledWith({
-      ...PARAMETERS,
-      temporal_range_start: "2001-01-01",
-      temporal_range_end: "2001-12-31",
-    });
-  });
-
-  it("shows the server's refusal of a start once, with the fix as a button", () => {
-    // No snapshot to check against: only the server could refuse it.
-    const message = "This model's runs start on January 1. Start on 2001-01-01 instead.";
-    step({
-      ctx: NO_SNAPSHOT,
-      parameters: { ...PARAMETERS, temporal_range_start: "2001-03-15" },
-      startRefusal: { message, suggestion: "2001-01-01" },
-      serverErrors: { start: message },
-    });
-    expect(start().getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText("This model's runs start on January 1.")).toBeTruthy();
-    expect(screen.queryAllByText(/Start on 2001-01-01 instead/)).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Use 2001-01-01" })).toBeTruthy();
-  });
-
-  it("keeps a refusal's text whole when it does not end with the suggestion", () => {
-    step({
-      ctx: NO_SNAPSHOT,
-      startRefusal: { message: "Not a valid start.", suggestion: null },
-    });
-    expect(screen.getByText("Not a valid start.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
-  });
-
-  it("offers no fix when no allowed start is inside the coverage", () => {
-    const narrow = fakeDataset({
-      runStartAlignment: "year",
-      simulation: {
-        ...dataset.simulation,
-        temporalCoverage: { start: "2001-03-01", end: "2001-12-31" },
-      },
-    });
-    step({
-      ctx: { dataset: narrow, snapshotState: "found" },
-      parameters: { ...PARAMETERS, temporal_range_start: "2001-05-01" },
-    });
-    expect(start().getAttribute("aria-invalid")).toBe("true");
-    expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
-  });
-
-  it("says it could not check a model whose rule is unknown, and flags nothing", () => {
-    step({
-      ctx: { dataset: fakeDataset({ runStartAlignment: null }), snapshotState: "found" },
-      parameters: { ...PARAMETERS, temporal_range_start: "2001-03-01" },
-    });
-    expect(screen.getByText(/Couldn.t read the model.s date rules just now/)).toBeTruthy();
-    expect(start().getAttribute("aria-invalid")).toBeNull();
-  });
-
-  it("says nothing about a model with no rule", () => {
-    step({
-      ctx: { dataset: fakeDataset({ runStartAlignment: "none" }), snapshotState: "found" },
-      parameters: { ...PARAMETERS, temporal_range_start: "2001-03-01" },
-    });
-    expect(screen.queryByText(/Couldn.t read the model/)).toBeNull();
-    expect(screen.queryByText(/Start on/)).toBeNull();
-    expect(start().getAttribute("aria-invalid")).toBeNull();
-  });
-
-  it("flags an end the snapshot's multi-year aggregation cannot run with, on the End field", () => {
-    // 2000-01-01 .. 2001-12-31, aggregating from 2001: the simulation that failed on Anvil.
-    const aggregated = fakeDataset({
-      runStartAlignment: "year",
-      aggregationStartYear: 2001,
-      simulation: {
-        ...dataset.simulation,
-        temporalCoverage: { start: "2000-01-01", end: "2001-12-31" },
-      },
-    });
-    step({
-      ctx: { dataset: aggregated, snapshotState: "found" },
-      parameters: { ...PARAMETERS, temporal_range_start: "2000-01-01", temporal_range_end: "2000-12-31" },
-    });
-    expect(end().getAttribute("aria-invalid")).toBe("true");
-    // Red under the field, short; the line under the dates says the limit once.
-    const message = document.getElementById(end().getAttribute("aria-describedby")!.split(" ")[1])?.textContent;
-    expect(message).toBe("End on 2001-12-31.");
-    expect(screen.getByText("Start on January 1 · End on 2001-12-31 · Coverage 2000-01-01 → 2001-12-31")).toBeTruthy();
-    expect(screen.queryByText(/allowed:/)).toBeNull();
-    expect(start().getAttribute("aria-invalid")).toBeNull();
-  });
-
-  it("flags a start after the aggregation's year on the Start field, and clears for valid dates", () => {
-    const aggregated = fakeDataset({
-      runStartAlignment: "year",
-      aggregationStartYear: 2001,
-      simulation: {
-        ...dataset.simulation,
-        temporalCoverage: { start: "2000-01-01", end: "2003-12-31" },
-      },
-    });
-    const ctx: DraftContext = { dataset: aggregated, snapshotState: "found" };
-    const { unmount } = step({
-      ctx,
-      parameters: { ...PARAMETERS, temporal_range_start: "2002-01-01", temporal_range_end: "2003-12-31" },
-    });
-    expect(start().getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText("Start no later than 2001-12-31.")).toBeTruthy();
-    unmount();
-    step({
-      ctx,
-      parameters: { ...PARAMETERS, temporal_range_start: "2001-01-01", temporal_range_end: "2003-12-31" },
-    });
-    expect(start().getAttribute("aria-invalid")).toBeNull();
-    expect(end().getAttribute("aria-invalid")).toBeNull();
-  });
-
-  it("says a date that does not exist and an end before the start", () => {
-    step({ parameters: { ...PARAMETERS, temporal_range_start: "", temporal_range_end: "2000-01-01" } });
-    expect(screen.getByText("Choose a start date that exists.")).toBeTruthy();
-    expect(start().getAttribute("aria-invalid")).toBe("true");
-    const { unmount } = step({ parameters: { ...PARAMETERS, temporal_range_end: "2000-12-31" } });
-    expect(screen.getByText("The end date is before the start date.")).toBeTruthy();
-    unmount();
-  });
-
-  it("shows what the server said about a date it refused for another reason", () => {
-    step({ serverErrors: { start: "Start is not a date.", end: "End is too late." } });
-    expect(screen.getByText("Start is not a date.")).toBeTruthy();
-    expect(screen.getByText("End is too late.")).toBeTruthy();
-    expect(end().getAttribute("aria-invalid")).toBe("true");
-    expect(document.getElementById(end().getAttribute("aria-describedby")!.split(" ")[1])?.textContent).toBe(
-      "End is too late."
-    );
-  });
-});
-
 describe("the draft run step: without a snapshot", () => {
-  it("sets no min or max, says why, and lists only the stored variables", () => {
+  it("lists only the stored variables", () => {
     step({
       ctx: NO_SNAPSHOT,
       recommended: null,
       parameters: { ...PARAMETERS, variables: ["discharge"] },
     });
-    expect(start().min).toBe("");
-    expect(start().max).toBe("");
-    expect(end().max).toBe("");
-    expect(screen.getByText(/isn't available, so the dates aren't checked/)).toBeTruthy();
     // Nothing to compare with, so no "All" and no "of": the stored variables, as they are.
     expect(screen.getByText("1 variable")).toBeTruthy();
     expect(screen.getByText(/own list isn't\s+available/)).toBeTruthy();
@@ -690,13 +456,13 @@ describe("the draft run step: model parameters", () => {
 
   it("is still a section, and says so, when the tree could not be read; the rest of the step works", () => {
     const retry = vi.fn();
-    const { onNameChange } = step({
+    const { onSlurmChange } = step({
       modelParameters: { status: "unavailable" },
       onRetryModelParameters: retry,
     });
     expect(screen.getByText("Not available for this snapshot")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Still works" } });
-    expect(onNameChange).toHaveBeenCalledWith("Still works");
+    fireEvent.change(screen.getByLabelText("Cores"), { target: { value: "8" } });
+    expect(onSlurmChange).toHaveBeenCalledWith({ cores: 8 });
   });
 
   it("switches its controls off while a submit is under way", () => {
@@ -780,19 +546,12 @@ describe("the draft run step: cores below the recommended count", () => {
     const props = (cores: number | null) => (
       <DraftRunStep
         datasetId="snap-1"
-        datasetTitle="Kept title"
         ctx={FOUND}
         parameters={PARAMETERS}
         slurm={{ cores }}
         recommended={BIG}
         modelInputIds={null}
-        resolvedModelInput={undefined}
-        name=""
-        description=""
-        onNameChange={vi.fn()}
-        onDescriptionChange={vi.fn()}
         serverErrors={{}}
-        startRefusal={null}
         onParametersChange={vi.fn()}
         onSlurmChange={vi.fn()}
       />
@@ -818,8 +577,6 @@ describe("the draft run step: disabled", () => {
       parameters: { ...PARAMETERS, spatial_domain: { north: 1, south: 0, east: 1, west: 0 }, custom_params: { a: "b" } },
     });
     const off = (el: Element) => el.matches(":disabled");
-    expect(off(start())).toBe(true);
-    expect(off(end())).toBe(true);
     expect(off(screen.getByRole("button", { name: "Choose output variables" }))).toBe(true);
     expect(off(screen.getByLabelText("Cores"))).toBe(true);
     for (const remove of screen.getAllByRole("button", { name: "Remove" })) expect(off(remove)).toBe(true);
@@ -904,69 +661,6 @@ describe("the draft run step: a long list of output variables", () => {
       target: { value: "zzz" },
     });
     expect(screen.getByText(/No variable matches/)).toBeTruthy();
-  });
-});
-
-describe("the draft run step: what the draft is based on", () => {
-  it("is one small card: map, the snapshot's title, one line of facts with the model input, and a link", () => {
-    step({ resolvedModelInput: [{ about: { name: "WBM Inputs [CONUS]" } }] as never });
-    // The title is the headline, whole in the page, cut to two lines by CSS, and on hover.
-    const name = screen.getByText("Fake Snapshot");
-    expect(name.getAttribute("title")).toBe("Fake Snapshot");
-    expect(name.className).toContain("line-clamp-2");
-    expect(screen.getByRole("img", { name: /^Coverage: north 10°/ })).toBeTruthy();
-    expect(
-      screen.getByText((_, el) => el?.tagName === "P" && /^WBM 23\.9\.0 · 2001 · 0\.5° · Model input:/.test(el.textContent ?? ""))
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "WBM Inputs [CONUS]" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /View in repository/ }).getAttribute("href")).toBe("/repository/snap-1");
-  });
-
-  it("names every model input the snapshot links, by name or by short id", () => {
-    const two = fakeDataset({ uses: { ...dataset.uses, modelInputs: [{ id: "a".repeat(64) }, { id: "b".repeat(64) }] } });
-    step({
-      ctx: { dataset: two, snapshotState: "found" },
-      resolvedModelInput: [{ about: { name: "Climate set" } }, null] as never,
-    });
-    expect(screen.getByText(/Model inputs:/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Climate set" }).getAttribute("href")).toBe(`/repository/model-inputs/${"a".repeat(64)}`);
-    expect(screen.getByText("bbbbbbbbbbbb…")).toBeTruthy();
-  });
-
-  it("says a snapshot that left the repository is gone, and keeps its title", () => {
-    step({ ctx: { dataset: null, snapshotState: "gone" } });
-    expect(screen.getByText("Kept title")).toBeTruthy();
-    expect(screen.getByText(/no longer in the repository/)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /View in repository/ })).toBeNull();
-  });
-
-  it("says it could not load a snapshot it could not fetch, and links to it", () => {
-    step({ ctx: NO_SNAPSHOT });
-    expect(screen.getByText(/couldn't load this model snapshot/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /View in repository/ })).toBeTruthy();
-  });
-
-  it("names the model inputs of the draft's own list, marks one the snapshot does not link, and says what the server said", () => {
-    step({
-      modelInputIds: ["fake-model-input-id", "mi-9"],
-      resolvedModelInput: undefined,
-      serverErrors: { modelInput: "No such model input." },
-    });
-    expect(screen.getByText(/Model inputs: checking/)).toBeTruthy();
-    expect(screen.getByText("No such model input.")).toBeTruthy();
-    // nothing to revert: the list is the server's, kept from the datasets chosen
-    expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
-    expect(screen.queryByText(/can't run yet/)).toBeNull();
-  });
-
-  it("marks an input the draft added when the catalogue has it", () => {
-    const found = (name: string) => ({ about: { name } }) as never;
-    step({
-      modelInputIds: ["fake-model-input-id", "mi-9"],
-      resolvedModelInput: [found("Climate A"), found("Glaciers")],
-    });
-    expect(screen.getByRole("link", { name: "Climate A" })).toBeTruthy();
-    expect(screen.getByText(/Glaciers/).parentElement?.textContent).toMatch(/Glaciers.*\(this draft's\)/);
   });
 });
 
@@ -1272,5 +966,65 @@ describe("the draft run step: the Post-processing choice", () => {
     unmount();
     step({ disabled: true });
     expect(box().matches(":disabled")).toBe(true);
+  });
+});
+
+describe("the draft run step: the aggregation polygons, and what moved", () => {
+  const DATA_TREE: ModelParametersState = { status: "ready", tree: fakeDataTree() };
+
+  it("has a heading of its own and a Help button, and no name, period or datasets", () => {
+    step({ modelParameters: DATA_TREE });
+    const heading = screen.getByRole("heading", { level: 2, name: "Model & output" });
+    expect(heading.id).toBe("draft-step-run-heading");
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(screen.queryByRole("heading", { name: "Datasets" })).toBeNull();
+    expect(screen.queryByText("Climate forcing")).toBeNull();
+    expect(screen.queryByText("Precipitation")).toBeNull();
+    expect(screen.queryByText("Wyoming 5 arc-minute")).toBeNull();
+  });
+
+  it("puts the polygons next to post-processing, before the model parameters", () => {
+    step({ modelParameters: DATA_TREE });
+    const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(titles).toEqual(["Output variables", "Post-processing", "Aggregation polygons", "Model parameters", "Compute"]);
+  });
+
+  it("shows the polygon pair as one row, changes both files with it, and takes both back", () => {
+    const { onParametersChange } = step({ modelParameters: DATA_TREE });
+    const row = document.querySelector<HTMLElement>('[data-dataset-path="Runoff_mask.maskFile"]')!;
+    expect(within(row).getByText("State mask")).toBeTruthy();
+    expect(document.querySelector('[data-dataset-path="Runoff_mask.attFile"]')).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Change Aggregation polygons" }));
+    expect(within(screen.getByRole("dialog")).getByText("Choose aggregation polygons")).toBeTruthy();
+    fireEvent.click(screen.getByText("Other mask").closest("button")!);
+    expect(onParametersChange).toHaveBeenCalledWith({
+      ...PARAMETERS,
+      custom_params: { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER },
+    });
+  });
+
+  it("calls the pair changed when only its table is, and resets both", () => {
+    const { onParametersChange } = step({
+      modelParameters: DATA_TREE,
+      parameters: { ...PARAMETERS, custom_params: { "Runoff_mask.attFile": TABLE_OTHER } },
+    });
+    const row = document.querySelector<HTMLElement>('[data-dataset-path="Runoff_mask.maskFile"]')!;
+    expect(within(row).getByText("Changed")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Reset Aggregation polygons" }));
+    expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: null });
+  });
+
+  it("draws nothing for the polygons when the tree has none, or was not given", () => {
+    step({ modelParameters: PARAMETER_TREE });
+    expect(screen.queryByRole("heading", { name: "Aggregation polygons" })).toBeNull();
+    cleanup();
+    step();
+    expect(screen.queryByRole("heading", { name: "Aggregation polygons" })).toBeNull();
+  });
+
+  it("shows what the server said about the polygons", () => {
+    step({ modelParameters: DATA_TREE, customErrors: { "Runoff_mask.attFile": "The table does not match the raster." } });
+    const row = document.querySelector<HTMLElement>('[data-dataset-path="Runoff_mask.maskFile"]')!;
+    expect(within(row).getByText("The table does not match the raster.")).toBeTruthy();
   });
 });

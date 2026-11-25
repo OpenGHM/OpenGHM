@@ -12,6 +12,9 @@ import { fromJob, type DraftLocal } from "@/lib/workspace/draft-state";
 import {
   FORK_PRECIP_INIT,
   FORK_REPAIRED_INIT,
+  NET_GLOBAL,
+  PRECIP_B,
+  fakeDataTree,
   fakeDataset,
   fakeDraft,
   fakeForkTree,
@@ -66,7 +69,7 @@ describe("DraftReviewStep: name and description", () => {
     expect(heading.getAttribute("tabindex")).toBe("-1");
   });
 
-  it("has no form for them: they are summary rows, entered on Run settings", () => {
+  it("has no form for them: they are summary rows, entered on Region & data", () => {
     review();
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(screen.queryByLabelText("Description")).toBeNull();
@@ -90,7 +93,7 @@ describe("DraftReviewStep: name and description", () => {
     // The submit area is still there and is the caller's: nothing here holds it back.
     expect(screen.getByTestId("submit-area")).toBeTruthy();
     fireEvent.click(within(row("Name")).getByRole("button", { name: "Edit name" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("run", "name");
+    expect(onEditStep).toHaveBeenLastCalledWith("data", "name");
   });
 
   it("says nothing about naming a draft that has a name", () => {
@@ -98,18 +101,18 @@ describe("DraftReviewStep: name and description", () => {
     expect(screen.queryByText(/Add a name/)).toBeNull();
   });
 
-  it("sends Edit on each to its input on Run settings", () => {
+  it("sends Edit on each to its input on Region & data", () => {
     const { onEditStep } = review();
     fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("run", "name");
+    expect(onEditStep).toHaveBeenLastCalledWith("data", "name");
     fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("run", "description");
+    expect(onEditStep).toHaveBeenLastCalledWith("data", "description");
   });
 
   it("offers Edit on the Name of an unnamed draft", () => {
     const { onEditStep } = review({ local: { ...LOCAL, name: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("run", "name");
+    expect(onEditStep).toHaveBeenLastCalledWith("data", "name");
   });
 });
 
@@ -149,16 +152,16 @@ describe("DraftReviewStep: the summary", () => {
     expect(within(based).queryByRole("button", { name: /Edit/ })).toBeNull();
   });
 
-  it("sends each editable line to its field on the run step", () => {
+  it("sends each editable line to its field on the step that has it", () => {
     const { onEditStep } = review();
     const edits = [
-      ["Edit run period", "start"],
-      ["Edit output variables", "variables"],
-      ["Edit cores", "cores"],
+      ["Edit run period", "data", "start"],
+      ["Edit output variables", "run", "variables"],
+      ["Edit cores", "run", "cores"],
     ] as const;
-    for (const [name, field] of edits) {
+    for (const [name, step, field] of edits) {
       fireEvent.click(screen.getByRole("button", { name }));
-      expect(onEditStep).toHaveBeenLastCalledWith("run", field);
+      expect(onEditStep).toHaveBeenLastCalledWith(step, field);
     }
   });
 
@@ -727,5 +730,46 @@ describe("DraftReviewStep: the estimate of the snapshot's measured run (ADR 0048
     expect(row("Cores").textContent).toContain("16 · recommended");
     expect(row("Estimated run time").textContent).toContain("· model snapshot's recommendation");
     expect(row("Estimated run time").textContent).not.toContain("Asks SLURM");
+  });
+});
+
+describe("DraftReviewStep: the region and the climate forcing", () => {
+  const READY: ModelParametersState = { status: "ready", tree: fakeDataTree() };
+
+  it("names the region without flow direction, and the climate datasets, each with an Edit to Region & data", () => {
+    const { onEditStep } = review({ modelParameters: READY });
+    expect(within(row("Region")).getByText("Wyoming 5 arc-minute")).toBeTruthy();
+    const climate = row("Climate forcing");
+    expect(climate.textContent).toContain("Precipitation: A precipitation");
+    expect(climate.textContent).toContain("Mean daily air temperature: A air temperature");
+    fireEvent.click(screen.getByRole("button", { name: "Edit region" }));
+    expect(onEditStep).toHaveBeenLastCalledWith("data", "custom");
+    fireEvent.click(screen.getByRole("button", { name: "Edit climate forcing" }));
+    expect(onEditStep).toHaveBeenLastCalledWith("data", "custom");
+  });
+
+  it("names the datasets the draft chose", () => {
+    review({
+      modelParameters: READY,
+      local: {
+        ...LOCAL,
+        parameters: { ...LOCAL.parameters, custom_params: { Network: NET_GLOBAL, "MT_Precip.Primary": PRECIP_B } },
+      },
+    });
+    expect(within(row("Region")).getByText("Global 5 arc-minute")).toBeTruthy();
+    expect(row("Climate forcing").textContent).toContain("Precipitation: B precipitation");
+  });
+
+  it("puts the region before the run period, and the climate forcing after it", () => {
+    review({ modelParameters: READY });
+    const labels = Array.from(document.querySelectorAll("dt")).map((e) => e.textContent);
+    expect(labels.indexOf("Region")).toBe(labels.indexOf("Run period") - 1);
+    expect(labels.indexOf("Climate forcing")).toBe(labels.indexOf("Run period") + 1);
+  });
+
+  it("leaves both out while the parameter tree is not there", () => {
+    review();
+    expect(screen.queryByText("Region", { selector: "dt" })).toBeNull();
+    expect(screen.queryByText("Climate forcing", { selector: "dt" })).toBeNull();
   });
 });

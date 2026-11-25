@@ -116,7 +116,7 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-function open(step: "run" | "review" = "run") {
+function open(step: "data" | "run" | "review" = "data") {
   window.history.replaceState(null, "", `/workspace/job-1?step=${step}`);
   return render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep={step} />);
 }
@@ -127,20 +127,33 @@ async function choosePrecipB() {
   fireEvent.click(within(within(sheet).getByRole("region", { name: "Climate B" })).getByRole("button"));
 }
 
-describe("the wizard with the Datasets card", () => {
-  it("shows the card in Run settings with the marked fields", async () => {
+describe("the wizard with the datasets of Region & data", () => {
+  it("shows a skeleton while the tree loads, then the climate forcing and the other data in Region & data", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    fetchModelParameters.mockImplementation(() => new Promise((r) => (resolve = r)));
     open();
-    expect(await screen.findByRole("heading", { name: "Datasets" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Change Precipitation" })).toBeTruthy();
+    expect(screen.getByText("Loading the datasets…")).toBeTruthy();
+    resolve({ ok: true, data: fakeChoiceTree() });
+    expect(await screen.findByRole("button", { name: "Change Precipitation" })).toBeTruthy();
+    expect(screen.queryByText("Loading the datasets…")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Climate forcing" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show and change soil" }));
     expect(screen.getByRole("button", { name: "Change Soil available water capacity" })).toBeTruthy();
+  });
+
+  it("keeps the datasets off Model & output, which has the model parameters", async () => {
+    open("run");
+    expect(await screen.findByRole("heading", { name: "Model parameters" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change Precipitation" })).toBeNull();
   });
 
   it("previews the list: a chosen dataset adds its input, for the checks and for the save", async () => {
     open();
     await choosePrecipB();
-    // one value, shown by both the card and the Model parameters section's own control
-    await waitFor(() => expect(screen.getByText(/added by this draft/)).toBeTruthy());
-    expect(screen.getByText(/builds its own spool and takes longer/)).toBeTruthy();
+    // the note is in view; the list of model inputs is one closed disclosure
+    await waitFor(() => expect(screen.getByText(/builds its own spool and takes longer/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /^Model inputs \(/ }));
+    expect(screen.getByText(/added by this draft/)).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
@@ -149,7 +162,7 @@ describe("the wizard with the Datasets card", () => {
     expect(patch.parameters.custom_params).toEqual({ "MT_Precip.Primary": PRECIP_B });
 
     // Review asks the rules about the same list, before and after the save alike
-    fireEvent.click(screen.getAllByRole("button", { name: /^Next/ }).at(-1)!);
+    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)).toEqual([
       dataset.id,
@@ -162,7 +175,7 @@ describe("the wizard with the Datasets card", () => {
   it("lists the change and the other model inputs on Review", async () => {
     open();
     await choosePrecipB();
-    fireEvent.click(screen.getAllByRole("button", { name: /^Next/ }).at(-1)!);
+    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     expect(await screen.findByText(/A precipitation → B precipitation \(Climate B\)/)).toBeTruthy();
     const dt = screen.getByText("Model inputs", { selector: "dt" });
     await waitFor(() => expect(within(dt.parentElement as HTMLElement).getByText(/Climate B/)).toBeTruthy());
@@ -173,14 +186,15 @@ describe("the wizard with the Datasets card", () => {
     open();
     await choosePrecipB();
     fireEvent.click(await screen.findByRole("button", { name: "Reset Precipitation" }));
-    await waitFor(() => expect(screen.queryByText(/added by this draft/)).toBeNull());
-    fireEvent.click(screen.getAllByRole("button", { name: /^Next/ }).at(-1)!);
+    await waitFor(() => expect(screen.queryByText(/builds its own spool/)).toBeNull());
+    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null, 8]);
   });
 
   it("swaps an input: the fields follow, the tree is asked about the new list, and the save sends it", async () => {
     open();
+    fireEvent.click(await screen.findByRole("button", { name: /^Model inputs \(/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Use Climate B for Climate" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Back to Climate A" })).toBeTruthy());
     await waitFor(() =>

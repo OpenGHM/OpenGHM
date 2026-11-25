@@ -65,6 +65,28 @@ export function DraftSection({
 }
 
 /**
+ * A part of a card that has help of its own, for a card that holds more than one (the region
+ * and the run period share a card): focus inside it, or the pointer entering it, makes the panel
+ * show `section`'s help.
+ */
+export function HelpArea({
+  section,
+  className,
+  children,
+}: {
+  section: HelpSection;
+  className?: string;
+  children: ReactNode;
+}) {
+  const helpProps = useSectionHelp(section);
+  return (
+    <div {...helpProps} className={className}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * A part of a step that most people leave as it is: its heading, a line that
  * says what it holds now (`summary`), anything that must stay in view
  * (`notes`: warnings and errors), and a button that opens the controls

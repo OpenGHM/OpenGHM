@@ -654,7 +654,7 @@ describe("submitProblems", () => {
       expect(problems(local, aggregated)).toEqual([
         {
           field: "end",
-          step: "run",
+          step: "data",
           message:
             "This snapshot's model also aggregates its results over multi-year periods that begin in 2001, so a simulation must end on or after 2001-12-31 (allowed: 2001-12-31 to 2004-12-31).",
         },
@@ -746,7 +746,7 @@ describe("submitProblems", () => {
   it("the snapshot is gone", () => {
     const [problem, ...rest] = problems(fromJob(ok), GONE);
     expect(rest).toEqual([]);
-    expect(problem).toMatchObject({ step: "run" });
+    expect(problem).toMatchObject({ step: "data" });
     expect(problem.field).toBeUndefined();
     expect(problem.message).toMatch(/no longer in the repository/);
   });
@@ -759,14 +759,14 @@ describe("submitProblems", () => {
     const out = problems(fromJob(ok), FOUND, null, { withheld: ["cores", "name"], saving: false });
     expect(out).toEqual([
       { field: "cores", step: "run", message: "Cores isn't saved yet. Fix it to continue." },
-      { field: "name", step: "run", message: "Name isn't saved yet. Fix it to continue." },
+      { field: "name", step: "data", message: "Name isn't saved yet. Fix it to continue." },
     ]);
   });
 
   it("a start after the end, on the end date", () => {
     const local = edited(ok, { params: { temporal_range_start: "2003-01-01", temporal_range_end: "2001-12-31" } });
     expect(problems(local)).toEqual([
-      { field: "end", step: "run", message: "The end date is before the start date." },
+      { field: "end", step: "data", message: "The end date is before the start date." },
     ]);
   });
 
@@ -785,8 +785,8 @@ describe("submitProblems", () => {
   it("a date that does not exist, or none", () => {
     const out = problems(edited(ok, { params: { temporal_range_start: "2001-02-30", temporal_range_end: "" } }));
     expect(out).toEqual([
-      { field: "start", step: "run", message: "Choose a start date that exists." },
-      { field: "end", step: "run", message: "Choose an end date that exists." },
+      { field: "start", step: "data", message: "Choose a start date that exists." },
+      { field: "end", step: "data", message: "Choose an end date that exists." },
     ]);
   });
 
@@ -794,7 +794,7 @@ describe("submitProblems", () => {
     const legacy = draft({ parameters: { ...ok.parameters, temporal_range_start: "2001-03-15" } });
     const [problem, ...rest] = problems(fromJob(legacy));
     expect(rest).toEqual([]);
-    expect(problem).toMatchObject({ field: "start", step: "run" });
+    expect(problem).toMatchObject({ field: "start", step: "data" });
     expect(problem.message).toMatch(/January 1/);
   });
 

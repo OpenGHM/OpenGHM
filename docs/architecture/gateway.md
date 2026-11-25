@@ -152,7 +152,7 @@ Coming soon chip with no link in every deployment: it has no pages yet.
 | `/community`, `/community/workshops/[slug]`, `/community/tutorials/[slug]`, `/news`, `/news/[slug]`, `/about` | the Community page and its detail pages, news, About (§4) | no |
 | `/auth/signin`, `register`, `verify-email`, `forgot-password`, `reset-password`, `confirm-link`, `complete-profile` | sign-in and the account flows ([authentication.md](authentication.md)); the sign-in page's dev quick-login buttons exist only under `next dev` | no |
 | `/workspace` | My snapshot drafts: the list, with status tabs, search, sort and paging | yes, in place |
-| `/workspace/new`, `/workspace/new/[datasetId]` | the draft wizard: choose a snapshot, then Run settings and Review & submit (§4) | yes, in place |
+| `/workspace/new`, `/workspace/new/[datasetId]` | the draft wizard: choose a snapshot, then Region & data, Model & output and Review & submit (§4) | yes, in place |
 | `/workspace/[id]` | a stored draft in the wizard while it is a `DRAFT`, else the job page (§5) | yes, in place |
 | `/workspace/data` | Snapshots & Inputs: what the caller published, from `GET /repository/mine`, narrowed in the browser by `?kind=snapshot\|model-input` | yes, in place |
 | `/dashboard/profile` | the account page: details, sign-in methods, verification notice | redirected |
@@ -266,7 +266,15 @@ page show for one is made in the frontend (`defaultName`): the snapshot's short
 title (version and years left out) and the run period, "WBM CONUS tutorial
 simulation · 2000–2001", with the run id beside it in the list. The wizard says
 "Untitled (<first 8 of the id>)" while the draft is unnamed, and asks for the name
-at the top of Run settings.
+at the top of Region & data.
+
+**The wizard's steps** follow how a hydrologist thinks of a run: Start from (the snapshot), then
+**Region & data** (`?step=data`: where, when and which climate forcing, with the name and description, the
+other data and the model inputs, [model-parameters.md](model-parameters.md) section 6), **Model & output**
+(`?step=run`: output variables, post-processing, the aggregation polygons, model parameters, compute) and
+Review & submit. A new draft opens at Region & data; `?step=model`, the step an earlier version had, opens
+it too. Which step edits a field is `FIELD_STEP` in `web-gateway/frontend/lib/workspace/draft-wizard.ts`;
+a problem with a model-parameter key (`custom`) links to Model & output, also when the key is a dataset's.
 
 **The wizard saves only when asked**
 ([ADR 0028](../decisions/0028-a-new-simulation-is-stored-when-the-user-saves-it.md)).
@@ -317,7 +325,7 @@ result as `runStartAlignment` (`year`, `month`, `none` for `File_Size 'day'`,
 another value, or no `File_Size` beside a `Time_Series` key, or `null` when the
 init could not be read). The browser holds the same rule in
 `web-gateway/frontend/lib/jobs/run-start.ts` (`checkRunStartFor`). The draft
-wizard's Run settings step says it once, in one line under the two dates
+wizard's Region & data step says it once, in one line under the two dates
 ("Start on January 1 · End on 2001-12-31 · Coverage 2000-01-01 → 2001-12-31",
 `web-gateway/frontend/lib/jobs/run-period.ts`); a start that breaks it is flagged in red under the
 Start field with the nearest valid one as a one-click "Use …"; Save does
@@ -377,7 +385,7 @@ The backend reads the block brace-balanced, top-level keys only, with a reader o
 inits as the toolkit's
 `openghm.post_processing`). A draft holds the choice as `parameters.post_processing`:
 `"standard"`, `"climatology"` or `null`, the snapshot's own, which a new draft starts at and a
-draft stored before the field has. Run settings shows it as one checkbox, "Run post-processing after the
+draft stored before the field has. Model & output shows it as one checkbox, "Run post-processing after the
 simulation" in the "Post-processing" section (checked is `"climatology"`, unchecked `"standard"`),
 showing the snapshot's own value until the draft has one. The line under it says what post-processing
 writes for this snapshot's init (derived from `postProcessingSettings`: climatologies of each output variable with
@@ -505,7 +513,7 @@ with one input). A folder's names are the union over the inputs, and the wizard'
 the union of the inputs' `datasets[]`, each `init` relative to its own input. An input with no
 `SHA256SUMS`, or one that cannot be read, is `Unavailable` like any unreadable bucket.
 
-Run settings renders that tree as a **Model parameters** section, closed until asked for, and
+Model & output renders that tree as a **Model parameters** section, closed until asked for, and
 the Review step lists the keys the draft changes
 ([model-parameters.md](model-parameters.md) section 5). The step's "Settings that can't run
 yet" block now holds only a stored spatial subset.
@@ -687,7 +695,7 @@ coverage map, the output variables, the active processes, related links, a
 citation card, the Download section (§5), the facts of the record and an execution
 card (the pinned code and container, each linked model input, and the run's SLURM record), and
 it carries schema.org `Dataset` JSON-LD. The hero's "Run this snapshot" opens the
-unsaved wizard at Run settings (`/workspace/new/<id>?step=run`); with the Workspace
+unsaved wizard at Region & data (`/workspace/new/<id>?step=data`); with the Workspace
 off it is a Coming soon chip. A model input's page shows its category and lists its
 networks and datasets instead. `/snapshots/<id>`, the form a published snapshot's `about.url` takes,
 redirects (temporarily) to `/repository/<id>`.
@@ -1280,14 +1288,16 @@ sentence: the backend's own `message` for a `{code, message}` or plain-string
 `detail`, and fixed ones for a backend that cannot be reached, a timeout and a
 5xx with no message (`web-gateway/frontend/lib/action-failure.ts`).
 
-**The wizard's help panel.** Each screen of the draft wizard (Start from, Run settings, Review &
-submit) has a help panel written for a hydrologist: the step's overview, and on Run settings one block
-per section (name and description, run period, output variables, post-processing, model parameters, compute). From `xl` (1280 px)
+**The wizard's help panel.** Each screen of the draft wizard (Start from, Region & data, Model & output,
+Review & submit) has a help panel written for a hydrologist: the step's overview, and on the two editing
+steps one block per section (Region & data: name and description, region, run period, climate forcing, other
+data and model inputs; Model & output: output variables, post-processing, aggregation polygons, model
+parameters, compute). From `xl` (1280 px)
 the wizard is a two-column grid in the page's column (1360 px at most): the steps take what is left and
 the panel is a 20 rem `sticky` aside 20 px from the top of the viewport, scrolling by itself when it is
 taller than the viewport. Below `xl` a "Help" button beside the step's heading opens the same content in the sheet used
 elsewhere. The panel shows the help of the section last focused or last entered by the pointer, and keeps
-it when the pointer leaves, until another section is chosen or the step changes. On Run settings an index
+it when the pointer leaves, until another section is chosen or the step changes. On the two editing steps an index
 above the topic lists the overview and every section and marks the one shown; choosing an entry shows that
 topic. The topic is a polite live region and the panel never takes focus. All the words are in one module,
 `web-gateway/frontend/lib/workspace/wizard-help.ts`, which reads the numbers it quotes (memory per core,
@@ -1382,7 +1392,7 @@ a `compute` estimate (ADR 0048, a snapshot with `measured.first`), Review and th
 instead: the estimated time (a range, cached run to first run, when `estimated_seconds_again` is set) with how it came about (measured for the snapshot, scaled to the chosen
 river network, or the network's cost not estimated), what SLURM is asked for (and that a run cut to
 one job's limit goes on in more than one job), and the cores with the memory they are for. The
-Datasets card's note on a changed network keeps "not estimated" unless the estimate is scaled to it.
+Region row's note on a changed network keeps "not estimated" unless the estimate is scaled to it.
 Without `compute` the lines above are unchanged.
 
 Review then asks whether the draft's spool is in the toolkit's cache ([ADR 0049](../decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md)):

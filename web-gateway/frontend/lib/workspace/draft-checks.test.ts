@@ -47,7 +47,7 @@ describe("checkProblems", () => {
         null
       )
     ).toEqual([
-      { field: "end", step: "run", message: "ends late" },
+      { field: "end", step: "data", message: "ends late" },
       { field: "variables", step: "run", message: "needs a block" },
       { step: "run", message: "no network" },
     ]);

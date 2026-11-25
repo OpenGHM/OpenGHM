@@ -69,6 +69,9 @@ export interface DatasetCandidate {
   linked?: boolean;
   /** Only on the candidates of a file field (ADR 0047): what kind of file it is. */
   kind?: "raster" | "table";
+  /** Only on a file candidate that is a river network its model input lists (`networks[]`): what the
+   *  entry states. Either is null when it does not say. */
+  network?: { resolution: { value: number; unit: string } | null; cells: number | null } | null;
   /** Only on a file candidate of a paired field: `{partner path: the partner's value}` from the same
    *  descriptor, which is set together with `value`. Null when the field has no partner. */
   with?: Record<string, string> | null;

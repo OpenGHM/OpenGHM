@@ -173,8 +173,21 @@ def _label_of(entry: dict) -> str:
     return str(entry.get("subcategory") or entry.get("category") or "")
 
 
+def _network_facts(path: str, networks: object) -> choices_mod.NetworkFacts | None:
+    """The facts of the `networks[]` entry (of the model input's `metadata.json`) for the file at `path` within
+    the input, or None when no entry lists it or it states neither a resolution nor cells."""
+    for e in networks if isinstance(networks, list) else []:
+        if not (isinstance(e, dict) and e.get("file") == path):
+            continue
+        r = e.get("resolution")
+        resolution = (r["value"], str(r["unit"])) if isinstance(r, dict) and "value" in r and "unit" in r else None
+        cells = e.get("cells") if isinstance(e.get("cells"), int) else None
+        return choices_mod.NetworkFacts(resolution, cells) if resolution or cells else None
+    return None
+
+
 async def _file_candidates(
-    snapshot_id: str, mi_id: str, entry: dict, info: tuple[str, str], linked: bool
+    snapshot_id: str, mi_id: str, entry: dict, info: tuple[str, str], linked: bool, networks: object = None
 ) -> list[choices_mod.Candidate]:
     """The files a descriptor names (ADR 0047): one candidate per kind (the first `File_Path` entry that is a raster,
     the first that is a table), valued by the file's container path. The file must be in the descriptor's own model
@@ -206,6 +219,7 @@ async def _file_candidates(
             choices_mod.Candidate(
                 path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
                 str(entry.get("subcategory") or ""), None, linked, kind, _label_of(entry), f"{mi_id}/{relative}",
+                _network_facts(location.path, networks) if kind == "raster" else None,
             )
         )
     return out
@@ -245,6 +259,7 @@ async def read_choices(
     else:
         try:
             infos = await model_input.gather(model_input.metadata(i) for i in source.model_input_ids)
+            docs = dict(zip(source.model_input_ids, infos))
             info = {i: _described(m) for i, m in zip(source.model_input_ids, infos)}
             entries = await model_input.source_datasets(source)
             found_linked = await model_input.gather(
@@ -257,7 +272,8 @@ async def read_choices(
         labels = tree.marked_file_labels(version)
         try:
             found_files = await model_input.gather(
-                _file_candidates(snapshot_id, i, e, info[i], True) for i, e in entries if _label_of(e) in labels
+                _file_candidates(snapshot_id, i, e, info[i], True, docs[i].get("networks"))
+                for i, e in entries if _label_of(e) in labels
             )
         except model_input.ModelInputError as exc:
             logger.warning("Could not read the files of the model inputs of %s: %s", snapshot_id, exc)
@@ -312,7 +328,7 @@ async def _read_catalogue_files(
             continue
         try:
             found = await model_input.gather(
-                _file_candidates(snapshot_id, mi_id, e, _described(doc), False) for e in entries
+                _file_candidates(snapshot_id, mi_id, e, _described(doc), False, doc.get("networks")) for e in entries
             )
         except model_input.ModelInputError as exc:
             logger.warning("Could not read the files of model input %s: %s", mi_id[:8], exc)

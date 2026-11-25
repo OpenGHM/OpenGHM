@@ -20,6 +20,15 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class NetworkFacts:
+    """What the model input's `networks[]` entry states about a river network file: its resolution as
+    `(value, unit)` and the cells WBM simulates on it, each None when the entry does not say."""
+
+    resolution: tuple[float, str] | None = None
+    cells: int | None = None
+
+
+@dataclass(frozen=True)
 class Candidate:
     #: The init as a run init writes it: `/wbm/data_init/glaciers/x.init`.
     path: str
@@ -63,6 +72,8 @@ class Candidate:
     #: raster and its table come from one.
     label: str = ""
     group: str = ""
+    #: A file candidate that is a river network the model input lists in `networks[]`: its facts, else None.
+    network: NetworkFacts | None = None
 
 
 @dataclass(frozen=True)

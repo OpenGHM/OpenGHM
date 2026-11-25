@@ -1238,3 +1238,58 @@ export function fakeFileTree(): ModelParameters {
     ],
   };
 }
+
+// ─── The data step's rows: region, basin IDs, polygons, crops, climate, soil ──
+
+export const CROPS_C = { id: "7".repeat(64), name: "Crops C", category: "Crops" };
+export const NET_GLOBAL = "/wbm/data/network/Global_05min_flwdir.asc";
+export const BASIN_WYOMING = "/wbm/data/network/Wyoming_05min_basinID.asc";
+export const BASIN_GLOBAL = "/wbm/data/network/Global_05min_basinID.asc";
+export const CROP_CSV = "/wbm/data_init/irrigation/CropPar_v1.csv";
+export const CROP_CSV_OTHER = "/wbm/data_init/irrigation/CropPar_v2.csv";
+
+/**
+ * `fakeChoiceTree` (climate from Climate A, soil) with the file fields of a Wyoming-like snapshot added:
+ * the river network named as networks are ("... flow direction"), the basin IDs, the polygon raster and
+ * its table, and a crop parameter file from a Crops input. Every row a Region & data step can sort.
+ */
+export function fakeDataTree(): ModelParameters {
+  const tree = fakeChoiceTree();
+  const network = [
+    fakeFileChoice(NET_WYOMING, NETWORKS_N, "Digital river network flow direction", "raster", { current: true, name: "Wyoming 5 arc-minute flow direction", network: { resolution: { value: 5, unit: "arc-minute" }, cells: 67480 } }),
+    fakeFileChoice(NET_GLOBAL, NETWORKS_N, "Digital river network flow direction", "raster", { name: "Global 5 arc-minute flow direction", network: { resolution: { value: 5, unit: "arc-minute" }, cells: null } }),
+  ];
+  const basins = [
+    fakeFileChoice(BASIN_WYOMING, NETWORKS_N, "Digital river network basin ID", "raster", { current: true, name: "Wyoming 5 arc-minute basin IDs" }),
+    fakeFileChoice(BASIN_GLOBAL, NETWORKS_N, "Digital river network basin ID", "raster", { name: "Global 5 arc-minute basin IDs" }),
+  ];
+  const masks = [
+    fakeFileChoice(MASK_STATE, MASKS_M, "", "raster", { current: true, name: "State mask", with: { "Runoff_mask.attFile": TABLE_STATE } }),
+    fakeFileChoice(MASK_OTHER, MASKS_M, "", "raster", { name: "Other mask", with: { "Runoff_mask.attFile": TABLE_OTHER } }),
+  ];
+  const tables = [
+    fakeFileChoice(TABLE_STATE, MASKS_M, "", "table", { current: true, name: "State mask", with: { "Runoff_mask.maskFile": MASK_STATE } }),
+    fakeFileChoice(TABLE_OTHER, MASKS_M, "", "table", { name: "Other mask", with: { "Runoff_mask.maskFile": MASK_OTHER } }),
+  ];
+  const crops = [
+    fakeFileChoice(CROP_CSV, CROPS_C, "Crop parameter file", "table", { current: true, name: "Crop parameters v1" }),
+    fakeFileChoice(CROP_CSV_OTHER, CROPS_C, "Crop parameter file", "table", { name: "Crop parameters v2" }),
+  ];
+  const field = (path: string, label: string, candidates: DatasetCandidate[], current: string) =>
+    fakeParamField(path, { key: path, label, type: "dataset", editable: true, candidates, current, unit: null });
+  tree.groups.push({
+    kind: "group",
+    key: "domain",
+    label: "Model domain",
+    doc: null,
+    tier: "basic",
+    children: [
+      field("Network", "River network", network, NET_WYOMING),
+      field("Runoff_mask.maskFile", "Polygon ID raster", masks, MASK_STATE),
+      field("Runoff_mask.attFile", "Polygon attribute file", tables, TABLE_STATE),
+      field("Runoff_mask.basinIDFile", "Basin ID raster", basins, BASIN_WYOMING),
+      field("Irrigation.CropParFile", "Crop parameter file", crops, CROP_CSV),
+    ],
+  });
+  return tree;
+}

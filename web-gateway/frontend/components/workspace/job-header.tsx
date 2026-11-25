@@ -18,7 +18,7 @@ import { displayStatus, type DisplayStatus } from "@/lib/jobs/display-status";
 import type { Job } from "@/lib/jobs/types";
 import { isTerminalStatus } from "@/lib/jobs/types";
 import { summaryOffersCopy } from "@/lib/workspace/failure-copy";
-import { newStepHref } from "@/lib/workspace/draft-wizard";
+import { FIRST_STEP, newStepHref } from "@/lib/workspace/draft-wizard";
 import { cn } from "@/lib/utils";
 
 /** An id the gateway made up (`sim-20261007-83f535`), shown in mono. */
@@ -106,7 +106,7 @@ export function JobHeader({ job, preview = false }: { job: Job; preview?: boolea
               />
             )}
             <Button asChild variant="on-dark" className="min-h-10 shrink-0 gap-2 rounded-xl px-4 text-[13.5px] font-semibold">
-              <Link href={newStepHref(job.dataset_id, "run")}>
+              <Link href={newStepHref(job.dataset_id, FIRST_STEP)}>
                 <FlaskConical aria-hidden="true" />
                 New from this model snapshot
               </Link>

@@ -27,7 +27,7 @@ describe("WizardLayout", () => {
         <DraftStepHeading step="run">What it is for.</DraftStepHeading>
       </WizardLayout>
     );
-    expect(screen.getByRole("heading", { level: 2, name: "Run settings" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Model & output" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Help" }).classList.contains("xl:hidden")).toBe(true);
   });
 

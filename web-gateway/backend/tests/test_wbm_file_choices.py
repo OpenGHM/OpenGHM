@@ -16,7 +16,7 @@ import pytest
 
 from app.models.generated.snapshot import OpenGHMSnapshotMetadata
 from app.services import draft_inputs, model_parameters, publish, tree_browse
-from app.wbm_init import model_input, tree, validate
+from app.wbm_init import choices as ch, model_input, tree, validate
 
 from model_input_docs import published
 from s3_fake import MODEL_INPUTS
@@ -93,6 +93,21 @@ def test_wyomings_network_is_offered_the_five_networks_with_their_input(api, sna
     assert all(c["model_input"]["id"] == NETWORK and c["subcategory"] == "Digital river network flow direction" for c in found)
     assert {c["name"] for c in found} >= {"Wyoming 5 arc-minute flow direction"}
     assert all(c["unit"] == "" and c["time_series"] == "" and c["with"] is None for c in found)
+    by_value = {c["value"]: c.get("network") for c in found}
+    assert by_value[WYOMING] == {"resolution": {"value": 5, "unit": "arc-minute"}, "cells": None}
+    assert by_value[MERRIMACK] is None
+
+
+def test_a_network_candidate_carries_the_resolution_and_cells_of_its_entry_and_one_without_an_entry_none(bucket):
+    meta = copy.deepcopy(published("4f39c9fa"))
+    next(n for n in meta["networks"] if n["file"] == "network/Wyoming_05min_flwdir.asc")["cells"] = 67480
+    bucket.put(f"model-inputs/{NETWORK}/metadata.json", json.dumps(meta))
+    _, _, loaded = wyoming()
+    found = tree.field_choices(loaded.resolved.fields["Network"], loaded.values, loaded.choices, loaded.resolved)
+    nets = {c.path: c.network for c in found}
+    assert nets[WYOMING] == ch.NetworkFacts((5, "arc-minute"), 67480)
+    assert nets[CONUS] == ch.NetworkFacts((5, "arc-minute"), None)
+    assert nets[MERRIMACK] is None  # its entry states neither
 
 
 def test_the_basin_id_and_crop_table_fields_are_offered_the_one_file_of_their_label(api, snapshots, catalogue):

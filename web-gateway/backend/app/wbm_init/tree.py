@@ -774,6 +774,12 @@ def _choices_json(node: Node, values: dict, choices: Choices, resolved: Resolved
         if file_kind(node) is not None:
             item["disabled"] = file_reason(node, c, choices, resolved)
             item["kind"] = c.file_kind
+            if c.network is not None:
+                net = c.network
+                item["network"] = {
+                    "resolution": {"value": net.resolution[0], "unit": net.resolution[1]} if net.resolution else None,
+                    "cells": net.cells,
+                }
             partner = partner_of(node, c, choices, resolved)
             item["with"] = {node.pair: partner.path} if partner is not None and node.pair else None
         out.append(item)

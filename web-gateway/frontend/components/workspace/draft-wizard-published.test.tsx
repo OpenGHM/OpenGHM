@@ -97,7 +97,7 @@ const stored = (props: Partial<React.ComponentProps<typeof DraftWizard>> = {}) =
   window.history.replaceState(null, "", "/workspace/job-1?step=review");
   return render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="review" {...props} />);
 };
-const fresh = (step: "run" | "review" = "review") => {
+const fresh = (step: "data" | "review" = "review") => {
   window.history.replaceState(null, "", `/workspace/new/${dataset.id}?step=${step}`);
   return render(
     <DraftWizard
@@ -249,13 +249,13 @@ describe("Review, for a stored draft", () => {
     expect(submitButton()).toBeNull();
   });
 
-  it("asks again after the period is edited on Run settings, and not when nothing changed", async () => {
+  it("asks again after the period is edited on Region & data, and not when nothing changed", async () => {
     stored();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    // Out to Run settings and back with nothing changed: no new question.
+    // Out to Region & data and back with nothing changed: no new question.
     fireEvent.click(screen.getByRole("button", { name: "Edit run period" }));
-    await screen.findByRole("heading", { level: 2, name: "Run settings" });
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("heading", { level: 2, name: "Region & data" });
+    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     await screen.findByRole("heading", { name: "This simulation has already been run" });
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
   });
@@ -304,11 +304,11 @@ describe("Review, for a new snapshot draft that is not saved", () => {
     expect(screen.getByText(/couldn't check whether this is already published/)).toBeTruthy();
   });
 
-  it("asks nothing while Run settings is showing, and when Review opens", async () => {
-    fresh("run");
+  it("asks nothing while Region & data is showing, and when Review opens", async () => {
+    fresh("data");
     await Promise.resolve();
     expect(publishedAnswer).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
   });

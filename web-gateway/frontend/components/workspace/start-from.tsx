@@ -7,7 +7,7 @@ import { SnapshotPicker } from "@/components/workspace/snapshot-picker";
 import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
 import { EMPTY_CATALOGUE } from "@/lib/repository/catalogue";
 import type { CatalogueFilterState, CatalogueResponse, Dataset } from "@/lib/repository/types";
-import { newStepHref } from "@/lib/workspace/draft-wizard";
+import { FIRST_STEP, newStepHref } from "@/lib/workspace/draft-wizard";
 
 /** What the server read for the picker: the URL's filters, the answer to them
  *  (`null` when it could not be read), and which model inputs exist. */
@@ -20,8 +20,8 @@ export interface PickerSeed {
 /**
  * Step 1 of the draft wizard (ADR 0028): choose a model snapshot. A grid of the
  * repository's snapshots under the repository's search and filters
- * (`SnapshotPicker`); choosing one opens Run settings for a new snapshot draft
- * (`/workspace/new/<snapshot id>?step=run`). Nothing is created or saved by
+ * (`SnapshotPicker`); choosing one opens Region & data for a new snapshot draft
+ * (`/workspace/new/<snapshot id>?step=data`). Nothing is created or saved by
  * choosing: the snapshot draft exists only in the browser until "Save as draft" or
  * Submit. There is no other way in: copying a snapshot draft is done from its own
  * page ("Duplicate", or "Try again with these settings"), where the snapshot draft
@@ -39,7 +39,7 @@ export function StartFrom({ usedIds, picker }: { usedIds: readonly string[]; pic
   const startFromSnapshot = (dataset: Dataset) => {
     if (pending) return;
     setAttempt(dataset.id);
-    startTransition(() => router.push(newStepHref(dataset.id, "run")));
+    startTransition(() => router.push(newStepHref(dataset.id, FIRST_STEP)));
   };
 
   return (

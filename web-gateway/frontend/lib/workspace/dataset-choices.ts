@@ -18,8 +18,9 @@
  *   when exactly one has it, and is left for the person to choose otherwise.
  */
 import type { DatasetFork } from "@/lib/jobs/types";
-import { canonicalForks, forkAt } from "@/lib/workspace/dataset-forks";
+import { canonicalForks, forkAt, withoutFork } from "@/lib/workspace/dataset-forks";
 import {
+  chooseDataset,
   effectiveValue,
   hasCandidates,
   indexByPath,
@@ -229,6 +230,50 @@ export function snapshotDatasetName(field: ParamField): string {
   const byValue = (field.candidates ?? []).find((c) => c.value === field.current && isChoice(c));
   if (byValue) return byValue.name;
   return field.current ? initName(field.current) : "not set";
+}
+
+// ─── What a choice changes ───────────────────────────────────────────────────
+
+/** What a choice (or a swap of a model input) changes: the parameters it changes (`forks` only when
+ *  the copies change too) and, for a swap, the run's whole list of model inputs after it. */
+export interface DatasetsChange {
+  custom: CustomParams | null;
+  forks?: DatasetFork[] | null;
+  modelInputIds?: string[];
+}
+
+/** Choosing `value` for `field`: a file is written with the file it is paired with, a dataset drops
+ *  the copy the draft had of the one it replaces. */
+export function chooseChange(
+  tree: ModelParameters | null,
+  custom: CustomParams | null,
+  forks: readonly DatasetFork[] | null,
+  field: ParamField,
+  value: string
+): DatasetsChange {
+  if (isFileField(field)) return { custom: chooseFile(tree, custom, field, value) };
+  const next = chooseDataset(custom, forks, field, value);
+  if (JSON.stringify(next.forks) === JSON.stringify(canonicalForks(forks))) return { custom: next.custom };
+  return { custom: next.custom, forks: next.forks };
+}
+
+/** Taking `field` back to the snapshot's dataset (a file's partner goes with it). */
+export function resetChange(
+  tree: ModelParameters | null,
+  custom: CustomParams | null,
+  forks: readonly DatasetFork[] | null,
+  field: ParamField
+): DatasetsChange {
+  if (isFileField(field)) return { custom: resetFile(tree, custom, field) };
+  if (forkAt(forks, field.path) !== null) return { custom: resetPath(custom, field.path), forks: withoutFork(forks, field.path) };
+  return { custom: resetPath(custom, field.path) };
+}
+
+/** The title of the picker for a field. */
+export function pickerTitle(field: ParamField): string {
+  if (field.path === NETWORK_PATH) return "Choose a region";
+  if (field.path === "Runoff_mask.maskFile" || field.path === "Runoff_mask.attFile") return "Choose aggregation polygons";
+  return `Choose ${isFileField(field) ? "a file" : "a dataset"} for ${fieldTitle(field)}`;
 }
 
 // ─── The candidates of a field, as the picker groups them ─────────────────────

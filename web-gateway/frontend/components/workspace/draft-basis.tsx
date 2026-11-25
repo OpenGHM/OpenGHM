@@ -4,10 +4,7 @@ import { CoverageThumbnail } from "@/components/repository/coverage-thumbnail";
 import { snapshotBox, snapshotFacts } from "@/components/workspace/snapshot-facts";
 import { ClampedName, clampClass } from "@/components/common/clamped-name";
 import { cn } from "@/lib/utils";
-import type { ModelInput } from "@/lib/repository/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-
-const shortId = (id: string) => `${id.slice(0, 12)}…`;
 
 /** The title of the snapshot a draft is based on, whole: the snapshot's own
  *  (`about.name`) when it was found, else the title the draft was made with. */
@@ -20,7 +17,7 @@ export const snapshotHref = (datasetId: string) => `/repository/${encodeURICompo
 
 /**
  * What the draft is based on, read-only (a draft's starting point cannot
- * change), as a small card at the top of Run settings, the one that overlaps the
+ * change), as a small card at the top of Region & data, the one that overlaps the
  * band: the snapshot's map thumbnail, its title (two lines at most, the whole
  * title on hover), one muted line of facts (model and version, years,
  * resolution), and a button to its repository page. Three states, as
@@ -30,17 +27,11 @@ export const snapshotHref = (datasetId: string) => `/repository/${encodeURICompo
  *   with, and cannot be submitted.
  * - `unavailable`: the fetch failed, so nothing is known about it and the checks
  *   that need it are off (the backend still makes them).
- *
- * With `modelInput` the facts end with the model inputs the simulation uses, by name
- * when the catalogue has them; one the draft added (a dataset of it was chosen) or swapped in
- * is marked, since the snapshot does not link it. The list is the server's (ADR 0046): there
- * is nothing to revert here.
  */
 export function DraftBasis({
   ctx,
   datasetId,
   fallbackTitle,
-  modelInput,
   action,
   disabled = false,
 }: {
@@ -48,63 +39,14 @@ export function DraftBasis({
   datasetId: string;
   /** The draft's `dataset_title`, for when there is no snapshot to read it from. */
   fallbackTitle: string;
-  /** Run settings only; Review leaves it out. */
-  modelInput?: {
-    /** The draft's own list of model inputs (ADR 0046); null is the snapshot's. */
-    ids: string[] | null;
-    /** The catalogue's answer for each input that applies (the draft's list, else the
-     *  snapshot's), in order: undefined while looking, null for one it does not
-     *  hold. */
-    resolved: (ModelInput | null)[] | undefined;
-    /** What the server said about a model input it refused. */
-    error?: string;
-  };
-  /** What goes after the repository link: Run settings puts its Help button here. */
+  /** What goes after the repository link: Region & data puts its Help button here. */
   action?: React.ReactNode;
   disabled?: boolean;
 }) {
   const href = snapshotHref(datasetId);
   const dataset = ctx.snapshotState === "found" ? ctx.dataset : null;
   const title = basisTitle(ctx, fallbackTitle);
-  const inheritedIds = dataset?.uses.modelInputs.map((m) => m.id) ?? [];
-  const own = modelInput?.ids ?? null;
-  const effective = own && own.length > 0 ? own : inheritedIds;
-
   const facts = dataset ? snapshotFacts(dataset) : [];
-  let modelInputText: React.ReactNode = null;
-  if (modelInput && effective.length > 0) {
-    const label = effective.length > 1 ? "Model inputs" : "Model input";
-    modelInputText =
-      modelInput.resolved === undefined ? (
-        `${label}: checking…`
-      ) : (
-        <>
-          {label}:{" "}
-          {effective.map((id, i) => {
-            const found = modelInput.resolved?.[i] ?? null;
-            // an input the snapshot does not link: a dataset chosen from it added it, or it replaced one
-            const added = own !== null && !inheritedIds.includes(id);
-            return (
-              <span key={id}>
-                {i > 0 && ", "}
-                {found ? (
-                  <Link
-                    href={`/repository/model-inputs/${encodeURIComponent(id)}`}
-                    title={found.about.name}
-                    className="font-medium text-primary underline-offset-2 hover:underline"
-                  >
-                    {found.about.name}
-                  </Link>
-                ) : (
-                  <code className="font-mono">{shortId(id)}</code>
-                )}
-                {added && " (this draft's)"}
-              </span>
-            );
-          })}
-        </>
-      );
-  }
 
   return (
     <div className="space-y-3 rounded-card bg-card p-4 shadow-raised sm:px-6 sm:py-4">
@@ -124,7 +66,7 @@ export function DraftBasis({
           <ClampedName as="p" lines={2} className="text-base leading-snug font-[650] tracking-[-0.01em] text-foreground">
             {title}
           </ClampedName>
-          {(facts.length > 0 || modelInputText) && (
+          {facts.length > 0 && (
             <p className={cn(clampClass(2), "text-[13px] text-muted-foreground")}>
               {facts.map((fact, i) => (
                 <span key={fact}>
@@ -132,8 +74,6 @@ export function DraftBasis({
                   <span className="whitespace-nowrap">{fact}</span>
                 </span>
               ))}
-              {facts.length > 0 && modelInputText && " · "}
-              {modelInputText}
             </p>
           )}
         </div>
@@ -164,8 +104,6 @@ export function DraftBasis({
           again.
         </p>
       )}
-
-      {modelInput?.error && <p className="text-xs text-destructive">{modelInput.error}</p>}
     </div>
   );
 }

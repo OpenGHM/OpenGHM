@@ -114,7 +114,7 @@ afterEach(() => {
 });
 
 function wizard(props: Partial<React.ComponentProps<typeof DraftWizard>> & { step?: DraftStep } = {}) {
-  const { step = "run", ...rest } = props;
+  const { step = "data", ...rest } = props;
   window.history.replaceState(null, "", `${BASE_PATH}?step=${step}`);
   return render(
     <DraftWizard
@@ -159,9 +159,9 @@ function click(el: Element): boolean {
 }
 
 describe("a new snapshot draft: what the page says", () => {
-  it("opens on Run settings, titled New snapshot, badged Not saved, with no id anywhere", () => {
+  it("opens on Region & data, titled New snapshot, badged Not saved, with no id anywhere", () => {
     wizard();
-    expect(heading()).toBe("Run settings");
+    expect(heading()).toBe("Region & data");
     expect(h1()).toBe("New snapshot");
     expect(screen.getByText("Not saved")).toBeTruthy();
     expect(screen.queryByText("Draft")).toBeNull();
@@ -188,18 +188,24 @@ describe("a new snapshot draft: what the page says", () => {
     expect(document.activeElement).toBe(nameInput());
   });
 
-  it("offers Save as draft in the header and under Run settings, and not on Review", () => {
+  it("offers Save as draft in the header and under Region & data, and not on Review", () => {
     wizard();
     expect(saveButtons()).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // Model & output has the header's only
+    expect(saveButtons()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(saveButtons()).toHaveLength(1);
   });
 
-  it("draws Not saved as a dashed amber pill in the band, and offers Next: Review there on Run settings only", () => {
+  it("draws Not saved as a dashed amber pill in the band, and offers Next: Review there on Model & output only", () => {
     wizard();
     const pill = screen.getByText("Not saved");
     expect(pill.className).toContain("border-dashed");
     expect(pill.className).toContain("border-hero-attention");
+    expect(screen.queryByRole("button", { name: "Next: Review" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(heading()).toBe("Model & output");
     const next = screen.getByRole("button", { name: "Next: Review" });
     expect(next.closest("nav")).toBeNull();
     fireEvent.click(next);
@@ -210,21 +216,26 @@ describe("a new snapshot draft: what the page says", () => {
   it("addresses its steps under /workspace/new/<snapshot>, and changes step without leaving", () => {
     wizard();
     expect(screen.getByRole("link", { name: /Review & submit/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=review`);
+    expect(screen.getByRole("link", { name: /Model & output/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=run`);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(window.location.pathname + window.location.search).toBe(`${BASE_PATH}?step=run`);
+    expect(heading()).toBe("Model & output");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(window.location.pathname + window.location.search).toBe(`${BASE_PATH}?step=review`);
     expect(heading()).toBe("Review & submit");
     expect(document.activeElement?.id).toContain("review");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(window.location.search).toBe("?step=run");
-    expect(heading()).toBe("Run settings");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(window.location.search).toBe("?step=data");
+    expect(heading()).toBe("Region & data");
   });
 
-  it("goes back to Run settings, not Review, when the browser goes back to an address with no step", async () => {
+  it("goes back to Region & data, not Review, when the browser goes back to an address with no step", async () => {
     wizard();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     window.history.replaceState(null, "", BASE_PATH);
     fireEvent(window, new PopStateEvent("popstate"));
-    await waitFor(() => expect(heading()).toBe("Run settings"));
+    await waitFor(() => expect(heading()).toBe("Region & data"));
   });
 });
 
@@ -259,7 +270,7 @@ describe("Save as draft", () => {
     wizard();
     type("Colorado");
     fireEvent.click(saveButtons()[0]);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=run"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=data"));
     expect(deriveDraft).toHaveBeenCalledTimes(1);
     expect(deriveDraft).toHaveBeenCalledWith(dataset.id);
     expect(updateDraft).toHaveBeenCalledTimes(1);
@@ -278,7 +289,7 @@ describe("Save as draft", () => {
   it("sends no patch when nothing was changed, and still creates the draft", async () => {
     wizard();
     fireEvent.click(saveButtons()[0]);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=run"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=data"));
     expect(updateDraft).not.toHaveBeenCalled();
   });
 
@@ -317,7 +328,7 @@ describe("Save as draft", () => {
     // Trying again creates it.
     deriveDraft.mockResolvedValue({ ok: true, data: CREATED });
     fireEvent.click(saveButtons()[0]);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=run"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=data"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -335,7 +346,7 @@ describe("Save as draft", () => {
     wizard();
     type("Colorado");
     fireEvent.click(saveButtons()[0]);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=run"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=data"));
     expect(toast.error).toHaveBeenCalledWith(
       "The snapshot draft was saved, but these settings weren't: Name. Open it to set them again."
     );
@@ -355,7 +366,7 @@ describe("Ctrl/Cmd+S in a new snapshot draft", () => {
     type("Colorado");
     expect(keydown({ key: "s", metaKey: true }).defaultPrevented).toBe(true);
     keydown({ key: "s", ctrlKey: true });
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=run"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=data"));
     expect(deriveDraft).toHaveBeenCalledTimes(1);
     expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
     expect(replace).toHaveBeenCalledTimes(1);
@@ -470,7 +481,8 @@ describe("leaving a new snapshot draft", () => {
 });
 
 describe("leaving a new snapshot draft with the browser's Back and Forward", () => {
-  const RUN = `${BASE_PATH}?step=run`;
+  const RUN = `${BASE_PATH}?step=data`;
+  const MODEL = `${BASE_PATH}?step=run`;
   const REVIEW = `${BASE_PATH}?step=review`;
   const at = () => window.location.pathname + window.location.search;
   let nav: FakeNavigation;
@@ -516,7 +528,7 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(at()).toBe(RUN);
-    expect(heading()).toBe("Run settings");
+    expect(heading()).toBe("Region & data");
     expect(nameInput().value).toBe("Colorado");
     expect(deriveDraft).not.toHaveBeenCalled();
 
@@ -575,19 +587,24 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     wizard();
     type("Colorado");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(heading()).toBe("Model & output");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(heading()).toBe("Review & submit");
-    expect(nav.urls().map((u) => new URL(u).pathname + new URL(u).search)).toEqual(["/workspace", RUN, REVIEW]);
+    expect(nav.urls().map((u) => new URL(u).pathname + new URL(u).search)).toEqual(["/workspace", RUN, MODEL, REVIEW]);
 
     await press(-1);
-    await waitFor(() => expect(heading()).toBe("Run settings"));
+    await press(-1);
+    await waitFor(() => expect(heading()).toBe("Region & data"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(nameInput().value).toBe("Colorado");
 
     await press(1);
+    await press(1);
     await waitFor(() => expect(heading()).toBe("Review & submit"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
-    // And the way out from here still asks, and Back from Run settings is the way out.
+    // And the way out from here still asks, and Back from Region & data is the way out.
+    await press(-1);
     await press(-1);
     await press(-1);
     await screen.findByRole("alertdialog");
@@ -621,7 +638,7 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     fireEvent.click(saveButtons()[0]);
     await waitFor(() => expect(replace).toHaveBeenCalled());
     // Next swaps the address for the draft's; the guard is off by then.
-    act(() => window.history.replaceState(null, "", `/workspace/new-1?step=run`));
+    act(() => window.history.replaceState(null, "", `/workspace/new-1?step=data`));
     await press(-1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(at()).toBe("/workspace");
@@ -648,7 +665,7 @@ describe("Submit from Review", () => {
   it("creates the draft before the confirmation, which shows what it holds, and Cancel submits nothing", async () => {
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     const dialog = await openSubmitDialog();
     expect(deriveDraft).toHaveBeenCalledTimes(1);
     expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
@@ -710,7 +727,7 @@ describe("Submit from Review", () => {
       .mockImplementation(updateImpl());
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
     fireEvent.click(screen.getByRole("button", { name: "Submit to Anvil" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(screen.queryByRole("alertdialog")).toBeNull();

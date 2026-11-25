@@ -33,7 +33,8 @@ import { dateMessages } from "@/lib/workspace/draft-checks";
 import { describeChanges } from "@/lib/workspace/model-parameters";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
-import { listDiffers } from "@/lib/workspace/dataset-choices";
+import { datasetRows, listDiffers } from "@/lib/workspace/dataset-choices";
+import { rowName, rowTitle, viewRows } from "@/lib/workspace/data-view";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
 import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
@@ -274,6 +275,15 @@ export function DraftReviewStep({
   const facts = found ? snapshotFacts(found) : [];
   const name = local.name.trim();
   const description = local.description.trim();
+  // The data the draft reads, by name: the region and the climate forcing (the rest is the snapshot's
+  // unless the draft changed it, which the model inputs and the changed parameters say).
+  const dataView = viewRows(
+    datasetRows(
+      modelParameters?.status === "ready" ? modelParameters.tree : null,
+      parameters.custom_params,
+      local.modelInputIds ?? found?.uses.modelInputs.map((m) => m.id) ?? []
+    )
+  );
   const dateErrors = dateMessages(checks.status === "ready" ? checks.errors : []);
 
   return (
@@ -289,7 +299,7 @@ export function DraftReviewStep({
       <DraftPanel>
         <DraftSection>
           <dl className="-my-3 divide-y">
-            <Row label="Name" edit={<EditLink step="run" field="name" label="name" onEditStep={onEditStep} />}>
+            <Row label="Name" edit={<EditLink step="data" field="name" label="name" onEditStep={onEditStep} />}>
               {name ? (
                 <ClampedName lines={3} className="font-medium">
                   {name}
@@ -304,7 +314,7 @@ export function DraftReviewStep({
             {description && (
               <Row
                 label="Description"
-                edit={<EditLink step="run" field="description" label="description" onEditStep={onEditStep} />}
+                edit={<EditLink step="data" field="description" label="description" onEditStep={onEditStep} />}
               >
                 <span className="line-clamp-3 whitespace-pre-line">{description}</span>
               </Row>
@@ -329,10 +339,18 @@ export function DraftReviewStep({
               </ClampedName>
               {facts.length > 0 && <span className="block text-[13px] text-muted-foreground">{facts.join(" · ")}</span>}
             </Row>
+            {dataView.region && (
+              <Row
+                label="Region"
+                edit={<EditLink step="data" field="custom" label="region" onEditStep={onEditStep} />}
+              >
+                {rowName(dataView.region)}
+              </Row>
+            )}
             <Row
               mono
               label="Run period"
-              edit={<EditLink step="run" field="start" label="run period" onEditStep={onEditStep} />}
+              edit={<EditLink step="data" field="start" label="run period" onEditStep={onEditStep} />}
             >
               {parameters.temporal_range_start || "No start date"} → {parameters.temporal_range_end || "No end date"}
               {Array.from(new Set([dateErrors.start, dateErrors.end])).map(
@@ -344,6 +362,19 @@ export function DraftReviewStep({
                   )
               )}
             </Row>
+            {dataView.climate.length > 0 && (
+              <Row
+                label="Climate forcing"
+                edit={<EditLink step="data" field="custom" label="climate forcing" onEditStep={onEditStep} />}
+              >
+                {dataView.climate.map((row) => (
+                  <span key={row.field.path} className="block">
+                    <span className="text-muted-foreground">{rowTitle(row.field)}: </span>
+                    {rowName(row)}
+                  </span>
+                ))}
+              </Row>
+            )}
             <Row
               label="Output variables"
               edit={<EditLink step="run" field="variables" label="output variables" onEditStep={onEditStep} />}
@@ -404,7 +435,7 @@ export function DraftReviewStep({
             {local.modelInputIds && found && listDiffers(found.uses.modelInputs.map((m) => m.id), local.modelInputIds) && (
               <Row
                 label="Model inputs"
-                edit={<EditLink step="run" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
+                edit={<EditLink step="data" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
               >
                 <ModelInputChanges ids={local.modelInputIds} base={found.uses.modelInputs.map((m) => m.id)} />
               </Row>

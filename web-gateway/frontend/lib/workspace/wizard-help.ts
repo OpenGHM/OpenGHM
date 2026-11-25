@@ -7,8 +7,8 @@
  * longest simulation, the days Anvil keeps unused files), so the text cannot drift from them. Write
  * for a hydrologist: plain words, no names of files, settings or decisions.
  *
- * A topic is the help for one step (its overview) or, on Run settings, for one
- * section of it. `helpTopic` picks it and `helpIndex` lists a step's topics;
+ * A topic is the help for one step (its overview) or, on Region & data and on
+ * Model & output, for one section of it. `helpTopic` picks it and `helpIndex` lists a step's topics;
  * the panel only draws them.
  */
 import { ANVIL_SHARED_MB_PER_CORE } from "@/lib/jobs/compute";
@@ -19,9 +19,12 @@ import { RETENTION_DAYS } from "@/lib/workspace/format";
 /** The screens the panel helps with: the Start screen, then the wizard's own steps. */
 export type HelpStep = "start" | DraftStep;
 
-/** The parts of Run settings that have help of their own. */
-export const HELP_SECTIONS = ["about", "period", "variables", "output", "parameters", "compute"] as const;
-export type HelpSection = (typeof HELP_SECTIONS)[number];
+/** The parts of the two editing steps that have help of their own, in the order the panel lists them. */
+export const HELP_SECTIONS_BY_STEP = {
+  data: ["about", "region", "period", "climate", "data"],
+  run: ["variables", "output", "polygons", "parameters", "compute"],
+} as const;
+export type HelpSection = (typeof HELP_SECTIONS_BY_STEP)[keyof typeof HELP_SECTIONS_BY_STEP][number];
 
 export type HelpBlock =
   | { kind: "text"; text: string }
@@ -64,17 +67,28 @@ const START: HelpTopic = {
   ],
 };
 
-const RUN: HelpTopic = {
-  id: "run",
-  title: "Run settings",
+const DATA: HelpTopic = {
+  id: "data",
+  title: "Region & data",
   blocks: [
     text(
-      "Set the run period, the output variables, the output and the compute for this snapshot draft. The settings start from the snapshot's own values."
+      "Choose where the simulation runs, for which period, and which climate forcing it reads. Everything starts from the snapshot's own choices: change only what your question needs."
     ),
     list(
       "Nothing is saved automatically. Use Save as draft (Save draft once it is stored) or press Ctrl/Cmd+S. If you leave with unsaved changes, you are asked first.",
-      "Next only moves to the review. It does not save or submit anything.",
+      "Next only moves on. It does not save or submit anything.",
       "A dot on a step in the strip above means something on that step needs attention."
+    ),
+    text("Point at a section, or click into one, to see help for it here."),
+  ],
+};
+
+const RUN: HelpTopic = {
+  id: "run",
+  title: "Model & output",
+  blocks: [
+    text(
+      "Choose what the simulation writes, the model parameters, and how much compute to ask Anvil for. The settings start from the snapshot's own values."
     ),
     text("Point at a section, or click into one, to see help for it here."),
   ],
@@ -82,7 +96,7 @@ const RUN: HelpTopic = {
 
 const SECTIONS: Record<HelpSection, HelpTopic> = {
   about: {
-    id: "run.about",
+    id: "data.about",
     title: "Name and description",
     blocks: [
       text(
@@ -96,8 +110,21 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
       ),
     ],
   },
+  region: {
+    id: "data.region",
+    title: "Region",
+    blocks: [
+      text(
+        "The river network the model routes water along. Its name is the network's own, without \"flow direction\". Choosing another network changes where the simulation runs."
+      ),
+      list(
+        "The time and memory a run needs depend on the network. Until the gateway has measured a network, the run keeps the snapshot's compute request, and the first run on a network builds its spool.",
+        "Basin IDs, under the region, is an optional raster that reduces the output to the basins it numbers. It starts as the snapshot's own."
+      ),
+    ],
+  },
   period: {
-    id: "run.period",
+    id: "data.period",
     title: "Run period",
     blocks: [
       text(
@@ -107,6 +134,34 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
         "Start day: WBM writes its output as one file per year or per month, and a simulation can only start on the first day of a file. That is January 1 for yearly files and the first of a month for monthly files. If your start does not fit, the field offers the nearest date that does. The snapshot's own start is always allowed.",
         "Some snapshots also aggregate their results over multi-year periods from a given year. Then the run must start in or before that year and end on or after its December 31.",
         "If your period lies inside the published one, and your variables and output are published too, Review lists the published files instead of starting a new simulation. A start later than the published start is fine: those years come from the published simulation, whose spinup began earlier."
+      ),
+    ],
+  },
+  climate: {
+    id: "data.climate",
+    title: "Climate forcing",
+    blocks: [
+      text(
+        "The precipitation and the mean daily air temperature the model is driven by. Each row says the dataset, its time step and unit, and the years it covers; the bar shows those years with your run period over them."
+      ),
+      list(
+        "A dataset that does not cover your whole run says where it starts or ends, as a warning. Choose another dataset, or change the run period.",
+        "Change lists every published dataset of that kind, those that cover your run period first.",
+        "Two datasets can have one name and differ in the years they cover; the picker then shows the path of each to tell them apart.",
+        "A run usually takes precipitation and air temperature from the same climate product. The note at the bottom of the step says when they differ."
+      ),
+    ],
+  },
+  data: {
+    id: "data.data",
+    title: "Other data and model inputs",
+    blocks: [
+      text(
+        "The soil, crop, glacier and infrastructure data the model reads, grouped by kind. A group says the datasets in use and whether you changed any; Show and change opens its rows. Details on a row shows the init key and the path of its file."
+      ),
+      list(
+        "Model inputs lists the published model inputs this run reads: the snapshot's, plus any that a dataset you chose needs. Where another published model input of the same kind exists, a button swaps to it; fields that read the old one move to the matching dataset when there is exactly one.",
+        "A run that reads other model inputs than the snapshot builds its own spool, so it takes longer."
       ),
     ],
   },
@@ -137,6 +192,16 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
         "A snapshot whose init has no post-processing settings cannot change this choice.",
         "No published snapshot holds the results of post-processing, so asking for it always means a new simulation."
       ),
+    ],
+  },
+  polygons: {
+    id: "run.polygons",
+    title: "Aggregation polygons",
+    blocks: [
+      text(
+        "The polygons the output is summed over: a raster of polygon IDs and the table that describes them. They are one choice, so changing one changes both."
+      ),
+      text("It starts as the snapshot's own polygons."),
     ],
   },
   parameters: {
@@ -204,27 +269,35 @@ function outputTopic({ climatologyAvailable = false }: HelpFacts): HelpTopic {
   return { ...base, blocks: [intro, availability, ...rest] };
 }
 
+/** The sections a step has help for: none for Start and Review. */
+const sectionsOf = (step: HelpStep): readonly HelpSection[] =>
+  step === "data" || step === "run" ? HELP_SECTIONS_BY_STEP[step] : [];
+
 /**
- * The help for a step, or, on Run settings, for one of its sections. A section
- * on any other step is ignored: the step's overview is shown.
+ * The help for a step, or, on Region & data and Model & output, for one of its
+ * sections. A section the step does not have is ignored: the step's overview
+ * is shown.
  */
 export function helpTopic(step: HelpStep, section: HelpSection | null = null, facts: HelpFacts = {}): HelpTopic {
   if (step === "start") return START;
   if (step === "review") return REVIEW;
+  const overview = step === "data" ? DATA : RUN;
+  if (section === null || !sectionsOf(step).includes(section)) return overview;
   if (section === "output") return outputTopic(facts);
-  return section ? SECTIONS[section] : RUN;
+  return SECTIONS[section];
 }
 
 /**
- * The topics of a step, in the order the panel's index lists them: on Run
- * settings the overview (section null) and then each section in
- * `HELP_SECTIONS` order. A step with no sections (Start, Review) has none, so
- * its index is empty. Titles are the topics' own.
+ * The topics of a step, in the order the panel's index lists them: on the two
+ * editing steps the overview (section null) and then each of the step's
+ * sections. A step with no sections (Start, Review) has none, so its index is
+ * empty. Titles are the topics' own.
  */
 export function helpIndex(
   step: HelpStep,
   facts: HelpFacts = {}
 ): { section: HelpSection | null; title: string }[] {
-  if (step !== "run") return [];
-  return [null, ...HELP_SECTIONS].map((section) => ({ section, title: helpTopic(step, section, facts).title }));
+  const sections = sectionsOf(step);
+  if (sections.length === 0) return [];
+  return [null, ...sections].map((section) => ({ section, title: helpTopic(step, section, facts).title }));
 }

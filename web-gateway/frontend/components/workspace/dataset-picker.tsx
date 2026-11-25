@@ -11,29 +11,27 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { CoverageView } from "@/components/workspace/coverage-bar";
 import { cn } from "@/lib/utils";
-import { addsNote, candidateGroups, fieldTitle, snapshotDatasetName } from "@/lib/workspace/dataset-choices";
-import { isFileField, type DatasetCandidate, type ParamField } from "@/lib/workspace/model-parameters";
-
-/** What the model input declares a dataset covers: its dates, or "climatology" for one without. */
-export function describeCoverage(candidate: DatasetCandidate): string | null {
-  if (candidate.kind !== undefined || candidate.temporal_coverage === undefined) return null;
-  if (candidate.temporal_coverage === null) return "climatology";
-  return `${candidate.temporal_coverage.start} to ${candidate.temporal_coverage.end}`;
-}
-
-/** The time step and the unit of a dataset, as one short phrase. */
-export function describeStep(candidate: DatasetCandidate): string {
-  return [candidate.time_series, candidate.unit].filter((part) => part && part.trim() !== "").join(" · ");
-}
+import {
+  addsNote,
+  candidateGroups,
+  NETWORK_PATH,
+  pickerTitle,
+  snapshotDatasetName,
+} from "@/lib/workspace/dataset-choices";
+import { coveringFirst, describeMeta, regionName, rowTitle, sharedAxis, type Period } from "@/lib/workspace/data-view";
+import { isFileField, type ParamField } from "@/lib/workspace/model-parameters";
 
 /**
  * The choice of a dataset for a field the tree marks (ADR 0046): a sheet over the right edge that
  * lists the published datasets of the field's subcategory, grouped by the model input that holds
- * them, the inputs the run uses first. Each says its name, code, subcategory, unit and time step, the
- * coverage the input declares, and the init it is read from in small mono text (two descriptors of
- * one file that differ only in their dates are told apart by it); a dataset of an input the run does
- * not use yet says that choosing it adds that input. A dataset WBM cannot read here is listed,
+ * them, the inputs the run uses first, and within a group the datasets that cover the run period
+ * before those that do not. Each says its name, its time step and unit ("Daily · mm/day"), and the
+ * coverage the input declares as a bar against the run period, with a line when it falls short. The
+ * init a dataset is read from is shown in small mono text only where two datasets in the list share a
+ * name, which is how they are told apart. A dataset of an input the run does not use yet says that
+ * choosing it adds that input. The river network is chosen as a region ("Choose a region"). A dataset WBM cannot read here is listed,
  * greyed, with its reason; one only a copy can use says what the copy repairs. Choosing closes the
  * sheet; going back to the snapshot's own dataset is a button when the draft changed it.
  */
@@ -43,6 +41,7 @@ export function DatasetPicker({
   listed,
   changed,
   copied,
+  period = null,
   onChoose,
   onReset,
   onClose,
@@ -57,30 +56,46 @@ export function DatasetPicker({
   changed: boolean;
   /** The draft has a copy of the dataset the field reads (Edit dataset): a choice drops it. */
   copied: boolean;
+  /** The draft's run period, which a dataset's coverage is shown against. */
+  period?: Period | null;
   onChoose: (value: string) => void;
   onReset: () => void;
   onClose: () => void;
 }) {
-  const groups = field ? candidateGroups(field, listed) : [];
+  const groups = (field ? candidateGroups(field, listed) : []).map((g) => ({
+    ...g,
+    candidates: coveringFirst(g.candidates, period),
+  }));
+  // One time axis for every bar, so their coverages can be compared at a glance.
+  const axis = sharedAxis(
+    groups.flatMap((g) => g.candidates.map((c) => c.temporal_coverage)),
+    period
+  );
+  // What a candidate is called in the list: a river network by its region.
+  const nameOf = (name: string) => (field?.path === NETWORK_PATH ? regionName(name) : name);
+  // Two datasets with one name are told apart by the path they are read from.
+  const counts = new Map<string, number>();
+  for (const g of groups) for (const c of g.candidates) counts.set(nameOf(c.name), (counts.get(nameOf(c.name)) ?? 0) + 1);
   return (
     <Sheet open={field !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="sm:max-w-xl">
         {field && (
           <>
             <SheetHeader>
-              <SheetTitle>
-                Choose {isFileField(field) ? "a file" : "a dataset"} for {fieldTitle(field)}
-              </SheetTitle>
+              <SheetTitle>{pickerTitle(field)}</SheetTitle>
               <SheetDescription>
-                {isFileField(field) ? "Published files of the same kind" : "Published datasets of the same kind"}
-                {field.unit ? ` in ${field.unit}` : ""}, from every model input in the repository.
+                {field.path === NETWORK_PATH
+                  ? "The published river networks. Another region builds its own spool on the first run and needs other compute."
+                  : `${isFileField(field) ? "Published files of the same kind" : "Published datasets of the same kind"}${
+                      field.unit ? ` in ${field.unit}` : ""
+                    }, from every model input in the repository.`}
               </SheetDescription>
             </SheetHeader>
             <SheetBody className="space-y-5">
               {changed && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-[13px]">
                   <span className="min-w-0 break-words">
-                    Snapshot&apos;s own: <span className="font-medium">{snapshotDatasetName(field)}</span>
+                    Snapshot&apos;s own: <span className="font-medium">{nameOf(snapshotDatasetName(field))}</span>
                   </span>
                   <Button type="button" variant="outline" size="sm" className="min-h-10 sm:min-h-8" onClick={onReset}>
                     Use the snapshot&apos;s dataset
@@ -96,7 +111,9 @@ export function DatasetPicker({
                 <section key={group.input.id} aria-label={group.input.name} className="space-y-2">
                   <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
                     {group.input.name}
-                    {group.input.category ? ` · ${group.input.category}` : ""}
+                    {group.input.category && !group.input.name.toLowerCase().includes(group.input.category.toLowerCase())
+                      ? ` · ${group.input.category}`
+                      : ""}
                     <span className="ml-1.5 font-normal tracking-normal normal-case">
                       {group.linked ? "used by this run" : "not used by this run yet"}
                     </span>
@@ -105,8 +122,8 @@ export function DatasetPicker({
                     {group.candidates.map((c) => {
                       const selected = c.value === value;
                       const unusable = c.disabled !== null;
-                      const coverage = describeCoverage(c);
-                      const step = describeStep(c);
+                      const meta = describeMeta(c);
+                      const duplicate = (counts.get(nameOf(c.name)) ?? 0) > 1;
                       return (
                         <li key={c.value}>
                           <button
@@ -123,22 +140,15 @@ export function DatasetPicker({
                           >
                             <span className="min-w-0 flex-1 space-y-0.5">
                               <span className="block text-[13.5px] leading-snug font-semibold break-words text-foreground">
-                                {c.name}
+                                {nameOf(c.name)}
                               </span>
-                              {c.kind === undefined && (
-                                <span className="block text-xs text-muted-foreground">
-                                  <code className="font-mono">{c.code}</code>
-                                  {c.subcategory ? ` · ${c.subcategory}` : ""}
-                                </span>
+                              {meta !== "" && <span className="block text-xs text-muted-foreground">{meta}</span>}
+                              <CoverageView coverage={c.temporal_coverage} period={period} axis={axis} className="pt-0.5" />
+                              {duplicate && (
+                                <code className="block font-mono text-[11px] leading-snug break-all text-muted-foreground">
+                                  {c.value}
+                                </code>
                               )}
-                              {(step !== "" || coverage) && (
-                                <span className="block text-xs text-muted-foreground">
-                                  {[step, coverage ? `covers ${coverage}` : null].filter(Boolean).join(" · ")}
-                                </span>
-                              )}
-                              <code className="block font-mono text-[11px] leading-snug break-all text-muted-foreground">
-                                {c.value}
-                              </code>
                               {!group.linked && (
                                 <span className="block text-xs font-medium text-primary">{addsNote(group.input)}</span>
                               )}
@@ -159,7 +169,7 @@ export function DatasetPicker({
                 </section>
               ))}
               {groups.length === 0 && (
-                <p className="text-sm text-muted-foreground">No published dataset of this kind is available for {fieldTitle(field)}.</p>
+                <p className="text-sm text-muted-foreground">No published dataset of this kind is available for {rowTitle(field)}.</p>
               )}
             </SheetBody>
             <SheetFooter>

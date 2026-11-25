@@ -186,7 +186,7 @@ answer, are in [gateway.md](gateway.md#4-where-state-lives) (drafts) and
 ## 5. What the wizard renders
 
 Built (`web-gateway/frontend/components/workspace/model-parameters/`,
-`web-gateway/frontend/lib/workspace/model-parameters.ts`, `web-gateway/frontend/lib/workspace/use-model-parameters.ts`). The Run settings
+`web-gateway/frontend/lib/workspace/model-parameters.ts`, `web-gateway/frontend/lib/workspace/use-model-parameters.ts`). The Model & output
 step has a **Model parameters** section, collapsed by default and held open while the backend
 has a message in it. `locked` and `inert` fields, and the keys a draft field owns, are not in the
 response at all. A field of a module is shown while the module is on.
@@ -292,23 +292,37 @@ repair fork when it needs one) and refuses any other value at the field; a candi
 input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). The checks judge coverage with the
 chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2018/2019 descriptors.
 
-The wizard shows them as a **Datasets** card in Run settings, above Model parameters
-(`web-gateway/frontend/components/workspace/datasets-card.tsx`, `dataset-picker.tsx`): one row per marked field
-that is on, by category, titled by its subcategory, with the dataset in use, its model input, time step, unit,
-coverage and init path; Change opens a sheet of the candidates by model input, linked first, and one of another
-input says it adds that input. A choice is the same `custom_params` entry the Model parameters section shows; a
-fork on the field is dropped when another dataset is chosen. Under the rows are the run's model inputs (added and
-replacing ones marked), a swap to another input of a category when the catalogue holds one, a note when the
-precipitation and air temperature come from different inputs, and one when the list is not the snapshot's (the run
-builds its own spool). The wizard previews the server's list rules for an unsaved draft
-(`web-gateway/frontend/lib/workspace/dataset-choices.ts`) and sends the list with the checks, the published answer
-and the parameters. Review, the submit confirmation and the job page write a choice as "<old> → <new> (<input>)"
-and list the model inputs when they differ from the snapshot's.
+The wizard shows them on **Region & data**, not as a list of init keys: the step is arranged as where, when
+and which climate forcing, and the rest stays the snapshot's
+(`web-gateway/frontend/components/workspace/draft-data-step.tsx`, `dataset-row.tsx`, `dataset-picker.tsx`;
+the pure sorting is `web-gateway/frontend/lib/workspace/data-view.ts`). A row is the dataset's plain name under a plain title
+("Precipitation"), one line ("Daily · mm/day · 1980–2018", "Climatology · mm/day" for a climatology) and a
+slim bar of the dataset's coverage with the run period over it; a dataset that does not cover the run says
+where it starts or ends, in the warning colour. The init key, the init path and the model input it comes
+from are behind the row's Details. The **Climate forcing** card holds the rows whose model input is of the
+Climate category; every other category (soil, crops, glaciers, hydroinfrastructure) is one closed line under
+**Other data** with the datasets in use and "Snapshot's data" or "N changed", opened by "Show and change" (a
+group with a changed row starts open). Change opens a sheet of the candidates by model input, linked first,
+those that cover the run period before those that do not, with each candidate's path shown only where two
+candidates share a name; one of another input says it adds that input. A choice is the same `custom_params`
+entry the Model parameters section shows; a fork on the field is dropped when another dataset is chosen
+(`chooseChange`, `resetChange`). While the parameter tree loads the card is a skeleton, and a failure offers
+to try again. At the end of the step, closed, are the run's model inputs ("Model inputs (N)": added and
+replacing ones marked, and a swap to another input of a category when the catalogue holds one); a field that
+needs a choice, precipitation and air temperature from different inputs, and a list that is not the
+snapshot's (the run builds its own spool) stay in view. The wizard previews the server's list rules for an
+unsaved draft (`web-gateway/frontend/lib/workspace/dataset-choices.ts`) and sends the list with the checks,
+the published answer and the parameters. Review, the submit confirmation and the job page write a choice as
+"<old> → <new> (<input>)" and list the model inputs when they differ from the snapshot's; Review also names
+the region and the climate datasets.
 
 **A file field** (a `dataset` that takes a raster and no data `.init`, or a `file`) is marked the same way
 ([ADR 0047](../decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md)): `Network`
 (Digital river network flow direction), `Runoff_mask.maskFile` and `attFile` (Masks, paired by `pair`),
 `Runoff_mask.basinIDFile` (Digital river network basin ID) and `Irrigation.CropParFile` (Crop parameter file).
+The wizard presents them by what they are: `Network` is the **Region** (its candidate's name without a
+trailing "flow direction"), with the basin IDs as a line under it that can be changed; the mask and its table
+are one **Aggregation polygons** row on Model & output; the crop file is a row under Crops.
 Its candidates are built from the descriptors whose subcategory, else category, is the label
 (`model_parameters._file_candidates`, kept apart in `Choices.files`): the descriptor's `File_Path` entry of the
 field's kind (a raster: `.tif .tiff .asc .ascii .nc .nc4 .grd .img`; a table: `.csv .txt`), valued by its
@@ -319,8 +333,8 @@ the pair from one descriptor (`validate._unpaired`). The inputs follow as for a 
 its own spool on the first run and keeps the snapshot's compute request, which the wizard says is not estimated
 for another network; a snapshot published from it takes `simulation.spatialCoverage` and `resolution` from the
 network's `networks[]` entry, and is refused when that entry states neither (`publish.network_entry`). The
-Datasets card lists the file rows first, the network at the top, with the file name and its input and no fork;
-the Model parameters section shows them read-only, so the pair is only set together.
+rows of a file show its name and file name, with no coverage bar and no fork; the Model parameters section
+shows them read-only, so the pair is only set together.
 
 The rest of this subsection is still target: choosing a raster or a constant from the inputs for a data field, and
 finding a path by its suffix.
@@ -533,7 +547,7 @@ will be.
   ones on screen, saved or not, and answers `{errors, warnings, files_checked}`; the wizard asks
   it when the Review step opens. The Review step lists the errors with the submit card, each with
   a link to the field that mends it, and the submit button stays off; says an error about a date
-  under the run period, and again beside the date on Run settings; and shows the warnings and
+  under the run period, and again beside the date on Region & data; and shows the warnings and
   notes as "Heads up". A submit asks the same and refuses an error with `422 cross_rules_failed`,
   one entry per failed rule. When the model inputs cannot be read, coverage is reported as not
   checked, a warning, and nothing is refused for it; the other rules still run. On the global

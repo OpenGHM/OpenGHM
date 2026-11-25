@@ -31,6 +31,7 @@ import {
   DRAFT_FIELDS,
   FIELD_LABELS,
   FIELD_STEP,
+  FIRST_STEP,
   type DraftField,
   type DraftStep,
 } from "@/lib/workspace/draft-wizard";
@@ -553,7 +554,7 @@ export function submitProblems(
   if (blockedReason) whole.push({ step: "review", message: blockedReason });
   if (ctx.snapshotState === "gone") {
     whole.push({
-      step: "run",
+      step: FIRST_STEP,
       message:
         "The model snapshot this draft is based on is no longer in the repository, so it can't be submitted.",
     });
