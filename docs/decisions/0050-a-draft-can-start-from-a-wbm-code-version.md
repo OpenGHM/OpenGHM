@@ -47,6 +47,18 @@ that starts a run on a day other than the first of its output file's period (`Ru
 `File_Size => 'year'`) fails with "Not coded to create NetCDF file with BAND # gt 1", the limit `gateway.md`
 already states for the period.
 
+Two more results of the same check:
+
+- WBM's startup self-test reads fixtures from `/wbm/gdal_test_files/` (`RIMS/WBM.pm:1689`: four NetCDF and
+  GeoTIFF files, about 55 MB). Without the folder the container does not start; with an empty one WBM stops
+  on `aqThick_05min_clip.tif`. The folder is not part of `wbm-code/`, which holds `model/` and `utilities/`
+  only. The three published snapshots carry the same seven files (494 MB) byte for byte, so they belong to
+  the code version, not to a snapshot.
+- A run with no module on a Global network (2.3 million cells, one month, 26 cores asked, cold spool):
+  WBM 22.1.1 5 min 55 s and 10.0 GB (MaxRSS), WBM 23.9.0 5 min 29 s and 9.9 GB. The tracking snapshot on
+  the same network took 58 min and 34 GB (`reference-anvil-limits`, 2026-11-24), so the per-cell constants
+  of ADR 0048 over-ask a module-free run about tenfold in time and threefold in memory.
+
 A published snapshot used as a template is the path the wizard already has, so "template" adds nothing
 the repository does not. The new start is therefore an empty one: a code version and the required
 inputs, nothing inherited. Users cannot upload data; every dataset comes from a published model input.
@@ -103,8 +115,9 @@ stays: the toolkit applies it to an empty init with the same editor and the same
 published tree `wbm-code/wbm/<version>/` (a new `openghm code fetch`, verified against its
 `treeHash`), mounts its `model/` and `utilities/`, takes the image from the manifest's `container`,
 and takes `--model-input`, `--cores` and `--walltime` from the command line. The spool variant hashes
-the code's `treeHash` in place of `SHA256SUMS`. `gdal_test_files/` comes from the code tree if it has
-one; whether WBM needs it at run time is open (below).
+the code's `treeHash` in place of `SHA256SUMS`. `gdal_test_files/` is published with the code
+version: `openghm code publish` takes it as a third directory beside `model/` and `utilities/` and the
+tree hash covers it, so `code fetch` brings it and the run mounts it as a snapshot's run does.
 
 ### 4. The wizard asks for the required inputs first
 
@@ -112,7 +125,8 @@ Start from offers "New snapshot" beside the snapshot search: choose a current co
 editing steps, with Data before Period because the network decides the grid:
 
 1. **Data** — the river network first, then the required slots: precipitation, air temperature (mean,
-   or min and max), soil water capacity (AWC, or field capacity and wilting point) and rooting depth,
+   or min and max), soil water capacity (AWC: no field capacity or wilting-point dataset is published, so the second form WBM
+allows is not offered) and rooting depth,
    each a choice among published datasets of that kind (the dataset picker of ADR 0046). An empty slot
    is a problem that blocks Next and submit.
 2. **Period & spin-up** — no default period: the run period is offered within the chosen forcing's
@@ -130,13 +144,16 @@ depth, and for a run period inside the forcing's coverage, before Next and befor
 The model-parameters, checks and dataset-init endpoints take a draft's basis instead of a snapshot
 id; for a code basis they read the composed init.
 
-### 5. Compute is estimated from cells until the draft's own run is measured
+### 5. Compute is estimated from cells, with constants measured on a module-free run
 
-There is no measured run to scale. The request is cells × `SECONDS_PER_CELL_DAY` × days plus a fixed
-start-up cost, and memory from `BYTES_PER_CELL` (`compute_estimate.py`), with the walltime margin of
-ADR 0048. The constants were measured on WBM 22.1.1 with module-heavy snapshots; a run with no module is much
-faster (Wyoming, one month: 28 s here against about 3 min for the tracking snapshot), so the estimate
-over-asks until a minimal run on a large network is measured. Review says the estimate is unmeasured.
+There is no measured run to scale. The request is cells × seconds per cell-day × days plus a fixed
+start-up cost, and memory from a per-cell figure plus a base, with the walltime margin of ADR 0048. The
+constants of ADR 0048 come from module-heavy runs and over-ask a module-free one (Context), so this draft
+uses its own, measured on module-free runs: from the Anvil check, Global gave 5.0 µs per cell-day and
+4.3 KB per cell, Wyoming (67,480 cells) 28 s and about 2 GB for a month. A module the draft switches on
+adds the cost of the tracking snapshot's difference, taken from ADR 0048's constants, until a measurement
+of each says otherwise. Review says the estimate is unmeasured. The first real run of a draft is its
+measurement, and publish records it (ADR 0048 §4).
 
 ### 6. Publish without a base
 
@@ -173,14 +190,11 @@ built after its run; until then such a draft runs but cannot be published, and t
 
 ## Open before acceptance
 
-Settled by the Anvil check of 2026-11-25: a code-basis init with only the required keys runs on 22.1.1 and
-23.9.0; `Output_vars` of `runoff discharge` alone runs; which keys are required (table in Context); and that
-the toolkit runs a hand-made snapshot-shaped folder.
+Settled by the Anvil checks of 2026-11-25 (`ops/anvil/param-tests/code-basis/`): a code-basis init with only
+the required keys runs on 22.1.1 and 23.9.0, at one month and at Global size; which keys are required;
+that the toolkit runs a hand-made snapshot-shaped folder; and that `gdal_test_files/` is needed.
 
-- A run without `gdal_test_files/`: the check linked it from a snapshot, and `sim run` mounts it
-  unconditionally (`sim.py:838-840`). Decide whether the code tree carries it or the toolkit stops mounting
-  it when absent.
-- A minimal run on a large network (Global, 2.3 million cells) for the fixed cost and the per-cell
-  constants of a module-free run, on 23.9.0.
-- The soil in its second form (`FieldCap` and `WiltingPoint`) was not run.
+- The module-free constants of §5 come from one month on two networks, cold spool: a longer run, a warm
+  spool and a mid-size network should confirm them, and the fixed cost is not separated from them.
+- The cost a module adds is taken from ADR 0048's constants, not measured per module.
 - The maintainers set the image pin for both current versions before the build.
