@@ -327,6 +327,18 @@ def pin_container(manifest: Manifest, version: str, container: Dict[str, str]) -
     return before, copy.deepcopy(versions[version]["container"])
 
 
+def unpin_container(manifest: Manifest, version: str) -> Tuple[Optional[dict], None]:
+    """Remove the ``container`` pin of ``version``. Returns ``(before, None)``. Raises :class:`PublishError`
+    (exit 2) for a version that is not listed."""
+    versions = versions_of(manifest)
+    if version not in versions:
+        listed = ", ".join(sorted(versions, key=version_key)) or "none"
+        raise PublishError(f"{version} is not in {MANIFEST_KEY} (listed: {listed})")
+    before = copy.deepcopy(versions[version].get("container"))
+    versions[version].pop("container", None)
+    return before, None
+
+
 def describe_container(pin: Optional[dict]) -> str:
     return "none" if pin is None else f"{pin['image']}:{pin['version']} {pin['digest']}"
 
@@ -525,6 +537,30 @@ def set_status_command(anon: Anon, client: Optional[S3Client], version: str, sta
     out(f"after:   {describe(after)}")
     if before == after:
         out("no change: the version already has this status")
+        return False
+    if dry_run:
+        out("dry run: nothing is written")
+        return True
+    assert client is not None
+    write_manifest(manifest, client, anon)
+    out(f"{MANIFEST_KEY} updated")
+    return True
+
+
+def clear_container_command(anon: Anon, client: Optional[S3Client], version: str, *, dry_run: bool,
+                            out: Callable[[str], None] = _echo) -> bool:
+    """``openghm code set-container VERSION --clear``: remove the pin of ``version`` (a version without a pin
+    cannot be a draft's basis). Prints before and after, writes unless ``dry_run``. Returns whether anything
+    changed."""
+    manifest = read_manifest(anon)
+    if manifest is None:
+        raise PublishError(f"{MANIFEST_KEY} does not exist; create it with `openghm code manifest sync`")
+    before, after = unpin_container(manifest, version)
+    out(f"version:   {version}")
+    out(f"before:    {describe_container(before)}")
+    out(f"after:     {describe_container(after)}")
+    if before is None:
+        out("no change: the version has no container")
         return False
     if dry_run:
         out("dry run: nothing is written")

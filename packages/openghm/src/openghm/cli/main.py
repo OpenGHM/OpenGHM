@@ -1367,19 +1367,21 @@ def code_set_status_cmd(version: str, status: str, reason: Optional[str], dry_ru
 
 @code_group.command("set-container")
 @click.argument("version", metavar="VERSION")
-@click.argument("image", metavar="IMAGE:VERSION")
+@click.argument("image", metavar="IMAGE:VERSION", required=False)
+@click.option("--clear", "clear", is_flag=True, help="remove the version's pin instead (no IMAGE:VERSION)")
 @click.option("--dry-run", "dry_run", is_flag=True, help="print the before and after and write nothing")
 @_s3_options_apply
 @_base_url_option
-def code_set_container_cmd(version: str, image: str, dry_run: bool, s3cfg: str, s3cmd: str,
-                           base_url: Optional[str]) -> None:
+def code_set_container_cmd(version: str, image: Optional[str], clear: bool, dry_run: bool, s3cfg: str,
+                           s3cmd: str, base_url: Optional[str]) -> None:
     """pin the container image a run on a WBM code version uses, in wbm-code/manifest.json (ADR 0050)
 
     IMAGE:VERSION names an entry of containers/manifest.json (for example
     wbm-v2-lite:2.0.0; an alias such as latest is not an image version). Its
     sha256 is copied as the pin's digest, so the pin is the file's identity. The
     code version must already be in the manifest. The code itself is never
-    touched. Prints the before and after; a no-op says so.
+    touched. Prints the before and after; a no-op says so. `--clear` removes the
+    version's pin (a version without one cannot be a draft's basis).
 
     \b
     Exit codes:
@@ -1396,8 +1398,14 @@ def code_set_container_cmd(version: str, image: str, dry_run: bool, s3cfg: str, 
 
     def run() -> None:
         url = (base_url or fetch.S3_BASE).rstrip("/")
-        wm.parse_image_ref(image)                     # bad arguments (2) before credentials (5)
+        if clear == (image is not None):
+            raise click.UsageError("give IMAGE:VERSION, or --clear, not both and not neither")
+        if image is not None:
+            wm.parse_image_ref(image)                 # bad arguments (2) before credentials (5)
         client = None if dry_run else wm.client_for(url, s3cfg, s3cmd)
+        if clear:
+            wm.clear_container_command(Anon(url), client, version, dry_run=dry_run, out=click.echo)
+            return
         wm.set_container_command(Anon(url), client, version, image, dry_run=dry_run, out=click.echo)
 
     _manifest_run(run)

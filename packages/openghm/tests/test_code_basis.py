@@ -224,6 +224,19 @@ def test_set_container_copies_the_digest_of_the_listed_image(store):
     assert not changed and any("no change" in line for line in lines)
 
 
+def test_clear_container_removes_the_pin_and_a_second_clear_is_a_no_op(store):
+    manifest_in(store, {"22.1.1": entry(H1), "23.9.0": entry(H2)})
+    set_container(store, "23.9.0", "wbm-v2-lite:2.0.0")
+    lines = []
+    assert wm.clear_container_command(pub.Anon(store.url), FakeS3(store), "23.9.0", dry_run=False, out=lines.append)
+    assert "container" not in served(store)["23.9.0"] and wm.parse(store.objects[wm.MANIFEST_KEY].body)
+    lines = []
+    assert not wm.clear_container_command(pub.Anon(store.url), FakeS3(store), "23.9.0", dry_run=False, out=lines.append)
+    assert any("no change" in line for line in lines)
+    fails_with_2(lambda: wm.clear_container_command(pub.Anon(store.url), FakeS3(store), "9.9.9", dry_run=False),
+                 "not in wbm-code/manifest.json")
+
+
 def test_set_container_refuses_an_unknown_image_version_or_ref(store):
     manifest_in(store, {"23.9.0": entry(H2)})
     before = store.objects[wm.MANIFEST_KEY].body
