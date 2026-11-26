@@ -164,6 +164,22 @@ variable dictionary, `spatialCoverage` and `resolution` from the network (as ADR
 and `recommendedCompute` from the run's own measurement (ADR 0048 §4). Publish of a code-basis draft is
 built after its run; until then such a draft runs but cannot be published, and the wizard says so.
 
+### Built and run (2026-11-26)
+
+The toolkit, the gateway backend and the wizard are built (commits `882d0ab` to `18d0524`). Because the tree
+hash covers `gdal_test_files/`, no published version could take them, and a snapshot pins the hash of the
+version it ran on, so the two versions were published again under a revision: `22.1.1-r1` (`dcff04fb…`,
+`wbm-v1-lite:1.0.0`) and `23.9.0-r1` (`1731d5e9…`, `wbm-v2-lite:2.0.0`), each with its pin. The old
+`22.1.1` and `23.9.0` stay `current` for the snapshots that pin them and carry no pin, so they cannot start a
+draft (`openghm code set-container <version> --clear`). A revision reads the parameter tree and the WBM-version
+rules of its base version.
+
+The first run through the local gateway on Anvil (SLURM 22423480, Wyoming, `22.1.1-r1`, 2000-01-01 to
+2000-01-31, 2 cores) completed: 2 min 9 s for the whole job, 967 MB MaxRSS on the batch step, a daily NetCDF
+written, `simulation.json` carrying `code`. The estimate was 29 s of WBM time and 1.99 GB; the walltime asks
+for 15 minutes more than 1.5 times the time because a cold job fetches the 485 MB code tree first (the first
+try, SLURM 22423362, was killed inside the fetch at its 1 minute limit).
+
 ## Alternatives considered
 
 - **Templates: a published snapshot per region with only the required inputs.** That is the existing
@@ -197,4 +213,8 @@ that the toolkit runs a hand-made snapshot-shaped folder; and that `gdal_test_fi
 - The module-free constants of §5 come from one month on two networks, cold spool: a longer run, a warm
   spool and a mid-size network should confirm them, and the fixed cost is not separated from them.
 - The cost a module adds is taken from ADR 0048's constants, not measured per module.
-- The maintainers set the image pin for both current versions before the build.
+- Not yet run through the gateway: `23.9.0-r1`, a Global network, a run with a module on. The memory
+  constant over-asked the Wyoming month by about 2x (the measurement is the batch step's MaxRSS only).
+- The wizard was walked in the browser as far as the Data step's region choice; the pickers, Period and
+  Review were checked in tests only, and a run was started through the API.
+- Publish without a base (§6) is not built.
