@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | proposed |
+| **Status** | accepted |
 | **Date** | 2026-11-25 |
 | **Affects** | the toolkit's `sim run`, `spool`, `publish` and `code` commands; `wbm-code/manifest.json`; `JobDB` and the draft routes in `web-gateway/backend/app/api/v1/jobs.py`; the model-parameters, checks and spool endpoints under `/repository`; `compute_estimate.py`; the wizard's Start from and Data steps; [`../architecture/gateway.md`](../architecture/gateway.md), [`../architecture/model-parameters.md`](../architecture/model-parameters.md); supersedes the "always begins at a published snapshot" part of [ADR 0028](0028-a-new-simulation-is-stored-when-the-user-saves-it.md) and the "null is the base's list" reading of [ADR 0045](0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md) §8 and [ADR 0046](0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md) §2 for such a draft |
 
@@ -213,23 +213,30 @@ the gateway computes it from the version's `SHA256SUMS` and `codeState` accepts 
   for snapshot-basis drafts; `gateway.md` changes with the build.
 - A new snapshot can be made from published model inputs without an admin publishing a template.
 
-## Open before acceptance
+## Verified, and what stays open
 
 Settled by the Anvil checks of 2026-11-25 (`ops/anvil/param-tests/code-basis/`): a code-basis init with only
 the required keys runs on 22.1.1 and 23.9.0, at one month and at Global size; which keys are required;
 that the toolkit runs a hand-made snapshot-shaped folder; and that `gdal_test_files/` is needed.
 
-- The module-free constants of §5 come from one month on two networks, cold spool: a longer run, a warm
-  spool and a mid-size network should confirm them, and the fixed cost is not separated from them.
+Settled on 2026-11-26 through the local gateway on Anvil, each a real SLURM job:
+
+- Wyoming, `22.1.1-r1`, one month, 2 cores: COMPLETED (SLURM 22423480).
+- Global (2,302,331 cells), `23.9.0-r1`, one month, module-free, 8 cores: COMPLETED in 8 min 54 s for the whole
+  job, 9.89 GB MaxRSS on the batch step (SLURM 22424233), against an estimate of 6 min 15 s of WBM time and
+  11.6 GB (the memory constants were then refitted to the two measurements: 0.70 GB + 3.99 KB per cell).
+- The base-less snapshot published from the first run (`snapshots/48d46454…`, tag `test`, may be deleted) was
+  derived as a draft and rerun through the ordinary snapshot path (SLURM 22424145, 1 core, 2 min 25 s,
+  478 MB, COMPLETED): the catalogue, the published-answer check and the submit all treat it as any snapshot.
+- The wizard was walked in the browser through Start from, Data (region, precipitation, air temperature, AWC
+  and rooting-depth pickers, with the AWC datasets in mm/m), Period and its spin-up default. Review and the
+  submit were exercised through the API and in tests.
+
+Known limits, none blocking:
+
+- The time constants of §5 come from one month on two networks, cold spool; the fixed cost is not separated
+  from the fetch and spool build, which the walltime's 15-minute allowance covers.
 - The cost a module adds is taken from ADR 0048's constants, not measured per module.
-- Not yet run through the gateway: `23.9.0-r1`, a Global network, a run with a module on. The memory
-  constant over-asked the Wyoming month by about 2x (the measurement is the batch step's MaxRSS only).
-- The wizard was walked in the browser as far as the Data step's region choice; the pickers, Period and
-  Review were checked in tests only, and a run was started through the API.
-- Publish without a base (§6) was run for real once, through the local gateway (SLURM 22424040, 2026-11-26): the
-  first run was published as `snapshots/48d46454…` ("WBM 22.1.1 Wyoming, January 2000 (new snapshot from
-  code)"). Read back: no `isBasedOn`, 30 files whose `SHA256SUMS` check out (plus the `WBM_run_state/` files
-  `snapshot fetch` leaves out, as for every snapshot), `snapshot validate` passes (`code: ok`), the gateway's
-  catalogue and detail route list it, and `sim run --dry-run` on the fetched tree builds the normal command.
-  It is a test snapshot (tag `test`) and may be deleted. What `sim run` does with it, run for real, is not
-  checked.
+- A run with a module on, a warm spool and a mid-size network have not been run through the gateway.
+- `snapshot publish` for a base-less run was run once (SLURM 22424040): no `isBasedOn`, 30 files whose
+  `SHA256SUMS` check out, `snapshot validate` passes.

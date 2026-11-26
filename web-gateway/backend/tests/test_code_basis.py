@@ -440,8 +440,8 @@ def test_a_complete_code_draft_is_submitted_on_the_code_with_the_whole_init(api,
     ((job, body, compute),) = sent
     # 2001-01-01 to 2003-12-31 is 1095 days on 100,000 cells: 18 + 5e-6 x 1e5 x 1095 s
     found = compute_estimate.estimate_from_cells(compute_estimate.CodeShape(1095, SUBMIT_CELLS))
-    assert compute == (found.cores, found.walltime) == (2, "29:09")
-    assert f"wbm/23.9.0 --id {sim_id} --model-input {NETWORK_IN} --model-input {CLIMATE} --model-input {SOIL} --cores 2" in body
+    assert compute == (found.cores, found.walltime) == (1, "29:09")
+    assert f"wbm/23.9.0 --id {sim_id} --model-input {NETWORK_IN} --model-input {CLIMATE} --model-input {SOIL} --cores 1" in body
     assert "--walltime 29:09 --spool cache" in body and "snapshot fetch" not in body
     assert 'code fetch --config "$1" wbm/23.9.0' in body
     for mi_id in (NETWORK_IN, CLIMATE, SOIL):
@@ -460,11 +460,11 @@ def test_a_complete_code_draft_is_submitted_on_the_code_with_the_whole_init(api,
     }
     # the claim records what the continuation needs, from the plan and not from a snapshot
     stored = db.jobs.docs[ready["id"]]
-    assert stored["status"] == "SUBMITTED" and stored["submit_script"]["cores"] == 2
+    assert stored["status"] == "SUBMITTED" and stored["submit_script"]["cores"] == 1
     assert stored["submit_script"]["walltime"] == "29:09" and stored["submit_script"]["continuation_walltime"] is None
     assert stored["compute_asked"] == "first" and stored["last_submit_error"] is None if "last_submit_error" in stored else True
     spec = slurm.build_continuation_spec(stored)
-    assert (spec.cpus_per_task, spec.time_limit) == (2, "29:09") and "dataset_id" not in spec.metadata
+    assert (spec.cpus_per_task, spec.time_limit) == (1, "29:09") and "dataset_id" not in spec.metadata
     (event,) = [e for e in db.audit_events.docs.values() if e["action"] == "job_submitted"]
     assert event["detail"]["code_version"] == "23.9.0" and event["detail"]["dataset_id"] is None
 
@@ -479,7 +479,7 @@ def test_the_spec_slurmly_is_given_carries_the_plans_cores_and_walltime(api, db,
     submit(api, ready["id"])
     (job, _body, compute) = sent[0]
     spec = slurm.build_job_spec(job, draft_basis.snapshot_of(CodeBasis(name="wbm", version="23.9.0")), "x", compute=compute)
-    assert (spec.cpus_per_task, spec.time_limit) == (2, "29:09")
+    assert (spec.cpus_per_task, spec.time_limit) == (1, "29:09")
     assert "dataset_id" not in spec.metadata and spec.metadata["openghm_job_id"] == ready["id"]
 
 
@@ -512,9 +512,9 @@ def test_checks_return_the_estimate_labelled_unmeasured(api, ready):
     assert compute["basis"] == "cells" and compute["reference"] == {}
     assert (compute["cells"], compute["modules"], compute["simulated_days"]) == (SUBMIT_CELLS, [], 1095)
     assert compute["reference_days"] == 1095 and compute["capped"] is False
-    assert (compute["cores"], compute["walltime"], compute["walltime_seconds"]) == (2, "29:09", 1749)
+    assert (compute["cores"], compute["walltime"], compute["walltime_seconds"]) == (1, "29:09", 1749)
     assert compute["estimated_seconds"] == 566 and compute["estimated_seconds_again"] is None
-    assert compute["memory_bytes"] == math.ceil(1.7e9 + 4.3e3 * SUBMIT_CELLS)
+    assert compute["memory_bytes"] == math.ceil(0.7e9 + 4.0e3 * SUBMIT_CELLS)
     assert body["errors"] == []
 
 
@@ -554,7 +554,7 @@ def test_a_run_estimated_over_two_weeks_is_refused_as_run_over_limit(api, db, re
 
 def test_a_run_needing_more_memory_than_a_job_can_have_is_refused(api, db, ready, sent):
     for entry in db.model_inputs.docs[NETWORK_IN]["document"]["networks"]:
-        entry["cells"] = 60_000_000
+        entry["cells"] = 70_000_000
     params = {**ready["parameters"], "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-01-31"}
     assert patch(api, ready["id"], parameters=params).status_code == 200
     detail = submit(api, ready["id"]).json()["detail"]
@@ -738,7 +738,7 @@ def test_a_finished_code_draft_is_published_with_a_document_made_from_scratch(ap
     assert meta["uses"]["container"] == CONTAINER
     assert [i["id"] for i in meta["uses"]["modelInputs"]] == [NETWORK_IN, CLIMATE, SOIL]
     measured = meta["simulation"]["recommendedCompute"]["measured"]["first"]
-    assert measured["cores"] == 2 and measured["maxRss"] == "967112K" and measured["simulatedDays"] == 1095
+    assert measured["cores"] == 1 and measured["maxRss"] == "967112K" and measured["simulatedDays"] == 1095
     # the same toolkit command as for a snapshot: it reads the run's own record to know there is no base
     (call,) = db.publish_calls
     assert f"snapshot publish " in call["body"] and call["metadata_text"].count("isBasedOn") == 0

@@ -56,18 +56,20 @@ TIME_HEADROOM = 1.5
 #: cells, 26 cores asked): WBM 22.1.1 5 min 55 s and 10.0 GB MaxRSS, WBM 23.9.0 5 min 29 s and 9.9 GB;
 #: Wyoming (67,480 cells): 28 s and about 2 GB. Seconds per cell and simulated day, and bytes per cell:
 CELLS_SECONDS_PER_CELL_DAY = 5.0e-6
-CELLS_BYTES_PER_CELL = 4.3e3
-#: What does not grow with the network, read off the same two runs: Wyoming's 28 s less its
-#: 67,480 x 30 x 5.0e-6 = 10 s, and its 2 GB less 67,480 x 4.3 KB. The line through both runs puts Global's
-#: memory at 11.6 GB where 10.0 GB was measured, so the memory is over-asked by about a sixth (the headroom
-#: of `MEMORY_HEADROOM` comes on top); the time lands within 3 s of both.
+CELLS_BYTES_PER_CELL = 4.0e3
+#: What does not grow with the network. The time: Wyoming's 28 s less its 67,480 x 30 x 5.0e-6 = 10 s; the
+#: line lands within 3 s of both runs. The memory was refitted on 2026-11-26 to the first two runs through
+#: the gateway (batch-step MaxRSS: Wyoming, WBM 22.1.1, 31 days, 2 cores: 967 MB, SLURM 22423480; Global,
+#: WBM 23.9.0-r1, 31 days, 8 cores: 9.89 GB, SLURM 22424233): the line through them is 0.70 GB + 3.99 KB per
+#: cell. (The earlier 1.7 GB base came from `wbm.pl` of a tracking run and over-asked a small network about
+#: 2x; the headroom of `MEMORY_HEADROOM` comes on top.)
 CELLS_FIXED_SECONDS = 18
 #: A code-basis job fetches the code tree (485 MB with `gdal_test_files/`) and the model inputs in the same
 #: SLURM job before WBM starts, on a cold cache: the first real run (SLURM 22423362, 2026-11-26) spent
 #: its whole 1 minute walltime there. The walltime asks for this on top of the margin; the estimate
 #: (`time_seconds`) does not include it, as it is not WBM's time.
 CELLS_FETCH_ALLOWANCE_SECONDS = 900
-CELLS_BASE_BYTES = 1.7e9
+CELLS_BASE_BYTES = 0.7e9
 #: A module the draft switches on costs what ADR 0048's constants say of the tracking configuration,
 #: less the module-free ones above: not measured per module, so one or more modules on add the whole
 #: difference once (an upper bound until a measurement of each says otherwise).

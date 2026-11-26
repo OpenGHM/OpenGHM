@@ -255,7 +255,7 @@ pre-fills it from a published snapshot's parameters, and
 own snapshot drafts, whatever its status (`422 snapshot_not_found` when its snapshot
 has left the repository). Neither starts one from a model input alone: the wizard has no model-input start.
 A third route, `POST /api/v1/jobs/derive-code`, starts a draft from a WBM code version instead
-([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md), proposed; **backend built, slices A and B**,
+([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md), accepted; **built and run on Anvil**,
 below); a copy of such a draft starts from the same version.
 
 **A draft's basis.** Every draft has a `basis`, set when it is created and never changed: `{kind: "snapshot", id}` or
@@ -283,9 +283,9 @@ file and lies inside the chosen forcing's common coverage), each as an error wit
 cross rules on the composed init; `compute` is the estimate described next.
 
 *Compute.* There is no measured run to scale, so the estimate is from cells (`compute_estimate.estimate_from_cells`,
-ADR 0050 section 5): `18 s + 5.0 us x cells x simulated days` for the time and `1.7 GB + 4.3 KB x cells` for the memory
-(module-free runs measured on Anvil on 2026-11-25: Global 2.3M cells, Wyoming 67,480 cells), cores for 1.25 times the memory at
-1896 MiB each (the draft's own when larger), and 1.5 times the time as the walltime, at most one job's 96 h, with the run limit
+ADR 0050 section 5): `18 s + 5.0 us x cells x simulated days` for the time and `0.70 GB + 4.0 KB x cells` for the memory
+(module-free runs measured on Anvil: Global 2.3M cells and Wyoming 67,480 cells; the memory refitted on 2026-11-26 to the gateway runs' MaxRSS), cores for 1.25 times the memory at
+1896 MiB each (the draft's own when larger), and 1.5 times the time plus 15 minutes for the cold fetch as the walltime, at most one job's 96 h, with the run limit
 of two weeks and the largest memory one job can have held against the figures as for a snapshot. One or more modules on add
 ADR 0048's difference once (3.7e-5 s per cell-day, 14.3 KB per cell), not measured per module. The cells are `networks[].cells`
 of the chosen network in the draft's model inputs and the days are the run's with its spin-up. The `compute` block has the
@@ -371,7 +371,7 @@ shared `DraftSubmitSection` (cores, heads-up checks, spool-cache note, submit ca
 description kept; there Period's header has "Back to reproduce". A stored draft has no Reproduce:
 `?step=reproduce` opens Review. A Fix link to the name or the cores stays on Reproduce.
 
-**The wizard for a code basis** (ADR 0050, proposed; **frontend built**; it reads the backend routes above).
+**The wizard for a code basis** (ADR 0050, accepted; **frontend built**; it reads the backend routes above).
 Start from has a "New snapshot from WBM code" card beside the snapshot search: each version of `GET /wbm-code` is a row,
 chosen only when it is in `startable`, the others shown disabled with why (legacy, withdrawn, no image pinned). Choosing
 opens `/workspace/new/code/wbm/<version>?step=data` on the preview (`GET /jobs/derive-code/{name}/{version}`), with

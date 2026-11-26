@@ -295,8 +295,8 @@ export function DraftReviewStep({
 
         {isCode && (
           <p className="px-1 text-xs text-muted-foreground">
-            After the run, publishing a new snapshot made this way is not available yet: the results stay on Anvil
-            until they are purged.
+            After the run you can publish it as a new snapshot that is not based on another one; until then the
+            results stay on Anvil until they are purged.
           </p>
         )}
 
