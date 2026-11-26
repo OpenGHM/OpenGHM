@@ -25,10 +25,15 @@ export type DraftChecksState =
 type Settled = Extract<DraftChecksState, { status: "ready" | "error" | "none" }>;
 
 /** The draft says enough to ask about: a start and an end. Anything less is the wizard's own
- *  problem to flag. */
-function askable(parameters: JobParameters): boolean {
-  return !!parameters.temporal_range_start && !!parameters.temporal_range_end;
+ *  problem to flag. A draft that starts from a WBM code version is always asked about: its checklist
+ *  is what says a period or an input is missing. */
+function askable(parameters: JobParameters, code: boolean): boolean {
+  return code || (!!parameters.temporal_range_start && !!parameters.temporal_range_end);
 }
+
+/** How long a code-basis draft waits after its last change before the checks are asked: it is asked on
+ *  every step, and a number being typed must not send a request for each digit. */
+const CODE_DEBOUNCE_MS = 500;
 
 /**
  * Asks the backend which rules the draft's parameters fail, for the parameters on screen,
@@ -47,7 +52,9 @@ export function useDraftChecks({
   modelInputIds = null,
   cores = null,
   enabled,
+  code = false,
 }: {
+  /** A snapshot id, or the ref of a code basis (lib/jobs/basis.ts). */
   datasetId: string;
   parameters: JobParameters;
   /** The draft's own list of model inputs, whose files the rules read; null is the snapshot's. */
@@ -55,10 +62,12 @@ export function useDraftChecks({
   /** The cores the draft sets, if any: the estimate keeps them when larger than its own. */
   cores?: number | null;
   enabled: boolean;
+  /** The draft starts from a WBM code version: asked even with no period, and after a short pause. */
+  code?: boolean;
 }): DraftChecksState {
   // The question as one string: the effect depends on what is asked, not on the identity of an
   // object that is rebuilt on every keystroke elsewhere.
-  const key = askable(parameters) ? JSON.stringify({ datasetId, parameters, modelInputIds, cores }) : null;
+  const key = askable(parameters, code) ? JSON.stringify({ datasetId, parameters, modelInputIds, cores }) : null;
   const [settled, setSettled] = useState<{ key: string; state: Settled } | null>(null);
 
   useEffect(() => {
@@ -76,7 +85,7 @@ export function useDraftChecks({
     const finish = (state: Settled) => {
       if (live) setSettled({ key, state });
     };
-    (async () => {
+    const run = async () => {
       try {
         const result = await draftChecks(asked.datasetId, asked.parameters, asked.modelInputIds, asked.cores);
         if (!result.ok) {
@@ -95,9 +104,17 @@ export function useDraftChecks({
       } catch {
         finish({ status: "error" });
       }
-    })();
+    };
+    if (!code) {
+      void run();
+      return () => {
+        live = false;
+      };
+    }
+    const timer = setTimeout(() => void run(), CODE_DEBOUNCE_MS);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
     // `settled` is read to skip a question already answered; it must not restart the request it
     // is the result of.
@@ -106,5 +123,8 @@ export function useDraftChecks({
 
   if (key === null) return { status: "none" };
   if (settled && settled.key === key) return settled.state;
+  // A code basis is asked again at every change: what was last said stays up until the answer
+  // comes, so the checklist beside the fields does not blink away while a number is typed.
+  if (code && enabled && settled?.state.status === "ready") return settled.state;
   return enabled ? { status: "loading" } : { status: "none" };
 }

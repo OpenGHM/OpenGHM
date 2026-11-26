@@ -43,6 +43,9 @@ export interface WbmCodeVersion {
   published: string;
   /** Why it was withdrawn; absent unless the manifest gives one. */
   reason?: string;
+  /** The image a run on this version uses, pinned by digest (ADR 0050); absent when none is
+   *  pinned, and such a version cannot be the basis of a draft. */
+  container?: { image: string; version: string; digest: string };
 }
 
 /** `GET /api/v1/wbm-code` (`WbmCodeResponse`): `readable` is false, with empty lists, when the list could not be read. */
@@ -50,6 +53,9 @@ export interface WbmCodeResponse {
   versions: WbmCodeVersion[];
   /** The versions with status `current`. */
   current: string[];
+  /** The versions a draft can start from without a snapshot (ADR 0050): `current` and with a
+   *  pinned image. Absent from a backend that predates it. */
+  startable?: string[];
   latest: string | null;
   readable: boolean;
 }

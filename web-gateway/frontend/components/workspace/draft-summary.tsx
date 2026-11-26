@@ -137,6 +137,11 @@ export function RunComputeRows({
           <>
             <span className="text-muted-foreground"> · {estimateBasisLabel(measured)}</span>
             <span className="block text-xs text-muted-foreground">{describeEstimateWalltime(measured)}</span>
+            {measured.basis === "cells" && (
+              <span className="block text-xs text-muted-foreground">
+                Estimated, not measured: nobody has run this combination. Its first run is its measurement.
+              </span>
+            )}
             {cached.notes.map((note) => (
               <span key={note} className="block text-xs text-muted-foreground">
                 {note}

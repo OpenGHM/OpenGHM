@@ -9,7 +9,7 @@ import { PageHeader, draftBreadcrumb } from "@/components/workspace/page-header"
 import { StartFrom } from "@/components/workspace/start-from";
 import { WizardLayout } from "@/components/workspace/wizard-layout";
 import { fetchJobs } from "@/lib/jobs/actions";
-import { fetchModelInputIds, fetchSnapshots } from "@/lib/repository/actions";
+import { fetchModelInputIds, fetchSnapshots, fetchWbmCode } from "@/lib/repository/actions";
 import { parsePickerFilters, toURLSearchParams } from "@/lib/repository/url-filters";
 import type { CatalogueResponse } from "@/lib/repository/types";
 
@@ -38,17 +38,19 @@ export default async function NewDraftPage({
   // a Retry), and the badge degrades to "Checking…" without the model-input ids.
   const snapshotsRead = fetchSnapshots(filters).catch((): CatalogueResponse | null => null);
   const modelInputIdsRead = fetchModelInputIds().catch(() => null);
+  // The WBM versions a new snapshot can start from (ADR 0050); null when the list cannot be read.
+  const codeRead = fetchWbmCode();
 
   let usedIds: string[] = [];
   try {
     const { items } = await fetchJobs(1);
-    usedIds = [...new Set(items.map((job) => job.dataset_id))];
+    usedIds = [...new Set(items.flatMap((job) => (job.dataset_id ? [job.dataset_id] : [])))];
   } catch (error) {
     if (isUnauthorizedError(error)) redirectToSignIn(here);
     // Backend unavailable: nothing is marked as used.
   }
 
-  const [data, modelInputIds] = await Promise.all([snapshotsRead, modelInputIdsRead]);
+  const [data, modelInputIds, code] = await Promise.all([snapshotsRead, modelInputIdsRead, codeRead]);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -62,7 +64,7 @@ export default async function NewDraftPage({
 
       <PageBody className="flex-1">
         <WizardLayout step="start" facts={{}}>
-          <StartFrom usedIds={usedIds} picker={{ filters, data, modelInputIds }} />
+          <StartFrom usedIds={usedIds} picker={{ filters, data, modelInputIds }} code={code} />
         </WizardLayout>
       </PageBody>
       <Footer />

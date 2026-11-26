@@ -17,7 +17,6 @@ import { errorMessage } from "@/components/workspace/duplicate-draft-button";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { useCreateDraft } from "@/lib/jobs/use-create-draft";
 import type { FilesState } from "@/lib/jobs/types";
-import { FIRST_STEP, newStepHref } from "@/lib/workspace/draft-wizard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,7 +36,7 @@ import { cn } from "@/lib/utils";
  */
 export function JobActionsMenu({
   jobId,
-  datasetId,
+  newFrom,
   offersDuplicate,
   workDir,
   remoteJobDir,
@@ -50,7 +49,8 @@ export function JobActionsMenu({
   className,
 }: {
   jobId: string;
-  datasetId: string;
+  /** The "New from ..." link: where a new draft starts from what this one started from. */
+  newFrom: { href: string; label: string };
   /** The header offers "Duplicate" (a completed job: no other copy action on the page). */
   offersDuplicate: boolean;
   workDir: string | null;
@@ -101,9 +101,9 @@ export function JobActionsMenu({
             </DropdownMenuItem>
           )}
           <DropdownMenuItem asChild className="min-h-10 text-[15px] font-medium">
-            <Link href={newStepHref(datasetId, FIRST_STEP)}>
+            <Link href={newFrom.href}>
               <FlaskConical />
-              New from this model snapshot
+              {newFrom.label}
             </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />

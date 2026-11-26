@@ -2,6 +2,7 @@
 
 import { getApiClient } from "@/lib/api-client";
 import { describeFailure } from "@/lib/action-failure";
+import { repositoryBase } from "@/lib/jobs/basis";
 import type {
   ActionResult,
   DraftChecks,
@@ -17,6 +18,7 @@ import type {
   PublishedAnswer,
   PublishRequest,
   PublishResponse,
+  CodeDeriveRequest,
   DraftDeriveRequest,
   DraftUpdateRequest,
 } from "@/lib/jobs/types";
@@ -159,6 +161,8 @@ export async function publishedAnswer(
  * submit asks the same questions and says what it refuses.
  */
 export async function draftChecks(
+  /** A snapshot id, or the ref of a code basis (`code:wbm:23.9.0`, lib/jobs/basis.ts), whose checks are
+   *  the sibling route's: the checklist of required inputs first, the compute estimated from cells. */
   datasetId: string,
   parameters: JobParameters,
   modelInputIds: string[] | null = null,
@@ -167,7 +171,7 @@ export async function draftChecks(
   return run(
     async (client) => {
       const res = await client.post<DraftChecks>(
-        `/api/v1/repository/datasets/${encodeURIComponent(datasetId)}/checks`,
+        `${repositoryBase(datasetId)}/checks`,
         {
           parameters,
           ...(modelInputIds === null ? {} : { model_input_ids: modelInputIds }),
@@ -260,6 +264,34 @@ export async function previewDraft(datasetId: string): Promise<ActionResult<Job>
   return run(async (client) => {
     const res = await client.get<Job>(
       `/api/v1/jobs/derive/${encodeURIComponent(datasetId)}`
+    );
+    return res.data;
+  });
+}
+
+/**
+ * Create a new snapshot draft that starts from a WBM code version and nothing else (ADR 0050): no
+ * base snapshot, no period, every module off, the outputs at the tree's default. The refusals are
+ * the backend's own sentences: 422 `wbm_code_not_current`, `wbm_code_no_container` and
+ * `wbm_code_unknown`, 503 `wbm_code_manifest_unreadable`.
+ */
+export async function deriveCodeDraft(
+  name: string,
+  version: string,
+  request: Omit<CodeDeriveRequest, "name" | "version"> = {}
+): Promise<ActionResult<Job>> {
+  return run(async (client) => {
+    const body: CodeDeriveRequest = { name, version, ...request };
+    const res = await client.post<Job>("/api/v1/jobs/derive-code", body);
+    return res.data;
+  });
+}
+
+/** What `deriveCodeDraft` would create, without creating it, as `previewDraft` does for a snapshot. */
+export async function previewCodeDraft(name: string, version: string): Promise<ActionResult<Job>> {
+  return run(async (client) => {
+    const res = await client.get<Job>(
+      `/api/v1/jobs/derive-code/${encodeURIComponent(name)}/${encodeURIComponent(version)}`
     );
     return res.data;
   });

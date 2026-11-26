@@ -196,7 +196,7 @@ export function DraftTable({
                         )}
                         {/* A name made from the snapshot's title already says which snapshot
                             it came from, so the row says which run it is instead. */}
-                        {source.kind !== "snapshot" && <span className="shrink-0">{kindLabel(source.kind)} ·</span>}
+                        {source.kind === "model-input" && <span className="shrink-0">{kindLabel(source.kind)} ·</span>}
                         {shown.id ? (
                           <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{shown.id}</span>
                         ) : (

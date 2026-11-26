@@ -25,6 +25,11 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
  * (`AggregationPolygons`, a file pair that needs the snapshot's parameter tree: without it the section
  * is not drawn).
  *
+ * A draft that starts from a WBM code version (`ctx.code`, ADR 0050) lists the variables the repository's
+ * snapshots on that version write (`ctx.code.variables`), starts at the tree's default (`runoff`,
+ * `discharge`), and has no post-processing choice: nothing was published to take it from, and
+ * climatology is not offered.
+ *
  * With no snapshot (`ctx.dataset` null) there is no variable list beyond what is stored: stored
  * variables the snapshot does not list stay in the list, marked, until unticked (a submit refuses
  * them, ADR 0025). Variables are stored in the snapshot's own order (`orderVariables`), which
@@ -58,12 +63,12 @@ export function DraftOutputStep({
   const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
 
   // Variables: the snapshot's, in its order, then the stored ones it does not list.
-  const listed: VariableOption[] =
-    dataset?.simulation.outputVariables.map((v) => ({
-      name: v.name,
-      title: `${v.fullName} (${v.unit})`,
-      listed: true,
-    })) ?? [];
+  const named = dataset?.simulation.outputVariables ?? ctx.code?.variables ?? [];
+  const listed: VariableOption[] = named.map((v) => ({
+    name: v.name,
+    title: `${v.fullName} (${v.unit})`,
+    listed: true,
+  }));
   const known = new Set(listed.map((v) => v.name));
   const options: VariableOption[] = [
     ...listed,
@@ -85,20 +90,22 @@ export function DraftOutputStep({
         <OutputVariablesSection
           options={options}
           selected={parameters.variables}
-          hasSnapshot={dataset !== null}
+          hasSnapshot={dataset !== null || (ctx.code?.variables.length ?? 0) > 0}
           onChange={(names) => set({ variables: orderVariables(names, snapshotVariableOrder(ctx)) })}
           error={serverErrors.variables ?? null}
           errorId={`${id}-variables-error`}
           describedBy={serverErrors.variables ? `${id}-variables-error` : undefined}
         />
 
-        <OutputChoiceSection
-          dataset={dataset}
-          value={parameters.post_processing ?? null}
-          variableCount={parameters.variables.length}
-          error={serverErrors.postProcessing ?? null}
-          onChange={(post_processing) => set({ post_processing })}
-        />
+        {!ctx.code && (
+          <OutputChoiceSection
+            dataset={dataset}
+            value={parameters.post_processing ?? null}
+            variableCount={parameters.variables.length}
+            error={serverErrors.postProcessing ?? null}
+            onChange={(post_processing) => set({ post_processing })}
+          />
+        )}
 
         <AggregationPolygons
           tree={modelParameters?.status === "ready" ? modelParameters.tree : null}

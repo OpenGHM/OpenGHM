@@ -2,6 +2,7 @@
 
 import { getApiClient } from "@/lib/api-client";
 import { describeFailure } from "@/lib/action-failure";
+import { repositoryBase } from "@/lib/jobs/basis";
 import type { ActionResult } from "@/lib/jobs/types";
 import type { DatasetInit } from "@/lib/workspace/dataset-forks";
 import type { ModelParameters } from "@/lib/workspace/model-parameters";
@@ -139,6 +140,35 @@ export async function fetchWbmCode(): Promise<WbmCodeResponse | null> {
 }
 
 /**
+ * The output variables the published snapshots on one WBM version write, by name with their words and
+ * unit: the list a new snapshot that starts from that code version (ADR 0050) offers on Output. The
+ * gateway has no other list of the names `Output_vars` accepts that carries words, and the tree does
+ * not serve its option list, so this is what the repository publishes for the version (a subset of
+ * what WBM can write). Empty when the catalogue cannot be read: the draft keeps its stored variables.
+ */
+export async function fetchCodeVariables(
+  version: string
+): Promise<{ name: string; fullName: string; unit: string }[]> {
+  try {
+    const client = await getApiClient({ allowAnonymous: true });
+    const response = await client.get<CatalogueResponse>("/api/v1/repository/catalogue", {
+      params: { type: "snapshot", page_size: 100 },
+    });
+    const found = new Map<string, { name: string; fullName: string; unit: string }>();
+    for (const item of response.data.items) {
+      const snapshot = item as unknown as Partial<Dataset>;
+      if (snapshot.uses?.modelCode?.version !== version) continue;
+      for (const v of snapshot.simulation?.outputVariables ?? []) {
+        if (!found.has(v.name)) found.set(v.name, { name: v.name, fullName: v.fullName, unit: v.unit });
+      }
+    }
+    return [...found.values()];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The parameter tree for a snapshot's WBM version, with the current value of
  * every field from the snapshot's init
  * (`GET .../datasets/{id}/model-parameters`). The draft wizard's Model
@@ -154,7 +184,8 @@ export async function fetchModelParameters(
 ): Promise<ActionResult<ModelParameters>> {
   try {
     const client = await getApiClient({ allowAnonymous: true, timeoutMs: 20_000 });
-    const url = `/api/v1/repository/datasets/${encodeURIComponent(id)}/model-parameters`;
+    // `id` is a snapshot id or the ref of a code basis: the tree of a WBM version, empty of values.
+    const url = `${repositoryBase(id)}/model-parameters`;
     const response = modelInputIds
       ? await client.get<ModelParameters>(url, { params: { model_input_ids: modelInputIds } })
       : await client.get<ModelParameters>(url);
@@ -174,7 +205,7 @@ export async function fetchDatasetInit(id: string, path: string): Promise<Action
   try {
     const client = await getApiClient({ allowAnonymous: true, timeoutMs: 20_000 });
     const response = await client.get<DatasetInit>(
-      `/api/v1/repository/datasets/${encodeURIComponent(id)}/dataset-init`,
+      `${repositoryBase(id)}/dataset-init`,
       { params: { path } }
     );
     return { ok: true, data: response.data };

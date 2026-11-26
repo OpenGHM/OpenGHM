@@ -1,6 +1,7 @@
 import type { CheckFinding } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
 import { isMarked, NETWORK_PATH } from "@/lib/workspace/dataset-choices";
+import { REQUIRED_INPUT } from "@/lib/workspace/code-basis";
 import { MASK_PATH, MASK_TABLE_PATH } from "@/lib/workspace/data-view";
 import { FIELD_STEP, type DraftStep } from "@/lib/workspace/draft-wizard";
 import { indexByPath, isFileField, type ModelParameters } from "@/lib/workspace/model-parameters";
@@ -52,6 +53,8 @@ export function checkProblems(
   tree: ModelParameters | null = null
 ): SubmitProblem[] {
   return errors.map((error) => {
+    // A required input a code-basis draft lacks (ADR 0050) is chosen on Data, whether or not the tree has loaded.
+    if (error.rule === REQUIRED_INPUT) return { step: "data", message: error.message };
     const field = checkField(error.paths, customParams);
     if (field === "custom") return { field, step: customStep(error.paths, tree), message: error.message };
     if (field) return { field, step: FIELD_STEP[field], message: error.message };

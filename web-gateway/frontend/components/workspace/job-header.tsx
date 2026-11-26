@@ -18,7 +18,8 @@ import { displayStatus, type DisplayStatus } from "@/lib/jobs/display-status";
 import type { Job } from "@/lib/jobs/types";
 import { isTerminalStatus } from "@/lib/jobs/types";
 import { summaryOffersCopy } from "@/lib/workspace/failure-copy";
-import { FIRST_STEP, newStepHref } from "@/lib/workspace/draft-wizard";
+import { basisOf, basisTitleOf } from "@/lib/jobs/basis";
+import { newFromBasis } from "@/lib/workspace/draft-wizard";
 import { cn } from "@/lib/utils";
 
 /** An id the gateway made up (`sim-20261007-83f535`), shown in mono. */
@@ -70,6 +71,7 @@ export function JobHeader({ job, preview = false }: { job: Job; preview?: boolea
   const shown = displayStatus({ status, cancel_requested_at: view.cancel_requested_at });
   const ended = isTerminalStatus(status);
   const offersDuplicate = ended && !summaryOffersCopy(status, view.failure ?? job.failure);
+  const newFrom = newFromBasis(basisOf(job));
   const name = displayName(job);
   const clearDeleteFailure = () => {
     setDeleteError(null);
@@ -91,7 +93,7 @@ export function JobHeader({ job, preview = false }: { job: Job; preview?: boolea
           {name}
         </span>
       }
-      subtitle={job.dataset_title}
+      subtitle={basisTitleOf(job)}
     >
       {ended && (
         <div className="xl:absolute xl:right-7 xl:bottom-0">
@@ -106,9 +108,9 @@ export function JobHeader({ job, preview = false }: { job: Job; preview?: boolea
               />
             )}
             <Button asChild variant="on-dark" className="min-h-10 shrink-0 gap-2 rounded-xl px-4 text-[13.5px] font-semibold">
-              <Link href={newStepHref(job.dataset_id, FIRST_STEP)}>
+              <Link href={newFrom.href}>
                 <FlaskConical aria-hidden="true" />
-                New from this model snapshot
+                {newFrom.label}
               </Link>
             </Button>
             <JobDeleteButton
@@ -127,7 +129,7 @@ export function JobHeader({ job, preview = false }: { job: Job; preview?: boolea
           <JobActionsMenu
             className="sm:hidden"
             jobId={job.id}
-            datasetId={job.dataset_id}
+            newFrom={newFrom}
             offersDuplicate={offersDuplicate}
             workDir={view.work_dir ?? job.work_dir}
             remoteJobDir={job.remote_job_dir}

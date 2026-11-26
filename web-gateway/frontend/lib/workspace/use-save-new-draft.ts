@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { deriveDraft, updateDraft } from "@/lib/jobs/actions";
+import { deriveCodeDraft, deriveDraft, updateDraft } from "@/lib/jobs/actions";
+import { parseBasisRef } from "@/lib/jobs/basis";
 import type { Job } from "@/lib/jobs/types";
 import type { DraftContext, DraftLocal } from "@/lib/workspace/draft-state";
 import {
@@ -13,7 +14,11 @@ import {
 
 const ACTIONS: SaveNewDraftDeps = {
   // Wrapped so that each call reads the action as it is then.
-  derive: (datasetId) => deriveDraft(datasetId),
+  // A snapshot id or the ref of a code basis (lib/jobs/basis.ts).
+  derive: (datasetId) => {
+    const basis = parseBasisRef(datasetId);
+    return basis.kind === "code" ? deriveCodeDraft(basis.name, basis.version) : deriveDraft(basis.id);
+  },
   update: (jobId, patch) => updateDraft(jobId, patch),
 };
 

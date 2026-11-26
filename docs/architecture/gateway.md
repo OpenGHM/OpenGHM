@@ -152,6 +152,7 @@ Coming soon chip with no link in every deployment: it has no pages yet.
 | `/community`, `/community/workshops/[slug]`, `/community/tutorials/[slug]`, `/news`, `/news/[slug]`, `/about` | the Community page and its detail pages, news, About (§4) | no |
 | `/auth/signin`, `register`, `verify-email`, `forgot-password`, `reset-password`, `confirm-link`, `complete-profile` | sign-in and the account flows ([authentication.md](authentication.md)); the sign-in page's dev quick-login buttons exist only under `next dev` | no |
 | `/workspace` | My snapshot drafts: the list, with status tabs, search, sort and paging | yes, in place |
+| `/workspace/new/code/[name]/[version]` | the same wizard for a new snapshot that starts from a WBM code version, unsaved, Data first (§4) | yes, in place |
 | `/workspace/new`, `/workspace/new/[datasetId]` | the draft wizard: choose a snapshot, then Period & spin-up, Data, Model, Output and Review & submit (§4) | yes, in place |
 | `/workspace/[id]` | a stored draft in the wizard while it is a `DRAFT`, else the job page (§5) | yes, in place |
 | `/workspace/data` | Snapshots & Inputs: what the caller published, from `GET /repository/mine`, narrowed in the browser by `?kind=snapshot\|model-input` | yes, in place |
@@ -353,6 +354,27 @@ shared `DraftSubmitSection` (cores, heads-up checks, spool-cache note, submit ca
 "Save as draft". "Change settings and run" goes to Period & spin-up on the same unsaved state, name and
 description kept; there Period's header has "Back to reproduce". A stored draft has no Reproduce:
 `?step=reproduce` opens Review. A Fix link to the name or the cores stays on Reproduce.
+
+**The wizard for a code basis** (ADR 0050, proposed; **frontend built**; it reads the backend routes above).
+Start from has a "New snapshot from WBM code" card beside the snapshot search: each version of `GET /wbm-code` is a row,
+chosen only when it is in `startable`, the others shown disabled with why (legacy, withdrawn, no image pinned). Choosing
+opens `/workspace/new/code/wbm/<version>?step=data` on the preview (`GET /jobs/derive-code/{name}/{version}`), with
+nothing stored; Save as draft or Submit creates it (`POST /jobs/derive-code`). The steps are Data, Period & spin-up, Model,
+Output, Review & submit (`CODE_STEPS`, `stepsOf` in `lib/workspace/draft-wizard.ts`), no Reproduce; a stored code draft
+reopens at Review like any other. `ctx.code` (not `ctx.dataset`) tells the wizard, and the hooks that took a snapshot id
+take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that picks the sibling route.
+- *Data* (`draft-code-data-step.tsx`): the river network, then precipitation, air temperature (mean; minimum and maximum
+  is offered only where the tree has datasets for both, today it has none), soil available water capacity and rooting
+  depth, each an empty "Required" slot or the chosen dataset, picked with the usual `DatasetPicker`. The checks run on
+  every step for a code basis (after 0.5 s), their `required_input` errors are the text under each empty slot, and Next
+  is off on Data while one remains (the submit is gated by the same errors on the backend).
+- *Period & spin-up*: no default period. The bar and the date limits are the chosen forcing's common coverage
+  (`forcingCoverage`), a button offers its whole years, and choosing the start writes the default spin-up, ten loops over
+  the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
+- *Output* lists the variables the published snapshots on that version write (`fetchCodeVariables`; the tree does not carry
+  the names `Output_vars` accepts) and has no post-processing choice. *Review* lists every chosen dataset and labels the
+  compute "estimated from N cells, not measured"; there is no published answer and no spool check. The job page
+  names the draft "WBM 23.9.0 · New snapshot" and its publish card says publishing is not available yet.
 
 **The wizard saves only when asked**
 ([ADR 0028](../decisions/0028-a-new-simulation-is-stored-when-the-user-saves-it.md)).

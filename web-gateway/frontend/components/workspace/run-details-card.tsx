@@ -17,6 +17,7 @@ import {
   parseSlurmTime,
   type Recommended,
 } from "@/lib/jobs/compute";
+import { basisOf, basisRef, basisTitleOf } from "@/lib/jobs/basis";
 import type { Job } from "@/lib/jobs/types";
 import { isTerminalStatus } from "@/lib/jobs/types";
 import { runPeriodLabel } from "@/lib/jobs/run-period-label";
@@ -253,13 +254,20 @@ export function RunDetailsCard({
         {/* Two columns where the card is the width of the page (`sm` up, below `xl`), one in the aside. */}
         <dl className="mt-2 grid gap-x-8 sm:grid-cols-2 xl:grid-cols-1">
           <InfoRow label="Based on">
-            <Link
-              href={`/repository/${job.dataset_id}`}
-              title={job.dataset_title}
-              className={`${clampClass(2)} text-primary transition-colors hover:text-primary-hover hover:underline`}
-            >
-              {job.dataset_title}
-            </Link>
+            {job.dataset_id ? (
+              <Link
+                href={`/repository/${job.dataset_id}`}
+                title={job.dataset_title}
+                className={`${clampClass(2)} text-primary transition-colors hover:text-primary-hover hover:underline`}
+              >
+                {job.dataset_title}
+              </Link>
+            ) : (
+              // A code basis (ADR 0050): a WBM version has no page to link to.
+              <span title={basisTitleOf(job)} className={clampClass(2)}>
+                {basisTitleOf(job)}
+              </span>
+            )}
           </InfoRow>
           <InfoRow mono label="Run period">
             {runPeriodLabel(parameters.temporal_range_start, parameters.temporal_range_end) ?? "\u2014"}
@@ -292,13 +300,16 @@ export function RunDetailsCard({
           {/* Only when the run used other model inputs than the snapshot's (ADR 0046). */}
           {job.model_input_ids && job.model_input_ids.length > 0 && (
             <InfoRow label="Model inputs">
-              <ModelInputChanges ids={job.model_input_ids} datasetId={job.dataset_id} />
+              <ModelInputChanges
+                ids={job.model_input_ids}
+                {...(job.dataset_id ? { datasetId: job.dataset_id } : { base: [] })}
+              />
             </InfoRow>
           )}
           {/* Only what the draft changed: the snapshot's own init is not listed. */}
           {((customParams && Object.keys(customParams).length > 0) || (parameters.forks?.length ?? 0) > 0) && (
             <InfoRow label="Model parameters">
-              <RunModelParameters datasetId={job.dataset_id} customParams={customParams} forks={parameters.forks} />
+              <RunModelParameters datasetId={basisRef(basisOf(job))} customParams={customParams} forks={parameters.forks} />
             </InfoRow>
           )}
           {job.sim_id && (

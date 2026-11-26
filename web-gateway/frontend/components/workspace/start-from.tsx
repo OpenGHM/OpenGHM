@@ -2,12 +2,14 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { CodeStartCard } from "@/components/workspace/code-start-card";
 import { STEP_TITLE, StepHeaderCard } from "@/components/workspace/draft-step-heading";
 import { SnapshotPicker } from "@/components/workspace/snapshot-picker";
 import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
 import { EMPTY_CATALOGUE } from "@/lib/repository/catalogue";
-import type { CatalogueFilterState, CatalogueResponse, Dataset } from "@/lib/repository/types";
-import { REPRODUCE_STEP, newStepHref } from "@/lib/workspace/draft-wizard";
+import type { CatalogueFilterState, CatalogueResponse, Dataset, WbmCodeResponse } from "@/lib/repository/types";
+import { codeOptions } from "@/lib/workspace/code-start";
+import { REPRODUCE_STEP, firstStepOf, newCodeStepHref, newStepHref } from "@/lib/workspace/draft-wizard";
 
 /** What the server read for the picker: the URL's filters, the answer to them
  *  (`null` when it could not be read), and which model inputs exist. */
@@ -27,8 +29,21 @@ export interface PickerSeed {
  * Submit. There is no other way in: copying a snapshot draft is done from its own
  * page ("Duplicate", or "Try again with these settings"), where the snapshot draft
  * is, not from here.
+ *
+ * Beside the search, "New snapshot from WBM code" (ADR 0050, `CodeStartCard`) starts a draft with no
+ * snapshot behind it: choosing a WBM version opens the wizard at Data
+ * (`/workspace/new/code/wbm/<version>`), also with nothing stored.
  */
-export function StartFrom({ usedIds, picker }: { usedIds: readonly string[]; picker: PickerSeed }) {
+export function StartFrom({
+  usedIds,
+  picker,
+  code = null,
+}: {
+  usedIds: readonly string[];
+  picker: PickerSeed;
+  /** `GET /wbm-code` as the server read it; null when it could not be read. */
+  code?: WbmCodeResponse | null;
+}) {
   const router = useRouter();
   const used = useMemo(() => new Set(usedIds), [usedIds]);
   // Pending until the next page has rendered (it reads the snapshot's defaults
@@ -36,11 +51,18 @@ export function StartFrom({ usedIds, picker }: { usedIds: readonly string[]; pic
   const [pending, startTransition] = useTransition();
   // The snapshot asked for last, for its card to say it is opening.
   const [attempt, setAttempt] = useState<string | null>(null);
+  const options = useMemo(() => codeOptions(code), [code]);
 
   const startFromSnapshot = (dataset: Dataset) => {
     if (pending) return;
     setAttempt(dataset.id);
     startTransition(() => router.push(newStepHref(dataset.id, REPRODUCE_STEP)));
+  };
+
+  const startFromCode = (version: string) => {
+    if (pending) return;
+    setAttempt(`code:${version}`);
+    startTransition(() => router.push(newCodeStepHref("wbm", version, firstStepOf(true))));
   };
 
   return (
@@ -54,6 +76,14 @@ export function StartFrom({ usedIds, picker }: { usedIds: readonly string[]; pic
           Reproduce it as it is, or change its settings first.
         </p>
       </StepHeaderCard>
+
+      <CodeStartCard
+        options={options}
+        readable={code?.readable === true}
+        pendingVersion={pending && attempt?.startsWith("code:") ? attempt.slice("code:".length) : null}
+        disabled={pending}
+        onStart={startFromCode}
+      />
 
       <SnapshotPicker
         initialFilters={picker.filters}

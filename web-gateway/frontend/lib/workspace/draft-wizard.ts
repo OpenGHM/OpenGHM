@@ -13,13 +13,31 @@
  * read as Model.
  */
 import type { Recommended } from "@/lib/jobs/compute";
+import type { JobBasis } from "@/lib/jobs/types";
 import type { Dataset } from "@/lib/repository/types";
 
 export const DRAFT_STEPS = ["period", "data", "model", "output", "review"] as const;
 export type DraftStep = (typeof DRAFT_STEPS)[number];
 
+/** A draft that starts from a WBM code version asks for its inputs first, because the river network
+ *  decides the grid the period and everything else is read on (ADR 0050 section 4): Data before Period. */
+export const CODE_STEPS: readonly DraftStep[] = ["data", "period", "model", "output", "review"];
+
+/** The steps of a draft in the order it is edited: a snapshot basis's (`DRAFT_STEPS`) or a code basis's. */
+export const stepsOf = (code: boolean): readonly DraftStep[] => (code ? CODE_STEPS : DRAFT_STEPS);
+
+/** The step before and the step after `step` in that order; null at either end. */
+export function neighbours(code: boolean, step: DraftStep): { back: DraftStep | null; next: DraftStep | null } {
+  const steps = stepsOf(code);
+  const i = steps.indexOf(step);
+  return { back: i > 0 ? steps[i - 1] : null, next: i >= 0 && i < steps.length - 1 ? steps[i + 1] : null };
+}
+
 /** The first step of a draft: a new snapshot draft opens here. */
 export const FIRST_STEP: DraftStep = DRAFT_STEPS[0];
+
+/** The first step of the draft's own order: Period for a snapshot basis, Data for a code basis. */
+export const firstStepOf = (code: boolean): DraftStep => stepsOf(code)[0];
 
 /** The step a stored draft opens at when `?step=` is missing or not one of
  *  ours. (A new snapshot draft passes `FIRST_STEP` instead.) */
@@ -105,6 +123,24 @@ export function stepHref(id: string, step: DraftStep | typeof RETIRED_STEP): str
  *  draft's, under the snapshot's id because there is no job id. */
 export function newStepHref(datasetId: string, step: WizardStep): string {
   return `/workspace/new/${encodeURIComponent(datasetId)}?step=${step}`;
+}
+
+/** The address of a step of a new snapshot draft that starts from a WBM code version and is not
+ *  saved yet: `/workspace/new/code/<name>/<version>?step=...`. A code basis has no Reproduce. */
+export function newCodeStepHref(name: string, version: string, step: DraftStep): string {
+  return `${newCodeWizardPath(name, version)}?step=${step}`;
+}
+
+export function newCodeWizardPath(name: string, version: string): string {
+  return `/workspace/new/code/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+}
+
+/** Where a new draft starts from what a job started from: its snapshot's Period & spin-up, or its WBM
+ *  version's Data. `label` is the link's text. */
+export function newFromBasis(basis: JobBasis): { href: string; label: string } {
+  return basis.kind === "code"
+    ? { href: newCodeStepHref(basis.name, basis.version, firstStepOf(true)), label: "New from this WBM version" }
+    : { href: newStepHref(basis.id, firstStepOf(false)), label: "New from this model snapshot" };
 }
 
 /** The path of that wizard without its query, for telling its own links from others. */

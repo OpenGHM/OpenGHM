@@ -60,6 +60,7 @@ function Strip({ children }: { children: React.ReactNode }) {
 export function DraftProgress({
   jobId,
   hrefFor,
+  steps = DRAFT_STEPS,
   current,
   problemSteps,
   onSelectStep,
@@ -69,6 +70,8 @@ export function DraftProgress({
   /** The address of a step, for a snapshot draft that has no job id yet
    *  (`newStepHref`). Wins over `jobId`. */
   hrefFor?: (step: DraftStep) => string;
+  /** The steps in the order the draft is edited (`stepsOf`): a code basis has Data first. */
+  steps?: readonly DraftStep[];
   current: DraftStep;
   problemSteps: readonly DraftStep[];
   onSelectStep: (step: DraftStep) => void;
@@ -83,7 +86,7 @@ export function DraftProgress({
         <span className="sr-only sm:not-sr-only">{START_STEP_LABEL}</span>
         <span className="sr-only">(done)</span>
       </li>
-      {DRAFT_STEPS.map((step, i) => {
+      {steps.map((step, i) => {
         const isCurrent = step === current;
         const problem = problemSteps.includes(step);
         return (

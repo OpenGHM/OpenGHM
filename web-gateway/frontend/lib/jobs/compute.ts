@@ -184,8 +184,10 @@ export function runOverLimitFor(
     fitsWithout =
       compute.estimated_seconds - postProcessingShare(recommended, postProcessing) <= MAX_RUN_SECONDS;
     what =
-      `estimated for this draft's period${compute.basis === "scaled_network" ? " and network" : ""} ` +
-      `from the snapshot's measured run${includesPostProcessing ? " and its post-processing" : ""}`;
+      compute.basis === "cells"
+        ? "estimated from the river network's cells and the days of the run, not measured"
+        : `estimated for this draft's period${compute.basis === "scaled_network" ? " and network" : ""} ` +
+          `from the snapshot's measured run${includesPostProcessing ? " and its post-processing" : ""}`;
   } else {
     seconds = runOverLimit(recommended, postProcessing);
     fitsWithout = runOverLimit(recommended, false) === null;
@@ -370,6 +372,9 @@ export function estimateBasisLabel(estimate: ComputeEstimate): string {
       return "measured for this model snapshot";
     case "scaled_network":
       return "scaled to the chosen river network";
+    case "cells":
+      // A draft that starts from a WBM code version: no run was measured (ADR 0050 section 5).
+      return `estimated${estimate.cells ? ` from ${estimate.cells.toLocaleString("en-US")} cells` : ""}, not measured`;
     default:
       return "the chosen river network's cost is not estimated";
   }

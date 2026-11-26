@@ -16,6 +16,7 @@ import { checkAggregationWindowFor } from "@/lib/jobs/aggregation-window";
 import { describeRunPeriodLimits } from "@/lib/jobs/run-period";
 import { checkRunStartFor, isRealDate, type RunStartProblem } from "@/lib/jobs/run-start";
 import type { JobParameters } from "@/lib/jobs/types";
+import { forcingCoverage, wholeYears, withSpinupDefault } from "@/lib/workspace/code-basis";
 import type { DraftContext, DraftField } from "@/lib/workspace/draft-state";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
@@ -40,6 +41,11 @@ function serverStartProblem(refusal: { message: string; suggestion: string | nul
  *   under its own field, and a bad start offers the nearest good one.
  * - **Spin-up.** The loops and the spin-up start and end (`SpinupSection`): the tree's spin-up
  *   fields, lifted out of the Model step's parameter tree, written to the same `custom_params` keys.
+ *
+ * A draft that starts from a WBM code version (`ctx.code`, ADR 0050) has no snapshot to take a period
+ * from: the run period is offered within the common coverage of the forcing chosen on Data (the bar,
+ * the date inputs' limits and a button for the whole years), and picking the start gives the spin-up its
+ * default, ten loops over the run's first year (`withSpinupDefault`), which stays editable.
  *
  * Everything is controlled: the wizard owns the values and saves them.
  */
@@ -80,8 +86,21 @@ export function DraftPeriodStep({
 }) {
   const id = useId();
   const dataset = ctx.dataset;
-  const coverage = dataset?.simulation.temporalCoverage ?? null;
+  const isCode = !!ctx.code;
+  const tree = modelParameters?.status === "ready" ? modelParameters.tree : null;
+  const forcing = isCode ? forcingCoverage(tree, parameters.custom_params) : null;
+  const coverage = isCode ? forcing : (dataset?.simulation.temporalCoverage ?? null);
   const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
+  // The start of a code-basis run gives the spin-up its default; the end is the person's.
+  const startChange = (value: string): Partial<JobParameters> =>
+    isCode
+      ? {
+          temporal_range_start: value,
+          custom_params: withSpinupDefault(parameters.custom_params, parameters.temporal_range_start, value),
+        }
+      : { temporal_range_start: value };
+  const setStart = (value: string) => set(startChange(value));
+  const offered = forcing ? wholeYears(forcing) : null;
 
   const { temporal_range_start: start, temporal_range_end: end } = parameters;
   const startProblem =
@@ -96,7 +115,12 @@ export function DraftPeriodStep({
     : isRealDate(start) && start > end
       ? "The end date is before the start date."
       : (aggregation.endShort ?? serverErrors.end ?? checks?.end ?? null);
-  const limits = describeRunPeriodLimits(dataset);
+  const limits = isCode
+    ? forcing
+      ? `The forcing you chose covers ${forcing.start} to ${forcing.end} (limited by ${forcing.limitedBy}). ` +
+        "The run starts on January 1 and lies inside that."
+      : "Choose the precipitation and air temperature on Data first: the run period is offered within their coverage."
+    : describeRunPeriodLimits(dataset);
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-4 border-0 p-0">
@@ -104,28 +128,31 @@ export function DraftPeriodStep({
         When the simulation runs, and whether the model is spun up before it.
       </DraftStepHeading>
 
-      <DraftBasis
-        ctx={ctx}
-        datasetId={datasetId}
-        fallbackTitle={datasetTitle}
-        action={
-          <>
-            {onBackToReproduce && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onBackToReproduce}
-                className="min-h-10 rounded-[10px] px-3.5 text-sm font-semibold"
-              >
-                <ArrowLeft aria-hidden="true" />
-                Back to reproduce
-              </Button>
-            )}
-            <WizardHelpButton />
-          </>
-        }
-        disabled={disabled}
-      />
+      {/* A code basis shows its card on Data, the first step of its own order. */}
+      {!isCode && (
+        <DraftBasis
+          ctx={ctx}
+          datasetId={datasetId}
+          fallbackTitle={datasetTitle}
+          action={
+            <>
+              {onBackToReproduce && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onBackToReproduce}
+                  className="min-h-10 rounded-[10px] px-3.5 text-sm font-semibold"
+                >
+                  <ArrowLeft aria-hidden="true" />
+                  Back to reproduce
+                </Button>
+              )}
+              <WizardHelpButton />
+            </>
+          }
+          disabled={disabled}
+        />
+      )}
 
       <DraftPanel>
         <DraftSection title="Run period" help="period">
@@ -144,7 +171,7 @@ export function DraftPeriodStep({
                 value={start}
                 aria-invalid={startText !== null || undefined}
                 aria-describedby={`${id}-limits${startText ? ` ${id}-start-error` : ""}`}
-                onChange={(e) => set({ temporal_range_start: e.target.value })}
+                onChange={(e) => setStart(e.target.value)}
               />
               <div aria-live="polite">
                 {startText && (
@@ -156,7 +183,7 @@ export function DraftPeriodStep({
                         <Button
                           type="button"
                           variant="link"
-                          onClick={() => set({ temporal_range_start: suggestion })}
+                          onClick={() => setStart(suggestion)}
                           className="h-auto min-h-8 p-0 text-xs"
                         >
                           Use {suggestion}
@@ -198,6 +225,17 @@ export function DraftPeriodStep({
               {limits ??
                 "The period the model snapshot covers isn't available, so the dates aren't checked against it here."}
             </p>
+            {offered && (start !== offered.start || end !== offered.end) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-10 sm:min-h-8"
+                onClick={() => set({ ...startChange(offered.start), temporal_range_end: offered.end })}
+              >
+                Use {offered.start} to {offered.end}
+              </Button>
+            )}
           </div>
         </DraftSection>
 

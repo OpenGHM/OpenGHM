@@ -47,6 +47,21 @@ export type { DraftField } from "@/lib/workspace/draft-wizard";
 export interface DraftContext {
   dataset: Dataset | null;
   snapshotState: "found" | "gone" | "unavailable";
+  /** Set for a draft that starts from a WBM code version (ADR 0050) instead of a snapshot: then
+   *  `dataset` is null, `snapshotState` is `found` (there is nothing to be gone) and the wizard asks for
+   *  the required inputs first. */
+  code?: CodeContext | null;
+}
+
+/** The WBM code version a code-basis draft starts from, and the output variables the repository's
+ *  snapshots of that version publish: the one list of names with their words and units that exists for
+ *  it (the parameter tree does not carry the names `Output_vars` accepts). */
+export interface CodeContext {
+  name: string;
+  version: string;
+  /** "WBM 23.9.0". */
+  title: string;
+  variables: { name: string; fullName: string; unit: string }[];
 }
 
 export interface DraftLocal {

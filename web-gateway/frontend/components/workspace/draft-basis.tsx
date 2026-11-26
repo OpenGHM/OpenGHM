@@ -3,12 +3,14 @@ import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import { CoverageThumbnail } from "@/components/repository/coverage-thumbnail";
 import { snapshotBox, snapshotFacts } from "@/components/workspace/snapshot-facts";
 import { ClampedName, clampClass } from "@/components/common/clamped-name";
+import { codeBasisTitle } from "@/lib/jobs/basis";
 import { cn } from "@/lib/utils";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 
 /** The title of the snapshot a draft is based on, whole: the snapshot's own
  *  (`about.name`) when it was found, else the title the draft was made with. */
 export function basisTitle(ctx: DraftContext, fallbackTitle: string): string {
+  if (ctx.code) return codeBasisTitle(ctx.code.title);
   return ctx.snapshotState === "found" && ctx.dataset ? ctx.dataset.about.name : fallbackTitle;
 }
 
@@ -43,6 +45,25 @@ export function DraftBasis({
   action?: React.ReactNode;
   disabled?: boolean;
 }) {
+  // A new snapshot that starts from a WBM code version (ADR 0050): nothing of a snapshot to show.
+  if (ctx.code) {
+    return (
+      <div className="space-y-3 rounded-card bg-card p-4 shadow-raised sm:px-6 sm:py-4">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3.5">
+          <div className="min-w-[min(100%,17.5rem)] max-w-full flex-1 space-y-1">
+            <p className="font-mono text-xs tracking-[0.06em] text-primary uppercase">Starting from</p>
+            <ClampedName as="p" lines={2} className="text-base leading-snug font-[650] tracking-[-0.01em] text-foreground">
+              {basisTitle(ctx, fallbackTitle)}
+            </ClampedName>
+            <p className="text-sm text-muted-foreground">
+              Nothing is inherited: you choose the river network, the climate and soil data and the period.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>
+        </div>
+      </div>
+    );
+  }
   const href = snapshotHref(datasetId);
   const dataset = ctx.snapshotState === "found" ? ctx.dataset : null;
   const title = basisTitle(ctx, fallbackTitle);

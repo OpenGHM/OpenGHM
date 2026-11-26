@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { fakeDataset } from "@/lib/workspace/fixtures";
 import {
+  CODE_STEPS,
   DRAFT_FIELDS,
   DRAFT_STEPS,
+  firstStepOf,
+  neighbours,
+  newCodeStepHref,
+  newCodeWizardPath,
+  newFromBasis,
+  stepsOf,
   FIELD_LABELS,
   FIRST_STEP,
   FIELD_STEP,
@@ -171,5 +178,36 @@ describe("Reproduce", () => {
     const long = reproduceName("word ".repeat(60));
     expect(long.length).toBeLessThanOrEqual(REPRODUCE_NAME_MAX);
     expect(long.endsWith("word…")).toBe(true);
+  });
+});
+
+describe("the order of the steps by basis", () => {
+  it("is Period first for a snapshot basis and Data first for a code basis, Review last in both", () => {
+    expect(stepsOf(false)).toEqual(["period", "data", "model", "output", "review"]);
+    expect(stepsOf(true)).toEqual(["data", "period", "model", "output", "review"]);
+    expect(firstStepOf(false)).toBe("period");
+    expect(firstStepOf(true)).toBe("data");
+  });
+
+  it("gives each step's neighbours in its basis's order", () => {
+    expect(neighbours(true, "data")).toEqual({ back: null, next: "period" });
+    expect(neighbours(true, "period")).toEqual({ back: "data", next: "model" });
+    expect(neighbours(false, "period")).toEqual({ back: null, next: "data" });
+    expect(neighbours(false, "data")).toEqual({ back: "period", next: "model" });
+    expect(neighbours(true, "review")).toEqual({ back: "output", next: null });
+  });
+
+  it("has the same five steps, so ?step= reads the same words", () => {
+    expect([...CODE_STEPS].sort()).toEqual([...DRAFT_STEPS].sort());
+  });
+
+  it("addresses an unsaved code draft by its version", () => {
+    expect(newCodeStepHref("wbm", "23.9.0", "data")).toBe("/workspace/new/code/wbm/23.9.0?step=data");
+    expect(newCodeWizardPath("wbm", "23.9.0")).toBe("/workspace/new/code/wbm/23.9.0");
+  });
+
+  it("starts a new draft from what a job started from", () => {
+    expect(newFromBasis({ kind: "code", name: "wbm", version: "23.9.0" }).href).toBe("/workspace/new/code/wbm/23.9.0?step=data");
+    expect(newFromBasis({ kind: "snapshot", id: "abc" }).href).toBe("/workspace/new/abc?step=period");
   });
 });

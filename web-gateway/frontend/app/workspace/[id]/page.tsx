@@ -9,6 +9,8 @@ import { JobDetail } from "@/components/workspace/job-detail";
 import { fetchMe } from "@/lib/account/actions";
 import { displayName } from "@/lib/jobs/display-name";
 import { getJob } from "@/lib/jobs/detail-data";
+import { basisOf, isCodeBasis } from "@/lib/jobs/basis";
+import { codeContext } from "@/lib/workspace/code-context";
 import { runsClimatology, submitBlockedReason } from "@/lib/jobs/compute";
 import { fetchDatasetById } from "@/lib/repository/actions";
 import type { Dataset } from "@/lib/repository/types";
@@ -54,12 +56,18 @@ export default async function JobDetailPage({
     // The snapshot the draft starts from: null means it left the repository,
     // a throw means it could not be read just now. The wizard tells them
     // apart, because only the first can never be submitted.
+    // A draft that starts from a WBM code version has no snapshot to read (ADR 0050).
+    const basis = basisOf(job);
     let ctx: DraftContext;
-    try {
-      const dataset = await fetchDatasetById(job.dataset_id);
-      ctx = dataset ? { dataset, snapshotState: "found" } : { dataset: null, snapshotState: "gone" };
-    } catch {
-      ctx = { dataset: null, snapshotState: "unavailable" };
+    if (isCodeBasis(basis)) {
+      ctx = await codeContext(basis.name, basis.version, job.dataset_title);
+    } else {
+      try {
+        const dataset = await fetchDatasetById(basis.id);
+        ctx = dataset ? { dataset, snapshotState: "found" } : { dataset: null, snapshotState: "gone" };
+      } catch {
+        ctx = { dataset: null, snapshotState: "unavailable" };
+      }
     }
     // Who may submit (ADR 0024). A failed lookup leaves it to the backend's answer.
     const me = await fetchMe();
@@ -89,7 +97,7 @@ export default async function JobDetailPage({
   // has it, rather than a guess.
   let base: Dataset | null = null;
   try {
-    base = await fetchDatasetById(job.dataset_id);
+    base = job.dataset_id ? await fetchDatasetById(job.dataset_id) : null;
   } catch {
     base = null;
   }

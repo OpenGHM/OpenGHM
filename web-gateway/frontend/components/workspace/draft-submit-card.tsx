@@ -28,6 +28,7 @@ import {
 import type { ActionResult, ComputeEstimate, Job, PostProcessingChoice, SubmitError } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
 import { FIELD_LABELS, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { basisTitleOf } from "@/lib/jobs/basis";
 import { describeChanges } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { FlushResult } from "@/lib/workspace/use-draft-saver";
@@ -379,7 +380,7 @@ export function DraftSubmitCard({
 
           {saved && compute && (
             <SubmitSummary
-              snapshotTitle={saved.dataset_title}
+              snapshotTitle={basisTitleOf(saved)}
               start={saved.parameters.temporal_range_start}
               end={saved.parameters.temporal_range_end}
               variables={saved.parameters.variables}
@@ -390,7 +391,7 @@ export function DraftSubmitCard({
                 saved.parameters.forks
               )}
               modelInputs={saved.model_input_ids}
-              datasetId={saved.dataset_id}
+              {...(saved.dataset_id ? { datasetId: saved.dataset_id } : {})}
               cores={compute.cores}
               coresFromSnapshot={compute.coresSource === "snapshot"}
               estimatedSeconds={estimatedRunSeconds(recommended, postProcessing)}

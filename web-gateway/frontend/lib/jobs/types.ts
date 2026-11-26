@@ -324,7 +324,8 @@ export interface DraftChecks {
  *  SLURM `--time` syntax with 50% headroom; `estimated_seconds` is the run without headroom.
  *  `basis`: `measured` is the snapshot's own run scaled to the draft's days, `scaled_network` also
  *  scaled to another river network, `network_not_estimated` another network whose cost is not in
- *  the numbers. `capped`: the walltime was cut to one job's limit, the run continues in a next job. */
+ *  the numbers, `cells` a run no one has measured (a code-basis draft): estimated from the network's
+ *  cells and the days, with constants measured on module-free runs. `capped`: the walltime was cut to one job's limit, the run continues in a next job. */
 export interface ComputeEstimate {
   cores: number;
   walltime: string;
@@ -334,7 +335,11 @@ export interface ComputeEstimate {
    *  (shorter than `estimated_seconds`); absent or null when unknown. Never what SLURM is asked. */
   estimated_seconds_again?: number | null;
   memory_bytes: number;
-  basis: "measured" | "scaled_network" | "network_not_estimated";
+  basis: "measured" | "scaled_network" | "network_not_estimated" | "cells";
+  /** Only on the `cells` basis (a draft that starts from a WBM code version, ADR 0050): the river
+   *  network's cells the run was costed on, and the modules that added to its cost. */
+  cells?: number;
+  modules?: string[];
   simulated_days: number;
   reference_days: number;
   capped: boolean;
@@ -413,12 +418,28 @@ export interface JobStatsResponse {
   cancelled: number;
 }
 
+/** What a draft starts from (`JobBasis` in app/models/job.py), fixed when it is created: a published
+ *  snapshot, or a WBM code version and nothing else (ADR 0050). */
+export type JobBasis = { kind: "snapshot"; id: string } | { kind: "code"; name: string; version: string };
+
+/** `POST /jobs/derive-code` body. */
+export interface CodeDeriveRequest {
+  name: string;
+  version: string;
+  slug?: string | null;
+}
+
 export interface Job extends JobVerdictFields, JobRunFields {
   id: string;
   sim_id: string;
   user_id: string;
-  dataset_id: string;
+  /** The snapshot a snapshot-basis draft starts from; null for a code basis (read `basis`). */
+  dataset_id: string | null;
+  /** The base snapshot's title, or for a code basis the code version's ("WBM 23.9.0"). */
   dataset_title: string;
+  /** Always set by the backend. Optional here only so a document or fixture that predates it still
+   *  reads: `basisOf` (lib/jobs/basis.ts) gives a snapshot basis from `dataset_id`. */
+  basis?: JobBasis;
   slug: string | null;
   about: PartialAbout | null;
   /** The draft's own list of model inputs, in order (ADR 0046), kept by the server: the inputs a
@@ -524,6 +545,7 @@ export interface JobStatusResponse extends JobVerdictFields, Partial<JobRunField
   completed_at: string | null;
   status_reason: string | null;
   work_dir: string | null;
+  basis?: JobBasis | null;
   /** The draft's publish, so the page can follow it after the simulation has
    *  ended; null until one was asked for. */
   publish?: PublishRecord | null;

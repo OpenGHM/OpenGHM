@@ -1,0 +1,230 @@
+/**
+ * What a draft that starts from a WBM code version asks for (ADR 0050 section 4): the pure rules of
+ * its Data and Period steps. Nothing here touches React or the network.
+ *
+ * Such a draft starts empty, so the wizard asks for what WBM cannot run without, in the order the
+ * network decides them: the river network first (it fixes the grid), then the required slots:
+ * precipitation, air temperature (a mean, or a minimum and a maximum), soil available water
+ * capacity and rooting depth, each one dataset chosen among the published ones. The backend's
+ * checklist (`app/wbm_init/required.py`) is the judge of what is missing; this file only says where
+ * each slot lives on screen and what a problem with it is about.
+ */
+import { isRealDate } from "@/lib/jobs/run-start";
+import type { CheckFinding } from "@/lib/jobs/types";
+import {
+  effectiveValue,
+  hasCandidates,
+  indexByPath,
+  resetPath,
+  type CustomParams,
+  type DatasetCandidate,
+  type ModelParameters,
+  type ParamField,
+} from "@/lib/workspace/model-parameters";
+import { NETWORK_PATH } from "@/lib/workspace/dataset-choices";
+
+// ─── The slots ───────────────────────────────────────────────────────────────
+
+export const PRECIP_PATH = "MT_Precip.Primary";
+export const AIR_MEAN_PATH = "MT_airT.Primary";
+export const AIR_MIN_PATH = "MT_airT.airTmin";
+export const AIR_MAX_PATH = "MT_airT.airTmax";
+export const SOIL_PATH = "soilAWCapacity";
+export const ROOTING_PATH = "rootingDepth";
+
+/** A slot of the Data step: what it is called, and the init keys that fill it. */
+export interface Slot {
+  id: "precipitation" | "air-temperature" | "soil" | "rooting-depth";
+  title: string;
+  /** What WBM reads it as, one line under the title. */
+  hint: string;
+  /** The keys the slot is written to: one, or a minimum and a maximum. */
+  paths: readonly string[];
+}
+
+export type AirTemperatureForm = "mean" | "min-max";
+
+/** The slots of the Data step after the river network, in the order WBM's own checklist asks for
+ *  them. Air temperature is shown for the form that is in use (`airTemperatureForm`). Soil is the
+ *  available water capacity only: no dataset of the second form (field capacity and wilting point)
+ *  is published. */
+export function slotsFor(form: AirTemperatureForm): Slot[] {
+  return [
+    { id: "precipitation", title: "Precipitation", hint: "Daily or monthly, in mm.", paths: [PRECIP_PATH] },
+    form === "mean"
+      ? { id: "air-temperature", title: "Air temperature", hint: "Mean daily temperature.", paths: [AIR_MEAN_PATH] }
+      : {
+          id: "air-temperature",
+          title: "Air temperature",
+          hint: "Minimum and maximum daily temperature, both.",
+          paths: [AIR_MIN_PATH, AIR_MAX_PATH],
+        },
+    { id: "soil", title: "Soil available water capacity", hint: "In mm per metre of soil.", paths: [SOIL_PATH] },
+    { id: "rooting-depth", title: "Rooting depth", hint: "In mm.", paths: [ROOTING_PATH] },
+  ];
+}
+
+/** Which form of air temperature the draft gives: the minimum and maximum when either is set and no
+ *  mean is, else the mean (also while nothing is set). */
+export function airTemperatureForm(custom: CustomParams | null): AirTemperatureForm {
+  const set = (path: string) => (custom?.[path] ?? "").trim() !== "";
+  return !set(AIR_MEAN_PATH) && (set(AIR_MIN_PATH) || set(AIR_MAX_PATH)) ? "min-max" : "mean";
+}
+
+/** Whether the tree offers the minimum and maximum form: a published dataset for both. */
+export function offersMinMax(tree: ModelParameters | null): boolean {
+  if (!tree) return false;
+  const index = indexByPath(tree);
+  const has = (path: string) => {
+    const node = index.get(path);
+    return node?.kind === "field" && hasCandidates(node);
+  };
+  return has(AIR_MIN_PATH) && has(AIR_MAX_PATH);
+}
+
+/** Switch the air temperature to the other form: the keys of the form left are dropped, so the init
+ *  carries only one (WBM reads the mean and ignores the minimum and maximum when both are there). */
+export function withAirTemperatureForm(custom: CustomParams | null, form: AirTemperatureForm): CustomParams | null {
+  const drop = form === "mean" ? [AIR_MIN_PATH, AIR_MAX_PATH] : [AIR_MEAN_PATH];
+  return drop.reduce<CustomParams | null>((next, path) => resetPath(next, path), custom);
+}
+
+/** The field of the tree behind a slot key; null when the tree is not loaded or lacks it. */
+export function slotField(tree: ModelParameters | null, path: string): ParamField | null {
+  const node = tree ? indexByPath(tree).get(path) : undefined;
+  return node?.kind === "field" ? node : null;
+}
+
+/** Every init key a slot of the Data step stands for, river network included. */
+export const REQUIRED_PATHS: readonly string[] = [
+  NETWORK_PATH,
+  PRECIP_PATH,
+  AIR_MEAN_PATH,
+  AIR_MIN_PATH,
+  AIR_MAX_PATH,
+  SOIL_PATH,
+  ROOTING_PATH,
+];
+
+// ─── What the checks say ─────────────────────────────────────────────────────
+
+/** The rules of the backend's checklist (`app/wbm_init/required.py`). */
+export const REQUIRED_INPUT = "required_input";
+export const PERIOD_REQUIRED = "run_period_required";
+export const START_NOT_ALIGNED = "run_start_not_aligned";
+export const PERIOD_OUTSIDE = "run_period_outside_forcing";
+
+/** The messages of the checklist's `required_input` errors by init key: what each empty slot shows
+ *  under itself. */
+export function missingByPath(errors: readonly CheckFinding[]): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const error of errors) {
+    if (error.rule !== REQUIRED_INPUT) continue;
+    for (const path of error.paths) found[path] ??= error.message;
+  }
+  return found;
+}
+
+/** Whether the checklist says the Data step is still short of an input. */
+export const dataIncomplete = (errors: readonly CheckFinding[]): boolean =>
+  errors.some((e) => e.rule === REQUIRED_INPUT);
+
+/** Whether it says the period is not settled (missing, not aligned, outside the forcing). */
+export const periodIncomplete = (errors: readonly CheckFinding[]): boolean =>
+  errors.some((e) => e.rule === PERIOD_REQUIRED || e.rule === START_NOT_ALIGNED || e.rule === PERIOD_OUTSIDE);
+
+// ─── The period the forcing allows ───────────────────────────────────────────
+
+export interface Coverage {
+  start: string;
+  end: string;
+}
+
+export interface ForcingCoverage extends Coverage {
+  /** The datasets that limit it, named: "MERRA2 Precipitation" or "A and B". */
+  limitedBy: string;
+}
+
+/** The candidate a field reads in this draft: the catalogue's dataset for its value. */
+function chosen(field: ParamField | null, custom: CustomParams | null): DatasetCandidate | null {
+  if (!field) return null;
+  const value = effectiveValue(field, custom);
+  return value ? ((field.candidates ?? []).find((c) => c.value === value && c.model_input !== undefined) ?? null) : null;
+}
+
+/**
+ * The common coverage of the forcing the draft chose: the latest start and the earliest end of its
+ * precipitation and air-temperature datasets, as their model inputs declare them. Null when none of
+ * the chosen datasets states one (nothing chosen yet, or climatologies). The backend judges the
+ * run period against the same figures (`run_period_outside_forcing`); this is what the Period step
+ * offers while the person picks it.
+ */
+export function forcingCoverage(tree: ModelParameters | null, custom: CustomParams | null): ForcingCoverage | null {
+  const paths = airTemperatureForm(custom) === "mean" ? [PRECIP_PATH, AIR_MEAN_PATH] : [PRECIP_PATH, AIR_MIN_PATH, AIR_MAX_PATH];
+  const found = paths
+    .map((path) => chosen(slotField(tree, path), custom))
+    .filter((c): c is DatasetCandidate => c !== null && c.temporal_coverage != null);
+  if (found.length === 0) return null;
+  const covers = found.map((c) => ({ name: c.name, ...(c.temporal_coverage as Coverage) }));
+  const latestStart = covers.reduce((a, b) => (b.start > a.start ? b : a));
+  const earliestEnd = covers.reduce((a, b) => (b.end < a.end ? b : a));
+  return {
+    start: latestStart.start,
+    end: earliestEnd.end,
+    limitedBy: latestStart.name === earliestEnd.name ? latestStart.name : `${latestStart.name} and ${earliestEnd.name}`,
+  };
+}
+
+/** The whole years inside a coverage, as a run period (January 1 of the first to December 31 of the last):
+ *  the period the Period step offers in one click. Null when no whole year fits. A run starts on the
+ *  first day of an output file, which is January 1 for the default file size of one year. */
+export function wholeYears(coverage: Coverage): Coverage | null {
+  if (!isRealDate(coverage.start) || !isRealDate(coverage.end)) return null;
+  const startYear = Number(coverage.start.slice(0, 4)) + (coverage.start.slice(5) === "01-01" ? 0 : 1);
+  const endYear = Number(coverage.end.slice(0, 4)) - (coverage.end.slice(5) === "12-31" ? 0 : 1);
+  if (endYear < startYear) return null;
+  return { start: `${startYear}-01-01`, end: `${endYear}-12-31` };
+}
+
+// ─── Spin-up ─────────────────────────────────────────────────────────────────
+
+const LOOPS = "Spinup.Loops";
+const SPINUP_START = "Spinup.Start";
+const SPINUP_END = "Spinup.End";
+
+/** Ten loops over the first year of the run: GMD's "at least 10 years" recommendation (ADR 0050 section 4),
+ *  read as loops. */
+export const DEFAULT_SPINUP_LOOPS = 10;
+
+const iso = (y: number, m: number, d: number) =>
+  `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+/** The spin-up a run that starts on `start` gets by default: ten loops over its first year, from the
+ *  start to the day before its anniversary. Null when `start` is not a real date. */
+export function defaultSpinup(start: string): Record<string, string> | null {
+  if (!isRealDate(start)) return null;
+  const [y, m, d] = start.split("-").map(Number);
+  const last = new Date(Date.UTC(y + 1, m - 1, d) - 86_400_000);
+  return {
+    [LOOPS]: String(DEFAULT_SPINUP_LOOPS),
+    [SPINUP_START]: start,
+    [SPINUP_END]: iso(last.getUTCFullYear(), last.getUTCMonth() + 1, last.getUTCDate()),
+  };
+}
+
+/**
+ * The custom parameters after the run start moved from `before` to `after`: the default spin-up for the
+ * new start when the draft has none yet, or when what it has is the default for the old start and the
+ * person has not touched it. A spin-up the person edited (a loop count of their own, another period)
+ * stays as it is.
+ */
+export function withSpinupDefault(custom: CustomParams | null, before: string, after: string): CustomParams | null {
+  const wanted = defaultSpinup(after);
+  if (!wanted) return custom;
+  const has = (key: string) => custom !== null && Object.prototype.hasOwnProperty.call(custom, key);
+  if (!has(LOOPS) && !has(SPINUP_START) && !has(SPINUP_END)) return { ...custom, ...wanted };
+  const old = defaultSpinup(before);
+  const untouched =
+    old !== null && custom?.[SPINUP_START] === old[SPINUP_START] && custom?.[SPINUP_END] === old[SPINUP_END];
+  return untouched ? { ...custom, [SPINUP_START]: wanted[SPINUP_START], [SPINUP_END]: wanted[SPINUP_END] } : custom;
+}

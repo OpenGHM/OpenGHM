@@ -141,6 +141,9 @@ export function DraftReviewStep({
     )
   );
   const dateErrors = dateMessages(checks.status === "ready" ? checks.errors : []);
+  // A draft that starts from a WBM code version (ADR 0050): every dataset is the draft's own choice, so
+  // all of them are listed, and nothing of a snapshot is linked or has a post-processing to inherit.
+  const isCode = !!ctx.code;
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-4 border-0 p-0">
@@ -166,7 +169,7 @@ export function DraftReviewStep({
             <Row
               label="Based on"
               edit={
-                found || ctx.snapshotState === "unavailable" ? (
+                !isCode && (found || ctx.snapshotState === "unavailable") ? (
                   <Link
                     href={snapshotHref(datasetId)}
                     className="inline-flex min-h-10 items-center gap-1 rounded text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
@@ -182,6 +185,11 @@ export function DraftReviewStep({
                 {title}
               </ClampedName>
               {facts.length > 0 && <span className="block text-[13px] text-muted-foreground">{facts.join(" · ")}</span>}
+              {isCode && (
+                <span className="block text-[13px] text-muted-foreground">
+                  Built from WBM code alone: every input below was chosen for this draft.
+                </span>
+              )}
             </Row>
             {dataView.region && (
               <Row
@@ -225,12 +233,24 @@ export function DraftReviewStep({
             >
               <VariablesValue names={parameters.variables} />
             </Row>
-            <Row
-              label="Post-processing"
-              edit={<EditLink step="output" field="postProcessing" label="post-processing" onEditStep={onEditStep} />}
-            >
-              {describeOutput(parameters.post_processing ?? snapshotOutput(ctx.dataset))}
-            </Row>
+            {isCode && dataView.others.length > 0 && (
+              <Row label="Soil & other data" edit={<EditLink step="data" field="custom" label="soil and other data" onEditStep={onEditStep} />}>
+                {dataView.others.flatMap((group) => group.rows).map((row) => (
+                  <span key={row.field.path} className="block">
+                    <span className="text-muted-foreground">{rowTitle(row.field)}: </span>
+                    {rowName(row)}
+                  </span>
+                ))}
+              </Row>
+            )}
+            {!isCode && (
+              <Row
+                label="Post-processing"
+                edit={<EditLink step="output" field="postProcessing" label="post-processing" onEditStep={onEditStep} />}
+              >
+                {describeOutput(parameters.post_processing ?? snapshotOutput(ctx.dataset))}
+              </Row>
+            )}
             <RunComputeRows local={local} ctx={ctx} recommended={recommended} checks={checks} spool={spool} />
             {spatial && (
               <Row
@@ -240,6 +260,14 @@ export function DraftReviewStep({
                 <span className="font-mono text-xs">
                   N{spatial.north} S{spatial.south} E{spatial.east} W{spatial.west}
                 </span>
+              </Row>
+            )}
+            {isCode && local.modelInputIds && local.modelInputIds.length > 0 && (
+              <Row
+                label="Model inputs"
+                edit={<EditLink step="data" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
+              >
+                <ModelInputChanges ids={local.modelInputIds} base={[]} />
               </Row>
             )}
             {local.modelInputIds && found && listDiffers(found.uses.modelInputs.map((m) => m.id), local.modelInputIds) && (
@@ -263,6 +291,13 @@ export function DraftReviewStep({
             )}
           </dl>
         </DraftSection>
+
+        {isCode && (
+          <p className="px-1 text-xs text-muted-foreground">
+            After the run, publishing a new snapshot made this way is not available yet: the results stay on Anvil
+            until they are purged.
+          </p>
+        )}
 
         <DraftSubmitSection
           slurm={slurm}
