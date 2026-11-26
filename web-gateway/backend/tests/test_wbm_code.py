@@ -276,6 +276,7 @@ def test_the_endpoint_lists_versions_current_latest_and_is_public(code_http, ser
             {"version": "23.9.0", "treeHash": H23, "status": "current", "published": "2026-10-07"},
         ],
         "current": ["23.9.0"],
+        "startable": [],  # no version pins a container image (ADR 0050)
         "latest": "23.9.0",
         "readable": True,
     }
@@ -292,7 +293,7 @@ def test_the_endpoint_says_not_readable_and_gives_empty_lists(code_http, serve_m
     serve_manifest(OSError("down"))
     response = code_http.get("/api/v1/wbm-code")
     assert response.status_code == 200
-    assert response.json() == {"versions": [], "current": [], "latest": None, "readable": False}
+    assert response.json() == {"versions": [], "current": [], "startable": [], "latest": None, "readable": False}
 
 
 def test_latest_is_null_when_the_manifest_names_none(code_http, serve_manifest):

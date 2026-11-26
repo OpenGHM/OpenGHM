@@ -20,6 +20,7 @@ from app.core.roles import Permission
 from app.models.generated.model_input import OpenGHMModelInputMetadata
 from app.models.generated.snapshot import OpenGHMSnapshotMetadata
 from app.models.job import (
+    CodeBasis,
     ComputeEstimateResponse,
     DraftChecksRequest,
     DraftChecksResponse,
@@ -53,6 +54,7 @@ from app.models.repository import (
 from app.models.user import TokenPayload
 from app.services import (
     compute_estimate,
+    draft_basis,
     job_script,
     model_parameters,
     published_answer,
@@ -69,7 +71,8 @@ from app.services.catalogue import (
     newest_registered_first,
     parse_box,
 )
-from app.wbm_init import cross_rules, model_input
+from app.wbm_init import compose as wbm_compose
+from app.wbm_init import cross_rules, model_input, required
 from app.wbm_init import tree as parameter_tree
 
 router = APIRouter(prefix="/repository", tags=["repository"])
@@ -529,11 +532,59 @@ async def get_dataset_model_parameters(
     loaded = await model_parameters.with_choices(
         doc["document"], dataset_id, loaded, await model_parameters.read_catalogue(db), _checked_input_ids(model_input_ids)
     )
+    return _rendered(loaded)
+
+
+def _rendered(loaded: model_parameters.Loaded) -> dict:
     return {
         "code_version": loaded.code_version,
         "groups": parameter_tree.render(loaded.resolved, loaded.values, loaded.choices),
         "derived_modules": parameter_tree.derived_modules(loaded.resolved),
     }
+
+
+# ---------------------------------------------------------------------------
+# The same three reads for a draft that starts from a WBM code version (ADR 0050)
+# ---------------------------------------------------------------------------
+#
+# A code-basis draft has no snapshot to name, so `model-parameters`, `dataset-init` and `checks` are
+# also served under the code version. They are siblings of the snapshot routes rather than a `basis`
+# parameter of them because the snapshot id is the path of those, and a draft that is not saved yet
+# has no job id to resolve through: the wizard asks with the version, the parameters on screen and the
+# draft's list of model inputs, as it does for a snapshot. What they read in place of a snapshot's init
+# is the composed init (`app.wbm_init.compose`): `model-parameters` shows its base, the locked values and
+# `Routing` and `Output_vars` at their defaults, the way a snapshot's init is shown before the draft's changes.
+
+
+def _code_loaded(version: str) -> tuple[CodeBasis, dict, model_parameters.Loaded]:
+    """The basis, its stand-in snapshot and its parameters; 404 `wbm_code_unknown` for a version the
+    parameter tree does not know. The manifest is not asked: these reads hold nothing the tree does not."""
+    basis = CodeBasis(name="wbm", version=version)
+    try:
+        loaded = model_parameters.load_code(version)
+    except model_parameters.Unavailable:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "wbm_code_unknown", "message": f"WBM {version} is not a version the gateway knows."},
+        )
+    return basis, draft_basis.snapshot_of(basis), loaded
+
+
+@router.get("/wbm-code/{version}/model-parameters")
+async def get_code_model_parameters(version: str, model_input_ids: list[str] | None = _DraftInputs) -> dict:
+    """`model-parameters` for a draft that starts from the WBM code `version`: the tree for it with the
+    values of the composed base, and the datasets of the draft's own list of model inputs (``model_input_ids``,
+    none when left out) as the linked ones, the catalogue's as the ones a choice adds. Open, like the
+    snapshot's. 404 ``wbm_code_unknown`` for a version the tree does not know."""
+    _basis, snapshot, loaded = _code_loaded(version)
+    loaded = await model_parameters.with_choices(
+        snapshot,
+        draft_basis.NO_SNAPSHOT_ID,
+        loaded,
+        await model_parameters.read_catalogue(get_db()),
+        _checked_input_ids(model_input_ids) or [],
+    )
+    return _rendered(loaded)
 
 
 #: The descriptor keys the Edit dataset panel shows beside the draft's own values.
@@ -557,13 +608,17 @@ async def get_dataset_init(
     doc = await get_db()["datasets"].find_one({"_id": dataset_id})
     if doc is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
+    return await _dataset_init(dataset_id, doc["document"], path, _checked_input_ids(model_input_ids))
+
+
+async def _dataset_init(snapshot_id: str, snapshot: dict, path: str, model_input_ids: list[str] | None) -> dict:
     if not path.startswith(("/wbm/data/", "/wbm/data_init/")) or not path.endswith(".init"):
         raise HTTPException(
             status_code=422,
             detail={"code": "invalid_path", "message": "The path must be a data .init under /wbm/data/ or /wbm/data_init/."},
         )
     try:
-        source = await model_input.source_of(dataset_id, doc["document"], _checked_input_ids(model_input_ids))
+        source = await model_input.source_of(snapshot_id, snapshot, model_input_ids)
         init = await model_input.read_container_init(source, path)
     except model_input.NotFound:
         raise HTTPException(status_code=404, detail=f"{path} is not in the snapshot's model input")
@@ -575,6 +630,20 @@ async def get_dataset_init(
             detail={"code": "model_input_unavailable", "message": "The snapshot's model inputs could not be read right now."},
         )
     return {"path": path, "name": init.location.path.rsplit("/", 1)[-1], **{k: init.get(k) for k in _DESCRIPTOR_KEYS}}
+
+
+@router.get("/wbm-code/{version}/dataset-init")
+async def get_code_dataset_init(
+    version: str,
+    path: str = Query(description="A data init the run reads, as a run init writes it: /wbm/data_init/..."),
+    model_input_ids: list[str] | None = _DraftInputs,
+) -> dict:
+    """`dataset-init` for a draft that starts from the WBM code `version`: the file is looked up in the
+    draft's own list of model inputs (``model_input_ids``, none when left out, so only a path of an input
+    the draft lists is found). 404 ``wbm_code_unknown`` for a version the tree does not know; the rest as for
+    the snapshot's."""
+    _basis, snapshot, _loaded = _code_loaded(version)
+    return await _dataset_init(draft_basis.NO_SNAPSHOT_ID, snapshot, path, _checked_input_ids(model_input_ids) or [])
 
 
 async def _compute_estimate(snapshot: dict, dataset_id: str, body: DraftChecksRequest) -> ComputeEstimateResponse | None:
@@ -641,6 +710,42 @@ async def get_draft_checks(
         warnings=[dataclasses.asdict(f) for f in checks.warnings],
         files_checked=checks.files_checked,
         compute=await _compute_estimate(doc["document"], dataset_id, body),
+    )
+
+
+@router.post("/wbm-code/{version}/checks")
+async def get_code_draft_checks(
+    version: str,
+    body: DraftChecksRequest,
+    _user: TokenPayload = Depends(require_permission(Permission.REPO_VIEW)),
+) -> DraftChecksResponse:
+    """`checks` for a draft that starts from the WBM code `version`: the tree's cross rules for the
+    composed init, and first the required inputs it still lacks (``app.wbm_init.required``), each an
+    error with the rule ``required_input``, ``run_period_required``, ``run_start_not_aligned`` or
+    ``run_period_outside_forcing`` and the init key it concerns in ``paths``. The body is the draft's, as
+    for the snapshot's; its ``model_input_ids`` is the list of the draft (none: empty). ``compute`` is
+    always null: there is no measured run to estimate from. A submit of the draft is refused until slice B
+    of ADR 0050 (``code_basis_not_runnable_yet``). 404 ``wbm_code_unknown``."""
+    _basis, snapshot, loaded = _code_loaded(version)
+    db = get_db()
+    catalogue = await model_parameters.read_catalogue(db)
+    listed = body.model_input_ids or []
+    # always read the datasets: every dataset of a code basis is a choice, and the composed init is
+    # judged only with them
+    loaded = await model_parameters.with_choices(snapshot, draft_basis.NO_SNAPSHOT_ID, loaded, catalogue, listed)
+    composed = wbm_compose.compose(body.parameters, version, choices=loaded.choices)
+    missing = required.problems(body.parameters, composed, catalogue)
+    checks = await cross_rules.check(
+        draft_basis.NO_SNAPSHOT_ID, snapshot, loaded, body.parameters, catalogue, listed
+    )
+    return DraftChecksResponse(
+        errors=[
+            {"rule": p.rule, "level": "error", "message": p.message, "paths": list(p.paths)} for p in missing
+        ]
+        + [dataclasses.asdict(f) for f in checks.errors if not required.superseded(f.rule, f.paths, missing)],
+        warnings=[dataclasses.asdict(f) for f in checks.warnings],
+        files_checked=checks.files_checked,
+        compute=None,
     )
 
 

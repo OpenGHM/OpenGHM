@@ -39,7 +39,10 @@ from app.models.job import (
     CANCELLABLE_STATUSES,
     MAX_RUN_SECONDS,
     TERMINAL_STATUSES,
+    CodeBasis,
+    CodeDeriveRequest,
     DatasetFork,
+    JobBasis,
     JobListResponse,
     JobLogResponse,
     JobDB,
@@ -64,6 +67,7 @@ from app.models.user import TokenPayload
 from app.services import (
     anvil_scratch,
     compute_estimate,
+    draft_basis,
     job_live,
     job_script,
     draft_inputs,
@@ -76,6 +80,7 @@ from app.services import (
     spool_check,
     wbm_code,
 )
+from app.wbm_init import compose as wbm_compose
 from app.wbm_init import cross_rules, model_input
 from app.wbm_init import forks as wbm_forks
 from app.wbm_init import tree as wbm_tree
@@ -142,7 +147,10 @@ async def _resolve_effective_model_input(doc: dict) -> tuple[list[str], ModelInp
     """`_resolve_model_input`'s Mongo-fetching half — kept separate so the
     decision itself stays pure and testable. Only called for a single
     snapshot draft (derive/get/patch), never per-row from `list_jobs`
-    (plan.md's second risk: N resolves on the list page)."""
+    (plan.md's second risk: N resolves on the list page). A code basis (ADR 0050) has no base
+    list to inherit: its own list is what it uses, `chosen` even when it is empty."""
+    if draft_basis.is_code(draft_basis.basis_of(doc)):
+        return list(doc.get("model_input_ids") or []), "chosen"
     db = get_db()
     # `datasets`/`model_inputs` documents are envelopes (app.models.repository.build_envelope
     # / .from_metadata_json): unwrap to the spec document right after the fetch.
@@ -168,8 +176,9 @@ def _doc_to_response(
         id=doc["_id"],
         sim_id=doc.get("sim_id", ""),
         user_id=doc["user_id"],
-        dataset_id=doc["dataset_id"],
+        dataset_id=doc.get("dataset_id"),
         dataset_title=doc["dataset_title"],
+        basis=draft_basis.basis_of(doc),
         slug=doc.get("slug"),
         about=doc.get("about"),
         model_input_ids=doc.get("model_input_ids"),
@@ -266,7 +275,7 @@ def _is_editable(doc: dict) -> bool:
 def _new_draft_document(
     *,
     job_id: str,
-    dataset_id: str,
+    dataset_id: str | None,
     dataset_title: str,
     parameters: JobParameters,
     slug: str | None,
@@ -275,6 +284,7 @@ def _new_draft_document(
     model_input_ids: Sequence[str] | None = None,
     about: dict | None = None,
     slurm_config: SlurmConfig | None = None,
+    basis: JobBasis | None = None,
 ) -> dict:
     """Build a fresh draft's Mongo document. Pure — no Mongo, no request —
     so the property that matters is directly testable: `sim_id` is a real
@@ -284,16 +294,24 @@ def _new_draft_document(
     `unique=True, sparse=True` — sparse only excludes documents where the
     field is *missing*, not merely falsy or null, so `sim_id: ""` (or even
     `sim_id: None`) on every draft would collide with the first draft ever
-    created and 500 on the second (found in review of this commit)."""
+    created and 500 on the second (found in review of this commit).
+
+    `basis` is what the draft starts from (ADR 0050); left out it is the snapshot `dataset_id`. A code
+    basis has no `dataset_id` (None) and always a list of model inputs, `[]` until a choice reads one;
+    a snapshot basis keeps None for "the base snapshot's own"."""
+    if basis is None:
+        basis = draft_basis.basis_of({"dataset_id": dataset_id})
+    own_ids = list(model_input_ids) if model_input_ids else ([] if draft_basis.is_code(basis) else None)
     return {
         "_id": job_id,
         "user_id": user.sub,
         "user_email": user.email,
         "dataset_id": dataset_id,
         "dataset_title": dataset_title,
+        "basis": draft_basis.stored(basis),
         "slug": slug,
         "about": about,
-        "model_input_ids": list(model_input_ids) if model_input_ids else None,
+        "model_input_ids": own_ids,
         "slurm_job_id": None,
         "slurm_job_name": "",
         "status": "DRAFT",
@@ -336,7 +354,9 @@ def _duplicate_document(
         about["name"] = f"{about['name']} (copy)"
     return _new_draft_document(
         job_id=job_id,
-        dataset_id=source["dataset_id"],
+        # a copy starts from what its source did, a code version as much as a snapshot (ADR 0050)
+        basis=draft_basis.basis_of(source),
+        dataset_id=source.get("dataset_id"),
         dataset_title=dataset_title,
         parameters=JobParameters.model_validate(read_stored_parameters(source["parameters"])),
         slug=source.get("slug"),
@@ -498,6 +518,100 @@ async def preview_derived_simulation(
 
 
 # ---------------------------------------------------------------------------
+# POST /jobs/derive-code  —  New snapshot draft from a WBM code version (ADR 0050)
+# ---------------------------------------------------------------------------
+#
+# The third way a draft is created: from a code version and nothing else, for a researcher whose new
+# snapshot is not a variation of a published one. The draft starts empty (no period, the tree's
+# default outputs, no custom parameters, no model input) and the wizard asks for the required inputs
+# (`app.wbm_init.required`). Gated and owned like `derive`. Declared before `/{job_id}/...` so
+# "derive-code" is never read as a job id.
+
+
+async def _code_draft(
+    name: str, version: str, slug: str | None, user: TokenPayload, *, job_id: str
+) -> dict:
+    """The draft document that starting from the WBM code `version` creates. Reads the manifest, writes
+    nothing: the POST route inserts it and the GET route only shows it. 422 `wbm_code_not_current`,
+    `wbm_code_unknown` or `wbm_code_no_container` for a version a draft cannot start from, 503
+    `wbm_code_manifest_unreadable` when the manifest cannot be read (this check does not fail open: see
+    `draft_basis.require_startable`), 503 `model_code_version_missing` for a version the parameter tree
+    does not know."""
+    try:
+        await draft_basis.require_startable(name, version)
+    except draft_basis.NotStartable as exc:
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE
+            if exc.code == "wbm_code_manifest_unreadable"
+            else status.HTTP_422_UNPROCESSABLE_ENTITY,
+            exc.code,
+            exc.message,
+            **exc.extra,
+        )
+    basis = CodeBasis(name=name, version=version)
+    try:
+        model_parameters.load_code(version)
+        default = wbm_tree.default_of(version, wbm_compose.OUTPUT_VARS)
+        default_variables = [str(v) for v in default] if isinstance(default, list) else []
+    except model_parameters.Unavailable as exc:
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, exc.code, exc.message)
+    return _new_draft_document(
+        job_id=job_id,
+        basis=basis,
+        dataset_id=None,
+        dataset_title=draft_basis.title_of(basis),
+        # no period: a code basis has no default one (ADR 0050 section 4); the outputs start at the tree's default
+        parameters=JobParameters(temporal_range_start="", temporal_range_end="", variables=default_variables),
+        slug=slug,
+        user=user,
+        now=datetime.now(timezone.utc),
+    )
+
+
+@router.post(
+    "/derive-code",
+    response_model=JobResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_WORKSPACE,
+)
+async def derive_from_code(
+    body: CodeDeriveRequest,
+    user: TokenPayload = Depends(require_active_user),
+):
+    db = get_db()
+    job_id = str(uuid.uuid4())
+    doc = await _code_draft(body.name, body.version, body.slug, user, job_id=job_id)
+    await db.jobs.insert_one(doc)
+
+    await log_event(
+        "simulation_derived_from_code",
+        actor_id=user.sub,
+        actor_email=user.email,
+        target_id=job_id,
+        category=AuditCategory.JOB,
+        detail={"code_name": body.name, "code_version": body.version},
+    )
+    effective = await _resolve_effective_model_input(doc)
+    return _doc_to_response(doc, effective=effective)
+
+
+# GET /jobs/derive-code/{name}/{version} previews what the POST above would store, as
+# GET /jobs/derive/{dataset_id} does for a snapshot: the wizard shows the draft until the person saves it.
+# Nothing is written; `id` is "".
+
+
+@router.get("/derive-code/{name}/{version}", response_model=JobResponse)
+async def preview_code_draft(
+    name: str,
+    version: str,
+    user: TokenPayload = Depends(require_active_user),
+):
+    doc = await _code_draft(name, version, None, user, job_id="")
+    effective = await _resolve_effective_model_input(doc)
+    return _doc_to_response(doc, effective=effective)
+
+
+# ---------------------------------------------------------------------------
 # POST /jobs/{job_id}/duplicate  —  New draft from a snapshot draft of one's own
 # ---------------------------------------------------------------------------
 #
@@ -518,14 +632,19 @@ async def duplicate_simulation(
 ):
     db = get_db()
     source = await _get_job_for(job_id, user, None)
-    envelope = await db.datasets.find_one({"_id": source["dataset_id"]})
-    if envelope is None:
-        raise _error(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "snapshot_not_found",
-            "The model snapshot this snapshot draft is based on is no longer in the "
-            "repository, so it can't be copied.",
-        )
+    basis = draft_basis.basis_of(source)
+    if isinstance(basis, CodeBasis):
+        title = draft_basis.title_of(basis)
+    else:
+        envelope = await db.datasets.find_one({"_id": source["dataset_id"]})
+        if envelope is None:
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "snapshot_not_found",
+                "The model snapshot this snapshot draft is based on is no longer in the "
+                "repository, so it can't be copied.",
+            )
+        title = envelope["document"].get("about", {}).get("name", source["dataset_id"])
 
     now = datetime.now(timezone.utc)
     new_id = str(uuid.uuid4())
@@ -534,7 +653,7 @@ async def duplicate_simulation(
         job_id=new_id,
         user=user,
         now=now,
-        dataset_title=envelope["document"].get("about", {}).get("name", source["dataset_id"]),
+        dataset_title=title,
     )
     await db.jobs.insert_one(doc)
 
@@ -544,7 +663,8 @@ async def duplicate_simulation(
         actor_email=user.email,
         target_id=new_id,
         category=AuditCategory.JOB,
-        detail={"source_id": job_id, "dataset_id": source["dataset_id"]},
+        detail={"source_id": job_id, "dataset_id": source.get("dataset_id")}
+        | ({"basis": draft_basis.stored(basis)} if isinstance(basis, CodeBasis) else {}),
     )
 
     effective = await _resolve_effective_model_input(doc)
@@ -595,20 +715,36 @@ async def update_simulation(
             )
         changes["about"] = validated.model_dump(exclude_none=True, mode="json") or None
 
+    basis = draft_basis.basis_of(doc)
+    code = isinstance(basis, CodeBasis)
     envelope = None
     if "parameters" in changes:
-        # Only a start that changes is checked: a draft whose stored start the
-        # rule now refuses (saved before the rule, or the snapshot's own) can
-        # still have its end date or variables edited. Submit checks every start.
-        start = changes["parameters"]["temporal_range_start"]
-        stored_start = (doc.get("parameters") or {}).get("temporal_range_start")
-        envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
-        if envelope is not None and start != stored_start:
-            await _refuse_unaligned_start(doc["dataset_id"], envelope["document"], start)
-        if envelope is not None and changes["parameters"].get("post_processing") is not None:
-            await _refuse_unavailable_post_processing(
-                doc["dataset_id"], envelope["document"], changes["parameters"]["post_processing"]
-            )
+        if code:
+            # A code basis has no snapshot to hold a start, its post-processing or its measured cost
+            # against, so `_refuse_unaligned_start` and `_refuse_unavailable_post_processing` are
+            # skipped: the start's alignment is a finding of the checklist (`wbm_init.required`), and
+            # the climatology needs a PostProcessing block no composed init has (ADR 0050).
+            if changes["parameters"].get("post_processing") == "climatology":
+                raise _error(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "climatology_unavailable",
+                    "Climatology is not available for a snapshot that starts from a WBM code version: "
+                    "it has no post-processing settings or measured time yet. Choose the daily, monthly "
+                    "and yearly output.",
+                )
+        else:
+            # Only a start that changes is checked: a draft whose stored start the
+            # rule now refuses (saved before the rule, or the snapshot's own) can
+            # still have its end date or variables edited. Submit checks every start.
+            start = changes["parameters"]["temporal_range_start"]
+            stored_start = (doc.get("parameters") or {}).get("temporal_range_start")
+            envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
+            if envelope is not None and start != stored_start:
+                await _refuse_unaligned_start(doc["dataset_id"], envelope["document"], start)
+            if envelope is not None and changes["parameters"].get("post_processing") is not None:
+                await _refuse_unavailable_post_processing(
+                    doc["dataset_id"], envelope["document"], changes["parameters"]["post_processing"]
+                )
 
     sent_list = "model_input_ids" in changes
     if "parameters" in changes or sent_list:
@@ -618,22 +754,29 @@ async def update_simulation(
         custom_params = parameters.get("custom_params")
         forks = parameters.get("forks")
         stored_ids = doc.get("model_input_ids")
-        if envelope is None:
-            envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
-        if envelope is None and sent_list:
+        if code:
+            # the stand-in snapshot of a code basis (`draft_basis.snapshot_of`): nothing to inherit
+            snapshot_id, snapshot_doc = draft_basis.NO_SNAPSHOT_ID, draft_basis.snapshot_of(basis)
+        else:
+            if envelope is None:
+                envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
+            snapshot_id = doc["dataset_id"]
+            snapshot_doc = envelope["document"] if envelope is not None else None
+        if snapshot_doc is None and sent_list:
             raise _error(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 "snapshot_not_found",
                 "The model snapshot this snapshot draft is based on is no longer in the repository, "
                 "so its model inputs cannot be changed.",
             )
-        if envelope is not None and (custom_params or forks or sent_list or stored_ids):
+        if snapshot_doc is not None and (custom_params or forks or sent_list or stored_ids):
             # What equals the snapshot's own value is not a change and is not kept.
             # The variables it is checked against are the ones being saved with it, else
             # the stored draft's.
             settled = await _settle(
-                doc["dataset_id"],
-                envelope["document"],
+                snapshot_id,
+                snapshot_doc,
+                basis=basis,
                 custom_params=custom_params or {},
                 forks=[DatasetFork(**f) for f in forks or ()],
                 variables=parameters.get("variables") or (),
@@ -646,7 +789,10 @@ async def update_simulation(
             if forks:
                 parameters["forks"] = [f.model_dump(mode="json") for f in settled.forks]
             changes["parameters"] = parameters
-            changes["model_input_ids"] = settled.model_input_ids
+            # a code basis has no base list for None to stand for: the list is always kept
+            changes["model_input_ids"] = (
+                settled.model_input_ids if settled.model_input_ids is not None or not code else []
+            )
 
     if "slurm_config" in changes:
         # Only the fields the client sent change; `null` goes back to the
@@ -779,6 +925,16 @@ class _Settled:
     loaded: model_parameters.Loaded | None
 
 
+async def _load_parameters(
+    basis: JobBasis | None, snapshot: dict, snapshot_id: str
+) -> model_parameters.Loaded:
+    """The parameters a draft is checked against: the snapshot's init (a snapshot basis, or no basis
+    given), or the composed base of a code basis (ADR 0050). Raises `model_parameters.Unavailable`."""
+    if isinstance(basis, CodeBasis):
+        return model_parameters.load_code(basis.version)
+    return await model_parameters.load(snapshot, snapshot_id)
+
+
 def _refuse_list(message: str, field: str = draft_inputs.LIST_FIELD) -> HTTPException:
     return _error(
         status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -793,6 +949,7 @@ async def settle_run_changes(
     snapshot: dict,
     parameters,
     model_input_ids: Sequence[str] | None,
+    basis: JobBasis | None = None,
 ) -> tuple[_Settled | None, dict[str, job_script.ChangeValue], list[dict]]:
     """The draft's model parameters, checked against the tree and typed for the changes file:
     `(settled, custom_changes, fork_entries)`. `settled` is None when the draft has no custom
@@ -805,6 +962,7 @@ async def settle_run_changes(
     settled = await _settle(
         dataset_id,
         snapshot,
+        basis=basis,
         custom_params=parameters.custom_params or {},
         forks=parameters.forks or (),
         variables=parameters.variables,
@@ -836,6 +994,7 @@ async def _settle(
     dataset_id: str,
     snapshot: dict,
     *,
+    basis: JobBasis | None = None,
     custom_params: dict[str, str],
     forks: Sequence[DatasetFork] = (),
     variables: Sequence[str] = (),
@@ -861,7 +1020,11 @@ async def _settle(
     `variables` is the draft's output list: a module is not switched off while it still holds an output that
     needs it. A module the snapshot has off is switched on with datasets of the draft's model inputs, which
     are read here only when `custom_params` names such a module or a marked field. The draft's dataset `forks`
-    (ADR 0039) are checked with them, their messages at the field's path in the same `errors`."""
+    (ADR 0039) are checked with them, their messages at the field's path in the same `errors`.
+
+    A code `basis` (ADR 0050) is given its stand-in `snapshot` (`draft_basis.snapshot_of`) and
+    `dataset_id` `draft_basis.NO_SNAPSHOT_ID`: it links no model input, so every input of the list is one a
+    choice added, and the parameters are those of `model_parameters.load_code` rather than a snapshot's init."""
     base = model_input.linked_ids(snapshot)
     previous = tuple(stored_ids) if stored_ids else base
     entries = await model_parameters.read_catalogue(get_db())
@@ -882,7 +1045,7 @@ async def _settle(
         final = draft_inputs.reconcile(base, requested, {}, catalogue)
         return _Settled({}, [], draft_inputs.stored_form(base, final), None)
     try:
-        loaded = await model_parameters.load(snapshot, dataset_id)
+        loaded = await _load_parameters(basis, snapshot, dataset_id)
     except model_parameters.Unavailable as exc:
         raise _error(
             status.HTTP_503_SERVICE_UNAVAILABLE
@@ -1278,6 +1441,16 @@ async def submit_simulation(
     # Every refusal below is kept on the draft as `last_submit_error`, so a
     # reopened draft never shows the reason of an earlier try.
     async with _refusals_kept(job_id, user.sub):
+        if draft_basis.is_code(draft_basis.basis_of(doc)):
+            # Slice B of ADR 0050 replaces this refusal with `sim run --code`: until then the
+            # steps below (the base snapshot, its published answer, its recommended compute) have
+            # nothing to read for a draft that starts from a code version.
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "code_basis_not_runnable_yet",
+                "A snapshot that starts from a WBM code version cannot be run yet. "
+                "Your draft is unchanged.",
+            )
         envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
         if envelope is None:
             raise _error(
@@ -1695,6 +1868,14 @@ async def publish_simulation(
     # The owner, or an admin (REPO_MANAGE: the permission that writes the
     # catalogue): everyone else gets the 404 a missing id gets.
     doc = await _get_job_for(job_id, user, Permission.REPO_MANAGE)
+    if draft_basis.is_code(draft_basis.basis_of(doc)):
+        # ADR 0050 section 6: a publish without a base is built after the run of such a draft.
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "code_basis_not_publishable",
+            "A snapshot that starts from a WBM code version cannot be published yet. "
+            "Nothing was published.",
+        )
     reason = publish.publish_refusal(doc)
     if reason is not None:
         raise _not_publishable(reason)

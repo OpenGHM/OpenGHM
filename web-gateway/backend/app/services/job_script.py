@@ -527,9 +527,11 @@ def render_changes_file(
     changes: Mapping[str, ChangeValue],
     code_version: str | None,
     forks: Sequence[Mapping[str, object]] | None = None,
+    base: str | None = None,
 ) -> str:
     """The changes file's JSON (`{"code_version", "set"}` and, with dataset copies, `"forks"`,
-    ADR 0038 and 0039): sorted keys,
+    ADR 0038 and 0039; `"base": "empty"` when `base` is `empty`, a run on a code version, whose
+    `set` is the run's whole init, ADR 0050): sorted keys,
     two-space indent, ASCII only (`ensure_ascii`), so no byte of it can be a quote of
     the heredoc that carries it and WBM never sees a non-ASCII byte. Every key must be
     an init key path; the four a submit sets are checked as they were when each was a
@@ -546,6 +548,10 @@ def render_changes_file(
             raise SubmitInputError(f"{key!r} is not an init key path.")
         checked[key] = _check_change(key, value)
     document: dict[str, object] = {"code_version": code_version, "set": checked}
+    if base is not None:
+        if base != "empty":
+            raise SubmitInputError(f"A changes file's base is 'empty' or left out, not {base!r}.")
+        document["base"] = base
     if forks:
         document["forks"] = [_check_fork(fork) for fork in forks]
     text = json.dumps(

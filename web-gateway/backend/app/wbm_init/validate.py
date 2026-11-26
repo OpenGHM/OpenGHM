@@ -36,7 +36,7 @@ _INT_RE = re.compile(r"^[-+]?[0-9]+$")
 _DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
-_REFUSED = {
+REFUSED_MESSAGES = {
     "version": "WBM {version} does not read this parameter.",
     "draft_field": "This setting has its own field in the draft.",
     "inert": "WBM does not use this parameter, so it cannot be changed.",
@@ -183,7 +183,7 @@ def _check(
     if node is None:
         reason = resolved.refused.get(path)
         if reason:
-            return _REFUSED[reason].format(version=resolved.version)
+            return REFUSED_MESSAGES[reason].format(version=resolved.version)
         return "This is not a model parameter of this snapshot."
     if not isinstance(value, str):
         return "The value must be text."

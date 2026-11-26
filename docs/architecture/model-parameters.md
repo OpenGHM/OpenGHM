@@ -183,6 +183,23 @@ The endpoint that serves the resolved tree and the current values is
 answer, are in [gateway.md](gateway.md#4-where-state-lives) (drafts) and
 [gateway.md](gateway.md#5-the-two-paths-that-leave-the-cluster) ("Jobs").
 
+**A draft that starts from a WBM code version** ([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md),
+proposed; the backend of it is built, the wizard and the run are not). There is no snapshot init to read, so the
+values and the checks read a composed one (`web-gateway/backend/app/wbm_init/compose.py`): `Loaded` comes from
+`model_parameters.load_code(version)`, the tree with the values of `compose.base_init` (the locked `ID`,
+`MT_Code_Name.Output_dir` and `Projection`, `Routing.method` and `Output_vars` at the tree's defaults), as a snapshot's init
+is the values before the draft's changes. `compose.compose` adds the draft's period (`Run_End` always, when the draft has
+one), its variables, every custom parameter and fork, and nothing else; its `changes` are the `set` of a changes file with
+`"base": "empty"`, which the toolkit's `check_changes` accepts and its editor builds on an empty init
+(`tests/test_wbm_compose.py` runs both). Validation is the same code: the draft's list of model inputs has no base, so every
+dataset a field takes is a choice from the catalogue, and the inputs the choices read are the list. What a code basis must be
+given before it can run is not a tree rule but a fixed checklist, `app/wbm_init/required.py` (`required_if` is evaluated
+nowhere): `Network`, `MT_Precip.Primary`, `MT_airT.Primary` or both `airTmin` and `airTmax`, `soilAWCapacity` (the
+`FieldCap` and `WiltingPoint` form is not offered), `rootingDepth`, and a period whose start begins an output file and that
+lies inside the chosen forcing's common coverage as the model inputs' metadata declares it. The reads are served under the
+version, `GET|POST /api/v1/repository/wbm-code/{version}/model-parameters|dataset-init|checks`
+([gateway.md](gateway.md#4-where-state-lives)).
+
 ## 5. What the wizard renders
 
 Built (`web-gateway/frontend/components/workspace/model-parameters/`,

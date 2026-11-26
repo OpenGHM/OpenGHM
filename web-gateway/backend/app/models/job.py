@@ -125,6 +125,28 @@ ModelInputState = Literal["inherited", "chosen", "inherited-missing"]
 # --- Nested value objects ---
 
 
+class SnapshotBasis(BaseModel):
+    """A draft that starts from a published snapshot: `id` is the catalogue id."""
+
+    kind: Literal["snapshot"] = "snapshot"
+    id: str
+
+
+class CodeBasis(BaseModel):
+    """A draft that starts from a WBM code version and nothing else (ADR 0050): the name and version of
+    the manifest entry (`wbm-code/manifest.json`). It names a version, never a tree hash: the draft pins
+    the code when it runs (rule 2)."""
+
+    kind: Literal["code"] = "code"
+    name: str
+    version: str
+
+
+#: What a draft starts from. Fixed when the draft is created. A draft stored before this field has none and
+#: is a snapshot basis on its `dataset_id` (`app.services.draft_basis.basis_of`).
+JobBasis = Annotated[SnapshotBasis | CodeBasis, Field(discriminator="kind")]
+
+
 class SpatialDomain(BaseModel):
     """Optional bounding-box subset for the simulation."""
 
@@ -374,8 +396,14 @@ class JobDB(BaseModel):
     sim_id: str | None = None
     user_id: str
     user_email: str
-    dataset_id: str
+    #: The snapshot a snapshot-basis draft starts from; None for a code basis (ADR 0050), whose `basis` is
+    #: the truth. A document stored before `basis` has only this.
+    dataset_id: str | None = None
+    #: The base snapshot's name, or for a code basis the code version's ("WBM 23.9.0").
     dataset_title: str
+    #: What the draft starts from (ADR 0050). Absent on a document stored before it: read through
+    #: `app.services.draft_basis.basis_of`, which gives a snapshot basis from `dataset_id`.
+    basis: JobBasis | None = None
 
     # Descriptive half a citable snapshot will eventually need (spec.md's
     # "Two entities, not three") — present from the moment a snapshot draft is
@@ -392,6 +420,7 @@ class JobDB(BaseModel):
     # `app.api.v1.jobs._resolve_model_input` — this field is only ever the stored list.
     # A document stored before it may hold a `model_input_id`, which was never settable; it is
     # not read.
+    # For a code basis (ADR 0050) there is no base list: it is always a list, [] until a choice reads an input.
     model_input_ids: list[str] | None = None
 
     # Slurm identifiers (slurm_job_id stored as str — slurmly returns string ids)
@@ -501,6 +530,17 @@ class SimulationDeriveRequest(BaseModel):
     #: (it may swap a base input for another of its category, ADR 0046). Absent or `null` means the
     #: base snapshot's own, same as everywhere else this field appears.
     model_input_ids: list[str] | None = None
+
+
+class CodeDeriveRequest(BaseModel):
+    """POST /jobs/derive-code body (ADR 0050): the WBM code version a new snapshot draft starts from, and
+    nothing else is inherited. Only a version whose manifest status is `current` and that pins a container
+    image is accepted."""
+
+    #: The code's name in the manifest; `wbm` is the only one there is.
+    name: str = "wbm"
+    version: str = Field(min_length=1)
+    slug: str | None = None
 
 
 class SimulationUpdateRequest(BaseModel):
@@ -666,13 +706,17 @@ class JobResponse(JobVerdictFields, JobRunFields):
     id: str
     sim_id: str = ""
     user_id: str
-    dataset_id: str
+    #: The snapshot a snapshot-basis draft starts from; null for a code basis (use `basis`).
+    dataset_id: str | None = None
     dataset_title: str
+    #: What the draft starts from, always set: a snapshot (`{kind: "snapshot", id}`) or a WBM code version
+    #: (`{kind: "code", name, version}`, ADR 0050). Never changes after the draft is created.
+    basis: JobBasis
     slug: str | None = None
     about: PartialAbout | None = None
     #: The stored list, if any — never the resolved value. `None` here
     #: means "the base snapshot's list", regardless of what
-    #: `effective_model_input_state` below says.
+    #: `effective_model_input_state` below says. Always a list for a code basis (ADR 0050).
     model_input_ids: list[str] | None = None
     #: The model inputs this snapshot draft actually uses (its own list, or the base
     #: snapshot's in its order), resolved by

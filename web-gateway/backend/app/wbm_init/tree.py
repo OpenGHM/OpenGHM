@@ -369,6 +369,51 @@ def resolve(version: str) -> Resolved:
     return Resolved(version, tuple(groups), fields, refused, tuple(derived))
 
 
+def _raw_nodes(nodes: list[dict], tier: str | None = None, in_module: bool = False):
+    """`(raw node, tier, inside a module)` for every node of the raw tree, the tier inherited as `resolve` does."""
+    for raw in nodes:
+        own = raw.get("tier") or tier
+        yield raw, own, in_module
+        yield from _raw_nodes(raw.get("children") or [], own, in_module or "module" in raw or bool(raw.get("switch")))
+
+
+@functools.lru_cache(maxsize=None)
+def locked_values(version: str) -> tuple[tuple[str, str], ...]:
+    """`(init key path, text)` of the values the gateway itself writes into a run init that has none
+    (ADR 0050): the `locked` fields of `version` outside any module or switch group (their keys exist only while it is
+    on) that carry a `value` template or are `required` with a `default`, in the tree's order, and not those
+    WBM treats as a value when empty (`empty_is_value`) or that are never written (`write: never`). A
+    template is still a template (`{user}_{run_id}`, `{ID}`): `app.wbm_init.compose` fills it. Raises
+    `ValueError` for a version the tree does not know."""
+    if version not in _doc()["code_versions"]:
+        raise ValueError(f"The parameter tree has no WBM version {version!r}.")
+    out: list[tuple[str, str]] = []
+    for raw, tier, in_module in _raw_nodes(_doc()["tree"]):
+        if tier != "locked" or in_module or "wbm" not in raw or raw.get("children") or raw.get("write") == "never":
+            continue
+        if "versions" in raw and version not in raw["versions"]:
+            continue
+        if "value" in raw and not raw.get("empty_is_value"):
+            text = raw["value"]
+        elif raw.get("required") is True and "default" in raw:
+            text = _pick(raw["default"], version)
+        else:
+            continue
+        if isinstance(text, (str, int, float)):
+            out.append((raw["wbm"], str(text)))
+    return tuple(out)
+
+
+def default_of(version: str, path: str) -> Any:
+    """The tree's `default` for the init key `path` in `version`, read from the raw tree, so a key a draft
+    field owns (`Output_vars`, which `resolve` leaves out) has one too. None when the key has none or is
+    not in the tree."""
+    for raw, _tier, _in_module in _raw_nodes(_doc()["tree"]):
+        if raw.get("wbm") == path and "default" in raw:
+            return _pick(raw["default"], version)
+    return None
+
+
 def cross_rules(version: str) -> list[dict]:
     """The `cross_rules` of the tree that apply to a code version, in file order: each is
     `{id, level, rule, versions?}` as the file states it (`level` is error, warn or info)."""

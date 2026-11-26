@@ -252,8 +252,36 @@ that is not a guest (`require_active_user`): `POST /api/v1/jobs/derive/{dataset_
 pre-fills it from a published snapshot's parameters, and
 `POST /api/v1/jobs/{id}/duplicate` copies the settings of one of the caller's
 own snapshot drafts, whatever its status (`422 snapshot_not_found` when its snapshot
-has left the repository). Neither starts one from a model input alone: a draft always begins at a published
-snapshot, and the wizard has no model-input start. `GET /api/v1/jobs/derive/{dataset_id}`
+has left the repository). Neither starts one from a model input alone: the wizard has no model-input start.
+A third route, `POST /api/v1/jobs/derive-code`, starts a draft from a WBM code version instead
+([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md), proposed; **backend built, slice A**,
+below); a copy of such a draft starts from the same version.
+
+**A draft's basis.** Every draft has a `basis`, set when it is created and never changed: `{kind: "snapshot", id}` or
+`{kind: "code", name, version}` (`app/services/draft_basis.py`; `dataset_id` stays for a snapshot basis and is null for a
+code basis, whose `dataset_title` is "WBM 23.9.0"). A document stored before the field has none and reads as a snapshot
+basis on its `dataset_id`; no migration. The responses carry `basis`. A code basis is accepted only for a version whose
+manifest status is `current` and that pins a container image by digest (`container: {image, version, digest}` in
+`wbm-code/manifest.json`; `GET /api/v1/wbm-code` lists `startable` versions and each version's `container`): else
+`422 wbm_code_not_current`, `wbm_code_no_container` or `wbm_code_unknown`, and `503 wbm_code_manifest_unreadable` (this
+check does not fail open). The draft starts empty: no period, the tree's default output variables, no custom parameter, and
+`model_input_ids` always a list (`[]` until a dataset choice reads an input; the server adds the inputs the choices read and
+drops the ones none reads, with no base list to keep). `GET /api/v1/jobs/derive-code/{name}/{version}` previews it
+without storing, as `GET /jobs/derive/{id}` does.
+
+The editing routes read the basis, not the snapshot: for a code basis `PATCH` checks `custom_params` and the list
+against the parameter tree and the composed init (`app/wbm_init/compose.py`: the locked values, `Routing` and
+`Output_vars` at their defaults, the draft's period and variables, every custom parameter and fork, nothing else) and
+skips what needs a snapshot (the start's alignment, which the checklist reports instead, and the post-processing choice:
+`climatology` is refused). `model-parameters`, `dataset-init` and `checks` are also served under the version,
+`/api/v1/repository/wbm-code/{version}/model-parameters|dataset-init|checks`, because an unsaved draft has no job id and
+no snapshot id: the wizard sends the version, the parameters on screen and the draft's list of model inputs. `checks` first
+reports what the draft still lacks (`app/wbm_init/required.py`: `Network`, `MT_Precip.Primary`, air temperature as the
+mean or both minimum and maximum, `soilAWCapacity`, `rootingDepth`, a run period that starts on the first day of an output
+file and lies inside the chosen forcing's common coverage), each as an error with its init key in `paths`, then the tree's
+cross rules on the composed init; `compute` is null. **Not built yet** (slice B): a submit and a publish of a code basis
+are refused (`422 code_basis_not_runnable_yet`, `422 code_basis_not_publishable`), and there is no estimate, spool check or
+published answer for it. `GET /api/v1/jobs/derive/{dataset_id}`
 previews the draft the POST would create: it answers with the same fields,
 built by the same code, with an empty `id`, and stores nothing and writes no
 audit event. The new-snapshot-draft screen shows it until the user saves, so the

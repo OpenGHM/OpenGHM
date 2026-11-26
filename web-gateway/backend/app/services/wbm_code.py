@@ -54,10 +54,22 @@ CACHE_SECONDS = 60.0
 RETRY_SECONDS = 15.0
 _READ_TIMEOUT = 3.0
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 class ManifestInvalid(ValueError):
     """The manifest is not what `parse_manifest` accepts; the message says where."""
+
+
+@dataclass(frozen=True)
+class ContainerPin:
+    """The image a run on a code version uses (`container` of a manifest entry, ADR 0050), pinned
+    by digest (rule 2): `image` and `version` name an entry of `containers/manifest.json`."""
+
+    image: str
+    version: str
+    #: `sha256:<64 hex>`, the form `uses.container.digest` has.
+    digest: str
 
 
 @dataclass(frozen=True)
@@ -67,6 +79,8 @@ class CodeVersion:
     status: Status
     published: str
     reason: str | None = None
+    #: None: the version has no pinned image, so no draft can start from it (ADR 0050 section 2).
+    container: ContainerPin | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +97,12 @@ class Manifest:
     def latest(self) -> str | None:
         return self.aliases.get("latest")
 
+    @property
+    def startable(self) -> list[str]:
+        """The versions a draft can be started from without a snapshot (ADR 0050): `current` and
+        with a pinned image."""
+        return [v.version for v in self.versions.values() if v.status == "current" and v.container is not None]
+
 
 # ---- parsing ---------------------------------------------------------------
 
@@ -97,6 +117,16 @@ def _text(value: Any, where: str) -> str:
     if not isinstance(value, str) or not value:
         raise ManifestInvalid(f"{where} must be a non-empty string")
     return value
+
+
+def _parse_container(value: Any, where: str) -> ContainerPin:
+    pin = _mapping(value, where)
+    if set(pin) != {"image", "version", "digest"}:
+        raise ManifestInvalid(f"{where} must have exactly image, version and digest")
+    digest = _text(pin["digest"], f"{where}.digest")
+    if not _DIGEST_RE.fullmatch(digest):
+        raise ManifestInvalid(f"{where}.digest must be sha256:<64 lowercase hex digits>")
+    return ContainerPin(_text(pin["image"], f"{where}.image"), _text(pin["version"], f"{where}.version"), digest)
 
 
 def parse_manifest(data: Any) -> Manifest:
@@ -129,7 +159,8 @@ def parse_manifest(data: Any) -> Manifest:
         reason = item.get("reason")
         if reason is not None:
             reason = _text(reason, f"{where}.reason")
-        versions[name] = CodeVersion(name, tree_hash, status, published, reason)
+        container = _parse_container(item.get("container"), f"{where}.container") if "container" in item else None
+        versions[name] = CodeVersion(name, tree_hash, status, published, reason, container)
 
     aliases: dict[str, str] = {}
     for alias, target in raw_aliases.items():

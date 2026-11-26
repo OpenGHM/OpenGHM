@@ -24,7 +24,7 @@ from typing import Sequence
 
 from app.services import job_script, run_start
 from app.wbm_init import choices as choices_mod
-from app.wbm_init import model_input, reader, tree
+from app.wbm_init import compose, model_input, reader, tree
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,19 @@ async def load(snapshot: dict, snapshot_id: str) -> Loaded:
     except reader.InitSyntaxError as exc:
         raise Unavailable("init_unavailable", f"The snapshot's WBM init could not be read: {exc}")
     return Loaded(tree.resolve(version), values)
+
+
+def load_code(version: str) -> Loaded:
+    """The parameters of a draft that starts from the WBM code `version` (ADR 0050): the tree with the
+    values of `compose.base_init`, the locked ones and `Routing` and `Output_vars` at their defaults, as a
+    snapshot's own init is the values of a snapshot draft before its changes. Raises `Unavailable`
+    (`model_code_version_missing`) for a version the tree does not know. No network."""
+    if version not in tree.code_versions():
+        raise Unavailable(
+            "model_code_version_missing",
+            f"WBM {version} is not a version whose model parameters the gateway knows.",
+        )
+    return Loaded(tree.resolve(version), compose.base_init(version))
 
 
 def _unreadable_by(version: str, init: model_input.InitFile) -> tuple[str | None, str | None]:
