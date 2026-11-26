@@ -226,5 +226,10 @@ that the toolkit runs a hand-made snapshot-shaped folder; and that `gdal_test_fi
   constant over-asked the Wyoming month by about 2x (the measurement is the batch step's MaxRSS only).
 - The wizard was walked in the browser as far as the Data step's region choice; the pickers, Period and
   Review were checked in tests only, and a run was started through the API.
-- Publish without a base (§6) is built and checked in tests and by a dry-run plan of the first run's real work
-  directory against the real bucket; no real publish of a code-basis snapshot has been made yet.
+- Publish without a base (§6) was run for real once, through the local gateway (SLURM 22424040, 2026-11-26): the
+  first run was published as `snapshots/48d46454…` ("WBM 22.1.1 Wyoming, January 2000 (new snapshot from
+  code)"). Read back: no `isBasedOn`, 30 files whose `SHA256SUMS` check out (plus the `WBM_run_state/` files
+  `snapshot fetch` leaves out, as for every snapshot), `snapshot validate` passes (`code: ok`), the gateway's
+  catalogue and detail route list it, and `sim run --dry-run` on the fetched tree builds the normal command.
+  It is a test snapshot (tag `test`) and may be deleted. What `sim run` does with it, run for real, is not
+  checked.
