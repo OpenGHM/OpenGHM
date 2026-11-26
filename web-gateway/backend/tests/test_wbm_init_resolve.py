@@ -18,6 +18,7 @@ from app.wbm_init import reader, tree
 FIXTURES = Path(__file__).parent / "fixtures"
 V2 = reader.read((FIXTURES / "post_processing" / "fc66a2cd_wbm_test.init").read_text())
 WYOMING = reader.read((FIXTURES / "wbm_init" / "Wyoming_tracking.init").read_text())
+V3_WYOMING = reader.read((FIXTURES / "wbm_init" / "v3_Wyoming_tracking.init").read_text())
 
 NODE_KEYS = {
     "group": {"kind", "key", "label", "doc", "tier", "children"},
@@ -54,7 +55,7 @@ def by_path(version: str, values: dict) -> dict[str, dict]:
 # ---- the contract's shape ------------------------------------------------------
 
 
-@pytest.mark.parametrize("version, values", [("23.9.0", V2), ("22.1.1", WYOMING)])
+@pytest.mark.parametrize("version, values", [("23.9.0", V2), ("22.1.1", WYOMING), ("26.6.2", V3_WYOMING)], ids=["23.9.0", "22.1.1", "26.6.2"])
 def test_every_node_has_exactly_the_contracts_keys(version, values):
     nodes = list(walk(rendered(version, values)))
     assert nodes
@@ -74,7 +75,7 @@ def test_every_node_has_exactly_the_contracts_keys(version, values):
     assert {n["tier"] for n in nodes} == {"basic", "advanced"}
 
 
-@pytest.mark.parametrize("version", ["23.9.0", "22.1.1"])
+@pytest.mark.parametrize("version", ["23.9.0", "22.1.1", "26.6.2"])
 def test_the_tree_leaves_out_what_a_custom_parameter_may_not_name(version):
     resolved = tree.resolve(version)
     shown = {n["path"] for n in walk(rendered(version, {})) if "path" in n}
@@ -151,7 +152,7 @@ def _independent_current(values: dict, node: dict, aliases: tuple[str, ...]) -> 
     return None
 
 
-@pytest.mark.parametrize("version, values", [("23.9.0", V2), ("22.1.1", WYOMING)])
+@pytest.mark.parametrize("version, values", [("23.9.0", V2), ("22.1.1", WYOMING), ("26.6.2", V3_WYOMING)], ids=["23.9.0", "22.1.1", "26.6.2"])
 def test_every_fields_current_is_the_inits_value(version, values):
     resolved = tree.resolve(version)
     fields = [n for n in walk(rendered(version, values)) if n["kind"] == "field"]

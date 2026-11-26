@@ -76,6 +76,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import assets, fetch, wbm_init
+from . import code as wbm_code
 from .errors import OpenghmError
 from .run import run_command, stage_files
 from .runtime import RuntimeContext
@@ -247,13 +248,13 @@ def _read_sums(path: str) -> Dict[str, str]:
 
 
 def _code_sha256(snapshot: str) -> str:
-    """sha256 of the snapshot's ``SHA256SUMS`` lines under ``model/`` and ``utilities/``,
-    sorted, each as ``<sha256>  <path>`` with no leading ``./``."""
+    """sha256 of the snapshot's ``SHA256SUMS`` lines under ``model/``, ``utilities/`` and ``lib_dir/``
+    (:data:`openghm.code.CODE_DIRS`; a tree without ``lib_dir/`` hashes as it always did), sorted, each as ``<sha256>  <path>`` with no leading ``./``."""
     sums = _read_sums(os.path.join(snapshot, fetch.SUMS_NAME))
     lines = sorted(f"{sha}  {rel}" for rel, sha in sums.items()
-                   if rel.split("/", 1)[0] in ("model", "utilities"))
+                   if rel.split("/", 1)[0] in wbm_code.CODE_DIRS)
     if not lines:
-        raise OpenghmError(f"{snapshot}/{fetch.SUMS_NAME} has no line under model/ or utilities/")
+        raise OpenghmError(f"{snapshot}/{fetch.SUMS_NAME} has no line under model/, utilities/ or lib_dir/")
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
@@ -317,7 +318,7 @@ def variant(plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None) -> Varian
     canonical JSON (sorted keys, no whitespace) of
 
     * the image digest the snapshot pins (the file's sha256 for a ``--sif`` override);
-    * the sha256 of the snapshot's ``SHA256SUMS`` lines under ``model/`` and ``utilities/`` (for a run on a
+    * the sha256 of the snapshot's ``SHA256SUMS`` lines under ``model/``, ``utilities/`` and ``lib_dir/`` (for a run on a
       code version, ``sim run --code``, the code's ``treeHash`` instead);
     * the network file's sha256, from the linked model inputs' ``SHA256SUMS``;
     * the run's final init, evaluated by ``evaluator`` (default: :func:`container_evaluator`)

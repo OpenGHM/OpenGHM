@@ -595,7 +595,9 @@ async def get_code_output_variables(version: str) -> dict:
     snapshot. Names only, sorted (WBM states no description or unit for them); open, like the other reads.
     404 ``wbm_code_unknown`` for a version the tree does not know."""
     _code_loaded(version)
-    return {"version": version, "variables": [{"name": n} for n in output_vars_list.names(version)]}
+    # A revision (`22.1.1-r1`) is the same WBM, so it takes the names of `22.1.1`: no file is named for it.
+    names = output_vars_list.names(parameter_tree.tree_version(version))
+    return {"version": version, "variables": [{"name": n} for n in names]}
 
 
 #: The descriptor keys the Edit dataset panel shows beside the draft's own values.

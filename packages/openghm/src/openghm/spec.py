@@ -261,7 +261,7 @@ def check_code(folder: Path, data: dict) -> Optional[CodeResult]:
     ``None`` when ``folder`` has no ``model/`` or ``utilities/``, or when ``data`` pins
     nothing (a spec version before ADR 0032).
     """
-    if not all((folder / d).is_dir() for d in wbm_code.CODE_DIRS):
+    if not all((folder / d).is_dir() for d in wbm_code.REQUIRED_DIRS):
         return None
     pinned = (((data.get("uses") or {}).get("modelCode")) or {}).get("treeHash")
     if not pinned:

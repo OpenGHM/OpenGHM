@@ -3,7 +3,8 @@
 A snapshot pins the WBM code it runs by tree hash in ``uses.modelCode.treeHash``
 (ADR 0032). The recipe (ADR 0008, ADR 0032):
 
-- take every regular file under ``model/`` and ``utilities/``, as a path relative to
+- take every regular file under ``model/``, ``utilities/`` and, when the release has one, ``lib_dir/``
+  (WBM 26.6.2 moved ``RIMS.pm`` and its modules there), as a path relative to
   the tree's root (``model/wbm.pl``), skipping any path with an ``_Inline`` directory
   in it (``_Inline`` is what perl compiles at run time; it is not the code);
 - sort the paths bytewise;
@@ -11,7 +12,8 @@ A snapshot pins the WBM code it runs by tree hash in ``uses.modelCode.treeHash``
 - the tree hash is the sha256 of those lines, lowercase hex.
 
 It equals the shell pipeline ``find model utilities -type f -not -path '*/_Inline/*'
--print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum`` run in the tree's root.
+-print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum`` run in the tree's root (add ``lib_dir`` when
+the tree has it). A tree without ``lib_dir/`` hashes exactly as before it was a code directory (ADR 0051).
 Like ``find -type f``, a symlink is not a regular file and is not hashed, and a
 symlinked directory is not entered.
 
@@ -39,8 +41,15 @@ from typing import Dict, Iterable, List, Mapping, Tuple, Union
 
 from .errors import OpenghmError
 
-#: The top-level directories that make up the code, in the order the recipe names them.
-CODE_DIRS = ("model", "utilities")
+#: The top-level directories every WBM code tree has.
+REQUIRED_DIRS = ("model", "utilities")
+
+#: A code directory only some releases have (WBM 26.6.2, ADR 0051): hashed and published when present.
+LIB_DIR = "lib_dir"
+
+#: The top-level directories that make up the code. ``model`` and ``utilities`` are required;
+#: :data:`LIB_DIR` is optional.
+CODE_DIRS = REQUIRED_DIRS + (LIB_DIR,)
 
 #: The fixtures directory of a code version under ``wbm-code/``: part of its tree hash when present.
 GDAL_DIR = "gdal_test_files"
@@ -97,14 +106,15 @@ def code_file_hashes(root: Union[str, "os.PathLike[str]"], with_gdal: bool = Fal
     """``{relpath: sha256}`` of the regular files that make up the code under ``root``; with
     ``with_gdal``, those of ``gdal_test_files/`` too when the folder is there.
 
-    Raises :class:`OpenghmError` when ``model/`` or ``utilities/`` is not a directory there.
+    Raises :class:`OpenghmError` when ``model/`` or ``utilities/`` is not a directory there;
+    ``lib_dir/`` is hashed when it is.
     """
     root = os.fspath(root)
-    for d in CODE_DIRS:
+    for d in REQUIRED_DIRS:
         if not os.path.isdir(os.path.join(root, d)):
             raise OpenghmError(f"{os.path.join(root, d)} is not a directory: no WBM code to hash")
     out: Dict[str, str] = {}
-    dirs = CODE_DIRS + ((GDAL_DIR,) if with_gdal and os.path.isdir(os.path.join(root, GDAL_DIR)) else ())
+    dirs = tuple(d for d in CODE_DIRS if d in REQUIRED_DIRS or os.path.isdir(os.path.join(root, d))) + ((GDAL_DIR,) if with_gdal and os.path.isdir(os.path.join(root, GDAL_DIR)) else ())
     for d in dirs:
         for dirpath, dirnames, filenames in os.walk(os.path.join(root, d)):   # symlinked dirs are not entered
             dirnames[:] = [n for n in dirnames if n != EXCLUDED_DIR]
@@ -119,7 +129,7 @@ def code_file_hashes(root: Union[str, "os.PathLike[str]"], with_gdal: bool = Fal
 
 
 def tree_hash(root: Union[str, "os.PathLike[str]"], with_gdal: bool = False) -> str:
-    """The tree hash of the WBM code in ``root`` (the folder holding ``model/`` and ``utilities/``);
+    """The tree hash of the WBM code in ``root`` (the folder holding ``model/``, ``utilities/`` and, if any, ``lib_dir/``);
     with ``with_gdal`` it covers ``gdal_test_files/`` too, as a code version's does."""
     return tree_hash_of_sums(code_file_hashes(root, with_gdal), with_gdal)
 

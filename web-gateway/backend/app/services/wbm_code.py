@@ -265,9 +265,14 @@ async def read_bucket_text(key: str) -> str:
     return await _fetch_text(bucket_url(key))
 
 
+#: The top-level folders of a code tree that are hashed (the toolkit's `openghm.code.CODE_DIRS`): `lib_dir/` only
+#: where the release has it (WBM 26.6.2), so a tree without it hashes as it always did.
+CODE_DIRS = ("model", "utilities", "lib_dir")
+
+
 def snapshot_hash_of_sums(text: str) -> str:
     """The tree hash a snapshot pins (ADR 0008, ADR 0032) from the text of a code version's `SHA256SUMS`: the
-    sha256 of the sorted `<sha256>  <path>` lines of every file under `model/` and `utilities/` but not
+    sha256 of the sorted `<sha256>  <path>` lines of every file under `model/`, `utilities/` and (when the tree has it, ADR 0051) `lib_dir/` but not
     `_Inline`. It leaves out `gdal_test_files/`, which the manifest's `treeHash` covers (ADR 0050), so for a
     version that has the folder the two differ. The same recipe as the toolkit's
     `openghm.code.tree_hash_of_sums`; raises `ValueError` for a line that is not `<64 hex>  <path>`."""
@@ -280,7 +285,7 @@ def snapshot_hash_of_sums(text: str) -> str:
             raise ValueError(f"not a SHA256SUMS line: {line!r}")
         rel = path[2:] if path.startswith("./") else path
         parts = rel.split("/")
-        if len(parts) > 1 and parts[0] in ("model", "utilities") and "_Inline" not in parts[1:-1]:
+        if len(parts) > 1 and parts[0] in CODE_DIRS and "_Inline" not in parts[1:-1]:
             entries.append((rel.encode(), f"{digest}  {rel}\n"))
     entries.sort()
     return hashlib.sha256("".join(text for _key, text in entries).encode()).hexdigest()

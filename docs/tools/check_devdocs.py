@@ -102,7 +102,7 @@ NOT_A_REPO_PATH = re.compile(
     r"|^\^"                # a token that starts with an anchor is a regex
     r"|^toolkits/"
     r"|^(snapshots|containers|model-inputs|raw-data|raw_data|old|wbm-code|wbmAncillaryData|spool|spools|wbm_output"
-    r"|data_init|gdal_test_files|WBM_run_state|meta_data|masks|climate|irrigation|network|glaciers|dams|python"
+    r"|data_init|gdal_test_files|lib_dir|RIMS|WBM_run_state|meta_data|masks|climate|irrigation|network|glaciers|dams|python"
     r"|model|utilities|crops|soil|data|registry|apps|base|overlays|gateway|linux"
     r"|metadata|layout|examples|docs|snapshot-spec|wbm_init|tests|test|node_modules"
     r"|backend|frontend|infra|sub|done|openghm)/")

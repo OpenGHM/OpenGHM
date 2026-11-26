@@ -5,7 +5,7 @@ docs/architecture/model-parameters.md). `resolve(version)` turns it into `Node`s
 version, once, and is cached:
 
 * a node whose `versions` leaves the version out is dropped, as is everything under it;
-* a version-keyed `default`, `pattern` or option map takes the version's side;
+* a version-keyed `default`, `pattern`, `doc` or option map takes the version's side;
 * a node's tier is its own, else its parent's, else `basic` at the top of the tree and
   `module` inside a module (the rule the structure test of the tree uses). `module` is
   shown as `basic`: the wizard shows a module's fields while the module is on;
@@ -214,6 +214,13 @@ def tree_version(version: str) -> str:
     return version
 
 
+def feature(version: str, name: str) -> bool:
+    """Whether the code `version` has the fact `name` of the tree's `features` section (a fact about a
+    version that code, and not a node of the tree, needs). A revision (`22.1.1-r1`) has its WBM's.
+    Raises `KeyError` for a name the tree does not list, so a misspelt one is never silently false."""
+    return tree_version(version) in _doc()["features"][name]
+
+
 def _pick(value: Any, version: str) -> Any:
     """A version-keyed map's side for `version`; any other value as it is."""
     if isinstance(value, dict) and value and all(k in _doc()["code_versions"] for k in value):
@@ -304,7 +311,7 @@ def resolve(version: str) -> Resolved:
                 if raw.get("derived") and raw.get("on_if"):
                     derived.append({
                         "key": raw["module"], "name": raw.get("name") or _label(raw["module"]),
-                        "doc": raw.get("doc"), "on_if": raw["on_if"],
+                        "doc": _pick(raw.get("doc"), version), "on_if": raw["on_if"],
                     })
                 continue
             if is_module or children_raw or "group" in raw:
@@ -317,7 +324,7 @@ def resolve(version: str) -> Resolved:
                 label = raw.get("name") or raw.get("label") or _label(key)
                 if is_module:
                     node = Node(
-                        "module", key, label, raw.get("doc"), shown, tuple(children), path,
+                        "module", key, label, _pick(raw.get("doc"), version), shown, tuple(children), path,
                         raw.get("type"), editable=raw.get("editable") == "switch_off",
                         modules=modules, unlocks_outputs=tuple(raw.get("unlocks_outputs") or ()),
                         accepts=tuple(raw.get("accepts") or ()),
@@ -326,7 +333,7 @@ def resolve(version: str) -> Resolved:
                     )
                     fields[path] = node
                 elif children:
-                    node = Node("group", key, label, raw.get("doc"), shown, tuple(children))
+                    node = Node("group", key, label, _pick(raw.get("doc"), version), shown, tuple(children))
                 else:
                     continue
                 out.append(node)
@@ -344,7 +351,7 @@ def resolve(version: str) -> Resolved:
                 else None
             )
             node = Node(
-                "field", raw["key"], raw.get("label") or _label(raw["key"]), raw.get("doc"), shown,
+                "field", raw["key"], raw.get("label") or _label(raw["key"]), _pick(raw.get("doc"), version), shown,
                 path=path,
                 type=kind_type,
                 editable=(raw.get("editable") is True and kind_type in SCALAR_TYPES)

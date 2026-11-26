@@ -15,7 +15,10 @@ except `check_originals`:
 * `check_originals` that each original is in the model input and is a descriptor.
 
 Only `Var_Scale`, `Var_Offset` and `Units` are editable: `Code_Name` and ASCII are fixed by the toolkit
-on every fork, and the dates, `File_Path` and the rest are not the draft's to change.
+on every fork, and the dates, `File_Path` and the rest are not the draft's to change. WBM 26.6.2 stops at a
+data init that lacks the keys `Var_Scale` and `Var_Offset` (an empty value is accepted): the gateway offers
+only originals that have them (`model_parameters._unreadable_by`, rule `data_init_scale_offset_keys`), and the
+copy the toolkit makes of one must keep them.
 """
 
 from __future__ import annotations

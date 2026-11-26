@@ -109,8 +109,8 @@ def test_run_argv_is_container_exec_not_sbatch(tmp_path):
     # foreground container exec, not sbatch
     assert built.argv[0] == "singularity"
     assert "exec" in built.argv
-    assert built.argv[-3:] == [ctx.image, "/wbm/model/wbm.pl", "/wbm/wbm_init/wbm_test.init"] \
-        or built.argv[-2:] == ["/wbm/model/wbm.pl", "/wbm/wbm_init/wbm_test.init"]
+    assert built.argv[-5:] == [ctx.image, "/wbm/model/wbm.pl", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"] \
+        or built.argv[-4:] == ["/wbm/model/wbm.pl", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
     # no sbatch script is generated for a local run
     assert not any(f.host_path.endswith(".sbatch") for f in built.generated_files)
     assert built.display.startswith("singularity exec")
@@ -160,7 +160,7 @@ def test_run_without_an_allocation_passes_no_thread_count(tmp_path):
     snap = _make_snapshot(tmp_path)
     _ctx, built = build_run(
         SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))
-    assert built.inner_cmd == ["/wbm/model/wbm.pl", "/wbm/wbm_init/wbm_test.init"]
+    assert built.inner_cmd == ["/wbm/model/wbm.pl", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
     assert " -t " not in built.display
     assert json.loads(_gen(built, "simulation.json").content)["wbm_threads"] is None
 
@@ -174,8 +174,8 @@ def test_run_threads_follow_slurm_cpus_per_task(tmp_path, monkeypatch, env, flag
     _ctx, built = build_run(
         SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", verbose=True), _config(tmp_path))
     # before the init path, next to -v; the metadata's 16 recommended cores are not consulted
-    assert built.inner_cmd == ["/wbm/model/wbm.pl", *flag, "-v", "/wbm/wbm_init/wbm_test.init"]
-    assert f"/wbm/model/wbm.pl {' '.join(flag)} -v /wbm/wbm_init/wbm_test.init" in built.display
+    assert built.inner_cmd == ["/wbm/model/wbm.pl", *flag, "-v", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
+    assert f"/wbm/model/wbm.pl {' '.join(flag)} -v -spoolDir /wbm/spool/ /wbm/wbm_init/wbm_test.init" in built.display
     assert json.loads(_gen(built, "simulation.json").content)["wbm_threads"] == int(flag[1])
 
 
@@ -185,7 +185,7 @@ def test_run_ignores_a_slurm_cpus_per_task_that_is_not_a_positive_integer(tmp_pa
     snap = _make_snapshot(tmp_path)
     _ctx, built = build_run(
         SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))
-    assert built.inner_cmd == ["/wbm/model/wbm.pl", "/wbm/wbm_init/wbm_test.init"]
+    assert built.inner_cmd == ["/wbm/model/wbm.pl", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
 
 
 def test_run_sidecar_mode_local(tmp_path):

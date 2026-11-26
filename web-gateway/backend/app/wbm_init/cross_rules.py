@@ -45,6 +45,8 @@ RUN_START = "MT_Code_Name.Run_Start"
 RUN_END = "MT_Code_Name.Run_End"
 SPINUP_START = "Spinup.Start"
 SPINUP_END = "Spinup.End"
+#: The monthly-only output list of WBM 26.6.2, added to `Output_vars` by WBM.
+OUTPUT_VARS_MONTHLY_KEY = "Output_vars_m"
 
 
 class Issue(NamedTuple):
@@ -154,7 +156,13 @@ def effective_run(
     if parameters.post_processing is not None and isinstance(own_pp, dict) and own_pp:
         changes[job_script.POST_PROCESSING_KEY] = 1 if parameters.post_processing == "climatology" else 0
     values = apply_changes(loaded.values, changes)
-    outputs = output_names(values.get(job_script.OUTPUT_VARS_KEY) or "")
+    texts = [values.get(job_script.OUTPUT_VARS_KEY) or ""]
+    if tree.feature(loaded.code_version, "output_vars_monthly"):
+        # WBM adds Output_vars_m to Output_vars before it looks at either (wbm.pl), so a name there
+        # triggers what a name in Output_vars triggers.
+        extra = values.get(OUTPUT_VARS_MONTHLY_KEY)
+        texts.append(extra if isinstance(extra, str) else "")
+    outputs = output_names(" ".join(texts))
     # A fork the tree cannot carry is the submit's own refusal to say, as for a custom parameter.
     forked = {
         f.path: {k: v for k, v in f.set.items() if k in forks.EDITABLE_KEYS}
@@ -612,14 +620,17 @@ def _humidity_units(ctx: Ctx) -> Iterable[Issue]:
     if humidity is None:
         return
     units = humidity.get("Units")
-    if not re.match(r"per|%|kg|deg.*C|C", units, re.I):
+    hpa = tree.feature(ctx.run.version, "humidity_hpa")
+    if not re.match(r"per|%|kg|deg.*C|C" + ("|hPa" if hpa else ""), units, re.I):
         yield Issue(
-            f"The humidity Units {units!r} are not ones WBM reads: use per cent, kg/kg or degC.",
+            f"The humidity Units {units!r} are not ones WBM reads: use per cent, kg/kg"
+            + (", hPa" if hpa else "") + " or degC.",
             ("MT_humidity.Primary",),
         )
-    elif re.match(r"kg", units, re.I) and not ctx.filled("Elevation"):
+    elif re.match(r"kg|hPa" if hpa else r"kg", units, re.I) and not ctx.filled("Elevation"):
+        what = "Specific humidity (kg/kg) or vapour pressure (hPa)" if hpa and re.match("hPa", units, re.I) else "Specific humidity (kg/kg)"
         yield Issue(
-            "Specific humidity (kg/kg) needs an elevation that is not 0: give a constant that is "
+            f"{what} needs an elevation that is not 0: give a constant that is "
             "not 0, or a layer.",
             ("MT_humidity.Primary", "Elevation"),
         )
@@ -795,10 +806,12 @@ def _irrigation_efficiency(ctx: Ctx) -> Iterable[Issue]:
 def _water_demand_required(ctx: Ctx) -> Iterable[Issue]:
     if not ctx.on("WaterDemand") or ctx.unread("WaterDemand.PopDensity"):
         return
-    gone = _missing(
-        ctx,
-        ("WaterDemand.PopDensity", "WaterDemand.DomDemandPP", "WaterDemand.IndDemandPP", "WaterDemand.LivestockParam"),
-    )
+    needed = ["WaterDemand.PopDensity", "WaterDemand.DomDemandPP", "WaterDemand.IndDemandPP"]
+    gross = ("WaterDemand.stkUseGrossDrink", "WaterDemand.stkUseGrossService")
+    # From WBM 26.6.2 the two livestock use layers stand in for the parameter file
+    if not (tree.feature(ctx.run.version, "livestock_direct_use") and not _missing(ctx, gross)):
+        needed.append("WaterDemand.LivestockParam")
+    gone = _missing(ctx, needed)
     if gone:
         yield Issue("Water demand needs " + ", ".join(gone) + ".", ("WaterDemand", *gone))
 
@@ -928,6 +941,72 @@ def _comp_balance_tracking(ctx: Ctx) -> Iterable[Issue]:
             "compBalance is 1, but no primary-source or irrigation re-use tracking output is "
             "listed: WBM sets it back to 0.",
             ("wbmParam.compBalance", "Output_vars"),
+        )
+
+
+_TRACKING_NAME_RE = re.compile(
+    r"streamAge|_(gm|sm|rr|bf)$|_(pg|ps|pr|pu)$|_(pst|irr|use|rlt)$|(runoff|discharge)_twt$|^DIN|strDlt"
+)
+
+
+@rule("hbv_with_tracking")
+def _hbv_with_tracking(ctx: Ctx) -> Iterable[Issue]:
+    if ctx.unread("wbmParam.Infiltration") or "hbv" not in ctx.text("wbmParam.Infiltration").lower():
+        return
+    names = [n for n in ctx.outputs if _TRACKING_NAME_RE.search(n)]
+    if ctx.on("Runoff_mask"):
+        names.append("the Runoff_mask block")
+    if names:
+        yield Issue(
+            "WBM 26.6.2 stops when HBV infiltration is used with water tracking: " + ", ".join(names) + ".",
+            ("wbmParam.Infiltration", "Output_vars"),
+        )
+
+
+@rule("data_init_scale_offset_keys")
+def _data_init_scale_offset_keys(ctx: Ctx) -> Iterable[Issue]:
+    """WBM 26.6.2 stops at a data init without the keys Var_Scale and Var_Offset (an empty value does)."""
+    seen: dict[str, str] = {}
+    for target in (*dataset_targets(ctx), *ctx.tables):
+        if target.kind == "init":
+            seen.setdefault(target.container_path, target.field)
+    for path, field_path in seen.items():
+        init = ctx.inits.get(path)
+        gone = [k for k in model_input.WBM_REQUIRED_KEYS_SCALE if init is not None and not init.has(k)]
+        if gone:
+            yield Issue(
+                f"{path} has no {' and '.join(gone)}, which WBM 26.6.2 requires of every data init "
+                "(an empty value is accepted).",
+                (field_path,),
+            )
+
+
+@rule("snow_sublimation_kuzmin_inputs")
+def _snow_sublimation_kuzmin_inputs(ctx: Ctx) -> Iterable[Issue]:
+    if ctx.unread("wbmParam.snowSublimation") or ctx.text("wbmParam.snowSublimation") != "Kuzmin":
+        return
+    gone = _missing(ctx, ("MT_windU.Primary", "MT_windV.Primary", "MT_humidity.Primary", "Elevation"))
+    if gone:
+        yield Issue(
+            "Kuzmin snow sublimation needs wind, humidity and elevation; missing: " + ", ".join(gone) + ".",
+            ("wbmParam.snowSublimation", *gone),
+        )
+
+
+@rule("glacier_volume_scale_pairing")
+def _glacier_volume_scale_pairing(ctx: Ctx) -> Iterable[Issue]:
+    if not ctx.on("Glaciers") or ctx.unread("Glaciers.glVolScaleDS") or not ctx.filled("Glaciers.glVolScaleDS"):
+        return
+    gone = _missing(ctx, ("Glaciers.glVolScaleDate", "Glaciers.glVolume"))
+    if gone:
+        yield Issue(
+            "A glacier volume to match (glVolScaleDS) needs " + " and ".join(gone) + ".",
+            ("Glaciers.glVolScaleDS", *gone),
+        )
+    elif not re.search(r"\d{4}-\d{2}-\d{2}", ctx.text("Glaciers.glVolScaleDate")):
+        yield Issue(
+            "Glaciers.glVolScaleDate must be a date like 2000-01-31.",
+            ("Glaciers.glVolScaleDS", "Glaciers.glVolScaleDate"),
         )
 
 

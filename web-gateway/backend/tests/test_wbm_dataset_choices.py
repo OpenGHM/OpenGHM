@@ -102,6 +102,7 @@ MARKED = {
     "WiltingPoint": "Soil wilting point", "rootingDepth": "Root depth", "canopyHt": "Canopy height",
     "openWater.fracOpenWater": "Open water areas", "Impervious": "Impervious surfaces",
     "Glaciers.glMelt": "Glacier runoff", "Glaciers.glArea": "Glacier area", "Glaciers.glVolume": "Glacier mass",
+    "Glaciers.glVolScaleDS": "Glacier mass",  # 26.6.2 only
     "WaterDemand.PopDensity": "Population density",
 }
 
@@ -115,7 +116,7 @@ FILE_MARKED = {
 }
 
 
-@pytest.mark.parametrize("version", ["22.1.1", "23.9.0"])
+@pytest.mark.parametrize("version", ["22.1.1", "23.9.0", "26.6.2"])
 def test_the_tree_marks_the_fields_of_the_missions_table_and_the_file_fields(version):
     fields = tree.resolve(version).fields
     marked = {p: n.subcategory for p, n in fields.items() if n.subcategory}

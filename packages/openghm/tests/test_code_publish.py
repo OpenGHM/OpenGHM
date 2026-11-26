@@ -92,9 +92,9 @@ def test_directory_source_publishes_the_whole_tree(tmp_path, store):
     for rel, (body, mode) in FILES.items():
         o = store.objects[PREFIX + rel]
         assert o.public and o.meta["sha256"] == hashlib.sha256(body).hexdigest()
-        assert pub.ObjectInfo(0, meta=o.meta).mode == mode
+        assert pub.ObjectInfo(0, meta=o.meta).mode == (0o755 if mode & 0o111 else mode)    # ADR 0051
     assert result.verified == len(FILES) + 2
-    assert result.mode_fixes == []
+    assert result.mode_fixes == [("model/_Inline/lib/auto/x.so", 0o555, 0o755)]    # an executable is 0755 (ADR 0051)
 
 
 def test_version_is_read_from_wbm_pl(tmp_path):
@@ -117,7 +117,7 @@ def test_tarball_with_one_wrapping_folder(tmp_path, store, name, mode):
     result, _ = go(tar, store)
     assert result.tree_hash == expected_hash(tree)
     assert PREFIX + "model/wbm.pl" in keys(store)
-    assert pub.ObjectInfo(0, meta=store.objects[PREFIX + "model/_Inline/lib/auto/x.so"].meta).mode == 0o555
+    assert pub.ObjectInfo(0, meta=store.objects[PREFIX + "model/_Inline/lib/auto/x.so"].meta).mode == 0o755
 
 
 def test_tarball_without_a_wrapping_folder_and_zip(tmp_path, store):
@@ -252,7 +252,8 @@ def test_mode_fix_for_wbm_pl_and_build_spool(tmp_path, store):
     tree = make_tree(tmp_path / "src", {**FILES, "model/wbm.pl": (WBM_PL, 0o644),
                                         "utilities/build_spool.pl": (b"#!/usr/bin/perl\n", 0o644)})
     result, lines = go(tree, store)
-    assert sorted(r for r, _o, _n in result.mode_fixes) == ["model/wbm.pl", "utilities/build_spool.pl"]
+    assert sorted(r for r, _o, _n in result.mode_fixes) == ["model/_Inline/lib/auto/x.so", "model/wbm.pl",
+                                                           "utilities/build_spool.pl"]
     for rel in ("model/wbm.pl", "utilities/build_spool.pl"):
         assert pub.ObjectInfo(0, meta=store.objects[PREFIX + rel].meta).mode == 0o755
         assert any(l.startswith(f"mode fix: {rel} ") and "0644" in l and "0755" in l for l in lines)

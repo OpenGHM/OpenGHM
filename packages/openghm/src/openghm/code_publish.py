@@ -1,7 +1,7 @@
 """``openghm code publish`` — publish a WBM code version to ``wbm-code/wbm/<version>/`` (ADR 0032).
 
 ``SOURCE`` is a directory, or a ``.tar`` / ``.tar.gz`` / ``.tgz`` / ``.zip`` of one. The code
-root is the folder holding ``model/`` and ``utilities/``: the source itself, or its single
+root is the folder holding ``model/`` and ``utilities/`` (and ``lib_dir/``, when the release has one): the source itself, or its single
 top-level folder, and nothing else (the shape of the upstream release archives is not known,
 so one wrapping folder is tolerated and the rest is refused). An archive is extracted into a
 temporary directory with every member checked first: an absolute path, a ``..`` component, a
@@ -10,7 +10,7 @@ link and a device or fifo are refused, and nothing is written outside the direct
 The version is the ``WBM_VERSION`` constant in ``model/wbm.pl``. The key prefix is
 ``wbm-code/wbm/<version>/`` (``<version>-r<N>`` with ``--revision N``). The tree is:
 
-- ``model/`` and ``utilities/`` as the source has them, ``_Inline`` included (ADR 0032) although
+- ``model/``, ``utilities/`` and ``lib_dir/`` (WBM 26.6.2 and later) as the source has them, ``_Inline`` included (ADR 0032) although
   the tree hash leaves it out (ADR 0008), and ``gdal_test_files/`` when there is one (ADR 0050: the
   fixtures WBM's start-up self-test reads, published as given, nothing filtered; the source holds it
   beside ``model/`` and ``utilities/``, or ``--gdal-test-files DIR`` names it, not both), each file public-read with its mode as
@@ -21,10 +21,15 @@ The version is the ``WBM_VERSION`` constant in ``model/wbm.pl``. The key prefix 
   ``uses.modelCode.treeHash`` does not, see :mod:`openghm.code`), written **last**. A prefix without it is an
   unfinished publish, and a retry with the same version continues where it stopped.
 
-Modes are the source's own and are never guessed (ADR 0022), with one exception: WBM runs
+Modes are the source's own and are never guessed (ADR 0022), with two exceptions: WBM runs
 :data:`EXECUTABLE` directly, so a staged copy of either of them that is not executable is made
-0755 and the change is printed (``utilities/build_spool.pl`` was once published 0644, and
-``wbm.pl -bldSpool`` failed with "Permission denied").
+0755 (``utilities/build_spool.pl`` was once published 0644, and ``wbm.pl -bldSpool`` failed with
+"Permission denied"); and every file that is executable in the source, whatever its other bits,
+is published 0755 (ADR 0051). Each change is printed.
+
+A published tree holds no symlink (ADR 0051). A release whose ``model/RIMS*.pm`` link into
+``/wbm/lib_dir`` (WBM 26.6.2) is staged first: remove those links (the v3 image finds the modules
+through ``PERL5LIB=/wbm/lib_dir:/wbm/model``) and any stray file the release carries.
 
 Three phases, like ``snapshot publish``. **Plan** reads and stages the source, hashes it and reads
 ``wbm-code/wbm/<version>/TREEHASH`` anonymously: the same hash is "already published" and nothing is
@@ -179,7 +184,7 @@ def extract(source: str, dest: str) -> None:
 
 def _is_code_root(path: str) -> bool:
     return all(os.path.isdir(os.path.join(path, d)) and not os.path.islink(os.path.join(path, d))
-               for d in wbm_code.CODE_DIRS)
+               for d in wbm_code.REQUIRED_DIRS)
 
 
 def find_root(top: str) -> str:
@@ -197,14 +202,20 @@ def find_root(top: str) -> str:
 
 
 def stage(root: str, dest: str, gdal_test_files: Optional[str] = None) -> Dict[str, int]:
-    """Copy ``model/``, ``utilities/`` and ``gdal_test_files/`` of ``root`` (when it has one) into ``dest``
+    """Copy ``model/``, ``utilities/``, ``lib_dir/`` and ``gdal_test_files/`` of ``root`` (the last two when
+    it has them) into ``dest``
     with each file's mode, and return ``{rel: mode}``. ``gdal_test_files`` names the fixtures directory
     when it is not in ``root`` (it is then an error for ``root`` to have one too). A symlink or anything
     that is not a regular file is refused: a tree is published as it is, not as what it points to."""
     gdal_in_root = os.path.join(root, wbm_code.GDAL_DIR)
     if gdal_test_files is not None and os.path.lexists(gdal_in_root):
         raise PublishError(f"the source already has {wbm_code.GDAL_DIR}/; do not also pass --gdal-test-files")
-    sources = [(os.path.join(root, d), d) for d in wbm_code.CODE_DIRS]
+    sources = [(os.path.join(root, d), d) for d in wbm_code.REQUIRED_DIRS]
+    lib_in_root = os.path.join(root, wbm_code.LIB_DIR)
+    if os.path.lexists(lib_in_root):
+        if os.path.islink(lib_in_root):
+            raise PublishError(f"{wbm_code.LIB_DIR} is a symlink to a directory; it cannot be published")
+        sources.append((lib_in_root, wbm_code.LIB_DIR))
     if gdal_test_files is not None:
         if not os.path.isdir(gdal_test_files):
             raise PublishError(f"--gdal-test-files {gdal_test_files} is not a directory")
@@ -228,8 +239,12 @@ def stage(root: str, dest: str, gdal_test_files: Optional[str] = None) -> Dict[s
                 rel = f"{name}/{os.path.relpath(full, src)}".replace(os.sep, "/")
                 st = os.lstat(full)
                 if not stat.S_ISREG(st.st_mode):
+                    hint = ""
+                    if stat.S_ISLNK(st.st_mode) and os.readlink(full).startswith(f"/wbm/{wbm_code.LIB_DIR}/"):
+                        hint = (f" (it points into /wbm/{wbm_code.LIB_DIR}/: remove the links into {wbm_code.LIB_DIR}/ "
+                                "from the release before publishing, the image's PERL5LIB finds the modules)")
                     raise PublishError(f"{rel} is not a regular file (a symlink or a special file); "
-                                       "it cannot be published")
+                                       f"it cannot be published{hint}")
                 mode = st.st_mode & 0o777
                 if not mode & 0o400:
                     raise PublishError(f"{rel}: mode {oct(mode)} is not readable by its owner; it cannot be published")
@@ -295,7 +310,12 @@ def build_plan(root: str, workdir: str, revision: Optional[int] = None,
     for rel in EXECUTABLE:
         if rel not in modes:
             raise PublishError(f"{rel} is not in the source: WBM runs it directly, so this is not a WBM code tree")
-        if not modes[rel] & 0o111:     # not executable: fix it; an executable one keeps the mode it has
+        if not modes[rel] & 0o111:     # not executable: WBM runs it directly, so it must be
+            fixes.append((rel, modes[rel], 0o755))
+            os.chmod(os.path.join(staged, *rel.split("/")), 0o755)
+            modes[rel] = 0o755
+    for rel in sorted(modes):          # every executable file is 0755 (ADR 0051); gdal_test_files/ is data
+        if modes[rel] & 0o111 and modes[rel] != 0o755 and rel.split("/", 1)[0] in wbm_code.CODE_DIRS:
             fixes.append((rel, modes[rel], 0o755))
             os.chmod(os.path.join(staged, *rel.split("/")), 0o755)
             modes[rel] = 0o755
@@ -480,7 +500,7 @@ def publish_code(
         out(f"key prefix: {plan.prefix}")
         for rel, old, new in plan.mode_fixes:
             out(f"mode fix: {rel} is {oct(old)[2:].zfill(4)} in the source, published as {oct(new)[2:].zfill(4)} "
-                "(WBM runs it directly)")
+                "(an executable is published 0755)")
 
         published = published_tree_hash(anon, plan.prefix)
         if published is not None:

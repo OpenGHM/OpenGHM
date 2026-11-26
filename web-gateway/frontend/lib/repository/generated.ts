@@ -276,7 +276,7 @@ export interface Uses {
     https: string;
   };
   /**
-   * The WBM code this snapshot runs: model/ and utilities/, pinned by tree hash (ADR 0032). The hash is the identity; name and version say where the bytes are published, under wbm-code/<name>/<version>/. `openghm snapshot validate`, `fetch` and `publish` refuse a tree whose code does not hash to treeHash.
+   * The WBM code this snapshot runs: model/ and utilities/, and lib_dir/ when the release has one, pinned by tree hash (ADR 0032, ADR 0051). The hash is the identity; name and version say where the bytes are published, under wbm-code/<name>/<version>/. `openghm snapshot validate`, `fetch` and `publish` refuse a tree whose code does not hash to treeHash.
    */
   modelCode: {
     /**
@@ -288,7 +288,7 @@ export interface Uses {
      */
     version: string;
     /**
-     * sha256 of the sorted '<sha256>  <path>' lines of every file under model/ and utilities/, skipping any _Inline directory (ADR 0008, ADR 0032). The exact recipe is in ADR 0032; `openghm code hash <dir>` prints it.
+     * sha256 of the sorted '<sha256>  <path>' lines of every file under model/, utilities/ and lib_dir/ (each one that is present), skipping any _Inline directory (ADR 0008, ADR 0032, ADR 0051). The exact recipe is in ADR 0032; `openghm code hash <dir>` prints it.
      */
     treeHash: string;
   };

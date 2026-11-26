@@ -642,3 +642,20 @@ def test_publish_reads_a_run_on_a_code_version_as_one_with_no_base(tmp_path, lis
     stage_files(built)
     run = pub.read_run(str(tmp_path / "out" / "sim1"))
     assert run.base_id is None and run.code == {"name": "wbm", "version": "23.9.0", "treeHash": TREE}
+
+
+def test_a_v3_shaped_code_mounts_lib_dir_and_no_gdal_test_files(tmp_path, listed):
+    root = make_code(tmp_path)
+    (root / "gdal_test_files").rmdir()
+    (root / "lib_dir").mkdir()
+    _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
+    mounts = {m.container: m for m in built.mounts}
+    assert "/wbm/gdal_test_files" not in mounts
+    assert mounts["/wbm/lib_dir"].host == str(root / "lib_dir") and mounts["/wbm/lib_dir"].readonly
+    assert built.inner_cmd[:2] == ["/wbm/model/wbm.pl", "-spoolDir"] and built.inner_cmd[2] == "/wbm/spool/"
+
+
+def test_a_code_without_lib_dir_mounts_none(tmp_path, listed):
+    make_code(tmp_path)
+    _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
+    assert "/wbm/lib_dir" not in {m.container for m in built.mounts}

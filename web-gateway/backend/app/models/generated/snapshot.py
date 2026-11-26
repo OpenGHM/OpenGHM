@@ -226,7 +226,7 @@ class Container(BaseModel):
 
 class ModelCode(BaseModel):
     """
-    The WBM code this snapshot runs: model/ and utilities/, pinned by tree hash (ADR 0032). The hash is the identity; name and version say where the bytes are published, under wbm-code/<name>/<version>/. `openghm snapshot validate`, `fetch` and `publish` refuse a tree whose code does not hash to treeHash.
+    The WBM code this snapshot runs: model/ and utilities/, and lib_dir/ when the release has one, pinned by tree hash (ADR 0032, ADR 0051). The hash is the identity; name and version say where the bytes are published, under wbm-code/<name>/<version>/. `openghm snapshot validate`, `fetch` and `publish` refuse a tree whose code does not hash to treeHash.
     """
 
     model_config = ConfigDict(
@@ -242,7 +242,7 @@ class ModelCode(BaseModel):
     )
     treeHash: constr(pattern=r'^[0-9a-f]{64}$') = Field(
         ...,
-        description="sha256 of the sorted '<sha256>  <path>' lines of every file under model/ and utilities/, skipping any _Inline directory (ADR 0008, ADR 0032). The exact recipe is in ADR 0032; `openghm code hash <dir>` prints it.",
+        description="sha256 of the sorted '<sha256>  <path>' lines of every file under model/, utilities/ and lib_dir/ (each one that is present), skipping any _Inline directory (ADR 0008, ADR 0032, ADR 0051). The exact recipe is in ADR 0032; `openghm code hash <dir>` prints it.",
     )
 
 
@@ -263,7 +263,7 @@ class Uses(BaseModel):
     container: Container
     modelCode: ModelCode = Field(
         ...,
-        description='The WBM code this snapshot runs: model/ and utilities/, pinned by tree hash (ADR 0032). The hash is the identity; name and version say where the bytes are published, under wbm-code/<name>/<version>/. `openghm snapshot validate`, `fetch` and `publish` refuse a tree whose code does not hash to treeHash.',
+        description='The WBM code this snapshot runs: model/ and utilities/, and lib_dir/ when the release has one, pinned by tree hash (ADR 0032, ADR 0051). The hash is the identity; name and version say where the bytes are published, under wbm-code/<name>/<version>/. `openghm snapshot validate`, `fetch` and `publish` refuse a tree whose code does not hash to treeHash.',
     )
     modelInputs: list[ModelInput] = Field(
         ...,

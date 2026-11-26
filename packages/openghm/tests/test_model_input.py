@@ -158,6 +158,17 @@ def test_file_path_outside_the_data_prefix(tmp_path):
     assert has(problems(tmp_path), "climate/t.init", "/wbm/data/")
 
 
+def test_a_range_prefix_is_not_part_of_the_file_path(tmp_path):
+    # WBM 26.6.2 glacier inits: File_Path => '(1e20,1e5):/wbm/data/...'
+    good_tree(tmp_path)
+    put(tmp_path, "climate/t.init", init("t", file_path="(1e20,1e5):/wbm/data/climate/t.nc"))
+    assert problems(tmp_path) == []
+    put(tmp_path, "climate/t.init", init("t", file_path="(1e20,1e5):/wbm/data/climate/gone.nc"))
+    assert has(problems(tmp_path), "climate/t.init", "gone.nc", "matches no file")
+    put(tmp_path, "climate/t.init", init("t", file_path="(1e20,1e5):/elsewhere/t.nc"))
+    assert has(problems(tmp_path), "climate/t.init", "/wbm/data/")
+
+
 def test_year_month_day_stand_for_any_run_of_characters(tmp_path):
     good_tree(tmp_path)
     put(tmp_path, "climate/precip/1999/P.1999-1-1.nc")  # one-digit month and day

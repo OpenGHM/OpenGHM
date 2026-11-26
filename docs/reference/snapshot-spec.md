@@ -112,10 +112,9 @@ The real file:
 {
   "specVersion": "1.0.0",
   "required": [
-    "metadata.json", "model/", "utilities/", "wbm_init/",
-    "gdal_test_files/", "wbm_output/"
+    "metadata.json", "model/", "utilities/", "wbm_init/", "wbm_output/"
   ],
-  "optional": ["SHA256SUMS", "meta_data/", "WBM_run_state/"]
+  "optional": ["SHA256SUMS", "meta_data/", "WBM_run_state/", "lib_dir/", "gdal_test_files/"]
 }
 ```
 

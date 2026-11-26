@@ -80,7 +80,7 @@ repository.
 | [snapshot-layout.md](reference/snapshot-layout.md) | the on-disk snapshot tree, component sizes, `SHA256SUMS`, the snapshot id |
 | [snapshot-spec.md](reference/snapshot-spec.md) | where the spec lives, what a version consists of, version rules |
 | [metadata-format.md](reference/metadata-format.md) | `metadata.json`, the container lock record, `containers/manifest.json` |
-| [wbm-init.md](reference/wbm-init.md) | how WBM 22.1.1 and 23.9.0 treat init values, as read in the code and measured on Anvil: the evidence behind the parameter tree |
+| [wbm-init.md](reference/wbm-init.md) | how WBM 22.1.1, 23.9.0 and 26.6.2 treat init values, as read in the code and measured on Anvil: the evidence behind the parameter tree |
 | [open-items.md](reference/open-items.md) | what is still undecided, and what has to land before the repository is published |
 
 Five more live in the private `openghm-ops` repository, because they describe
@@ -150,6 +150,7 @@ and 0012 were folded into 0010.
 | [0048](decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md) | A draft asks for the compute its run needs | accepted |
 | [0049](decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md) | Review tells whether the draft's spool is cached | accepted |
 | [0050](decisions/0050-a-draft-can-start-from-a-wbm-code-version.md) | A draft can start from a WBM code version | accepted |
+| [0051](decisions/0051-wbm-26-6-2-has-a-lib-dir-and-no-links.md) | WBM 26.6.2 has a `lib_dir/`, and a published code tree has no links | proposed |
 
 ## Missions
 

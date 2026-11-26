@@ -21,7 +21,7 @@ from app.wbm_init import compose, reader, required, tree
 from model_input_docs import published
 from s3_fake import MODEL_INPUTS
 
-VERSIONS = ["22.1.1", "23.9.0"]
+VERSIONS = ["22.1.1", "23.9.0", "26.6.2"]
 
 CLIMATE = MODEL_INPUTS["7571ae79"]
 SOIL = MODEL_INPUTS["d2f5a290"]

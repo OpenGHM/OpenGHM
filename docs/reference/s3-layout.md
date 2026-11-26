@@ -15,7 +15,7 @@ openghm/
   snapshots/<id>/…                   # full snapshot tree (snapshot-layout), immutable once published
   model-inputs/<id>/…                # axis 3; internal layout is dataset-specific
   spools/<input set id>/<network>/<variant>/…   # WBM spool days, shared by runs (ADR 0029, 0045)
-  wbm-code/<name>/<version>/…        # model/ + utilities/ + gdal_test_files/
+  wbm-code/<name>/<version>/…        # model/ + utilities/ + lib_dir/ + gdal_test_files/ (the last two when the version has them)
   containers/<image>/<version>/…     # plain-S3 SIF mirror
   registry/…                         # zot's own blob store, content-addressed, opaque
   schemas/…                          # common/, snapshot-spec/, model-input-spec/ — proxied by nginx
@@ -215,7 +215,7 @@ Anvil in a SLURM job, with `x-openghm`'s own `~/.s3cfg`.
 - **After it writes**, it re-reads `SHA256SUMS` and every key anonymously.
 
 A run made with `sim run --code` (ADR 0050) has no base snapshot: the code and fixtures
-(`model/`, `utilities/`, `gdal_test_files/`) are copied server-side from `wbm-code/wbm/<version>/` instead,
+(`model/`, `utilities/`, `lib_dir/`, `gdal_test_files/`) are copied server-side from `wbm-code/wbm/<version>/` instead,
 with the same checks of the document against the run, the code's own `SHA256SUMS`, `TREEHASH` and manifest
 entry, and the metadata has no `about.isBasedOn`.
 
@@ -322,6 +322,7 @@ rather than used as the key ([Anvil S3 bucket](#anvil-s3-bucket)).
 openghm/
   wbm-code/wbm/<version>/model/…         # exactly as a snapshot ships it, _Inline included
   wbm-code/wbm/<version>/utilities/…
+  wbm-code/wbm/<version>/lib_dir/…       # optional: WBM 26.6.2 and later (ADR 0051); no symlinks anywhere in the tree
   wbm-code/wbm/<version>/gdal_test_files/…   # optional: the fixtures WBM's start-up self-test reads (ADR 0050)
   wbm-code/wbm/<version>/TREEHASH        # one line: the tree hash of this directory's code
   wbm-code/wbm/<version>/SHA256SUMS      # every file, so a copy is checked file by file
@@ -331,14 +332,16 @@ openghm/
   Different bytes that declare a version already published get the suffix
   `-r<N>`.
 - **The tree hash** is the sha256 of the sorted `<sha256>  <path>` lines of
-  every file under `model/` and `utilities/`, skipping any `_Inline`
+  every file under `model/`, `utilities/` and `lib_dir/` (when present), skipping any `_Inline`
   directory (recipe: [ADR 0032](../decisions/0032-wbm-code-is-published-and-pinned-by-tree-hash.md);
   `openghm code hash <dir>` prints it). `_Inline` stays in the published tree
   because a read-only bind cannot compile it.
+- **`lib_dir/`** ([ADR 0051](../decisions/0051-wbm-26-6-2-has-a-lib-dir-and-no-links.md)) is published and
+  hashed like `model/`; a tree without it hashes as before. Every file executable in the source is published 0755.
 - **`gdal_test_files/`** is published as given (nothing filtered) when the source has the folder or
   `openghm code publish --gdal-test-files DIR` names it
   ([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md)). The tree hash of a code
-  version covers it: the same recipe over `model/`, `utilities/` and `gdal_test_files/`
+  version covers it: the same recipe over `model/`, `utilities/`, `lib_dir/` and `gdal_test_files/`
   (`openghm code hash --with-gdal-test-files <dir>`), and a tree without the folder hashes as before.
   A snapshot's `uses.modelCode.treeHash` never covers it, whatever folder the snapshot carries, so the
   two hashes of one code agree only when the version has no `gdal_test_files/`.
@@ -349,7 +352,7 @@ openghm/
   The pin is the hash, and the name and version say which directory holds the
   bytes. `openghm snapshot validate` (on a folder), `fetch` and `publish`
   refuse a tree whose code does not hash to it.
-- **A snapshot still ships its own copy** of `model/` and `utilities/`, and
+- **A snapshot still ships its own copy** of `model/`, `utilities/` and `lib_dir/`, and
   `fetch` still downloads it from the snapshot. Fetching it once from
   `wbm-code/` instead is not built. (A snapshot made from a run on a code version, which has no base,
   copies the code from `wbm-code/` server-side, as `snapshot publish` above says.)

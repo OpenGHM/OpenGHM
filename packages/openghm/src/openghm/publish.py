@@ -52,7 +52,7 @@ Exit codes (``openghm snapshot publish``; one per kind of failure):
 
 **A run on a code version** (``sim run --code``, ADR 0050; its ``simulation.json`` carries ``code`` and no
 ``snapshot``) has no base snapshot to copy, so the tree comes from the published code instead: the
-``model/``, ``utilities/`` and ``gdal_test_files/`` of ``wbm-code/wbm/<version>/``, **copied server-side**
+``model/``, ``utilities/``, ``lib_dir/`` and ``gdal_test_files/`` of ``wbm-code/wbm/<version>/`` (each of the last two when the version has it), **copied server-side**
 the same way, with the run's own ``wbm_init/``, ``wbm_output/<sim id>/`` and ``WBM_run_state/`` uploaded, a
 new ``SHA256SUMS`` and the ``metadata.json`` last. The snapshot it makes has no ``about.isBasedOn``. What is
 checked before it writes: the code in ``wbm-code/`` is the one the run ran (``wbm-code/manifest.json``, the
@@ -508,7 +508,7 @@ def read_code_source(anon: Anon, code: dict) -> CodeSource:
     problems = []
     for rel in sums:
         if rel.split("/", 1)[0] not in (*wbm_code.CODE_DIRS, wbm_code.GDAL_DIR):
-            problems.append(f"{rel}: not under model/, utilities/ or {wbm_code.GDAL_DIR}/")
+            problems.append(f"{rel}: not under model/, utilities/, {wbm_code.LIB_DIR}/ or {wbm_code.GDAL_DIR}/")
         elif rel not in listing:
             problems.append(f"{rel}: listed in {SUMS_NAME} but not in the bucket")
     for rel in sorted(listing):

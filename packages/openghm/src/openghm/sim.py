@@ -17,7 +17,8 @@ openghm_jobrun_params.md``):
   symbolic links into the caches (:mod:`openghm.view`), is bound at ``/wbm/data`` with its
   ``data_init/`` at ``/wbm/data_init``, and the cache directory is bound at its own path so the
   links resolve; and from the snapshot ``model``,
-  ``utilities``, ``gdal_test_files``, plus a **per-sim copy** of ``wbm_init``.
+  ``utilities``, ``lib_dir`` and ``gdal_test_files`` (each of the last two only when the tree has the
+  folder: WBM 26.6.2 has ``lib_dir`` and no ``gdal_test_files``, ADR 0051), plus a **per-sim copy** of ``wbm_init``.
 - **write** (per-simulation scratch under ``<output_base>/<sim_id>/``):
   ``wbm_output``, ``WBM_run_state``.
 - **spool** (``--spool``): by default ``cache``: the run's own
@@ -504,13 +505,31 @@ def _check_post_processing(template: str) -> None:
         )
 
 
+#: The code folders a release may lack, and where a run sees them. ``lib_dir`` is WBM's own library path
+#: (``WBM.conf``); the image puts it on ``PERL5LIB`` (ADR 0051).
+OPTIONAL_CODE_MOUNTS = ((wbm_code.LIB_DIR, "/wbm/lib_dir"), ("gdal_test_files", "/wbm/gdal_test_files"))
+
+
+def _optional_code_mounts(code_root: str) -> List[Mount]:
+    """Read-only mounts of ``lib_dir/`` and ``gdal_test_files/`` of ``code_root``: each only when the
+    folder is there. A code root that is not on this host (a ``--dry-run`` before ``code fetch``) cannot be
+    asked: it gets ``gdal_test_files`` as every version had before ADR 0051 and no ``lib_dir``."""
+    here = os.path.isdir(code_root)
+    out = []
+    for name, target in OPTIONAL_CODE_MOUNTS:
+        host = posixpath.join(code_root, name)
+        if os.path.isdir(host) or (not here and name == "gdal_test_files"):
+            out.append(Mount(host, target, True))
+    return out
+
+
 def _normalise_init(text: str, simulation_id: str) -> str:
     """``text`` with ``Output_dir`` and ``spool_dir`` set to the run's absolute container paths.
 
     ``Output_dir`` (in ``MT_Code_Name``, or at the top level of an older init) is always present
     and is the v2 relative-path leak bug, so one of them is required. ``spool_dir`` is often absent
-    (WBM defaults spool to ``/wbm/spool/``, which the mount already provides), so it is only
-    rewritten where present.
+    (the run command passes ``-spoolDir /wbm/spool/`` in every case: WBM 26.6.2 defaults to
+    ``/wbm/WBM_spool/``, 22.1.1 and 23.9.0 to ``/wbm/spool/``), so it is only rewritten where present.
     """
     ed = wbm_init.InitEditor(text, convert_spinup=False)
     found = False
@@ -948,7 +967,7 @@ def _resolve_run(
         Mount(persim_wbm_init, "/wbm/wbm_init", False),
         Mount(posixpath.join(code_root, "model"), "/wbm/model", True),
         Mount(posixpath.join(code_root, "utilities"), "/wbm/utilities", True),
-        Mount(posixpath.join(code_root, "gdal_test_files"), "/wbm/gdal_test_files", True),
+        *_optional_code_mounts(code_root),
     ]
 
     threads = wbm_threads(cores if slurm_script else _slurm_cpus_per_task())
@@ -956,6 +975,7 @@ def _resolve_run(
         WBM_MODEL,
         *(["-t", str(threads)] if threads else []),
         *(["-v"] if opts.verbose else []),
+        "-spoolDir", "/wbm/spool/",
         f"/wbm/wbm_init/{init_filename}",
     ]
     exec_argv = _wbm_exec_argv(ctx, mounts, inner_cmd, gdal_cache=True)

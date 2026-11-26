@@ -68,6 +68,8 @@ async def load(snapshot: dict, snapshot_id: str) -> Loaded:
     """Raises `Unavailable`: `model_code_version_missing` for a snapshot with no WBM version
     or one the tree does not know, `init_unavailable` for an init that cannot be read."""
     version = job_script.model_code_version(snapshot)
+    # A snapshot published from a revised code version (`22.1.1-r1`) reads the tree of its WBM.
+    version = tree.tree_version(version) if version is not None else None
     if version is None or version not in tree.code_versions():
         raise code_version_missing()
     text = await run_start.read_init_text(snapshot, snapshot_id)
@@ -102,11 +104,14 @@ def _unreadable_by(version: str, init: model_input.InitFile) -> tuple[str | None
     """`(reason, repair)` for the data init under WBM `version`. `reason` is why it cannot be used at
     all: it is no descriptor (no `Code_Name`), or it lacks a key WBM requires of a data init (a
     descriptor written only for the catalogue). `repair` is what a copy of it fixes, when that is all that
-    is wrong: on 23.9.0 a `Code_Name` that differs from its file name, or a non-ASCII byte, which WBM
+    is wrong: from 23.9.0 on a `Code_Name` that differs from its file name, or a non-ASCII byte, which WBM
     refuses (docs/reference/wbm-init.md section 8) and a fork rewrites (ADR 0039)."""
     if not init.get("Code_Name"):
         return "It has no Code_Name, so it is not a dataset.", None
-    missing = [k for k in model_input.WBM_REQUIRED_KEYS if not init.has(k)]
+    required = model_input.WBM_REQUIRED_KEYS
+    if tree.feature(version, "data_init_scale_offset_keys"):
+        required = (*required, *model_input.WBM_REQUIRED_KEYS_SCALE)
+    missing = [k for k in required if not init.has(k)]
     if missing:
         return (
             f"Its init lacks {', '.join(missing)}, which WBM requires of a data init: it describes the "
@@ -114,14 +119,14 @@ def _unreadable_by(version: str, init: model_input.InitFile) -> tuple[str | None
             None,
         )
     faults = []
-    if version == "23.9.0":
+    if tree.feature(version, "data_init_code_name_and_ascii"):
         if init.get("Code_Name") != init.name:
             faults.append(f"its Code_Name ({init.get('Code_Name')}) differs from its file name")
         if not init.is_ascii:
             faults.append("it holds a character that is not ASCII")
     if faults:
         text = " and ".join(faults)
-        return None, f"{text[0].upper()}{text[1:]}, which WBM 23.9.0 refuses. A copy made for the run repairs it."
+        return None, f"{text[0].upper()}{text[1:]}, which WBM {version} refuses. A copy made for the run repairs it."
     return None, None
 
 

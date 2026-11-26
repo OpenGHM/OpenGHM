@@ -946,3 +946,34 @@ def test_a_revision_reads_the_parameter_tree_of_its_wbm_version():
     assert tree.tree_version("22.1.1-r1") == "22.1.1" and tree.tree_version("23.9.0-r12") == "23.9.0"
     assert tree.tree_version("22.1.1") == "22.1.1" and tree.tree_version("9.9.9-r1") == "9.9.9-r1"
     assert tree.tree_version("22.1.1-rc") == "22.1.1-rc"
+
+
+def test_the_output_variables_of_a_revision_are_its_wbm_versions(api):
+    """`22.1.1-r1` is the same WBM as `22.1.1`: the Output step was offered an empty list for it."""
+    plain = [v["name"] for v in api.get("/api/v1/repository/wbm-code/22.1.1/output-variables").json()["variables"]]
+    response = api.get("/api/v1/repository/wbm-code/22.1.1-r1/output-variables")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["version"] == "22.1.1-r1"  # the version asked for is echoed
+    assert [v["name"] for v in body["variables"]] == plain and plain
+
+
+def test_the_parameters_of_a_snapshot_published_from_a_revision_load(monkeypatch):
+    """A snapshot published from `22.1.1-r1` names that version in `uses.modelCode`; its parameters are
+    the tree of `22.1.1`, not `model_code_version_missing`."""
+    import asyncio
+
+    from app.services import model_parameters, run_start
+
+    async def init_text(snapshot, snapshot_id):
+        return "{ Project => 'x' }"
+
+    monkeypatch.setattr(run_start, "read_init_text", init_text)
+    for version, tree_version in (("22.1.1-r1", "22.1.1"), ("23.9.0-r2", "23.9.0"), ("26.6.2-r1", "26.6.2")):
+        snapshot = {"uses": {"modelCode": {"name": "wbm", "version": version}}}
+        loaded = asyncio.run(model_parameters.load(snapshot, "s"))
+        assert loaded.code_version == tree_version and loaded.values == {"Project": "x"}
+    unknown = {"uses": {"modelCode": {"name": "wbm", "version": "9.9.9-r1"}}}
+    with pytest.raises(model_parameters.Unavailable) as exc:
+        asyncio.run(model_parameters.load(unknown, "s"))
+    assert exc.value.code == "model_code_version_missing"

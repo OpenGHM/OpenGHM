@@ -147,7 +147,7 @@ else. A snapshot records nothing else about its inputs.
 
 ### `uses.modelCode`
 
-The WBM code the snapshot runs, `model/` and `utilities/`
+The WBM code the snapshot runs, `model/` and `utilities/`, and `lib_dir/` when the release has one
 ([ADR 0032](../decisions/0032-wbm-code-is-published-and-pinned-by-tree-hash.md)).
 Required, and all three fields are:
 
@@ -155,13 +155,13 @@ Required, and all three fields are:
 |---|---|
 | `name` | `"wbm"`, the only code there is |
 | `version` | the `WBM_VERSION` constant in the tree's `model/wbm.pl`, such as `23.9.0`; bytes that declare a version already published get the suffix `-r<N>` |
-| `treeHash` | 64 lowercase hex: the sha256 of the sorted `<sha256>  <path>` lines of every file under `model/` and `utilities/`, skipping any `_Inline` directory ([ADR 0008](../decisions/0008-exclude-inline-from-code-hash.md)); `openghm code hash <dir>` prints it |
+| `treeHash` | 64 lowercase hex: the sha256 of the sorted `<sha256>  <path>` lines of every file under `model/`, `utilities/` and `lib_dir/` (each one that is present), skipping any `_Inline` directory ([ADR 0008](../decisions/0008-exclude-inline-from-code-hash.md), [ADR 0051](../decisions/0051-wbm-26-6-2-has-a-lib-dir-and-no-links.md)); `openghm code hash <dir>` prints it |
 
 The hash is the identity ([rule 2](../../AGENTS.md)); the name and version say
 which directory under `wbm-code/` holds the bytes
 ([s3-layout.md](s3-layout.md#publish-a-code-version)). Unlike the container
 and the model inputs it is not fetched from outside: a snapshot ships its own
-`model/` and `utilities/`, and `uses.modelCode` is how a reader knows which
+`model/`, `utilities/` and `lib_dir/` (when it has one), and `uses.modelCode` is how a reader knows which
 code that is. `openghm snapshot validate` (on a folder), `snapshot fetch` and
 `snapshot publish` compare the tree they hold with `treeHash` and refuse a
 mismatch. For a snapshot made from a code version that carries `gdal_test_files/` the hash is the one

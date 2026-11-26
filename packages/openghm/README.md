@@ -157,9 +157,9 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm snapshot fetch <id>` | anonymous HTTPS | download `snapshots/<id>/`, every model input it links and the image it pins, verified; `--dest`, `--no-model-input`, `--no-image`, `--jobs` |
 | `openghm snapshot publish <run dir> --metadata FILE` | `s3cmd`, anonymous HTTPS | publish a finished run's work directory as `snapshots/<id>/`; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
 | `openghm snapshot validate [PATH]` | — | check a folder's `metadata.json` and layout against the snapshot spec, its WBM code against the tree hash `uses.modelCode.treeHash` pins (ADR 0032), and the cached model inputs it links (`uses.modelInputs`) against the run init (ADR 0045): every `/wbm/data/` and `/wbm/data_init/` path the init names is in one of them, and inputs overlap only with the same bytes; an input not in `model_input_dir` means the check is not run (not a failure); `--config`, `--json` (`modelInputs`) |
-| `openghm code hash [DIR]` | — | print the tree hash of the WBM code in `DIR` (`model/` and `utilities/`, `_Inline` left out; ADR 0032), the value `uses.modelCode.treeHash` pins; `--with-gdal-test-files` also covers `gdal_test_files/`, the hash of a code version (ADR 0050) |
+| `openghm code hash [DIR]` | — | print the tree hash of the WBM code in `DIR` (`model/`, `utilities/` and `lib_dir/` where present, `_Inline` left out; ADR 0032, ADR 0051), the value `uses.modelCode.treeHash` pins; `--with-gdal-test-files` also covers `gdal_test_files/`, the hash of a code version (ADR 0050) |
 | `openghm code publish SOURCE` | `s3cmd`, anonymous HTTPS | publish WBM code from a directory or `.tar`/`.tar.gz`/`.tgz`/`.zip` as `wbm-code/wbm/<version>/`; `--revision`, `--gdal-test-files DIR`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
-| `openghm code fetch wbm/<version>` | anonymous HTTPS | download `wbm-code/wbm/<version>/` (`model/`, `utilities/`, `gdal_test_files/`) into `code_dir`, verified against the manifest's `treeHash`; refuses a `withdrawn` version; `--dest`, `--jobs`, `--config`; exit 0 done, 1 a file or the hash failed, 2 cannot go on |
+| `openghm code fetch wbm/<version>` | anonymous HTTPS | download `wbm-code/wbm/<version>/` (`model/`, `utilities/`, `lib_dir/` and `gdal_test_files/` where the version has them) into `code_dir`, verified against the manifest's `treeHash`; refuses a `withdrawn` version; `--dest`, `--jobs`, `--config`; exit 0 done, 1 a file or the hash failed, 2 cannot go on |
 | `openghm code set-container <version> <image>:<version>` | `s3cmd`, anonymous HTTPS | pin the image a run on that code version uses, copying its digest from `containers/manifest.json`; `--clear` removes the pin; `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`; exit codes as `set-status` |
 | `openghm code manifest` | anonymous HTTPS | print `wbm-code/manifest.json`, the index of published WBM code versions and their status; `--base-url` |
 | `openghm code manifest sync` | `s3cmd`, anonymous HTTPS | build or refresh that manifest from the bucket's `wbm-code/wbm/` trees; `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url` |
@@ -248,7 +248,7 @@ an old tree whose listing still has a `spool/` is fetched without it).
   second fetch finds every file valid and skips it. `--no-model-input` leaves them all out.
 - The image is `uses.container.https` from `metadata.json`, cached under `sif_dir`
   and checked against `uses.container.digest`.
-- Once the tree is down, its WBM code (`model/` and `utilities/`) must hash to
+- Once the tree is down, its WBM code (`model/`, `utilities/` and `lib_dir/` where present) must hash to
   `uses.modelCode.treeHash` (ADR 0032; `openghm code hash` prints it). A code tree that does
   not is a failure listed as `WBM code`, naming both hashes, and the model inputs and the image
   are then not downloaded. A `metadata.json` that pins no code stops the fetch with exit 2.
@@ -375,7 +375,7 @@ openghm code publish <dir or archive> --gdal-test-files <dir>   # when the sourc
 ```
 
 `SOURCE` is a directory or a `.tar`, `.tar.gz`, `.tgz` or `.zip`. The code root is the folder
-holding `model/` and `utilities/`: the source itself or its single top-level folder; anything
+holding `model/` and `utilities/` (and `lib_dir/`, from WBM 26.6.2): the source itself or its single top-level folder; anything
 else is refused, listing what was found. An archive is extracted into a temporary directory
 member by member, and an absolute path, a `..` component, a link, a device or a fifo is refused.
 `<version>` is the `WBM_VERSION` constant in `model/wbm.pl` (ADR 0032). `gdal_test_files/` (the fixtures
@@ -386,7 +386,7 @@ folder); it is published as given, and the tree hash covers it, so a source with
 it uses `s3cmd` with `--s3cfg` (default `~/.s3cfg`, never read or printed) and writes only keys
 that are absent.
 
-The tree is `model/` and `utilities/` (`_Inline` included, although the tree hash leaves it
+The tree is `model/`, `utilities/` and `lib_dir/` when there is one (`_Inline` included, although the tree hash leaves it
 out) and `gdal_test_files/` when there is one, each file public-read with its mode and sha256 (`x-amz-meta-s3cmd-attrs`,
 `x-amz-meta-sha256`; ADR 0022), then `SHA256SUMS`, then `TREEHASH` (one line), **last**: a prefix
 without `TREEHASH` is an unfinished publish, and a retry continues where it stopped. Modes are
@@ -745,7 +745,7 @@ The seven per-key options this replaces (`--run-start`, `--run-end`, `--output-v
   ids, sorted and joined by newlines, `openghm.spool.input_set_id`), laid out as
   WBM lays out `<spool>/<network>/`. The variant is the first 16 hex characters of a
   sha256 over the image digest the snapshot pins, the `SHA256SUMS` lines of its
-  `model/` and `utilities/`, the network file's sha256 (from the first linked
+  `model/`, `utilities/` and `lib_dir/` (where present), the network file's sha256 (from the first linked
   model input's `SHA256SUMS` that has it) and the run's final init as `perl` in the image evaluates it, minus
   what only names or times the run (`ID`, `Comment`, `Project`, `Output_vars`,
   `Output_dir`, `PostProcessing`, `spool_dir`, `MT_Code_Name.{MT_ID,Run_Start,Run_End,File_Size}`,

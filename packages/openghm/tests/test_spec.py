@@ -316,10 +316,10 @@ def test_layout_passes_on_a_complete_folder(tmp_path):
 
 def test_layout_fails_on_a_missing_required_path(tmp_path):
     folder = _make_snapshot_folder(tmp_path)
-    (folder / "gdal_test_files").rmdir()
+    (folder / "wbm_output").rmdir()
     result = spec.validate_layout(folder, spec="snapshot-spec")
     assert not result.ok
-    assert "gdal_test_files/" in result.missing_required
+    assert "wbm_output/" in result.missing_required
 
 
 def test_layout_does_not_require_the_input_data(tmp_path):

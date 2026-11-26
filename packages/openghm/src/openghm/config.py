@@ -52,7 +52,7 @@ class Config:
     #: that links it.
     model_input_dir: str = "~/.openghm/model-inputs"
     #: Cache root for WBM code versions (``openghm code fetch``): each one is
-    #: ``<code_dir>/<name>/<version>/`` (``model/``, ``utilities/``, ``gdal_test_files/``), where
+    #: ``<code_dir>/<name>/<version>/`` (``model/``, ``utilities/``, and ``lib_dir/`` / ``gdal_test_files/`` when the version has them), where
     #: ``sim run --code`` looks for it (ADR 0050).
     code_dir: str = "~/.openghm/code"
     #: Cache root for spool files (``sim run`` / ``sim submit`` with ``--spool cache``):

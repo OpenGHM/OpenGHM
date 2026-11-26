@@ -265,3 +265,41 @@ def test_the_snapshot_hash_leaves_out_the_fixtures_and_inline():
 def test_a_line_that_is_not_a_sum_is_refused():
     with pytest.raises(ValueError):
         wbm_code.snapshot_hash_of_sums("not a line\n")
+
+
+# ---- a tree with lib_dir/ (WBM 26.6.2, ADR 0051) -------------------------------------------------------
+
+#: The SHA256SUMS lines of a v3-shaped tree (model/, utilities/ and lib_dir/), and its tree hash as the
+#: toolkit's `openghm.code.tree_hash_of_sums` gives it.
+V3_SUMS = [
+    "6f76bc32af355e9194c797f3b062d092ea8ec5da52750953034c1972b4d05206  ./lib_dir/RIMS.pm",
+    "d2de6d12aa3e688ce1bd1a9f794dc38c66870583177959a609b4559d9059a4b1  ./lib_dir/RIMS/DataSet.pm",
+    "64bf27cc1d0418633f4a3ca5237689f518a476a35a45cbdd83fbe49c706afda9  ./lib_dir/RIMS/WBM.pm",
+    "ed8dbad00a625a045aec82d5e9d25b30fa765d911275a9e6e6177eac2d2912b3  ./model/RIMS.conf",
+    "f9095a18decde47f46a2a48e49597207dd6549689398599e1941362ddbddf0b4  ./model/WBM.conf",
+    "1168e85ea2c98e1ab9b39d86400297a3f2dac9cf1257ed53ae1784484010a945  ./model/WBM_dataCube_expand.csv",
+    "46623db7c04f82e1682a9ee2112711ef4df4cb44cadfabc690428499b8191c76  ./model/wbm.pl",
+    "65e041e7143d71bd3cca5cf5b665849c44f575aaa525aa7be6e6fe0c51586661  ./model/wbm_run_list.csv",
+    "abab6aea86c1bdbad751f680c13f34c787b3c809c4791dffa7bb6fd863726526  ./utilities/Wyoming_Post_networkTools_pointsampling.init",
+    "145f6e353193ec7a0f9171c5b7bab0ff225842dfdb60e0f61d467dd7d7d69925  ./utilities/build_cloud_spool.pl",
+    "e2943580c3106e94545c0fcebebfc856263ac9e32f0183be58641f158b58c18b  ./utilities/build_spool.pl",
+    "65158eba36cf32e68de820098b89afff4f436f14bd50a67e6b12a0a48099ab1a  ./utilities/cloud.pl",
+    "6e135de05f0a8c5129fb4fe10be56ae96b9977ec97ae008768645f325dbb6a3a  ./utilities/flip_nc.pl",
+    "b1fc03f42cfa632d7a1fcc3da1fe642b63a2745fbd3fe159aed291887ac2815b  ./utilities/nc_aggr_read.pl",
+    "68f147b592b28e698fe58bb445fc6ed0a003314308352ab7aaef4d3336852247  ./utilities/networkTools",
+    "63728794a5ef5f4383f7cf13362513225557d3bc1b9ef66a39367c0ca78a7d13  ./utilities/networkTools_manual.init",
+    "231cfa7a4f74059acb8f63b1be4827fcd8dd73bd1c39e4860733375b4e21a4eb  ./utilities/process_root_depth.R",
+    "94888835d8ad4cca213e3a9cd3b9f858140f2d47e3956c5d5d6cb7d7faffdbfd  ./utilities/shift_pm.pl",
+    "b3839ad03601e15b48704c0087f453617d5e96835a0db0e30ca8b9849b0e06e4  ./utilities/spatial_aggregation.pl",
+    "c324cd5e1a706402a0b6fcf05c418f70902e3442add7799195c3acbdc9616720  ./utilities/temporal_aggregation.pl",
+]
+V3_HASH = "96d34eb7a3598699557ae0e08931c9452150dd2b38c17e244cdefd81f063656c"
+
+
+def test_lib_dir_is_part_of_the_snapshot_hash_when_the_tree_has_it():
+    text = "\n".join(V3_SUMS) + "\n"
+    assert wbm_code.snapshot_hash_of_sums(text) == V3_HASH
+    without = "\n".join(line for line in V3_SUMS if "/lib_dir/" not in line) + "\n"
+    assert wbm_code.snapshot_hash_of_sums(without) != V3_HASH
+    # a tree without lib_dir/ hashes as it always did: model/ and utilities/ only
+    assert "lib_dir" not in " ".join(line for line in V3_SUMS if "/lib_dir/" not in line)

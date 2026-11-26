@@ -9,8 +9,9 @@ The on-disk shape of a snapshot, and how its identity is computed.
 ├── metadata.json                    # identity + pins (metadata-format)
 ├── SHA256SUMS                       # integrity manifest — inputs only (see below)
 ├── model/  utilities/               # WBM code, hashed (ADR 0008)
+├── lib_dir/                         # optional — WBM 26.6.2 and later: RIMS.pm and its modules, hashed with the code (ADR 0051)
 ├── wbm_init/                        # run configuration
-├── gdal_test_files/                 # GDAL fixtures the model probes at startup
+├── gdal_test_files/                 # optional — GDAL fixtures the model probes at startup (WBM 26.6.2 has none)
 ├── WBM_run_state/                   # optional — the run's saved state, what a continuation starts from
 └── wbm_output/<runId>/              # published results (ADR 0009)
 ```

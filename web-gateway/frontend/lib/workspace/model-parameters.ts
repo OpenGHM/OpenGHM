@@ -164,7 +164,7 @@ export interface ParamGroup {
 export type ParamNode = ParamGroup | ParamModule | ParamField;
 
 export interface ModelParameters {
-  /** The snapshot's WBM version: "22.1.1" or "23.9.0". */
+  /** The snapshot's WBM version: "22.1.1", "23.9.0" or "26.6.2". */
   code_version: string;
   groups: ParamNode[];
   derived_modules?: DerivedModule[];

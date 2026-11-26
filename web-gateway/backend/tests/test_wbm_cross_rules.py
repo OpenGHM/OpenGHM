@@ -83,7 +83,7 @@ def failed(checks: cr.Checks) -> dict[str, cr.Finding]:
 
 def test_every_rule_id_of_the_tree_is_evaluated_or_listed_as_not_evaluated():
     ids = {r["id"] for v in tree.code_versions() for r in tree.cross_rules(v)}
-    assert len(ids) == 39
+    assert len(ids) == 43
     registered = [set(cr.EVALUATORS), set(cr.FILE_RULES), set(cr.NOT_EVALUATED)]
     for i, one in enumerate(registered):
         for other in registered[i + 1 :]:

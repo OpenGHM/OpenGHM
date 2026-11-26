@@ -20,19 +20,20 @@ from app.models.job import JobParameters
 WBM_INIT = Path(__file__).resolve().parent.parent / "app" / "wbm_init"
 TREE = WBM_INIT / "param_tree.yaml"
 
-CODE_VERSIONS = ["22.1.1", "23.9.0"]
+CODE_VERSIONS = ["22.1.1", "23.9.0", "26.6.2"]
 
 # The top-level keys WBM copies from a run init: wbm_params() in RIMS/WBM.pm, lines 92-95,
 # identical in WBM 22.1.1 and 23.9.0 (RIMS/WBM.pm of 23.9.0 is images/wbm-tools-lite/wbm/model/RIMS/WBM.pm;
-# 22.1.1 is in the public bucket under wbm-code/wbm/22.1.1/model/RIMS/). `Elevation` is read
-# by wbm.pl but is not in the list.
+# 22.1.1 is in the public bucket under wbm-code/wbm/22.1.1/model/RIMS/). WBM 26.6.2 adds Output_vars_m and
+# Permafrost (lib_dir/RIMS/WBM.pm line 114); of these the tree models Output_vars_m, and leaves out Permafrost,
+# which only writes output attribute rows. `Elevation` is read by wbm.pl but is not in the list.
 WBM_PARAMS = """
 ID Comment Project MT_Code_Name Spinup Output_vars MT_Precip precipFraction MT_airT Network
 Projection Routing wbmParam ConnectivityNetwork Reservoirs soilAWCapacity FieldCap WiltingPoint
 rootingDepth PET MT_windU MT_windV MT_cloudFr MT_humidity MT_albedo airT_yc openWaterEvap
 Glaciers Aquifers Springs snowBands lapseDownscale DIN Runoff_mask Impervious openWater
 canopyHt MT_LAI WaterDemand landCollapse LandCover Irrigation WM_mod_precip WM_obs_precip
-WM_mod_airT WM_obs_airT PostProcessing WaterRights USGS
+WM_mod_airT WM_obs_airT PostProcessing WaterRights USGS Output_vars_m
 """.split()
 
 # Keys WBM tests with exists or defined, so '' is a value and not the same as absent
@@ -54,12 +55,12 @@ DRAFT_FIELDS = {
     "PostProcessing": "post_processing",
 }
 
-OPTION_COUNTS = {"23.9.0": 437, "22.1.1": 407}
+OPTION_COUNTS = {"26.6.2": 323, "23.9.0": 437, "22.1.1": 407}
 ACCEPTS = {"init", "number", "raster", "file"}
 TIERS = {"basic", "module", "advanced", "locked"}
 SCALAR_TYPES = {"number", "int", "enum", "bool01", "string", "date"}
 LEVELS = {"error", "warn", "info"}
-TOP_LEVEL = {"schema_version", "code_versions", "availability", "validation", "tree", "cross_rules"}
+TOP_LEVEL = {"schema_version", "code_versions", "features", "availability", "validation", "tree", "cross_rules"}
 # Text that belongs to evidence, not to a form schema.
 EVIDENCE = re.compile(r"SLURM|measured|\b[WM](\(22\))?:\s?\d|manual L\d|\(L\d+|\bL\d{3}\b|doc_conflicts|inferred")
 REMOVED_ATTRIBUTES = {"catalog", "preset_from", "sheet_default", "doc_row", "write_as", "from", "accepts_note"}
@@ -151,8 +152,9 @@ def test_parses_with_the_expected_sections(doc):
     assert doc["schema_version"] == 1
 
 
-def test_wbm_params_list_is_the_49_keys():
-    assert len(WBM_PARAMS) == 49 and len(set(WBM_PARAMS)) == 49
+def test_wbm_params_list_is_the_49_keys_and_output_vars_m():
+    # 49 keys on 22.1.1 and 23.9.0; 26.6.2 adds Output_vars_m and Permafrost, of which WBM_PARAMS has the first
+    assert len(WBM_PARAMS) == 50 and len(set(WBM_PARAMS)) == 50
 
 
 def test_every_node_is_one_kind(doc):
@@ -182,10 +184,10 @@ def test_versions_are_code_versions(doc):
         if k == "versions":
             count += 1
             assert isinstance(v, list) and v and set(v) <= set(CODE_VERSIONS), v
-        if k in ("default", "forms", "pattern") and isinstance(v, dict):
+        if k in ("default", "forms", "pattern", "doc") and isinstance(v, dict):
             assert set(v) <= set(CODE_VERSIONS), (k, v)
         if k == "options_from":
-            assert set(v) == set(CODE_VERSIONS), v
+            assert set(v) <= set(CODE_VERSIONS), v
     assert count >= 10
 
 
@@ -221,10 +223,22 @@ def test_default_maps_and_default_from(doc):
         if "default_from" in n:
             assert n["default_from"] in paths and "default" not in n, n
     by_wbm = {n["wbm"]: n for n in nodes(doc) if "wbm" in n}
-    assert by_wbm["wbmParam.RhRt2"]["default"] == {"23.9.0": 0.2, "22.1.1": 0.56}
-    assert by_wbm["Spinup.Save_Vars"]["versions"] == ["23.9.0"]
-    assert by_wbm["Aquifers"]["versions"] == ["23.9.0"]
-    assert by_wbm["PET.Scale"]["versions"] == ["23.9.0"]
+    assert by_wbm["wbmParam.RhRt2"]["default"] == {"26.6.2": 0.2, "23.9.0": 0.2, "22.1.1": 0.56}
+    assert by_wbm["wbmParam.HBV_Beta"]["default"] == {"26.6.2": 3, "23.9.0": 60, "22.1.1": 60}
+    # kept on 26.6.2 (verified in its wbm.pl and RIMS/WBM.pm)
+    for path in ("Spinup.Save_Vars", "Aquifers", "PET.Scale", "Springs", "USGS", "wbmParam.ncDouble", "Irrigation.ExtraAqfCoeff"):
+        assert by_wbm[path]["versions"] == ["23.9.0", "26.6.2"], path
+    # new in 26.6.2
+    for path in (
+        "wbmParam.snowSublimation", "wbmParam.saveEndoMask", "Output_vars_m", "Routing.InstreamFlag", "Routing.SinuosityFlag",
+        "WaterDemand.stkUseGrossDrink", "WaterDemand.stkUseGrossService", "WaterDemand.stkDrinkReturnFr",
+        "WaterDemand.stkServiceReturnFr", "Glaciers.glVolScaleDS", "Glaciers.glVolScaleDate", "Aquifers.DC_coef",
+    ):
+        assert by_wbm[path]["versions"] == ["26.6.2"], path
+    # renamed: saveEndorhMask on the older two
+    assert by_wbm["wbmParam.saveEndorhMask"]["versions"] == ["22.1.1", "23.9.0"]
+    # 22.1.1 only
+    assert by_wbm["Irrigation.AqfCoeff"]["versions"] == ["22.1.1"]
 
 
 def test_option_files_exist_with_the_expected_counts(doc):
@@ -240,7 +254,8 @@ def test_option_files_exist_with_the_expected_counts(doc):
             assert len(names) == OPTION_COUNTS[version], (path, len(names))
             assert names == sorted(set(names)), f"{path} is not sorted and unique"
             assert all(re.fullmatch(r"[A-Za-z0-9_]+", name) for name in names), path
-    assert found == 2
+    # Output_vars (three versions) and Output_vars_m (26.6.2)
+    assert found == 4
 
 
 def test_empty_is_value_is_set_on_the_keys_wbm_tests_with_exists(doc):

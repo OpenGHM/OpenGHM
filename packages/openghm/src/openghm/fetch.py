@@ -15,7 +15,7 @@ What a snapshot fetch downloads:
   0015, even where a published tree still carries a copy), and ``spool/`` (a spool
   belongs to the set of model inputs and runs share it through the spool cache; an old
   tree that still lists one is fetched without it);
-- a check, once the tree is down: the WBM code in ``model/`` and ``utilities/`` must hash to the
+- a check, once the tree is down: the WBM code in ``model/``, ``utilities/`` and ``lib_dir/`` (if any) must hash to the
   tree hash ``uses.modelCode.treeHash`` pins (ADR 0032). A mismatch is a failure, and the model
   inputs and the image are then not downloaded; a ``metadata.json`` that pins no code stops the
   fetch (exit 2, like a missing ``uses.modelInputs``);
@@ -27,7 +27,7 @@ What a snapshot fetch downloads:
 A model input fetch downloads all of ``model-inputs/<id>/``, checked the same way.
 
 A code fetch (:func:`fetch_code`, ``openghm code fetch``, ADR 0050) downloads ``wbm-code/wbm/<version>/``
-(``model/``, ``utilities/``, ``gdal_test_files/``; not its ``TREEHASH``) into the ``code_dir`` cache,
+(``model/``, ``utilities/``, ``lib_dir/`` and ``gdal_test_files/`` when it has them; not its ``TREEHASH``) into the ``code_dir`` cache,
 checked the same way, then hashes the tree (``gdal_test_files/`` included) against the ``treeHash`` of
 ``wbm-code/manifest.json``. A version that is not listed, or is withdrawn, is not fetched.
 
@@ -576,7 +576,7 @@ def fetch_code(
     on_progress: Optional[Callable[[int, int], None]] = None,
 ) -> FetchResult:
     """Download the code version ``opts.code`` (``wbm-code/wbm/<version>/``: ``model/``, ``utilities/``
-    and ``gdal_test_files/`` when it has one) into ``opts.dest``, ready for ``sim run --code`` (ADR 0050).
+    and ``lib_dir/`` and ``gdal_test_files/`` when it has them) into ``opts.dest``, ready for ``sim run --code`` (ADR 0050).
 
     The version must be listed in ``wbm-code/manifest.json`` and not ``withdrawn``. Every file is checked
     against the published ``SHA256SUMS`` like a snapshot's, then the whole tree (``gdal_test_files/`` in)
@@ -630,7 +630,7 @@ def _pinned_tree_hash(meta: dict) -> str:
 
 def _code_matches(dest: str, pinned: str, result: FetchResult, *, with_gdal: bool = False,
                   pin: str = "metadata.json pins uses.modelCode.treeHash") -> bool:
-    """Whether the downloaded ``model/`` and ``utilities/`` (and ``gdal_test_files/``, with ``with_gdal``)
+    """Whether the downloaded ``model/``, ``utilities/``, ``lib_dir/`` (and ``gdal_test_files/``, with ``with_gdal``)
     hash to ``pinned``; if not, a failure is added to ``result``.
 
     Not checked, and ``True``, when a code file already failed: that failure names it, and the

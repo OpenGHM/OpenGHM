@@ -137,7 +137,7 @@ def test_submit_split_mounts_and_sif(tmp_path):
     # per-sim wbm_init overrides the snapshot's
     assert _find(built, "/wbm/wbm_init").host == str(tmp_path / "out" / "sim1" / "wbm_init")
     # 16 recommended cores, so WBM gets its maximum of 8 threads
-    assert built.inner_cmd == ["/wbm/model/wbm.pl", "-t", "8", "/wbm/wbm_init/wbm_test.init"]
+    assert built.inner_cmd == ["/wbm/model/wbm.pl", "-t", "8", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
     assert built.argv[0] == "sbatch"
 
 
@@ -422,7 +422,7 @@ def test_sbatch_script_has_slurm_directives(tmp_path):
     assert "#SBATCH --time=2:00:00" in sb
     assert "#SBATCH --account=abc123456" in sb
     assert "singularity exec --env GDAL_CACHEMAX=256 -B " in sb
-    assert "wbm-v2-lite-2.0.0.sif /wbm/model/wbm.pl -t 8 /wbm/wbm_init/wbm_test.init" in sb
+    assert "wbm-v2-lite-2.0.0.sif /wbm/model/wbm.pl -t 8 -spoolDir /wbm/spool/ /wbm/wbm_init/wbm_test.init" in sb
 
 
 @pytest.mark.parametrize("cores, expected", [
@@ -444,10 +444,10 @@ def test_submit_threads_follow_the_metadata_cores(tmp_path, cores, flag):
     snap = _make_snapshot(tmp_path, metadata=_metadata_with_cores(cores))
     _ctx, built = build_submit(
         SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", verbose=True), _config(tmp_path))
-    assert built.inner_cmd == ["/wbm/model/wbm.pl", *flag, "-v", "/wbm/wbm_init/wbm_test.init"]
+    assert built.inner_cmd == ["/wbm/model/wbm.pl", *flag, "-v", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
     sb = _gen(built, ".sbatch").content
     assert f"#SBATCH --cpus-per-task={cores}" in sb
-    assert f"/wbm/model/wbm.pl {' '.join(flag)} -v /wbm/wbm_init/wbm_test.init" in sb   # shown to users
+    assert f"/wbm/model/wbm.pl {' '.join(flag)} -v -spoolDir /wbm/spool/ /wbm/wbm_init/wbm_test.init" in sb   # shown to users
     assert json.loads(_gen(built, "simulation.json").content)["wbm_threads"] == int(flag[1])
 
 
@@ -456,8 +456,8 @@ def test_submit_threads_follow_the_cores_option(tmp_path, monkeypatch):
     snap = _make_snapshot(tmp_path)
     _ctx, built = build_submit(
         SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", cores=3), _config(tmp_path))
-    assert built.inner_cmd == ["/wbm/model/wbm.pl", "-t", "3", "/wbm/wbm_init/wbm_test.init"]
-    assert "-t 3 /wbm/wbm_init/wbm_test.init" in _gen(built, ".sbatch").content
+    assert built.inner_cmd == ["/wbm/model/wbm.pl", "-t", "3", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
+    assert "-t 3 -spoolDir /wbm/spool/ /wbm/wbm_init/wbm_test.init" in _gen(built, ".sbatch").content
 
 
 def test_sidecar_records_provenance(tmp_path):

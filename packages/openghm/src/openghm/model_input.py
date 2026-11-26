@@ -27,6 +27,10 @@ from .errors import OpenghmError
 #: Where a run sees the model input's tree. A ``File_Path`` entry starts with it.
 DATA_PREFIX = "/wbm/data/"
 
+#: A WBM ``File_Path`` entry may begin with ``(a,b):`` (valid-range limits, WBM 26.6.2: ``(1e20,1e5):/wbm/data/...``);
+#: it is not part of the path.
+_RANGE_PREFIX = re.compile(r"^\(\s*[^()]*\)\s*:\s*")
+
 #: A DOI: ``10.`` and a registrant code, a slash, and a suffix.
 _DOI_RE = re.compile(r"10\.\d{4,9}/\S+")
 
@@ -172,6 +176,7 @@ def _read_one(folder: Path, rel: str) -> Dataset:
     paths = values.get("File_Path")
     if isinstance(paths, str):
         for entry in _split_file_paths(paths):
+            entry = _RANGE_PREFIX.sub("", entry, count=1)
             if entry.startswith(DATA_PREFIX):
                 ds.file_paths.append(entry[len(DATA_PREFIX):])
             else:

@@ -1,0 +1,88 @@
+# ADR 0051 — WBM 26.6.2 has a `lib_dir/`, and a published code tree has no links
+
+| | |
+|---|---|
+| **Status** | proposed |
+| **Date** | 2026-11-26 |
+| **Affects** | `openghm.code` (tree hash), `code publish`, `code fetch`, `sim run` / `sim submit`, `spool`, `snapshot publish`; [ADR 0032](0032-wbm-code-is-published-and-pinned-by-tree-hash.md) (tree hash recipe, tree layout), [ADR 0050](0050-a-draft-can-start-from-a-wbm-code-version.md) (`gdal_test_files/`, the spool flag); [`../reference/s3-layout.md`](../reference/s3-layout.md), [`../reference/snapshot-layout.md`](../reference/snapshot-layout.md), `schemas/snapshot-spec/layout/1.0.0.json` |
+
+## Context
+
+UNH's WBM 26.6.2 (`WBM_VERSION` in `model/wbm.pl`; tree wbm_storage_v3.0.0, checked 2026-11-26) differs
+from 22.1.1 and 23.9.0 in the shape of its code, not only in its behaviour:
+
+- A new `lib_dir/` holds RIMS.pm, RIMS::WBM and RIMS::DataSet. Three files in `model/` (RIMS.pm and RIMS/WBM.pm and
+  RIMS/DataSet.pm under it) are absolute symlinks into `/wbm/lib_dir`. `wbm.pl` adds `lib_dir`
+  (from `WBM.conf`) to `@INC` itself, but the utilities and the generated `PostProcessing.pl` rely on
+  PERL5LIB holding only /wbm/model finding the modules through those links.
+- `model/WBM.conf` defaults `spool_dir` to `/wbm/WBM_spool/` (it was `/wbm/spool/`).
+- There is no `model/_Inline` and no `gdal_test_files/`. `GDAL_test` in the RIMS::WBM module returns 0 when
+  the directory does not exist (`return 0 unless $test_dir && -e $test_dir`), so the folder is not needed.
+- Two strays are in the archive: `model/.r` and WBM_orig.pm under `model/RIMS`.
+- The run-state files changed layout (`$sMoistFrac` was inserted), so state written by 23.9.0 cannot be read
+  by 26.6.2.
+
+`openghm code publish` refuses a symlink (ADR 0032: a tree is published as it is), hashes `model/` and
+`utilities/` only, and `sim run` mounts `model/`, `utilities/` and `gdal_test_files/` unconditionally. None
+of it fits.
+
+## Decision
+
+1. **A code tree has up to three code directories:** `model/` and `utilities/` (required) and `lib_dir/`
+   (when the release has one). The tree hash, `SHA256SUMS`, the spool variant and a snapshot's
+   `uses.modelCode.treeHash` all cover every one that is present (`code.CODE_DIRS`). The recipe is
+   ADR 0032's with `lib_dir` added to the directories it names. **A tree without `lib_dir/` hashes exactly
+   as it did**: 22.1.1 is `f210a78b…` and 23.9.0 is `664c291d…`, tested against the `TREEHASH` of the
+   backed-up trees.
+2. **A published tree holds no symlink.** The v3 links only pointed into `lib_dir/`, so they are dropped
+   when the release is staged, and the v3 image puts `/wbm/lib_dir` on the path
+   (PERL5LIB is /wbm/lib_dir followed by /wbm/model). The strays `model/.r` and WBM_orig.pm under `model/RIMS` are removed at the
+   same step. Staging is a documented manual step: copy `model/`, `utilities/` and `lib_dir/`, delete the
+   links and the strays. `code publish` still refuses a symlink; for one that points into `/wbm/lib_dir/` its
+   message says to remove it. There is no `--drop-links` option.
+3. **`_Inline` is published with the code as before** (ADR 0032). The v3 image builds it, so a release that
+   ships none publishes none.
+4. **A run mounts what the tree has.** `lib_dir/` at `/wbm/lib_dir` and `gdal_test_files/` at
+   `/wbm/gdal_test_files`, both read-only, each only when the folder exists. (A `--dry-run` before
+   `code fetch`, with no tree to ask, plans `gdal_test_files` as before and no `lib_dir`.) Because v3 has no
+   fixtures, `gdal_test_files/` is now optional in `layout/1.0.0.json`, as `lib_dir/` is; the layout no longer
+   catches a snapshot of 22.1.1 or 23.9.0 code that lacks the folder (ADR 0050: the container does not start
+   without it), which `sim run` finds out.
+5. **The run command always passes `-spoolDir /wbm/spool/`.** Checked in each `wbm.pl`: 22.1.1 line 210,
+   23.9.0 line 219 and 26.6.2 line 246 all have `'spoolDir=s'`. The v3 default never matters, and
+   `_normalise_init` keeps rewriting an init's own `spool_dir` to the same path.
+6. **Every file that is executable in the source is published 0755**, under `model/`, `utilities/` and
+   `lib_dir/`. `model/wbm.pl` and `utilities/build_spool.pl` stay required to be 0755 whatever the source
+   says. No version is required to hold a file it lacks. This is the one change to ADR 0022's "the source's
+   own mode": `code publish` prints each fix.
+7. **A snapshot made from a code version** accepts `lib_dir/` lines in the code's `SHA256SUMS` and copies them
+   server-side with the rest. Its layout lists `lib_dir/` as optional.
+8. **Run state is never resumed across code versions.** Checked: a run's state lives in
+   `<work dir>/WBM_run_state/`, and a continuation (ADR 0037) re-runs the same work directory, whose
+   `simulation.json` fixes the code; a snapshot publish uploads the state but a new run starts with an empty
+   one (`fetch` excludes it). Nothing carries 23.9.0 state into a 26.6.2 run, and nothing was added.
+9. **`File_Path` may start with `(a,b):`.** Three v3 glacier inits write
+   `'(1e20,1e5):/wbm/data/...'`; the toolkit strips the prefix before it checks `/wbm/data/` and matches the
+   files (`view.py` already looked for the path inside the value).
+
+## Alternatives considered
+
+| Option | Why it lost |
+|---|---|
+| Publish the links as symlinks | Rule 3 and ADR 0032: an S3 key is a regular file, and the targets are absolute paths of the image. |
+| Replace each link by a copy of its target | The same bytes under two paths, and `lib_dir` is already on `PERL5LIB` and in `WBM.conf`. |
+| Hash `lib_dir/` only when asked (like `--with-gdal-test-files`) | `lib_dir` is code a snapshot pins; a snapshot hash that ignored it would pin less than runs. The fixtures are data, so they stay out of the snapshot hash. |
+| A `--drop-links` option | It would decide which links are safe to drop. Staging by hand is a few commands, done once per release. |
+| Keep mounting `gdal_test_files/` always | A bind of a missing directory fails the container. |
+
+## Consequences
+
+- `code.py`: `CODE_DIRS = ("model", "utilities", "lib_dir")`, `REQUIRED_DIRS`, `LIB_DIR`. `code_publish.py`,
+  `spool.py`, `publish.py`, `sim.py`, `fetch.py` (text), `model_input.py` follow. No metadata schema changed,
+  so `just codegen` has nothing to regenerate; the layout schema is edited in place (development, rule 1).
+- The gateway's own tree hash (`web-gateway/backend/app/services/wbm_code.py`) must cover `lib_dir/` the
+  same way, or a v3 snapshot is judged a `mismatch`. That file is the gateway's, not this change's.
+- Publishing 26.6.2 needs the v3 image (`PERL5LIB`), a staged tree, and a manifest pin for the image;
+  none is part of this decision.
+- Open: the upstream `Irrigation.ReturnCoeff` bug and the other behaviour changes are not toolkit changes
+  and are recorded in the WBM v3 findings, not here.

@@ -1,4 +1,4 @@
-# WBM init values — how WBM 22.1.1 and 23.9.0 treat them
+# WBM init values — how WBM 22.1.1, 23.9.0 and 26.6.2 treat them
 
 What WBM does with each value of a run `.init`, as read in its code and as measured
 on Anvil. It is the evidence behind the gateway's parameter tree
@@ -16,6 +16,7 @@ What is not established is marked open, in [Open: not established](#open-not-est
 | `W:n` | line n of `wbm.pl` of WBM 23.9.0: `images/wbm-tools-lite/wbm/model/wbm.pl` |
 | `M:n` | line n of `images/wbm-tools-lite/wbm/model/RIMS/WBM.pm`, WBM 23.9.0; `R:n` is `images/wbm-tools-lite/wbm/model/RIMS.pm` and `D:n` is `images/wbm-tools-lite/wbm/model/RIMS/DataSet.pm` |
 | `W(22):n`, `M(22):n` | the same files of WBM 22.1.1, which is not in this repository: public bucket `wbm-code/wbm/22.1.1/model/` (`https://s3.anvil.rcac.purdue.edu/openghm/wbm-code/wbm/22.1.1/model/`) |
+| `W(26):n`, `M(26):n` | `model/wbm.pl` and `lib_dir/RIMS/WBM.pm` of WBM 26.6.2, which is not in this repository either: public bucket `wbm-code/wbm/26.6.2/model/wbm.pl` and `wbm-code/wbm/26.6.2/lib_dir/RIMS/WBM.pm`, which exist once that version is published. The line numbers are those of UNH's tree `wbm_storage_v3.0.0` (checked 2026-11-26), whose files are what is published ([ADR 0051](../decisions/0051-wbm-26-6-2-has-a-lib-dir-and-no-links.md)) |
 | `manual §n`, `eq. n`, `Fig. n`, `Table n` | section, equation, figure or table n of the WBM manual, `WBM_Documentation.v2.0.Jan2023.docx` (GitHub repository wsag/WBM, folder documentation). Section numbers are the docx's own heading numbers, the ones its cross-references use ("Section 12" is irrigation); the 2022 PDF of the same manual numbers the sections from 11.2 on one higher. Equation numbers are as printed in the text, and some are stale (the Muskingum equations are 8.1-1 to 8.1-13 under §8.3) |
 | *measured:* `case`, SLURM job | `wbm.pl` run in the snapshot's own image on Anvil with the toolkit's binds, by the harness in `ops/anvil/param-tests/`. Every case is in [Measured on Anvil](#9-measured-on-anvil) |
 
@@ -30,7 +31,7 @@ at all. Two more were read for [section 14](#14-what-the-paper-and-the-wiki-say)
 Dev. 15, 7287–7323), cited as "paper", and the WBM wiki (github.com/wsag/WBM/wiki), cited as
 "wiki".
 
-## 2. The two code versions, and what runs them
+## 2. The code versions, and what runs them
 
 | Snapshot | Id | WBM | Image | Model input | Run inits in `wbm_init/` |
 |---|---|---|---|---|---|
@@ -48,7 +49,7 @@ Each published model input holds one category ([s3-layout.md](s3-layout.md#publi
 | Digital river network | five networks, `.asc` or `.tif`; `Merrimack_stn210_Subset` has the `.tif` only |
 | Crops, Hydroinfrastructure, Masks | nothing declared that is missing |
 
-The snapshot's `metadata.json` names its code in `uses.modelCode.version`. A published run
+No published snapshot runs 26.6.2 yet. The snapshot's `metadata.json` names its code in `uses.modelCode.version`. A published run
 init is not necessarily runnable on its model inputs: `wbm_SHORT.init` and
 `wbm_SHORT_standard.init`, converted to a `Spinup` block, still stop at once because
 `/wbm/data/network/Merrimack_stn210_Subset.asc` is not in the Digital river network input (it holds only the `.tif`) and
@@ -143,7 +144,25 @@ Also:
 | `-by` option | accepted (W(22):207-210) | unknown: prints `Unknown option` and exits 0 without running |
 | `read_init` error text | an explicit eval message with a non-ASCII hint (M(22):351-352) | generic (M:366-367) |
 
-The same in both: `wbm_params()` and `wbm_reqParams()` (49 and 9 keys), `isInitFile`,
+### 4.1 What 26.6.2 changes for init values
+
+Read in the code, not yet run on Anvil; the line numbers are `W(26)` and `M(26)` (section 1). What the shape of
+the release means for a code tree (`lib_dir/`, no links) is [ADR 0051](../decisions/0051-wbm-26-6-2-has-a-lib-dir-and-no-links.md).
+
+| Area | 26.6.2 |
+|---|---|
+| New keys | `Output_vars_m` (monthly-only output names, appended to `Output_vars` before either is read, W(26):289-291), `wbmParam.snowSublimation` `Hamon` (default), `Kuzmin` or `None` (W(26):577), `Routing.InstreamFlag` and `SinuosityFlag`, both 0 by default (W(26):970, 981), `WaterDemand.stkUseGrossDrink` and `stkUseGrossService`, used in place of the livestock parameter file when both are given (W(26):1371-1381), `Glaciers.glVolScaleDS` with `glVolScaleDate` (YYYY-MM-DD; one without the other dies, M(26):3978-3982), `Aquifers.DC_coef` 0.1, between 0 and 0.9 (M(26):4127-4130), `Permafrost` (a `wbm_params()` key, M(26):114, read only by `permafrost_MT`, M(26):1137), and `Spinup.EnR_state_file` (allowed, M(26):143, not used) |
+| Renamed | `wbmParam.saveEndorhMask` is read as `saveEndoMask` (W(26):524) |
+| New defaults | `wbmParam.HBV_Beta` 3 (W(26):937; 60 before); `Irrigation.IrrEfficiency` 100 (W(26):1199; 1 before, W:1106). `Irrigation.CropParFile` is required whenever `Irrigation` is (W(26):5369-5370) |
+| Data init keys | `Var_Scale` and `Var_Offset` join the required keys, checked for existence only, so an empty value passes (`MT_reqParams`, M(26):129, 232; section 8). `Code_Name` equal to the file name (M(26):236-239) and ASCII are checked as on 23.9.0 |
+| Empty block | a block key with an empty hash (`Glaciers => {}`, read at W(26):735) aborts; `''` is the way to leave it empty (M(26):422-424) |
+| `Irrigation.ReturnCoeff` | **has no effect**, an upstream bug: W(26):1197-1198 moves the key to `ReturnPercFrac` and deletes it, and W(26):1204 still reads `ReturnCoeff`, so the value is always 1.0; nothing reads `ReturnPercFrac` |
+| HBV infiltration with tracking | aborts when any component tracking is on ("HBV infiltration does not presently work with tracking", W(26):1068-1069; the switches are those of W(26):1053-1067) |
+| Output names | 323 accepted. The per-crop suffixes come from the `CROP_` and `CROP_LAND_` rows of `WBM_dataCube_expand.csv` (M(26):590-601), not from the eight fixed ones; `endoArea` and `endoStrg_mm` are gone |
+| `-rmSpool` | takes a regular expression on the variable id, not a flag (W(26):243, 6705); `-spoolDir` still exists (W(26):246), and `WBM.conf` defaults the spool to `/wbm/WBM_spool/` (model/WBM.conf:14), which the toolkit overrides |
+| Run state | the files written by 23.9.0 cannot be read: `$sMoistFrac` is inserted into the list `readState` takes (W(26):1444) |
+
+The same in 22.1.1 and 23.9.0: `wbm_params()` and `wbm_reqParams()` (49 and 9 keys), `isInitFile`,
 `attrib`, `read_Layer`, `init_DSet`, `set_default`, the output-trigger regexes
 (W:969-982; W(22):940-953), the `Projection` check, the `Calendar 360` abort, `Elevation`
 truthiness, the `PostProcessing` logic, the `WaterDemand`, `DIN` and `Irrigation` defaults, the
@@ -263,7 +282,7 @@ the module's own keys edit. Since the regroup the published `HydConDams_Global_v
 carries `Code_Name`, `File_Path` and the category keys ([ADR 0045](../decisions/0045-a-model-input-holds-one-category-and-a-snapshot-links-the-inputs-it-reads.md)),
 and the Wyoming run, whose init names it, read it as before (SLURM 22347274: identical output).
 
-- **Required keys**, which `MT_reqParams()` makes `attrib()` check for existence only (M:205-208): `Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path`. An empty value is accepted: three shipped files have `Var_Name => ''`, and `crops/mirca_cropAreaFraction.init` has an empty `Time_Series` and `End_Date`.
+- **Required keys**, which `MT_reqParams()` makes `attrib()` check for existence only (M:205-208): `Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path`. An empty value is accepted: three shipped files have `Var_Name => ''`, and `crops/mirca_cropAreaFraction.init` has an empty `Time_Series` and `End_Date`. WBM 26.6.2 adds `Var_Scale` and `Var_Offset` to the keys that must exist (section 4.1).
 - **`Time_Series`** is one of `daily`, `daily{N}` (an hourly series), `monthly`, `yearly`, `decadal`, `daily_clim`, `monthly_clim`, `yearly_clim` or empty; empty becomes `yearly_clim` with dates `0000-00-00` (D:107-108, 125-130).
 - **Dates** are `YYYY-MM-DD`, `YYYY-MM-00` (monthly), `YYYY-01-00` to `YYYY-12-00` (yearly, as in the shipped glacier volume file) and `0000-00-00` or `0000-MM-DD` (climatology); WBM checks only that a date is empty or contains `dddd-dd-dd` (M:227-230; R:1711-1719).
 - **`File_Path`** is one file or a `;`-terminated list; it may use `_YEAR_`, `_MONTH_` and `_DAY_`. A shapefile needs `polygon` in `Processing` (M:224).

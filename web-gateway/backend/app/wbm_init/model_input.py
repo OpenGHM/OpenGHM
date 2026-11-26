@@ -400,13 +400,13 @@ class InitFile:
 
     @property
     def name(self) -> str:
-        """The file's name without `.init`, which WBM 23.9.0 requires `Code_Name` to equal."""
+        """The file's name without `.init`, which WBM 23.9.0 and later require `Code_Name` to equal."""
         base = self.location.path.rsplit("/", 1)[-1]
         return base.removesuffix(".init")
 
     @property
     def is_ascii(self) -> bool:
-        """Whether every byte is ASCII, which WBM 23.9.0 requires of any init it reads."""
+        """Whether every byte is ASCII, which WBM 23.9.0 and later require of any init they read."""
         return self.text.isascii()
 
     def get(self, key: str) -> str:
@@ -425,6 +425,9 @@ class InitFile:
 WBM_REQUIRED_KEYS = (
     "Code_Name", "Time_Series", "Start_Date", "End_Date", "Var_Name", "Bands", "Projection", "File_Path",
 )
+#: What WBM 26.6.2 also requires of a data init (the tree's feature `data_init_scale_offset_keys`): the keys, an
+#: empty value being accepted.
+WBM_REQUIRED_KEYS_SCALE = ("Var_Scale", "Var_Offset")
 
 
 async def read_init(location: Location) -> InitFile:

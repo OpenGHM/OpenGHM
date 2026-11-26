@@ -1119,10 +1119,11 @@ def code_group() -> None:
               help="also hash gdal_test_files/ when DIR has one: the hash of a code version under wbm-code/ "
                    "(ADR 0050), not the one a snapshot pins")
 def code_hash_cmd(path: str, with_gdal: bool) -> None:
-    """print the tree hash of the WBM code in DIR (the folder holding model/ and utilities/)
+    """print the tree hash of the WBM code in DIR (the folder holding model/ and utilities/, and lib_dir/ if any)
 
     The value `uses.modelCode.treeHash` pins: the sha256 of the sorted
-    `<sha256>  <path>` lines of every file under model/ and utilities/, skipping
+    `<sha256>  <path>` lines of every file under model/, utilities/ and lib_dir/ (when
+    DIR has one; WBM 26.6.2 does, earlier releases do not), skipping
     any _Inline directory (ADR 0032). Prints only the 64 hex digits.
     """
     from ..code import tree_hash
@@ -1155,16 +1156,18 @@ def code_publish_cmd(source: str, revision: Optional[int], gdal_test_files: Opti
     """publish WBM code as wbm-code/wbm/<version>/ (ADR 0032)
 
     SOURCE is a directory or a .tar / .tar.gz / .tgz / .zip. The code root is the
-    folder holding model/ and utilities/: SOURCE itself or its single top-level
-    folder. An archive is extracted safely (absolute paths, '..', links and
+    folder holding model/ and utilities/ (and lib_dir/, from WBM 26.6.2): SOURCE
+    itself or its single top-level folder. An archive is extracted safely (absolute paths, '..', links and
     devices are refused). <version> is WBM_VERSION in model/wbm.pl. The tree is
-    model/ and utilities/ (_Inline included) and gdal_test_files/ when there is
+    model/, utilities/ and lib_dir/ when there is one (_Inline included) and gdal_test_files/ when there is
     one (in SOURCE beside them, or --gdal-test-files DIR; published as given, and
     the tree hash covers it), each file public-read with its mode,
     then SHA256SUMS, then TREEHASH last: a prefix without TREEHASH is an unfinished
     publish, and a retry continues where it stopped. Modes are the source's own,
-    except model/wbm.pl and utilities/build_spool.pl, which WBM runs directly and
-    which are published 0755 (the command says so). The same tree hash already
+    except that every executable file is published 0755 and model/wbm.pl and
+    utilities/build_spool.pl, which WBM runs directly, always are (the command says
+    so). A tree with a symlink is refused: remove the links into lib_dir/ that a
+    WBM 26.6.2 release has under model/ (ADR 0051). The same tree hash already
     published is reported and changes nothing; other bytes under the same version
     are refused and the next free -r<N> is named. It re-reads the result anonymously.
 
@@ -1421,7 +1424,7 @@ def code_set_container_cmd(version: str, image: Optional[str], clear: bool, dry_
 def code_fetch_cmd(code: str, dest: Optional[str], jobs: int, config_path: Optional[str]) -> None:
     """download wbm-code/wbm/<version>/ from the public bucket, ready for `sim run --code`
 
-    model/, utilities/ and gdal_test_files/ (when the version has it; _Inline
+    model/, utilities/, lib_dir/ and gdal_test_files/ (when the version has them; _Inline
     included). Each file is checked against SHA256SUMS and gets its mode from the
     object's metadata, then the tree must hash to the treeHash wbm-code/manifest.json
     lists (`openghm code hash --with-gdal-test-files DIR` prints it). A version
@@ -1493,7 +1496,7 @@ def snapshot_fetch_cmd(snapshot_id: str, dest: Optional[str], no_image: bool,
     Re-running resumes: files already valid are skipped, so a model input
     shared by several snapshots downloads once.
 
-    The WBM code (model/ and utilities/) must hash to uses.modelCode.treeHash
+    The WBM code (model/, utilities/ and lib_dir/ if any) must hash to uses.modelCode.treeHash
     (ADR 0032; `openghm code hash` prints it). If it does not, that is a failure
     and the model inputs and the image are not downloaded.
 
