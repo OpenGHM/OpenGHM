@@ -62,6 +62,11 @@ CELLS_BYTES_PER_CELL = 4.3e3
 #: memory at 11.6 GB where 10.0 GB was measured, so the memory is over-asked by about a sixth (the headroom
 #: of `MEMORY_HEADROOM` comes on top); the time lands within 3 s of both.
 CELLS_FIXED_SECONDS = 18
+#: A code-basis job fetches the code tree (485 MB with `gdal_test_files/`) and the model inputs in the same
+#: SLURM job before WBM starts, on a cold cache: the first real run (SLURM 22423362, 2026-11-26) spent
+#: its whole 1 minute walltime there. The walltime asks for this on top of the margin; the estimate
+#: (`time_seconds`) does not include it, as it is not WBM's time.
+CELLS_FETCH_ALLOWANCE_SECONDS = 900
 CELLS_BASE_BYTES = 1.7e9
 #: A module the draft switches on costs what ADR 0048's constants say of the tracking configuration,
 #: less the module-free ones above: not measured per module, so one or more modules on add the whole
@@ -390,7 +395,7 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
 
     with the per-cell terms raised by `MODULES_*` when a module is on. The request is the rule of
     `estimate`: cores for `MEMORY_HEADROOM` times the memory (the draft's own when set and larger),
-    1.5 times the time as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
+    1.5 times the time plus `CELLS_FETCH_ALLOWANCE_SECONDS` as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
     run of this draft or of a snapshot has been measured."""
     days, cells = shape.simulated_days, shape.cells
     if not days or days < 1 or not cells or cells < 1:
@@ -400,7 +405,7 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
     time = CELLS_FIXED_SECONDS + per_day * cells * days
     memory = CELLS_BASE_BYTES + per_cell * cells
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
-    wanted = math.ceil(TIME_HEADROOM * time)
+    wanted = math.ceil(TIME_HEADROOM * time) + CELLS_FETCH_ALLOWANCE_SECONDS
     return ComputeEstimate(
         cores=max(needed, draft_cores or 0),
         walltime=job_script.format_slurm_time(min(wanted, MAX_WALLTIME_SECONDS)),

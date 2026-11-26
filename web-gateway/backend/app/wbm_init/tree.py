@@ -204,6 +204,16 @@ def code_versions() -> list[str]:
     return list(_doc()["code_versions"])
 
 
+def tree_version(version: str) -> str:
+    """The WBM version of the parameter tree a published code version reads: a code version published
+    again under a revision (`22.1.1-r1`, `openghm code publish --revision 1`) is the same WBM, so it
+    reads the tree of `22.1.1`. A version that is not `<known>-r<N>` is returned as it is."""
+    base, sep, rev = version.rpartition("-r")
+    if sep and rev.isdigit() and base in _doc()["code_versions"]:
+        return base
+    return version
+
+
 def _pick(value: Any, version: str) -> Any:
     """A version-keyed map's side for `version`; any other value as it is."""
     if isinstance(value, dict) and value and all(k in _doc()["code_versions"] for k in value):

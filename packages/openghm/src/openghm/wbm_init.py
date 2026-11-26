@@ -736,7 +736,10 @@ def check_changes(changes: Changes, code_version_of_snapshot: str) -> None:
         raise OpenghmError("the changes file has base 'empty', so there is nothing to unset; "
                            f"remove {', '.join(repr(p) for p in changes.unset)} from unset")
     check_forks(changes.forks)
-    legacy = code_version_of_snapshot == _LEGACY_VERSION
+    # a code version published again under a revision (`22.1.1-r1`) is the same WBM
+    base_version, sep, revision = code_version_of_snapshot.rpartition("-r")
+    wbm_version = base_version if sep and revision.isdigit() else code_version_of_snapshot
+    legacy = wbm_version == _LEGACY_VERSION
     for path in changes.unset:
         _check_text("unset", path)
         split_path(path)

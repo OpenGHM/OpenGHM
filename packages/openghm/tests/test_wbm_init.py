@@ -617,6 +617,13 @@ def test_keys_fatal_on_22_1_1_are_refused_there(set_):
     _check(set=set_)
 
 
+def test_a_revision_of_a_code_version_keeps_the_rules_of_its_wbm_version():
+    # `openghm code publish --revision 1` publishes the same WBM again as `22.1.1-r1`
+    with pytest.raises(OpenghmError, match="Spinup.Save_Vars"):
+        _check(version="22.1.1-r1", snapshot="22.1.1-r1", set={"Spinup.Save_Vars": 0})
+    _check(version="23.9.0-r1", snapshot="23.9.0-r1", set={"Spinup.Save_Vars": 0})
+
+
 def test_pet_as_a_string_and_a_plain_time_series_are_fine_on_22_1_1():
     _check(version="22.1.1", snapshot="22.1.1", set={"PET": "/wbm/data_init/pet.init", "Time_Series": "daily"})
 

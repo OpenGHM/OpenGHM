@@ -17,6 +17,7 @@ from typing import Any, Mapping
 
 from app.models.job import CodeBasis, JobBasis, SnapshotBasis
 from app.services import wbm_code
+from app.wbm_init import tree
 
 #: The id every reader that takes a snapshot id is given for a code basis. It names no published
 #: snapshot, so a path under the snapshot's own `wbm_init/` resolves to nothing
@@ -47,7 +48,7 @@ def snapshot_id_of(basis: JobBasis) -> str:
 def snapshot_of(basis: CodeBasis) -> dict:
     """The stand-in for a snapshot document of a code basis (module docstring)."""
     return {
-        "uses": {"modelCode": {"name": basis.name, "version": basis.version}, "modelInputs": []},
+        "uses": {"modelCode": {"name": basis.name, "version": tree.tree_version(basis.version)}, "modelInputs": []},
         "simulation": {"temporalCoverage": {}, "outputVariables": []},
     }
 

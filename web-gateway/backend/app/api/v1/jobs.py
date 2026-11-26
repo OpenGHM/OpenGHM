@@ -554,7 +554,7 @@ async def _code_draft(
     basis = CodeBasis(name=name, version=version)
     try:
         model_parameters.load_code(version)
-        default = wbm_tree.default_of(version, wbm_compose.OUTPUT_VARS)
+        default = wbm_tree.default_of(wbm_tree.tree_version(version), wbm_compose.OUTPUT_VARS)
         default_variables = [str(v) for v in default] if isinstance(default, list) else []
     except model_parameters.Unavailable as exc:
         raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, exc.code, exc.message)
@@ -1568,7 +1568,7 @@ async def _prepare_code_run(job: JobDB, basis: CodeBasis) -> _CodeRun:
         # the run's `ID` is its simulation id with the hyphens WBM's own id (and `compose`) does not take
         # turned into underscores; the folder the toolkit writes to is still named for the simulation id
         composed = wbm_compose.compose(
-            job.parameters, basis.version, run_id=sim_id.replace("-", "_"), choices=checked.loaded.choices
+            job.parameters, wbm_tree.tree_version(basis.version), run_id=sim_id.replace("-", "_"), choices=checked.loaded.choices
         )
         body = job_script.render_job_body(
             snapshot_id=draft_basis.NO_SNAPSHOT_ID,

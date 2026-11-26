@@ -459,7 +459,7 @@ def test_the_request_is_the_rule_of_adr_0048_over_the_cells_figures():
     found = ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS))
     # cores for 1.25 x the memory at 1896 MiB each; 1.5 x the time as the walltime
     assert found.cores == math.ceil(1.25 * found.memory_bytes / (1896 * MIB)) == 8
-    assert job_script.parse_slurm_time(found.walltime) == math.ceil(1.5 * found.time_seconds)
+    assert job_script.parse_slurm_time(found.walltime) == math.ceil(1.5 * found.time_seconds) + ce.CELLS_FETCH_ALLOWANCE_SECONDS
     assert found.capped is False and found.over_memory is False
     assert found.simulated_days == found.reference_days == 30
     assert found.time_seconds_again is None and found.walltime_again is None
@@ -505,3 +505,10 @@ def test_a_run_that_needs_more_memory_than_a_job_can_have_says_so():
 @pytest.mark.parametrize("shape", [ce.CodeShape(None, 1000), ce.CodeShape(30, None), ce.CodeShape(0, 1000), ce.CodeShape(30, 0), ce.CodeShape()])
 def test_a_run_whose_days_or_cells_are_unknown_has_no_estimate(shape):
     assert ce.estimate_from_cells(shape) is None
+
+
+def test_the_walltime_leaves_room_for_the_cold_fetch_a_code_basis_job_does_first():
+    # SLURM 22423362 (2026-11-26) fetched 485 MB of code in the job and was out of its 1 minute
+    found = ce.estimate_from_cells(ce.CodeShape(31, WYOMING_CELLS))
+    assert found.time_seconds == 29                      # WBM's own time, without the fetch
+    assert job_script.parse_slurm_time(found.walltime) >= 15 * 60

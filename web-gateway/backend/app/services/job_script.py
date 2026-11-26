@@ -442,6 +442,8 @@ def render_job_body(
 
     if code is not None:
         # the whole init, on an empty one (ADR 0050): the changes file is always written
+        # the toolkit requires the changes file's code_version to be the version of `--code` itself, a
+        # revision (`22.1.1-r1`) included (`openghm.wbm_init.check_changes`)
         changes_file = render_changes_file(changes or {}, code, forks, base="empty")
     else:
         changes_file = render_changes_file(changes, code_version, forks) if (changes or forks) else None

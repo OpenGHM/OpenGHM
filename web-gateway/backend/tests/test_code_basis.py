@@ -438,9 +438,9 @@ def test_a_complete_code_draft_is_submitted_on_the_code_with_the_whole_init(api,
     ((job, body, compute),) = sent
     # 2001-01-01 to 2003-12-31 is 1095 days on 100,000 cells: 18 + 5e-6 x 1e5 x 1095 s
     found = compute_estimate.estimate_from_cells(compute_estimate.CodeShape(1095, SUBMIT_CELLS))
-    assert compute == (found.cores, found.walltime) == (2, "14:09")
+    assert compute == (found.cores, found.walltime) == (2, "29:09")
     assert f"wbm/23.9.0 --id {sim_id} --model-input {NETWORK_IN} --model-input {CLIMATE} --model-input {SOIL} --cores 2" in body
-    assert "--walltime 14:09 --spool cache" in body and "snapshot fetch" not in body
+    assert "--walltime 29:09 --spool cache" in body and "snapshot fetch" not in body
     assert 'code fetch --config "$1" wbm/23.9.0' in body
     for mi_id in (NETWORK_IN, CLIMATE, SOIL):
         assert f'model-input fetch --config "$1" {mi_id}' in body
@@ -459,10 +459,10 @@ def test_a_complete_code_draft_is_submitted_on_the_code_with_the_whole_init(api,
     # the claim records what the continuation needs, from the plan and not from a snapshot
     stored = db.jobs.docs[ready["id"]]
     assert stored["status"] == "SUBMITTED" and stored["submit_script"]["cores"] == 2
-    assert stored["submit_script"]["walltime"] == "14:09" and stored["submit_script"]["continuation_walltime"] is None
+    assert stored["submit_script"]["walltime"] == "29:09" and stored["submit_script"]["continuation_walltime"] is None
     assert stored["compute_asked"] == "first" and stored["last_submit_error"] is None if "last_submit_error" in stored else True
     spec = slurm.build_continuation_spec(stored)
-    assert (spec.cpus_per_task, spec.time_limit) == (2, "14:09") and "dataset_id" not in spec.metadata
+    assert (spec.cpus_per_task, spec.time_limit) == (2, "29:09") and "dataset_id" not in spec.metadata
     (event,) = [e for e in db.audit_events.docs.values() if e["action"] == "job_submitted"]
     assert event["detail"]["code_version"] == "23.9.0" and event["detail"]["dataset_id"] is None
 
@@ -477,7 +477,7 @@ def test_the_spec_slurmly_is_given_carries_the_plans_cores_and_walltime(api, db,
     submit(api, ready["id"])
     (job, _body, compute) = sent[0]
     spec = slurm.build_job_spec(job, draft_basis.snapshot_of(CodeBasis(name="wbm", version="23.9.0")), "x", compute=compute)
-    assert (spec.cpus_per_task, spec.time_limit) == (2, "14:09")
+    assert (spec.cpus_per_task, spec.time_limit) == (2, "29:09")
     assert "dataset_id" not in spec.metadata and spec.metadata["openghm_job_id"] == ready["id"]
 
 
@@ -510,7 +510,7 @@ def test_checks_return_the_estimate_labelled_unmeasured(api, ready):
     assert compute["basis"] == "cells" and compute["reference"] == {}
     assert (compute["cells"], compute["modules"], compute["simulated_days"]) == (SUBMIT_CELLS, [], 1095)
     assert compute["reference_days"] == 1095 and compute["capped"] is False
-    assert (compute["cores"], compute["walltime"], compute["walltime_seconds"]) == (2, "14:09", 849)
+    assert (compute["cores"], compute["walltime"], compute["walltime_seconds"]) == (2, "29:09", 1749)
     assert compute["estimated_seconds"] == 566 and compute["estimated_seconds_again"] is None
     assert compute["memory_bytes"] == math.ceil(1.7e9 + 4.3e3 * SUBMIT_CELLS)
     assert body["errors"] == []
@@ -824,3 +824,13 @@ def test_the_snapshot_checks_route_is_unchanged_in_shape(api, db):
     body = {"parameters": {"temporal_range_start": "2000-01-01", "temporal_range_end": "2000-12-31", "variables": []}}
     response = api.post("/api/v1/repository/datasets/nope/checks", json=body, headers=HEADERS)
     assert response.status_code == 404
+
+
+# ---- a code version published again under a revision ---------------------------------------------
+
+
+def test_a_revision_reads_the_parameter_tree_of_its_wbm_version():
+    from app.wbm_init import tree
+    assert tree.tree_version("22.1.1-r1") == "22.1.1" and tree.tree_version("23.9.0-r12") == "23.9.0"
+    assert tree.tree_version("22.1.1") == "22.1.1" and tree.tree_version("9.9.9-r1") == "9.9.9-r1"
+    assert tree.tree_version("22.1.1-rc") == "22.1.1-rc"

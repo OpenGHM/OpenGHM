@@ -89,6 +89,7 @@ def load_code(version: str) -> Loaded:
     values of `compose.base_init`, the locked ones and `Routing` and `Output_vars` at their defaults, as a
     snapshot's own init is the values of a snapshot draft before its changes. Raises `Unavailable`
     (`model_code_version_missing`) for a version the tree does not know. No network."""
+    version = tree.tree_version(version)
     if version not in tree.code_versions():
         raise Unavailable(
             "model_code_version_missing",

@@ -16,7 +16,7 @@ from typing import Sequence
 from app.models.job import CodeBasis, JobParameters
 from app.services import compute_estimate, draft_basis, model_parameters
 from app.wbm_init import compose as wbm_compose
-from app.wbm_init import cross_rules, required
+from app.wbm_init import cross_rules, required, tree
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ async def check(
     catalogue = await model_parameters.read_catalogue(db)
     loaded = loaded or model_parameters.load_code(version)
     loaded = await model_parameters.with_choices(snapshot, draft_basis.NO_SNAPSHOT_ID, loaded, catalogue, listed)
-    composed = wbm_compose.compose(parameters, version, choices=loaded.choices)
+    composed = wbm_compose.compose(parameters, tree.tree_version(version), choices=loaded.choices)
     problems = required.problems(parameters, composed, catalogue)
     cross = await cross_rules.check(draft_basis.NO_SNAPSHOT_ID, snapshot, loaded, parameters, catalogue, listed)
     return CodeChecks(loaded, composed, problems, cross)
