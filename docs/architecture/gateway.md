@@ -254,7 +254,7 @@ pre-fills it from a published snapshot's parameters, and
 own snapshot drafts, whatever its status (`422 snapshot_not_found` when its snapshot
 has left the repository). Neither starts one from a model input alone: the wizard has no model-input start.
 A third route, `POST /api/v1/jobs/derive-code`, starts a draft from a WBM code version instead
-([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md), proposed; **backend built, slice A**,
+([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md), proposed; **backend built, slices A and B**,
 below); a copy of such a draft starts from the same version.
 
 **A draft's basis.** Every draft has a `basis`, set when it is created and never changed: `{kind: "snapshot", id}` or
@@ -279,9 +279,37 @@ no snapshot id: the wizard sends the version, the parameters on screen and the d
 reports what the draft still lacks (`app/wbm_init/required.py`: `Network`, `MT_Precip.Primary`, air temperature as the
 mean or both minimum and maximum, `soilAWCapacity`, `rootingDepth`, a run period that starts on the first day of an output
 file and lies inside the chosen forcing's common coverage), each as an error with its init key in `paths`, then the tree's
-cross rules on the composed init; `compute` is null. **Not built yet** (slice B): a submit and a publish of a code basis
-are refused (`422 code_basis_not_runnable_yet`, `422 code_basis_not_publishable`), and there is no estimate, spool check or
-published answer for it. `GET /api/v1/jobs/derive/{dataset_id}`
+cross rules on the composed init; `compute` is the estimate described next.
+
+*Compute.* There is no measured run to scale, so the estimate is from cells (`compute_estimate.estimate_from_cells`,
+ADR 0050 section 5): `18 s + 5.0 us x cells x simulated days` for the time and `1.7 GB + 4.3 KB x cells` for the memory
+(module-free runs measured on Anvil on 2026-11-25: Global 2.3M cells, Wyoming 67,480 cells), cores for 1.25 times the memory at
+1896 MiB each (the draft's own when larger), and 1.5 times the time as the walltime, at most one job's 96 h, with the run limit
+of two weeks and the largest memory one job can have held against the figures as for a snapshot. One or more modules on add
+ADR 0048's difference once (3.7e-5 s per cell-day, 14.3 KB per cell), not measured per module. The cells are `networks[].cells`
+of the chosen network in the draft's model inputs and the days are the run's with its spin-up. The `compute` block has the
+snapshot basis's fields with `basis: "cells"`, `reference: {}`, `reference_days` equal to `simulated_days`, no `*_again` figure,
+and `cells` and `modules` (the init keys of the modules costed); it is null while the period or the cells are not known, and
+the first real run is the measurement (no spool check: there is none for a code basis, and the first run's time is asked).
+
+*Submit.* `POST /jobs/{id}/submit` of a code-basis draft (`jobs._prepare_code_run`) refuses before the claim, with the same
+error shape as a snapshot's: `wbm_code_withdrawn`, `wbm_code_unknown`, `wbm_code_no_container`, `503 wbm_code_manifest_unreadable`
+(a draft on `legacy` code still runs); `503 anvil_not_configured`; `unsupported_fields`; `climatology_unavailable`;
+`invalid_custom_params` and `invalid_model_inputs` (the save's own checks, again); `422 cross_rules_failed` with `errors`
+as `{rule, level, message, paths}`, the same list the `checks` endpoint gives (the checklist and the tree's error rules:
+`app/services/code_run.py` serves both); `compute_not_estimable` (the network states no cells), `run_over_limit` and
+`run_over_memory_limit`. Then the gateway composes the whole init with the run's id (the simulation id with hyphens made
+underscores, which `compose` takes) and sends it as the changes file with `"base": "empty"` and the code version. The body
+runs, under the fetch lock, `openghm code fetch wbm/<version>` and `model-input fetch` of every listed input, then
+`sim run --code wbm/<version> --id <sim_id> --model-input ... --cores N --changes ... --walltime ... --spool cache`; cores and
+walltime are the estimate's and are stored in `submit_script`, so a continuation (ADR 0037) sends the same job. A snapshot
+basis's submit, published answer, spool check, `_refuse_*` helpers and measured data are not run for a code basis: they read the
+base snapshot. The run is read like any other: the outcome record (`outcome.json`) reads `simulation.json`'s `exit_code`,
+`init`, `post_processing` and `spool` and none of `snapshot`, so a `simulation.json` that records `code` instead is read the
+same, and the record adds `code` (`wbm/<version>`) with an empty `snapshot_id`; the output and file routes use the
+simulation id; `GET /jobs/{id}` and `/jobs/{id}/status` carry `basis`. **Not built yet** (ADR 0050 section 6): a publish
+of a code basis is refused (`422 code_basis_not_publishable`, the message says publishing without a base comes later).
+`GET /api/v1/jobs/derive/{dataset_id}`
 previews the draft the POST would create: it answers with the same fields,
 built by the same code, with an empty `id`, and stores nothing and writes no
 audit event. The new-snapshot-draft screen shows it until the user saves, so the

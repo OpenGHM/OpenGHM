@@ -670,3 +670,77 @@ def test_the_fetch_step_runs_every_fetch_in_turn_and_stops_at_the_first_that_fai
     ]
     code, lines = run(fail_on=f"--config /cfg.toml {OTHER_A}")
     assert code == 7 and len(lines) == 2  # the third fetch did not run
+
+
+# ---- a run that starts from a code version (ADR 0050) ------------------------------------------------
+
+
+MI_A, MI_B = "a" * 64, "b" * 64
+
+
+def _code_body(**overrides) -> str:
+    kwargs = dict(
+        snapshot_id="",
+        code=CODE_VERSION,
+        cores=4,
+        walltime="14:09",
+        model_input_ids=[MI_A, MI_B],
+        changes={"ID": SIM_ID, "Routing.method": "LRR", "Output_vars": "runoff discharge"},
+    )
+    return _body(**{**kwargs, **overrides})
+
+
+def test_a_code_run_fetches_the_code_and_every_input_and_runs_with_the_whole_init():
+    body = _code_body()
+    assert "snapshot fetch" not in body and '"$CACHE/snapshots/' not in body.split("mkdir")[1]
+    assert f"export OG_SNAPSHOT_ID= OG_SIM_ID={SIM_ID} OG_COMMIT=abc1234 OG_CODE=wbm/{CODE_VERSION}" in body
+    lines = body.splitlines()
+    fetch = next(line for line in lines if line.startswith("step fetch"))
+    assert fetch == (
+        f"step fetch flock {LOCK} bash -euc "
+        + shlex.quote(
+            f'"$0" code fetch --config "$1" wbm/{CODE_VERSION} && '
+            f'"$0" model-input fetch --config "$1" {MI_A} && "$0" model-input fetch --config "$1" {MI_B}'
+        )
+        + ' "$OPENGHM" "$CONFIG"'
+    )
+    run = next(line for line in lines if line.startswith("step run"))
+    assert run == (
+        f'step run "$OPENGHM" sim run --config "$CONFIG" --code wbm/{CODE_VERSION} --id {SIM_ID} '
+        f'--model-input {MI_A} --model-input {MI_B} --cores 4 --changes "$OG_WORK_DIR/changes.json" '
+        "--walltime 14:09 --spool cache"
+    )
+    assert lines.index(fetch) < lines.index(run)
+
+
+def test_a_code_run_always_writes_its_changes_file_on_an_empty_init():
+    body = _code_body()
+    start = body.index("<<'OPENGHM_CHANGES'\n") + len("<<'OPENGHM_CHANGES'\n")
+    document = json.loads(body[start : body.index("\nOPENGHM_CHANGES", start)])
+    assert document == {
+        "base": "empty",
+        "code_version": CODE_VERSION,
+        "set": {"ID": SIM_ID, "Routing.method": "LRR", "Output_vars": "runoff discharge"},
+    }
+
+
+def test_a_code_run_body_is_valid_bash():
+    subprocess.run(["bash", "-n"], input=_code_body(), text=True, check=True)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"cores": None}, {"cores": 0}, {"model_input_ids": None}, {"code": "../x"}, {"code": "-x"},
+        {"model_input_ids": ["a b"]},
+    ],
+)
+def test_a_code_run_that_cannot_be_rendered_is_refused(overrides):
+    with pytest.raises(SubmitInputError):
+        _code_body(**overrides)
+
+
+def test_a_code_run_with_no_input_still_runs_with_an_empty_list():
+    body = _code_body(model_input_ids=[])
+    assert "--model-input" not in body
+    assert f'"$0" code fetch --config "$1" wbm/{CODE_VERSION}' in body

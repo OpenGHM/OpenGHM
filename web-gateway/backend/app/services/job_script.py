@@ -23,7 +23,7 @@ it (the frontend gets `JobResponse.failure` and `.output`)::
 
     {
       "schema": 1,
-      "sim_id": "...", "snapshot_id": "...", "toolkit_commit": "...",
+      "sim_id": "...", "snapshot_id": "...", "code": null | "wbm/<version>", "toolkit_commit": "...",
       "host": "...", "slurm_job_id": "... or null",
       "started_at": "ISO-8601 UTC", "ended_at": "ISO-8601 UTC",
       "phase": "fetch" | "run" | "check",
@@ -41,6 +41,7 @@ it (the frontend gets `JobResponse.failure` and `.output`)::
       "ok": true
     }
 
+`snapshot_id` is empty and `code` names the code version for a run that starts from one (ADR 0050).
 `restart_count` is SLURM's `SLURM_RESTART_COUNT`: 0 on a first run, more on a
 run SLURM requeued after a node failure. The first run turns requeueing off
 for the job (`scontrol update ... Requeue=0`), but a requeue that started
@@ -213,6 +214,7 @@ record = {
     "schema": 1,
     "sim_id": sim_id,
     "snapshot_id": E["OG_SNAPSHOT_ID"],
+    "code": E.get("OG_CODE") or None,
     "toolkit_commit": E["OG_COMMIT"],
     "host": socket.gethostname(),
     "slurm_job_id": E.get("SLURM_JOB_ID") or None,
@@ -364,6 +366,8 @@ def render_job_body(
     walltime: str | None = None,
     model_input_ids: Sequence[str] | None = None,
     snapshot_model_input_ids: Sequence[str] = (),
+    code: str | None = None,
+    cores: int | None = None,
 ) -> str:
     """The job's bash body. `changes` are the init edits the draft makes, init key
     path -> value (`RunOverrides.changes`): the caller gives only what differs from
@@ -404,8 +408,24 @@ def render_job_body(
     the body reads WBM's log and lists the output there to write
     `outcome.json` (see the module docstring). Raises `SubmitInputError` on an
     id or path that is not safe to render.
+
+    `code` is the WBM version of a run that starts from a code version (ADR 0050) and has no
+    snapshot: `snapshot_id` is then ignored, the fetch step is `openghm code fetch wbm/<code>` (which
+    `sim run --code` does not do itself) and a `model-input fetch` of every listed input, under the same
+    lock; `sim run --code wbm/<code>` takes the whole list as `--model-input` (`model_input_ids`, never
+    None here: the caller's), `--cores` (`cores`, required) and the same `--walltime`, `--changes` (the
+    changes file with `"base": "empty"`, built by the caller: `changes` is the run's whole init) and
+    `--spool cache`.
     """
-    snapshot_id = _check_id("snapshot id", snapshot_id)
+    if code is None:
+        snapshot_id = _check_id("snapshot id", snapshot_id)
+    else:
+        code = _check_id("code version", code)
+        snapshot_id = ""
+        if not cores or cores < 1:
+            raise SubmitInputError("A run on a code version needs the number of cores.")
+        if model_input_ids is None:
+            raise SubmitInputError("A run on a code version needs its list of model inputs.")
     sim_id = _check_id("simulation id", sim_id)
     home = _check_abs_path("ANVIL_OPENGHM_HOME", openghm_home)
     openghm, config = toolkit_paths(home)
@@ -420,19 +440,37 @@ def render_job_body(
             f"The work directory must be an absolute path ending in /{sim_id} (got {work_dir!r})"
         )
 
-    changes_file = render_changes_file(changes, code_version, forks) if (changes or forks) else None
+    if code is not None:
+        # the whole init, on an empty one (ADR 0050): the changes file is always written
+        changes_file = render_changes_file(changes or {}, code, forks, base="empty")
+    else:
+        changes_file = render_changes_file(changes, code_version, forks) if (changes or forks) else None
 
     own = tuple(snapshot_model_input_ids)
     listed, extra = run_model_inputs(model_input_ids, own)
-    own_list = listed is None
 
-    run = [
-        'step run "$OPENGHM" sim run --config "$CONFIG"',
-        f'"$CACHE/snapshots/{snapshot_id}"',
-        f"--id {sim_id}",
-    ]
-    if listed is not None:
-        run.extend(f"--model-input {mi_id}" for mi_id in listed)
+    if code is not None:
+        # no snapshot: every listed input is fetched on its own and passed to the run
+        listed = tuple(model_input_ids or ())
+        for mi_id in listed:
+            _check_id("model input id", mi_id)
+        run = [
+            'step run "$OPENGHM" sim run --config "$CONFIG"',
+            f"--code wbm/{code}",
+            f"--id {sim_id}",
+            *(f"--model-input {mi_id}" for mi_id in listed),
+            f"--cores {int(cores or 0)}",
+        ]
+        fetch = _fetch_code_step(lock, code, listed)
+    else:
+        run = [
+            'step run "$OPENGHM" sim run --config "$CONFIG"',
+            f'"$CACHE/snapshots/{snapshot_id}"',
+            f"--id {sim_id}",
+        ]
+        if listed is not None:
+            run.extend(f"--model-input {mi_id}" for mi_id in listed)
+        fetch = _fetch_step(lock, snapshot_id, extra)
     if changes_file is not None:
         run.append(f'--changes "$OG_WORK_DIR/{CHANGES_FILENAME}"')
     if walltime is not None:
@@ -446,7 +484,8 @@ def render_job_body(
             f"CONFIG={shlex.quote(config)}",
             f"CACHE={shlex.quote(cache)}",
             f"PY={shlex.quote(home + '/venv/bin/python')}",
-            f"export OG_SNAPSHOT_ID={snapshot_id} OG_SIM_ID={sim_id} OG_COMMIT={commit}",
+            f"export OG_SNAPSHOT_ID={snapshot_id} OG_SIM_ID={sim_id} OG_COMMIT={commit}"
+            + (f" OG_CODE=wbm/{code}" if code is not None else ""),
             f"export OG_WORK_DIR={shlex.quote(work)}",
             'OG_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)',
             "OG_PHASE=fetch OG_SIGNAL= STEP_RC=0",
@@ -460,7 +499,7 @@ def render_job_body(
             _REQUEUE_GUARD,
             f'echo "openghm $("$OPENGHM" --version) commit {commit}"',
             'mkdir -p "$CACHE/snapshots"',
-            _fetch_step(lock, snapshot_id, extra),
+            fetch,
             *([_changes_heredoc(changes_file)] if changes_file is not None else []),
             " ".join(run),
             "OG_PHASE=check",
@@ -520,6 +559,19 @@ def _fetch_step(lock: str, snapshot_id: str, extra_model_inputs: Sequence[str]) 
     return (
         f"step fetch flock {shlex.quote(lock)} bash -euc {shlex.quote(' && '.join(commands))} "
         f'"$OPENGHM" "$CONFIG" "$CACHE/snapshots/{snapshot_id}"'
+    )
+
+
+def _fetch_code_step(lock: str, code: str, model_inputs: Sequence[str]) -> str:
+    """The fetch step of a run on a code version: `code fetch` (idempotent: files already valid are
+    skipped, and the tree is checked against the manifest's `treeHash`) and a `model-input fetch` of each
+    listed input, under the one lock the snapshot fetch takes, stopping at the first that fails. Like
+    `_fetch_step` it hands the commands their arguments, so only ids (`[A-Za-z0-9._-]`) are in its text."""
+    commands = [f'"$0" code fetch --config "$1" wbm/{code}']
+    commands += [f'"$0" model-input fetch --config "$1" {mi_id}' for mi_id in model_inputs]
+    return (
+        f"step fetch flock {shlex.quote(lock)} bash -euc {shlex.quote(' && '.join(commands))} "
+        '"$OPENGHM" "$CONFIG"'
     )
 
 

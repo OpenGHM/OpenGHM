@@ -184,7 +184,7 @@ answer, are in [gateway.md](gateway.md#4-where-state-lives) (drafts) and
 [gateway.md](gateway.md#5-the-two-paths-that-leave-the-cluster) ("Jobs").
 
 **A draft that starts from a WBM code version** ([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md),
-proposed; the backend of it is built, the wizard and the run are not). There is no snapshot init to read, so the
+proposed; the backend of it is built, including the submit that runs it and its compute estimate from cells, the wizard is not). There is no snapshot init to read, so the
 values and the checks read a composed one (`web-gateway/backend/app/wbm_init/compose.py`): `Loaded` comes from
 `model_parameters.load_code(version)`, the tree with the values of `compose.base_init` (the locked `ID`,
 `MT_Code_Name.Output_dir` and `Projection`, `Routing.method` and `Output_vars` at the tree's defaults), as a snapshot's init
@@ -198,7 +198,8 @@ nowhere): `Network`, `MT_Precip.Primary`, `MT_airT.Primary` or both `airTmin` an
 `FieldCap` and `WiltingPoint` form is not offered), `rootingDepth`, and a period whose start begins an output file and that
 lies inside the chosen forcing's common coverage as the model inputs' metadata declares it. The reads are served under the
 version, `GET|POST /api/v1/repository/wbm-code/{version}/model-parameters|dataset-init|checks`
-([gateway.md](gateway.md#4-where-state-lives)).
+([gateway.md](gateway.md#4-where-state-lives), which also says how the submit composes and sends the init and how the estimate
+is made).
 
 ## 5. What the wizard renders
 

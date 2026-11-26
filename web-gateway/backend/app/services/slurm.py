@@ -256,13 +256,15 @@ def build_job_spec(
     body: str,
     post_processing: bool = False,
     shape: compute_estimate.DraftShape | None = None,
+    compute: tuple[int, str] | None = None,
 ) -> JobSpec:
     """The slurmly spec for a gateway job. `--cpus-per-task`, not
     `--nodes`/`--ntasks`: the toolkit runs one container, and that is how it
     asks for cores itself. The account and partition are the gateway's.
     `post_processing` is whether the run will post-process, which the walltime
-    allows for (`resolve_compute`)."""
-    cores, walltime = resolve_compute(
+    allows for (`resolve_compute`). `compute` is `(cores, walltime)` already worked out, for a run on a
+    code version (ADR 0050), which has no snapshot to resolve them from (`code_run.estimate`)."""
+    cores, walltime = compute or resolve_compute(
         job.slurm_config, snapshot, post_processing, shape, again=job.compute_asked == "again"
     )
     return _run_spec(
@@ -275,7 +277,7 @@ def build_job_spec(
     )
 
 
-def _run_spec(*, job_id: str, dataset_id: str, name: str, body: str, cores: int, walltime: str) -> JobSpec:
+def _run_spec(*, job_id: str, dataset_id: str | None, name: str, body: str, cores: int, walltime: str) -> JobSpec:
     """The one place a run's `JobSpec` is put together, so the first submit and a
     continuation (ADR 0037) ask SLURM for the same partition, account, QOS and
     execution profile."""
@@ -288,7 +290,8 @@ def _run_spec(*, job_id: str, dataset_id: str, name: str, body: str, cores: int,
         cpus_per_task=cores,
         time_limit=walltime,
         execution_profile=settings.ANVIL_EXECUTION_PROFILE,
-        metadata={"openghm_job_id": job_id, "dataset_id": dataset_id},
+        # a run on a code version has no snapshot to name
+        metadata={"openghm_job_id": job_id, **({"dataset_id": dataset_id} if dataset_id else {})},
     )
 
 
@@ -301,7 +304,7 @@ def build_continuation_spec(doc: dict) -> JobSpec:
     script = doc["submit_script"]
     return _run_spec(
         job_id=doc["_id"],
-        dataset_id=doc["dataset_id"],
+        dataset_id=doc.get("dataset_id"),
         name=doc.get("slurm_job_name") or doc["sim_id"],
         body=script["body"],
         cores=int(script["cores"]),
@@ -320,6 +323,7 @@ async def submit_job(
     body: str,
     post_processing: bool = False,
     shape: compute_estimate.DraftShape | None = None,
+    compute: tuple[int, str] | None = None,
 ) -> SubmittedJob:
     """Submit `job` to SLURM as a batch job whose body is `body`.
 
@@ -328,9 +332,10 @@ async def submit_job(
     draft, and decides from the exception what to tell the user. Raises
     `SubmitInputError` for a request that cannot be built, `AnvilNotConfigured`,
     and whatever slurmly raises (`SSHTransportError`, `SbatchError`, ...).
-    `post_processing` and `shape` are what `resolve_compute` estimates from.
+    `post_processing` and `shape` are what `resolve_compute` estimates from; `compute` replaces that for a
+    run on a code version (`build_job_spec`).
     """
-    spec = build_job_spec(job, snapshot, body, post_processing, shape)
+    spec = build_job_spec(job, snapshot, body, post_processing, shape, compute)
     client = await get_slurm_client()
     submitted: SubmittedJob = await client.submit(spec)
     logger.info(
@@ -590,6 +595,9 @@ async def _requested_compute(doc: dict) -> tuple[int | None, int | None]:
         except (KeyError, TypeError, ValueError, SubmitInputError):
             pass  # not a script this gateway wrote: work it out as for an old job
     try:
+        if not doc.get("dataset_id"):
+            # a run on a code version always keeps its script; with no snapshot there is nothing to work it out from
+            return None, None
         config = SlurmConfig(**(doc.get("slurm_config") or {}))
         parameters = JobParameters(**(read_stored_parameters(doc.get("parameters")) or {}))
         dataset_id = doc.get("dataset_id")

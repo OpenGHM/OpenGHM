@@ -12,7 +12,7 @@ import math
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, create_model, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, StringConstraints, create_model, field_validator
 
 from app.models.generated.snapshot import OpenGHMCitationBlock
 from app.models.partial import _partial_model
@@ -799,6 +799,8 @@ class JobStatusResponse(JobVerdictFields, JobRunFields):
     completed_at: datetime | None = None
     status_reason: str | None = None
     work_dir: str | None = None
+    #: What the run started from: a snapshot or a WBM code version (ADR 0050), as `JobResponse.basis`.
+    basis: JobBasis | None = None
     live: JobLive | None = None
     #: The publish record, so the polling hook sees it end after the run has.
     publish: PublishRecord | None = None
@@ -905,14 +907,28 @@ class ComputeEstimateResponse(BaseModel):
     #: `measured`: the snapshot's own run, scaled to the draft's days; `scaled_network`: also
     #: scaled to another river network by cells; `network_not_estimated`: another network whose
     #: cells (or the snapshot's) are not recorded, so its cost is not in the numbers.
-    basis: Literal["measured", "scaled_network", "network_not_estimated"]
+    #: `cells`: a draft that starts from a WBM code version (ADR 0050), where no run is measured: the
+    #: numbers are cells x seconds per cell-day x days plus a start-up cost, from constants measured on
+    #: module-free runs, and the first run of the draft is its measurement. `reference` is `{}`,
+    #: `reference_days` equals `simulated_days`, and `cells` and `modules` say what was costed.
+    basis: Literal["measured", "scaled_network", "network_not_estimated", "cells"]
     simulated_days: int
     reference_days: int
     #: The walltime was cut to one job's limit; the run continues in a next job (ADR 0037).
     capped: bool
     #: The `measured.first` entry the numbers come from: its `period`, `cores`, `elapsedWalltime`,
-    #: `maxRss`, `slurmJobId`.
+    #: `maxRss`, `slurmJobId`. `{}` for the `cells` basis.
     reference: dict
+
+
+class CellsComputeEstimateResponse(ComputeEstimateResponse):
+    """The estimate of a draft that starts from a WBM code version (`basis: "cells"`): the same block
+    with what was costed. A snapshot basis's block has neither key."""
+
+    #: The cells of the draft's network.
+    cells: int
+    #: The init keys of the modules the draft switches on, whose cost was added (empty: none on).
+    modules: list[str]
 
 
 class DraftChecksResponse(BaseModel):
@@ -926,7 +942,7 @@ class DraftChecksResponse(BaseModel):
     #: False when the dataset files could not be read, so coverage was not judged; a warning says so.
     files_checked: bool
     #: What a submit would ask SLURM for; `null` when the snapshot has no measured run.
-    compute: ComputeEstimateResponse | None = None
+    compute: SerializeAsAny[ComputeEstimateResponse] | None = None
 
 
 class SubmitRequest(BaseModel):

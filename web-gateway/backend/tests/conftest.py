@@ -152,7 +152,7 @@ def db(monkeypatch) -> FakeDB:
     # No SSH: stand-ins for the four slurm service calls the job routes make.
     # The submit route does its own bookkeeping, so the fake only answers with
     # what slurmly would (tests/test_job_submit.py swaps it to make it fail).
-    async def submit_job(job, snapshot, body, post_processing=False, shape=None):
+    async def submit_job(job, snapshot, body, post_processing=False, shape=None, compute=None):
         return SubmittedJob(
             internal_job_id="slurmly-1a2b3c4d",
             slurm_job_id="12345",

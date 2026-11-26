@@ -21,6 +21,7 @@ from app.models.generated.model_input import OpenGHMModelInputMetadata
 from app.models.generated.snapshot import OpenGHMSnapshotMetadata
 from app.models.job import (
     CodeBasis,
+    CellsComputeEstimateResponse,
     ComputeEstimateResponse,
     DraftChecksRequest,
     DraftChecksResponse,
@@ -53,6 +54,7 @@ from app.models.repository import (
 )
 from app.models.user import TokenPayload
 from app.services import (
+    code_run,
     compute_estimate,
     draft_basis,
     job_script,
@@ -71,8 +73,7 @@ from app.services.catalogue import (
     newest_registered_first,
     parse_box,
 )
-from app.wbm_init import compose as wbm_compose
-from app.wbm_init import cross_rules, model_input, required
+from app.wbm_init import cross_rules, model_input
 from app.wbm_init import tree as parameter_tree
 
 router = APIRouter(prefix="/repository", tags=["repository"])
@@ -658,9 +659,13 @@ async def _compute_estimate(snapshot: dict, dataset_id: str, body: DraftChecksRe
     )
     cores = body.slurm_config.cores if body.slurm_config else None
     found = compute_estimate.estimate(snapshot, shape, post_processing, cores)
+    return _estimate_response(found)
+
+
+def _estimate_response(found: compute_estimate.ComputeEstimate | None) -> ComputeEstimateResponse | None:
     if found is None:
         return None
-    return ComputeEstimateResponse(
+    fields = dict(
         cores=found.cores,
         walltime=found.walltime,
         walltime_seconds=job_script.parse_slurm_time(found.walltime),
@@ -673,6 +678,9 @@ async def _compute_estimate(snapshot: dict, dataset_id: str, body: DraftChecksRe
         capped=found.capped,
         reference=dict(found.entry),
     )
+    if found.basis == "cells":
+        return CellsComputeEstimateResponse(**fields, cells=found.cells or 0, modules=list(found.modules))
+    return ComputeEstimateResponse(**fields)
 
 
 @router.post("/datasets/{dataset_id}/checks")
@@ -723,29 +731,20 @@ async def get_code_draft_checks(
     composed init, and first the required inputs it still lacks (``app.wbm_init.required``), each an
     error with the rule ``required_input``, ``run_period_required``, ``run_start_not_aligned`` or
     ``run_period_outside_forcing`` and the init key it concerns in ``paths``. The body is the draft's, as
-    for the snapshot's; its ``model_input_ids`` is the list of the draft (none: empty). ``compute`` is
-    always null: there is no measured run to estimate from. A submit of the draft is refused until slice B
-    of ADR 0050 (``code_basis_not_runnable_yet``). 404 ``wbm_code_unknown``."""
-    _basis, snapshot, loaded = _code_loaded(version)
+    for the snapshot's; its ``model_input_ids`` is the list of the draft (none: empty). ``compute`` is the
+    estimate of a run of the draft from its network's cells (``basis: "cells"``, unmeasured: ADR 0050
+    section 5), null while the period or the network's cells are not known; its cores follow the body's
+    ``slurm_config.cores`` as for a snapshot. The same checks gate the submit. 404 ``wbm_code_unknown``."""
+    _code_loaded(version)
     db = get_db()
-    catalogue = await model_parameters.read_catalogue(db)
-    listed = body.model_input_ids or []
-    # always read the datasets: every dataset of a code basis is a choice, and the composed init is
-    # judged only with them
-    loaded = await model_parameters.with_choices(snapshot, draft_basis.NO_SNAPSHOT_ID, loaded, catalogue, listed)
-    composed = wbm_compose.compose(body.parameters, version, choices=loaded.choices)
-    missing = required.problems(body.parameters, composed, catalogue)
-    checks = await cross_rules.check(
-        draft_basis.NO_SNAPSHOT_ID, snapshot, loaded, body.parameters, catalogue, listed
-    )
+    checked = await code_run.check(version, body.parameters, body.model_input_ids, db)
+    cores = body.slurm_config.cores if body.slurm_config else None
+    found = await code_run.estimate(version, body.parameters, body.model_input_ids, cores, checked, db)
     return DraftChecksResponse(
-        errors=[
-            {"rule": p.rule, "level": "error", "message": p.message, "paths": list(p.paths)} for p in missing
-        ]
-        + [dataclasses.asdict(f) for f in checks.errors if not required.superseded(f.rule, f.paths, missing)],
-        warnings=[dataclasses.asdict(f) for f in checks.warnings],
-        files_checked=checks.files_checked,
-        compute=None,
+        errors=checked.errors,
+        warnings=checked.warnings,
+        files_checked=checked.cross.files_checked,
+        compute=_estimate_response(found),
     )
 
 

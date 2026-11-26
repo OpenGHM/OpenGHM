@@ -434,3 +434,74 @@ def test_a_publish_reads_the_runs_first_flag_and_largest_memory_over_its_jobs(mo
     # absent counts as first
     found = asyncio.run(jobs_router._run_facts({**doc, "outcome": {}, "previous_jobs": []}, {}))
     assert (found.max_rss, found.first) == ("2000K", True)
+
+
+# ---- a draft that starts from a WBM code version: the estimate from cells (ADR 0050 section 5) --------
+
+
+GLOBAL_CELLS, WYOMING_CELLS = 2302331, 67480
+
+
+def test_the_module_free_constants_reproduce_the_runs_they_were_measured_on():
+    month = 30
+    wyoming = ce.estimate_from_cells(ce.CodeShape(month, WYOMING_CELLS))
+    # measured: 28 s and about 2 GB
+    assert wyoming.time_seconds == math.ceil(18 + 5.0e-6 * WYOMING_CELLS * month) == 29
+    assert abs(wyoming.memory_bytes - 2.0e9) < 0.05e9
+    whole = ce.estimate_from_cells(ce.CodeShape(month, GLOBAL_CELLS))
+    # measured: 5 min 55 s (22.1.1) and 5 min 29 s (23.9.0); 10.0 GB. The memory is over-asked, never under.
+    assert abs(whole.time_seconds - 355) < 15 and 329 <= whole.time_seconds
+    assert whole.memory_bytes == math.ceil(1.7e9 + 4.3e3 * GLOBAL_CELLS) >= 10.0e9
+    assert whole.basis == "cells" and whole.entry == {} and whole.cells == GLOBAL_CELLS and whole.modules == ()
+
+
+def test_the_request_is_the_rule_of_adr_0048_over_the_cells_figures():
+    found = ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS))
+    # cores for 1.25 x the memory at 1896 MiB each; 1.5 x the time as the walltime
+    assert found.cores == math.ceil(1.25 * found.memory_bytes / (1896 * MIB)) == 8
+    assert job_script.parse_slurm_time(found.walltime) == math.ceil(1.5 * found.time_seconds)
+    assert found.capped is False and found.over_memory is False
+    assert found.simulated_days == found.reference_days == 30
+    assert found.time_seconds_again is None and found.walltime_again is None
+
+
+def test_the_drafts_own_cores_are_kept_when_larger():
+    assert ce.estimate_from_cells(ce.CodeShape(30, WYOMING_CELLS), draft_cores=16).cores == 16
+    assert ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS), draft_cores=2).cores == 8
+
+
+def test_time_grows_with_days_and_cells_and_a_year_has_a_start_up_cost_once():
+    one = ce.estimate_from_cells(ce.CodeShape(1, 100_000)).time_seconds
+    ten = ce.estimate_from_cells(ce.CodeShape(10, 100_000)).time_seconds
+    assert one == math.ceil(ce.CELLS_FIXED_SECONDS + 5.0e-6 * 100_000)
+    assert ten - one == pytest.approx(5.0e-6 * 100_000 * 9, abs=1)
+    assert ce.estimate_from_cells(ce.CodeShape(10, 200_000)).time_seconds > ten
+
+
+def test_a_module_on_adds_adr_0048s_difference_to_the_per_cell_figures():
+    plain = ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS))
+    with_module = ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS, ("Reservoirs",)))
+    assert with_module.modules == ("Reservoirs",)
+    assert with_module.time_seconds == math.ceil(18 + ce.SECONDS_PER_CELL_DAY * GLOBAL_CELLS * 30)
+    assert with_module.memory_bytes == math.ceil(1.7e9 + ce.BYTES_PER_CELL * GLOBAL_CELLS)
+    assert with_module.time_seconds > 5 * plain.time_seconds and with_module.cores > plain.cores
+    # one module or several: the difference is added once, until each is measured
+    assert ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS, ("Reservoirs", "Glaciers"))).time_seconds == with_module.time_seconds
+
+
+def test_a_long_run_is_capped_at_one_jobs_limit_and_not_at_the_run_limit():
+    found = ce.estimate_from_cells(ce.CodeShape(365 * 40, GLOBAL_CELLS, ("Reservoirs",)))
+    assert found.capped is True
+    assert job_script.parse_slurm_time(found.walltime) == 96 * 3600
+    assert found.time_seconds > 14 * 24 * 3600  # the submit refuses it by this figure
+
+
+def test_a_run_that_needs_more_memory_than_a_job_can_have_says_so():
+    assert ce.estimate_from_cells(ce.CodeShape(30, 60_000_000)).over_memory is True
+    assert ce.estimate_from_cells(ce.CodeShape(30, 60_000_000)).cores == 128
+    assert ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS)).over_memory is False
+
+
+@pytest.mark.parametrize("shape", [ce.CodeShape(None, 1000), ce.CodeShape(30, None), ce.CodeShape(0, 1000), ce.CodeShape(30, 0), ce.CodeShape()])
+def test_a_run_whose_days_or_cells_are_unknown_has_no_estimate(shape):
+    assert ce.estimate_from_cells(shape) is None

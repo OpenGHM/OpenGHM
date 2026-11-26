@@ -18,8 +18,13 @@ and a run that post-processes adds the snapshot's `postProcessingWalltime` to `T
 walltime of `1.5 * T`, at most one job's limit; a run that needs longer continues in a next job
 (ADR 0037), which `slurm.build_continuation_spec` asks for from what the first submit stored.
 
+A draft that starts from a WBM code version has no snapshot and no measured run (ADR 0050 section 5):
+`estimate_from_cells` costs it from the cells of its network, its simulated days and the modules it
+switches on, with constants measured on module-free runs. `code_shape` gathers those three.
+
 Nothing here reads a file or the network: `estimate` is a function of the snapshot document and a
-`DraftShape`. `draft_shape` gathers the shape of a stored draft.
+`DraftShape`, `estimate_from_cells` of a `CodeShape`. `draft_shape` and `code_shape` gather the shape of a
+stored draft.
 """
 
 from __future__ import annotations
@@ -46,7 +51,25 @@ MEMORY_PER_CORE_BYTES = 1896 * 1024 * 1024
 MEMORY_HEADROOM = 1.25
 TIME_HEADROOM = 1.5
 
-Basis = Literal["measured", "scaled_network", "network_not_estimated"]
+#: A code-basis run (ADR 0050 section 5), measured on Anvil on 2026-11-25 (toolkit 681cadb,
+#: `ops/anvil/param-tests/code-basis/`), one month, no module, cold spool. Global network (2.3 million
+#: cells, 26 cores asked): WBM 22.1.1 5 min 55 s and 10.0 GB MaxRSS, WBM 23.9.0 5 min 29 s and 9.9 GB;
+#: Wyoming (67,480 cells): 28 s and about 2 GB. Seconds per cell and simulated day, and bytes per cell:
+CELLS_SECONDS_PER_CELL_DAY = 5.0e-6
+CELLS_BYTES_PER_CELL = 4.3e3
+#: What does not grow with the network, read off the same two runs: Wyoming's 28 s less its
+#: 67,480 x 30 x 5.0e-6 = 10 s, and its 2 GB less 67,480 x 4.3 KB. The line through both runs puts Global's
+#: memory at 11.6 GB where 10.0 GB was measured, so the memory is over-asked by about a sixth (the headroom
+#: of `MEMORY_HEADROOM` comes on top); the time lands within 3 s of both.
+CELLS_FIXED_SECONDS = 18
+CELLS_BASE_BYTES = 1.7e9
+#: A module the draft switches on costs what ADR 0048's constants say of the tracking configuration,
+#: less the module-free ones above: not measured per module, so one or more modules on add the whole
+#: difference once (an upper bound until a measurement of each says otherwise).
+MODULES_SECONDS_PER_CELL_DAY = SECONDS_PER_CELL_DAY - CELLS_SECONDS_PER_CELL_DAY
+MODULES_BYTES_PER_CELL = BYTES_PER_CELL - CELLS_BYTES_PER_CELL
+
+Basis = Literal["measured", "scaled_network", "network_not_estimated", "cells"]
 
 _RSS_RE = re.compile(r"^(\d+(?:\.\d+)?)([KMGT]?)$")
 _UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
@@ -114,7 +137,7 @@ class ComputeEstimate:
     #: What the run is estimated to need at its peak.
     memory_bytes: int
     basis: Basis
-    #: The snapshot's `measured.first` this was estimated from.
+    #: The snapshot's `measured.first` this was estimated from; empty for the `cells` basis.
     entry: Mapping[str, Any]
     #: The days the estimate scaled to, and the days of the entry.
     simulated_days: int
@@ -131,6 +154,16 @@ class ComputeEstimate:
     #: limit. What a submit asks SLURM for when the spool cache holds the draft's days (ADR 0049
     #: section 4); cores are never derived from it.
     walltime_again: str | None = None
+    #: The `cells` basis only: the cells of the draft's network and the init keys of the modules it
+    #: switches on (which added their cost).
+    cells: int | None = None
+    modules: tuple[str, ...] = ()
+
+    @property
+    def over_memory(self) -> bool:
+        """The run needs more memory than one job may have (`MAX_CORES` cores of `MEMORY_PER_CORE_BYTES`)
+        even with every core."""
+        return self.memory_bytes > MAX_CORES * MEMORY_PER_CORE_BYTES
 
 
 def measured_first(snapshot: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -330,3 +363,82 @@ async def draft_shape(
         same_network=False,
         reference_run_days=ref_days,
     )
+
+
+# ---------------------------------------------------------------------------
+# A draft that starts from a WBM code version (ADR 0050 section 5)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CodeShape:
+    """What of a code-basis draft sets its cost: the days its run simulates (spin-up included; None when
+    its dates cannot be told), the cells of its river network (None when the model input does not say or
+    no network is chosen) and the init keys of the modules it has on."""
+
+    simulated_days: int | None = None
+    cells: int | None = None
+    modules: tuple[str, ...] = ()
+
+
+def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> ComputeEstimate | None:
+    """The estimate for a code-basis draft, or None when its days or its cells are not known (the run
+    cannot be sized):
+
+        time    T = CELLS_FIXED_SECONDS + p * cells * days,  p = CELLS_SECONDS_PER_CELL_DAY
+        memory  R = CELLS_BASE_BYTES + q * cells,            q = CELLS_BYTES_PER_CELL
+
+    with the per-cell terms raised by `MODULES_*` when a module is on. The request is the rule of
+    `estimate`: cores for `MEMORY_HEADROOM` times the memory (the draft's own when set and larger),
+    1.5 times the time as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
+    run of this draft or of a snapshot has been measured."""
+    days, cells = shape.simulated_days, shape.cells
+    if not days or days < 1 or not cells or cells < 1:
+        return None
+    per_day = CELLS_SECONDS_PER_CELL_DAY + (MODULES_SECONDS_PER_CELL_DAY if shape.modules else 0.0)
+    per_cell = CELLS_BYTES_PER_CELL + (MODULES_BYTES_PER_CELL if shape.modules else 0.0)
+    time = CELLS_FIXED_SECONDS + per_day * cells * days
+    memory = CELLS_BASE_BYTES + per_cell * cells
+    needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
+    wanted = math.ceil(TIME_HEADROOM * time)
+    return ComputeEstimate(
+        cores=max(needed, draft_cores or 0),
+        walltime=job_script.format_slurm_time(min(wanted, MAX_WALLTIME_SECONDS)),
+        time_seconds=math.ceil(time),
+        memory_bytes=math.ceil(memory),
+        basis="cells",
+        entry={},
+        simulated_days=days,
+        reference_days=days,
+        capped=wanted > MAX_WALLTIME_SECONDS,
+        cells=cells,
+        modules=tuple(shape.modules),
+    )
+
+
+async def code_shape(version: str, parameters, model_input_ids: Sequence[str] | None, loaded, db) -> CodeShape:
+    """The `CodeShape` of a code-basis draft: days and modules from its run as the checks see it
+    (`cross_rules.effective_run` on the stand-in snapshot, `loaded` being the composed base with the
+    draft's datasets read), the cells of the network it chose from `networks[]` of the model inputs it
+    lists. Whatever cannot be read is left out, which `estimate_from_cells` reads as not estimable."""
+    from app.services import draft_basis
+    from app.wbm_init import cross_rules, reader, tree
+
+    run = cross_rules.effective_run(
+        draft_basis.snapshot_of(draft_basis.CodeBasis(name="wbm", version=version)), loaded, parameters
+    )
+    days = cross_rules.simulated_days(cross_rules.Ctx(run, run.values))
+    modules = tuple(
+        path
+        for path, node in run.resolved.fields.items()
+        if node.kind == "module" and tree.module_state(path, run.values) == "on"
+    )
+    chosen = reader.lookup(run.values, "Network")
+    ids = list(model_input_ids or [])
+    documents: dict[str, dict] = {}
+    for mi_id in ids:
+        found = await db.model_inputs.find_one({"_id": mi_id})
+        if found:
+            documents[mi_id] = found["document"]
+    cells = _cells_of(chosen, ids, documents) if isinstance(chosen, str) and chosen else None
+    return CodeShape(days, cells, modules)

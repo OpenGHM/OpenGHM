@@ -10,8 +10,14 @@ ones (`tests/s3_fake.py`); the snapshot basis keeps its own tests, which this ch
 from __future__ import annotations
 
 import copy
+import json
+import math
+import os
+import subprocess
+import sys
 
 import pytest
+from slurmly.exceptions import SbatchError, SSHTransportError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,8 +26,9 @@ from app.api.v1 import repository as repository_router
 from app.api.v1 import users as users_router
 from app.api.v1 import wbm_code as wbm_code_router
 from app.core.config import settings
+from app.models.job import CodeBasis
 from app.models.repository import build_envelope
-from app.services import wbm_code
+from app.services import compute_estimate, draft_basis, job_script, slurm, wbm_code
 from app.services.wbm_code import ManifestInvalid, parse_manifest
 
 from model_input_docs import published
@@ -379,13 +386,279 @@ def test_a_snapshot_draft_is_patched_as_before(api, db):
 # ---- submit and publish ---------------------------------------------------------------------------
 
 
-def test_a_submit_of_a_code_basis_is_refused_with_a_code_and_kept_as_the_drafts_error(api, db, draft):
-    response = api.post(f"/api/v1/jobs/{draft['id']}/submit", headers=HEADERS)
+SUBMIT_CELLS = 100_000
+CONUS_FILE = "network/hyd_5m_CONUS_mississippi_patched.asc"
+
+
+@pytest.fixture
+def cells(db, catalogue):
+    """The recorded network input declares no cells; the manifest of a real one states them."""
+    for entry in db.model_inputs.docs[NETWORK_IN]["document"]["networks"]:
+        if entry["file"] == CONUS_FILE:
+            entry["cells"] = SUBMIT_CELLS
+
+
+@pytest.fixture
+def sent(monkeypatch) -> list:
+    """What the submit hands slurmly: `(job, body, compute)`, answered like conftest's fake."""
+    calls: list = []
+    real = slurm.submit_job
+
+    async def recording(job, snapshot, body, post_processing=False, shape=None, compute=None):
+        calls.append((job, body, compute))
+        return await real(job, snapshot, body, post_processing, shape, compute)
+
+    monkeypatch.setattr(slurm, "submit_job", recording)
+    return calls
+
+
+@pytest.fixture
+def ready(api, draft, bucket, cells) -> dict:
+    """A draft with every required input, the recorded inputs as its list, and a network of known size."""
+    response = patch(api, draft["id"], parameters=choosable_params())
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def submit(api, job_id: str):
+    return api.post(f"/api/v1/jobs/{job_id}/submit", headers=HEADERS)
+
+
+def changes_of(body: str) -> dict:
+    start = body.index("<<'OPENGHM_CHANGES'\n") + len("<<'OPENGHM_CHANGES'\n")
+    return json.loads(body[start : body.index("\nOPENGHM_CHANGES", start)])
+
+
+def test_a_complete_code_draft_is_submitted_on_the_code_with_the_whole_init(api, db, ready, sent):
+    response = submit(api, ready["id"])
+    assert response.status_code == 202, response.text
+    out = response.json()
+    assert out["status"] == "SUBMITTED" and out["basis"] == ready["basis"] and out["dataset_id"] is None
+    sim_id = out["sim_id"]
+    ((job, body, compute),) = sent
+    # 2001-01-01 to 2003-12-31 is 1095 days on 100,000 cells: 18 + 5e-6 x 1e5 x 1095 s
+    found = compute_estimate.estimate_from_cells(compute_estimate.CodeShape(1095, SUBMIT_CELLS))
+    assert compute == (found.cores, found.walltime) == (2, "14:09")
+    assert f"wbm/23.9.0 --id {sim_id} --model-input {NETWORK_IN} --model-input {CLIMATE} --model-input {SOIL} --cores 2" in body
+    assert "--walltime 14:09 --spool cache" in body and "snapshot fetch" not in body
+    assert 'code fetch --config "$1" wbm/23.9.0' in body
+    for mi_id in (NETWORK_IN, CLIMATE, SOIL):
+        assert f'model-input fetch --config "$1" {mi_id}' in body
+    changes = changes_of(body)
+    assert changes["base"] == "empty" and changes["code_version"] == "23.9.0"
+    assert changes["set"] | {} == {
+        "ID": sim_id.replace("-", "_"),
+        "MT_Code_Name.Output_dir": f"/wbm/wbm_output/{sim_id.replace('-', '_')}/",
+        "Projection": "epsg:4326",
+        "Routing.method": "LRR",
+        "Output_vars": "runoff discharge",
+        "MT_Code_Name.Run_Start": "2001-01-01",
+        "MT_Code_Name.Run_End": "2003-12-31",
+        **{k: v for k, v in complete_params(rootingDepth=ROOT_PLAIN)["custom_params"].items()},
+    }
+    # the claim records what the continuation needs, from the plan and not from a snapshot
+    stored = db.jobs.docs[ready["id"]]
+    assert stored["status"] == "SUBMITTED" and stored["submit_script"]["cores"] == 2
+    assert stored["submit_script"]["walltime"] == "14:09" and stored["submit_script"]["continuation_walltime"] is None
+    assert stored["compute_asked"] == "first" and stored["last_submit_error"] is None if "last_submit_error" in stored else True
+    spec = slurm.build_continuation_spec(stored)
+    assert (spec.cpus_per_task, spec.time_limit) == (2, "14:09") and "dataset_id" not in spec.metadata
+    (event,) = [e for e in db.audit_events.docs.values() if e["action"] == "job_submitted"]
+    assert event["detail"]["code_version"] == "23.9.0" and event["detail"]["dataset_id"] is None
+
+
+def test_the_drafts_own_cores_are_asked_when_larger_than_the_estimates(api, db, ready, sent):
+    assert api.patch(f"/api/v1/jobs/{ready['id']}", json={"slurm_config": {"cores": 12}}, headers=HEADERS).status_code == 200
+    assert submit(api, ready["id"]).status_code == 202
+    assert sent[0][2][0] == 12 and "--cores 12" in sent[0][1]
+
+
+def test_the_spec_slurmly_is_given_carries_the_plans_cores_and_walltime(api, db, ready, sent):
+    submit(api, ready["id"])
+    (job, _body, compute) = sent[0]
+    spec = slurm.build_job_spec(job, draft_basis.snapshot_of(CodeBasis(name="wbm", version="23.9.0")), "x", compute=compute)
+    assert (spec.cpus_per_task, spec.time_limit) == (2, "14:09")
+    assert "dataset_id" not in spec.metadata and spec.metadata["openghm_job_id"] == ready["id"]
+
+
+def test_an_incomplete_draft_is_refused_with_the_checks_findings_and_stays_a_draft(api, db, draft, cells, sent):
+    response = submit(api, draft["id"])
     assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "code_basis_not_runnable_yet"
+    detail = response.json()["detail"]
+    assert detail["code"] == "cross_rules_failed" and detail["message"].startswith("This draft would stop")
+    assert {e["rule"] for e in detail["errors"]} == {"required_input", "run_period_required"}
+    assert all(set(e) == {"rule", "level", "message", "paths"} for e in detail["errors"])
+    assert [e["paths"] for e in detail["errors"] if e["rule"] == "required_input"][0] == ["Network"]
     stored = db.jobs.docs[draft["id"]]
-    assert stored["status"] == "DRAFT" and stored["last_submit_error"]["code"] == "code_basis_not_runnable_yet"
-    assert db.cleanup_calls == []
+    assert stored["status"] == "DRAFT" and stored["last_submit_error"]["code"] == "cross_rules_failed"
+    assert sent == [] and db.cleanup_calls == []
+
+
+def test_the_submits_findings_are_the_checks_endpoint_findings(api, db, ready, bucket, sent):
+    params = complete_params(rootingDepth=ROOT_PLAIN)
+    params["temporal_range_end"] = "2019-12-31"
+    assert patch(api, ready["id"], parameters=params).status_code == 200
+    refused = submit(api, ready["id"]).json()["detail"]["errors"]
+    asked = checks(api, params, ids=[NETWORK_IN, CLIMATE, SOIL]).json()["errors"]
+    assert refused == asked and "run_period_outside_forcing" in {e["rule"] for e in refused}
+    assert sent == []
+
+
+def test_checks_return_the_estimate_labelled_unmeasured(api, ready):
+    body = checks(api, ready["parameters"], ids=ready["model_input_ids"]).json()
+    compute = body["compute"]
+    assert compute["basis"] == "cells" and compute["reference"] == {}
+    assert (compute["cells"], compute["modules"], compute["simulated_days"]) == (SUBMIT_CELLS, [], 1095)
+    assert compute["reference_days"] == 1095 and compute["capped"] is False
+    assert (compute["cores"], compute["walltime"], compute["walltime_seconds"]) == (2, "14:09", 849)
+    assert compute["estimated_seconds"] == 566 and compute["estimated_seconds_again"] is None
+    assert compute["memory_bytes"] == math.ceil(1.7e9 + 4.3e3 * SUBMIT_CELLS)
+    assert body["errors"] == []
+
+
+def test_checks_take_the_drafts_cores_like_a_snapshots(api, ready):
+    body = {"parameters": ready["parameters"], "model_input_ids": ready["model_input_ids"], "slurm_config": {"cores": 9}}
+    response = api.post("/api/v1/repository/wbm-code/23.9.0/checks", json=body, headers=HEADERS)
+    assert response.json()["compute"]["cores"] == 9
+
+
+def test_checks_have_no_estimate_until_the_period_and_the_networks_cells_are_known(api, db, draft, bucket, catalogue):
+    # a network that states no cells
+    params = complete_params()
+    body = checks(api, params, ids=[NETWORK_IN, CLIMATE, SOIL]).json()
+    assert body["compute"] is None
+    # no period
+    for entry in db.model_inputs.docs[NETWORK_IN]["document"]["networks"]:
+        entry["cells"] = 5
+    assert checks(api, {**params, "temporal_range_start": "", "temporal_range_end": ""}, ids=[NETWORK_IN, CLIMATE, SOIL]).json()["compute"] is None
+    assert checks(api, params, ids=[NETWORK_IN, CLIMATE, SOIL]).json()["compute"]["cells"] == 5
+
+
+def test_a_network_that_states_no_cells_cannot_be_sized_and_nothing_is_queued(api, db, draft, bucket, catalogue, sent):
+    assert patch(api, draft["id"], parameters=choosable_params()).status_code == 200
+    detail = submit(api, draft["id"]).json()["detail"]
+    assert detail["code"] == "compute_not_estimable" and "cells" in detail["message"]
+    assert db.jobs.docs[draft["id"]]["status"] == "DRAFT" and sent == []
+
+
+def test_a_run_estimated_over_two_weeks_is_refused_as_run_over_limit(api, db, ready, sent):
+    for entry in db.model_inputs.docs[NETWORK_IN]["document"]["networks"]:
+        entry["cells"] = 500_000_000
+    detail = submit(api, ready["id"]).json()["detail"]
+    assert detail["code"] == "run_over_limit" and detail["limit_seconds"] == 14 * 24 * 3600
+    assert detail["estimated_seconds"] > detail["limit_seconds"] and "not from a measured run" in detail["message"]
+    assert db.jobs.docs[ready["id"]]["status"] == "DRAFT" and sent == []
+
+
+def test_a_run_needing_more_memory_than_a_job_can_have_is_refused(api, db, ready, sent):
+    for entry in db.model_inputs.docs[NETWORK_IN]["document"]["networks"]:
+        entry["cells"] = 60_000_000
+    params = {**ready["parameters"], "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-01-31"}
+    assert patch(api, ready["id"], parameters=params).status_code == 200
+    detail = submit(api, ready["id"]).json()["detail"]
+    assert detail["code"] == "run_over_memory_limit" and detail["limit_bytes"] < detail["memory_bytes"]
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "answer, status_code, code",
+    [
+        (manifest(v23="withdrawn", reason="wrong runoff"), 422, "wbm_code_withdrawn"),
+        (manifest(pin23=None), 422, "wbm_code_no_container"),
+        (OSError("down"), 503, "wbm_code_manifest_unreadable"),
+    ],
+)
+def test_code_that_cannot_run_any_more_refuses_the_submit(api, db, ready, serve_manifest, sent, answer, status_code, code):
+    serve_manifest(answer)
+    wbm_code.reset()
+    response = submit(api, ready["id"])
+    assert response.status_code == status_code and response.json()["detail"]["code"] == code
+    assert db.jobs.docs[ready["id"]]["status"] == "DRAFT" and sent == []
+
+
+def test_a_draft_on_legacy_code_may_still_run(api, db, ready, serve_manifest, sent):
+    # a new draft cannot start from legacy code, an existing one runs on it, as a snapshot draft does
+    serve_manifest(manifest(v23="legacy"))
+    wbm_code.reset()
+    assert submit(api, ready["id"]).status_code == 202
+
+
+def test_the_anvil_gate_and_the_unsupported_fields_apply(api, db, ready, monkeypatch, sent):
+    monkeypatch.setattr(settings, "ANVIL_OPENGHM_HOME", "")
+    assert submit(api, ready["id"]).json()["detail"]["code"] == "anvil_not_configured"
+    monkeypatch.setattr(settings, "ANVIL_OPENGHM_HOME", "/home/x-openghm/apps/openghm/abc1234")
+    db.jobs.docs[ready["id"]]["parameters"]["spatial_domain"] = {"north": 1, "south": 0, "east": 1, "west": 0}
+    assert submit(api, ready["id"]).json()["detail"]["code"] == "unsupported_fields"
+    assert sent == []
+
+
+def test_a_list_that_does_not_match_the_choices_is_refused_like_a_snapshots(api, db, ready, sent):
+    # an input no choice reads any more: a save would have dropped it
+    custom = db.jobs.docs[ready["id"]]["parameters"]["custom_params"]
+    del custom["MT_Precip.Primary"], custom["MT_airT.Primary"]
+    detail = submit(api, ready["id"]).json()["detail"]
+    assert detail["code"] == "invalid_model_inputs" and "does not match the datasets chosen" in detail["message"]
+    assert sent == [] and db.jobs.docs[ready["id"]]["status"] == "DRAFT"
+
+
+@pytest.mark.parametrize(
+    "failure, code",
+    [(SbatchError(command="sbatch run.sh", exit_status=1, stderr="Invalid account"), "sbatch_rejected"), (SSHTransportError("down"), "anvil_unreachable")],
+)
+def test_a_submit_slurm_does_not_take_gives_the_draft_back_as_a_snapshots_does(api, db, ready, monkeypatch, failure, code):
+    async def fails(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(slurm, "submit_job", fails)
+    response = submit(api, ready["id"])
+    assert response.json()["detail"]["code"] == code
+    assert db.jobs.docs[ready["id"]]["status"] == "DRAFT"
+
+
+def test_the_status_of_a_code_run_names_its_basis(api, db, ready, sent):
+    submit(api, ready["id"])
+    body = api.get(f"/api/v1/jobs/{ready['id']}/status", headers=HEADERS).json()
+    assert body["basis"] == {"kind": "code", "name": "wbm", "version": "23.9.0"}
+    assert body["status"] == "SUBMITTED" and body["sim_id"]
+
+
+def test_the_status_of_a_snapshot_run_names_its_basis_too(api, db):
+    db.jobs.docs["job-1"] = make_job("job-1", ALICE, "DRAFT")
+    body = api.get("/api/v1/jobs/job-1/status", headers=HEADERS).json()
+    assert body["basis"] == {"kind": "snapshot", "id": "ds-1"}
+
+
+def test_the_output_and_files_of_a_code_run_are_read_from_its_work_directory(api, db, ready, sent):
+    out = submit(api, ready["id"]).json()
+    from app.services import wbm_output
+
+    source = wbm_output.run_source(db.jobs.docs[ready["id"]])
+    assert source.kind == "run" and source.ref == out["work_dir"]
+
+
+def test_the_outcome_writer_reads_a_simulation_json_that_records_a_code(tmp_path):
+    """`outcome.json` of a run on a code version: `simulation.json` has `code` and no `snapshot`."""
+    work = tmp_path / "work"
+    (work / "wbm_output" / "sim-1").mkdir(parents=True)
+    (work / "wbm_output" / "sim-1" / "x.log").write_text("All Done!\n")
+    (work / "wbm_output" / "sim-1" / "daily.nc").write_bytes(b"nc")
+    (work / "wbm_init").mkdir()
+    (work / "wbm_init" / "run.init").write_text("ID => 'x',\n")
+    (work / "simulation.json").write_text(json.dumps({
+        "simulation_id": "sim-1", "code": {"name": "wbm", "version": "23.9.0", "treeHash": "b" * 64},
+        "init": "run.init", "exit_code": 0, "spool": {"first": True},
+    }))
+    env = {
+        "PATH": os.environ["PATH"], "OG_SIM_ID": "sim-1", "OG_WORK_DIR": str(work), "OG_SNAPSHOT_ID": "",
+        "OG_CODE": "wbm/23.9.0", "OG_COMMIT": "abc1234", "OG_STARTED": "2026-11-26T00:00:00Z", "OG_PHASE": "check",
+        "OG_RC_fetch": "0", "OG_RC_run": "0", "SLURM_SUBMIT_DIR": str(tmp_path),
+    }
+    done = subprocess.run([sys.executable, "-c", job_script.OUTCOME_PY], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    record = json.loads((tmp_path / "outcome.json").read_text())
+    assert record["ok"] is True and record["staged"] is True and record["spool_first"] is True
+    assert record["code"] == "wbm/23.9.0" and record["snapshot_id"] == ""
+    assert record["output"]["nc_count"] == 1
 
 
 def test_a_publish_of_a_code_basis_is_refused_with_a_code(api, db, draft):

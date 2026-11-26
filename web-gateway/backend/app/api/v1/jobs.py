@@ -37,6 +37,7 @@ from app.core.roles import Permission
 from app.models.job import (
     ACTIVE_STATUSES,
     CANCELLABLE_STATUSES,
+    MAX_CORES,
     MAX_RUN_SECONDS,
     TERMINAL_STATUSES,
     CodeBasis,
@@ -66,6 +67,7 @@ from app.models.job import (
 from app.models.user import TokenPayload
 from app.services import (
     anvil_scratch,
+    code_run,
     compute_estimate,
     draft_basis,
     job_live,
@@ -219,6 +221,7 @@ def _status_response(doc: dict, live: dict | None = None) -> JobStatusResponse:
         completed_at=real_time(doc.get("completed_at")),
         status_reason=doc.get("status_reason"),
         work_dir=doc.get("work_dir"),
+        basis=draft_basis.basis_of(doc),
         live=live,
         publish=doc.get("publish"),
         **verdict_fields(doc),
@@ -1416,6 +1419,177 @@ async def _submitter(job_id: str, user: CurrentUser) -> TokenPayload:
         raise
 
 
+@dataclasses.dataclass(frozen=True)
+class _CodeRun:
+    """What the submit of a code-basis draft sends (`_prepare_code_run`)."""
+
+    snapshot: dict
+    sim_id: str
+    work_dir: str
+    body: str
+    cores: int
+    walltime: str
+    toolkit: dict
+    now: datetime
+
+
+async def _refuse_code_unrunnable(basis: CodeBasis) -> None:
+    """The refusals of the code a draft starts from, at submit. Unlike a new draft (`wbm_code_not_current`)
+    a draft already started may run on `legacy` code, as a snapshot draft may; withdrawn code, a version the
+    manifest does not list (`wbm_code_unknown`), one with no image pinned (`wbm_code_no_container`) and a
+    manifest that cannot be read (503 `wbm_code_manifest_unreadable`: the image comes from it) refuse."""
+    manifest = await wbm_code.get_manifest() if basis.name == wbm_code.CODE_NAME else None
+    if manifest is None:
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "wbm_code_manifest_unreadable",
+            "The list of published WBM code versions could not be read right now, so this draft cannot "
+            "be run. Your draft is unchanged. Try again in a few minutes.",
+        )
+    entry = manifest.versions.get(basis.version)
+    if entry is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "wbm_code_unknown",
+            f"WBM {basis.version} is not a published code version, so this draft cannot be run.",
+            version=basis.version,
+        )
+    if entry.status == "withdrawn":
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "wbm_code_withdrawn",
+            f"WBM code {basis.version} was withdrawn"
+            + (f": {entry.reason}" if entry.reason else " as known to be bad")
+            + ". A snapshot that starts from it cannot be run.",
+            version=basis.version,
+            reason=entry.reason,
+        )
+    if entry.container is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "wbm_code_no_container",
+            f"WBM {basis.version} has no container image pinned, so a run on it cannot start. "
+            "Ask an administrator to pin one.",
+            version=basis.version,
+        )
+
+
+async def _prepare_code_run(job: JobDB, basis: CodeBasis) -> _CodeRun:
+    """Everything the submit of a code-basis draft (ADR 0050) checks and renders, up to the claim.
+
+    Refusals, in this order, all before anything is claimed: the code's own (`_refuse_code_unrunnable`);
+    503 `anvil_not_configured`; 422 `unsupported_fields`, `climatology_unavailable`, `invalid_custom_params`
+    and `invalid_model_inputs` (`settle_run_changes`, as for a snapshot); 503 `init_unavailable`;
+    422 `cross_rules_failed` with the required inputs the draft lacks and the tree's error rules, each
+    `{rule, level, message, paths}` as the checks endpoint answers them (the same `code_run.check`);
+    422 `compute_not_estimable` (the network's cells are unknown), `run_over_limit` and
+    `run_over_memory_limit`. Then the init is composed whole with the run's own id (`wbm_init.compose`),
+    sent as a changes file with `"base": "empty"` and the code version, and the body fetches the code and
+    runs `sim run --code`, with cores and walltime from the cells estimate (`code_run.estimate`)."""
+    await _refuse_code_unrunnable(basis)
+    if not slurm.toolkit_configured():
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "anvil_not_configured", _ANVIL_NOT_CONFIGURED)
+    snapshot = draft_basis.snapshot_of(basis)
+    db = get_db()
+    fields = job_script.unsupported_fields(job.parameters, snapshot)
+    if fields:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "unsupported_fields",
+            "These settings cannot run yet, because a run cannot apply them: "
+            f"{', '.join(fields)}. Reset them and submit again.",
+            fields=fields,
+        )
+    if job.parameters.post_processing == "climatology":
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "climatology_unavailable",
+            "Climatology is not available for a snapshot that starts from a WBM code version: "
+            "it has no post-processing settings or measured time yet. Choose the daily, monthly "
+            "and yearly output.",
+        )
+    listed = list(job.model_input_ids or [])
+    # the parameters and the list checked again against the tree, as a snapshot draft's are
+    settled, _changes, _forks = await settle_run_changes(
+        draft_basis.NO_SNAPSHOT_ID, snapshot, job.parameters, listed, basis=basis
+    )
+    if settled is not None and list(settled.model_input_ids or []) != listed:
+        raise _refuse_list(
+            "it does not match the datasets chosen for this draft. Save the draft again, then submit it."
+        )
+    try:
+        checked = await code_run.check(basis.version, job.parameters, listed, db)
+    except model_parameters.Unavailable as exc:
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE if exc.code == "init_unavailable" else status.HTTP_422_UNPROCESSABLE_ENTITY,
+            exc.code,
+            exc.message,
+        )
+    if checked.errors:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "cross_rules_failed",
+            "This draft would stop when it runs, so it was not sent: "
+            + " ".join(e["message"] for e in checked.errors),
+            errors=checked.errors,
+        )
+    found = await code_run.estimate(basis.version, job.parameters, listed, job.slurm_config.cores, checked, db)
+    if found is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "compute_not_estimable",
+            "This draft's run cannot be sized: the river network's cells are not recorded in its model "
+            "input, so the cores and time to ask for are not known. Ask an administrator to add them.",
+        )
+    if found.time_seconds > MAX_RUN_SECONDS:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "run_over_limit",
+            f"This simulation is estimated to take about {job_script.describe_hours(found.time_seconds)} "
+            "(estimated for this draft's period and network from its cells, not from a measured run), "
+            f"over the {MAX_RUN_SECONDS // (7 * 24 * 3600)}-week limit for one simulation.",
+            estimated_seconds=found.time_seconds,
+            limit_seconds=MAX_RUN_SECONDS,
+        )
+    if found.over_memory:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "run_over_memory_limit",
+            f"This simulation is estimated to need about {found.memory_bytes / 1e9:.0f} GB, more than one job "
+            f"can have ({MAX_CORES} cores of {compute_estimate.MEMORY_PER_CORE_BYTES // 2**20} MiB).",
+            memory_bytes=found.memory_bytes,
+            limit_bytes=MAX_CORES * compute_estimate.MEMORY_PER_CORE_BYTES,
+        )
+    now = datetime.now(timezone.utc)
+    sim_id = _generate_sim_id(now)
+    home = settings.ANVIL_OPENGHM_HOME.rstrip("/")
+    work_dir = posixpath.join(settings.ANVIL_OUTPUT_BASE, sim_id)
+    try:
+        # the run's `ID` is its simulation id with the hyphens WBM's own id (and `compose`) does not take
+        # turned into underscores; the folder the toolkit writes to is still named for the simulation id
+        composed = wbm_compose.compose(
+            job.parameters, basis.version, run_id=sim_id.replace("-", "_"), choices=checked.loaded.choices
+        )
+        body = job_script.render_job_body(
+            snapshot_id=draft_basis.NO_SNAPSHOT_ID,
+            sim_id=sim_id,
+            openghm_home=home,
+            cache_dir=settings.ANVIL_CACHE_DIR,
+            fetch_lock=settings.ANVIL_FETCH_LOCK,
+            work_dir=work_dir,
+            changes=composed.changes,
+            forks=composed.forks,
+            walltime=found.walltime,
+            model_input_ids=listed,
+            code=basis.version,
+            cores=found.cores,
+        )
+        toolkit = {"home": home, "commit": job_script.toolkit_commit(home)}
+    except (job_script.SubmitInputError, ValueError) as exc:
+        raise _error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_parameters", str(exc))
+    return _CodeRun(snapshot, sim_id, work_dir, body, found.cores, found.walltime, toolkit, now)
+
+
 @router.post(
     "/{job_id}/submit",
     response_model=JobResponse,
@@ -1441,165 +1615,173 @@ async def submit_simulation(
     # Every refusal below is kept on the draft as `last_submit_error`, so a
     # reopened draft never shows the reason of an earlier try.
     async with _refusals_kept(job_id, user.sub):
-        if draft_basis.is_code(draft_basis.basis_of(doc)):
-            # Slice B of ADR 0050 replaces this refusal with `sim run --code`: until then the
-            # steps below (the base snapshot, its published answer, its recommended compute) have
-            # nothing to read for a draft that starts from a code version.
-            raise _error(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "code_basis_not_runnable_yet",
-                "A snapshot that starts from a WBM code version cannot be run yet. "
-                "Your draft is unchanged.",
-            )
-        envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
-        if envelope is None:
-            raise _error(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "snapshot_not_found",
-                "The snapshot this snapshot draft is based on is no longer in the repository.",
-            )
-        snapshot = envelope["document"]
-        await _refuse_withdrawn_or_mismatched_code(snapshot)
-        job = JobDB(**doc)
-        rerun = body is not None and body.rerun
-
-        # A draft the snapshot's published output already answers is not queued
-        # (ADR 0029) unless the person asks for a rerun. Before the Anvil check, so
-        # it answers the same with or without Anvil. A bucket that cannot be listed
-        # blocks nothing, like the run-date checks below: the answer is unknown, and
-        # an unchecked submit is a rerun the person can still make on purpose.
-        if not rerun:
-            try:
-                answered = await published_answer.answer(
-                    job.dataset_id, snapshot, job.parameters, job.model_input_ids
-                )
-            except (published_answer.InvalidPeriod, published_answer.ListingUnavailable):
-                answered = None  # the checks below say what is wrong with the dates
-            if answered is not None and answered.answered:
-                raise _error(
-                    status.HTTP_409_CONFLICT,
-                    "answered_by_published",
-                    "This snapshot's published results already answer this snapshot draft, "
-                    "so nothing was queued. Open the published files, or ask for a "
-                    "rerun to check that the snapshot reproduces itself (it uses "
-                    "allocation).",
-                )
-
-        if not slurm.toolkit_configured():
-            raise _error(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "anvil_not_configured",
-                _ANVIL_NOT_CONFIGURED,
-            )
-
-        fields = job_script.unsupported_fields(job.parameters, snapshot)
-        if fields:
-            raise _error(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "unsupported_fields",
-                "These settings cannot run yet, because a run cannot apply them: "
-                f"{', '.join(fields)}. Reset them to the snapshot's own values "
-                "and submit again.",
-                fields=fields,
-            )
-
-        # The draft's model parameters, checked again against the tree: the snapshot
-        # and the tree do not change under a draft, but nothing else vouches for a
-        # stored draft. Typed for the changes file.
-        settled, custom_changes, fork_entries = await settle_run_changes(
-            job.dataset_id, snapshot, job.parameters, job.model_input_ids
-        )
-        if settled is not None:
-            if settled.model_input_ids != (list(job.model_input_ids) if job.model_input_ids else None):
-                # a save keeps the list in step with the choices: one that is not was not saved by this
-                # version, and the run would read other inputs than the draft shows
-                raise _refuse_list(
-                    "it does not match the datasets chosen for this draft. Save the draft again, "
-                    "then submit it."
-                )
-
-        await _refuse_unavailable_post_processing(
-            job.dataset_id, snapshot, job.parameters.post_processing
-        )
-
-        rules = await run_start.read_init_rules(snapshot, job.dataset_id)
-        post_processing = job_script.runs_climatology(
-            job.parameters, rules.post_processing if rules else None
-        )
-        shape = await _draft_shape(job, snapshot)
-        _refuse_run_over_limit(snapshot, post_processing, shape)
-        await _refuse_unaligned_start(
-            job.dataset_id, snapshot, job.parameters.temporal_range_start
-        )
-        await _refuse_dates_outside_aggregation(
-            job.dataset_id,
-            snapshot,
-            job.parameters.temporal_range_start,
-            job.parameters.temporal_range_end,
-        )
-        await _refuse_failed_cross_rules(job, snapshot)
-
-        now = datetime.now(timezone.utc)
-        sim_id = _generate_sim_id(now)
-        home = settings.ANVIL_OPENGHM_HOME.rstrip("/")
-        work_dir = posixpath.join(settings.ANVIL_OUTPUT_BASE, sim_id)
-        try:
-            changes = run_changes(
-                job.parameters, snapshot, rules.post_processing if rules else None, custom_changes
-            )
-            code_version = job_script.model_code_version(snapshot)
-            if changes and code_version is None:
-                # The changes file must name the WBM version it was written for
-                # (ADR 0038), and the toolkit refuses one that does not.
+        basis = draft_basis.basis_of(doc)
+        code_run_plan: _CodeRun | None = None
+        if isinstance(basis, CodeBasis):
+            # ADR 0050: a draft that starts from a WBM code version. Nothing below the `else` applies to
+            # it (the base snapshot, its published answer, the spool cache check, the snapshot's
+            # recommended compute and measured cost); `_prepare_code_run` makes its own checks and plan.
+            job = JobDB(**doc)
+            code_run_plan = await _prepare_code_run(job, basis)
+            snapshot = code_run_plan.snapshot
+            rerun = False
+            post_processing = False
+            shape = None
+            sim_id, work_dir, body = code_run_plan.sim_id, code_run_plan.work_dir, code_run_plan.body
+            cores, walltime, continuation_walltime = code_run_plan.cores, code_run_plan.walltime, None
+            compute_asked = "first"
+            toolkit = code_run_plan.toolkit
+            now = code_run_plan.now
+        else:
+            envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
+            if envelope is None:
                 raise _error(
                     status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    "model_code_version_missing",
-                    "This snapshot does not say which WBM version it runs "
-                    "(uses.modelCode.version), so the changes in this draft cannot be "
-                    "applied. Reset them to the snapshot's own values to run it as published.",
+                    "snapshot_not_found",
+                    "The snapshot this snapshot draft is based on is no longer in the repository.",
                 )
-            # What sbatch is asked for (`--time`), told to the toolkit too so the
-            # spool lease lasts as long as the job can. A recommendation over one
-            # job's 96 h is capped there (`with_headroom`): the run continues in
-            # a next job when SLURM stops it (ADR 0037), up to the 2-week limit
-            # the refusal above holds a draft to.
-            # The spool cache holding this draft's days asks the *again* walltime instead
-            # (ADR 0049 section 4); the run limit above stays held against the first estimate.
-            changes_file = (
-                job_script.render_changes_file(changes, code_version, fork_entries)
-                if (changes or fork_entries)
-                else None
-            )
-            listed, _ = job_script.run_model_inputs(job.model_input_ids, model_input.linked_ids(snapshot))
-            again = await _cache_holds_days(job, snapshot, shape, post_processing, changes_file, listed)
-            compute_asked = "again" if again else "first"
-            cores, walltime = slurm.resolve_compute(
-                job.slurm_config, snapshot, post_processing, shape, again=again
-            )
-            # A continuation asks the full time: its cache may have been pruned meanwhile.
-            continuation_walltime = None
-            if again:
-                _, continuation_walltime = slurm.resolve_compute(
-                    job.slurm_config, snapshot, post_processing, shape
+            snapshot = envelope["document"]
+            await _refuse_withdrawn_or_mismatched_code(snapshot)
+            job = JobDB(**doc)
+            rerun = body is not None and body.rerun
+
+            # A draft the snapshot's published output already answers is not queued
+            # (ADR 0029) unless the person asks for a rerun. Before the Anvil check, so
+            # it answers the same with or without Anvil. A bucket that cannot be listed
+            # blocks nothing, like the run-date checks below: the answer is unknown, and
+            # an unchecked submit is a rerun the person can still make on purpose.
+            if not rerun:
+                try:
+                    answered = await published_answer.answer(
+                        job.dataset_id, snapshot, job.parameters, job.model_input_ids
+                    )
+                except (published_answer.InvalidPeriod, published_answer.ListingUnavailable):
+                    answered = None  # the checks below say what is wrong with the dates
+                if answered is not None and answered.answered:
+                    raise _error(
+                        status.HTTP_409_CONFLICT,
+                        "answered_by_published",
+                        "This snapshot's published results already answer this snapshot draft, "
+                        "so nothing was queued. Open the published files, or ask for a "
+                        "rerun to check that the snapshot reproduces itself (it uses "
+                        "allocation).",
+                    )
+
+            if not slurm.toolkit_configured():
+                raise _error(
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                    "anvil_not_configured",
+                    _ANVIL_NOT_CONFIGURED,
                 )
-            logger.info("Job %s asks the %s time: --time %s, %s cores", job_id, compute_asked, walltime, cores)
-            body = job_script.render_job_body(
-                snapshot_id=job.dataset_id,
-                sim_id=sim_id,
-                openghm_home=home,
-                cache_dir=settings.ANVIL_CACHE_DIR,
-                fetch_lock=settings.ANVIL_FETCH_LOCK,
-                work_dir=work_dir,
-                changes=changes,
-                forks=fork_entries,
-                code_version=code_version,
-                walltime=continuation_walltime or walltime,
-                model_input_ids=job.model_input_ids,
-                snapshot_model_input_ids=model_input.linked_ids(snapshot),
+
+            fields = job_script.unsupported_fields(job.parameters, snapshot)
+            if fields:
+                raise _error(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "unsupported_fields",
+                    "These settings cannot run yet, because a run cannot apply them: "
+                    f"{', '.join(fields)}. Reset them to the snapshot's own values "
+                    "and submit again.",
+                    fields=fields,
+                )
+
+            # The draft's model parameters, checked again against the tree: the snapshot
+            # and the tree do not change under a draft, but nothing else vouches for a
+            # stored draft. Typed for the changes file.
+            settled, custom_changes, fork_entries = await settle_run_changes(
+                job.dataset_id, snapshot, job.parameters, job.model_input_ids
             )
-            toolkit = {"home": home, "commit": job_script.toolkit_commit(home)}
-        except job_script.SubmitInputError as exc:
-            raise _error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_parameters", str(exc))
+            if settled is not None:
+                if settled.model_input_ids != (list(job.model_input_ids) if job.model_input_ids else None):
+                    # a save keeps the list in step with the choices: one that is not was not saved by this
+                    # version, and the run would read other inputs than the draft shows
+                    raise _refuse_list(
+                        "it does not match the datasets chosen for this draft. Save the draft again, "
+                        "then submit it."
+                    )
+
+            await _refuse_unavailable_post_processing(
+                job.dataset_id, snapshot, job.parameters.post_processing
+            )
+
+            rules = await run_start.read_init_rules(snapshot, job.dataset_id)
+            post_processing = job_script.runs_climatology(
+                job.parameters, rules.post_processing if rules else None
+            )
+            shape = await _draft_shape(job, snapshot)
+            _refuse_run_over_limit(snapshot, post_processing, shape)
+            await _refuse_unaligned_start(
+                job.dataset_id, snapshot, job.parameters.temporal_range_start
+            )
+            await _refuse_dates_outside_aggregation(
+                job.dataset_id,
+                snapshot,
+                job.parameters.temporal_range_start,
+                job.parameters.temporal_range_end,
+            )
+            await _refuse_failed_cross_rules(job, snapshot)
+
+            now = datetime.now(timezone.utc)
+            sim_id = _generate_sim_id(now)
+            home = settings.ANVIL_OPENGHM_HOME.rstrip("/")
+            work_dir = posixpath.join(settings.ANVIL_OUTPUT_BASE, sim_id)
+            try:
+                changes = run_changes(
+                    job.parameters, snapshot, rules.post_processing if rules else None, custom_changes
+                )
+                code_version = job_script.model_code_version(snapshot)
+                if changes and code_version is None:
+                    # The changes file must name the WBM version it was written for
+                    # (ADR 0038), and the toolkit refuses one that does not.
+                    raise _error(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "model_code_version_missing",
+                        "This snapshot does not say which WBM version it runs "
+                        "(uses.modelCode.version), so the changes in this draft cannot be "
+                        "applied. Reset them to the snapshot's own values to run it as published.",
+                    )
+                # What sbatch is asked for (`--time`), told to the toolkit too so the
+                # spool lease lasts as long as the job can. A recommendation over one
+                # job's 96 h is capped there (`with_headroom`): the run continues in
+                # a next job when SLURM stops it (ADR 0037), up to the 2-week limit
+                # the refusal above holds a draft to.
+                # The spool cache holding this draft's days asks the *again* walltime instead
+                # (ADR 0049 section 4); the run limit above stays held against the first estimate.
+                changes_file = (
+                    job_script.render_changes_file(changes, code_version, fork_entries)
+                    if (changes or fork_entries)
+                    else None
+                )
+                listed, _ = job_script.run_model_inputs(job.model_input_ids, model_input.linked_ids(snapshot))
+                again = await _cache_holds_days(job, snapshot, shape, post_processing, changes_file, listed)
+                compute_asked = "again" if again else "first"
+                cores, walltime = slurm.resolve_compute(
+                    job.slurm_config, snapshot, post_processing, shape, again=again
+                )
+                # A continuation asks the full time: its cache may have been pruned meanwhile.
+                continuation_walltime = None
+                if again:
+                    _, continuation_walltime = slurm.resolve_compute(
+                        job.slurm_config, snapshot, post_processing, shape
+                    )
+                logger.info("Job %s asks the %s time: --time %s, %s cores", job_id, compute_asked, walltime, cores)
+                body = job_script.render_job_body(
+                    snapshot_id=job.dataset_id,
+                    sim_id=sim_id,
+                    openghm_home=home,
+                    cache_dir=settings.ANVIL_CACHE_DIR,
+                    fetch_lock=settings.ANVIL_FETCH_LOCK,
+                    work_dir=work_dir,
+                    changes=changes,
+                    forks=fork_entries,
+                    code_version=code_version,
+                    walltime=continuation_walltime or walltime,
+                    model_input_ids=job.model_input_ids,
+                    snapshot_model_input_ids=model_input.linked_ids(snapshot),
+                )
+                toolkit = {"home": home, "commit": job_script.toolkit_commit(home)}
+            except job_script.SubmitInputError as exc:
+                raise _error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_parameters", str(exc))
 
     # The claim. `updated_at` is part of the filter so that a PATCH landing
     # between the read above and here is not submitted half-rendered.
@@ -1636,7 +1818,9 @@ async def submit_simulation(
     job = JobDB(**(await db.jobs.find_one({"_id": job_id})))
 
     try:
-        submitted = await slurm.submit_job(job, snapshot, body, post_processing, shape)
+        # a code basis has no snapshot to resolve cores and walltime from: the plan's are asked for
+        extra = {"compute": (cores, walltime)} if code_run_plan is not None else {}
+        submitted = await slurm.submit_job(job, snapshot, body, post_processing, shape, **extra)
     except Exception as exc:
         maybe_sent = False
         if isinstance(exc, slurm.AnvilNotConfigured):
@@ -1750,6 +1934,11 @@ async def submit_simulation(
         detail={
             "sim_id": sim_id,
             "dataset_id": job.dataset_id,
+            **(
+                {"code_name": basis.name, "code_version": basis.version}
+                if isinstance(basis, CodeBasis)
+                else {}
+            ),
             "slurm_job_id": submitted.slurm_job_id,
             "status": "SUBMITTED",
             **({"rerun": True} if rerun else {}),
@@ -1873,7 +2062,8 @@ async def publish_simulation(
         raise _error(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "code_basis_not_publishable",
-            "A snapshot that starts from a WBM code version cannot be published yet. "
+            "A snapshot that starts from a WBM code version can be run but cannot be published yet: "
+            "publishing a snapshot that has no base snapshot is built later (ADR 0050 section 6). "
             "Nothing was published.",
         )
     reason = publish.publish_refusal(doc)
