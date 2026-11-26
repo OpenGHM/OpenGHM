@@ -3,7 +3,8 @@
 The one mutable object under ``wbm-code/`` (the published trees under ``wbm-code/wbm/<version>/``
 are immutable, rule 1), like ``containers/manifest.json`` is for the images. Only the toolkit
 writes it: ``openghm code publish`` adds a version, ``openghm code manifest sync`` builds or
-refreshes it from the bucket, ``openghm code set-status`` changes a version's status.
+refreshes it from the bucket, ``openghm code set-status`` changes a version's status and
+``openghm code set-container`` pins the image a run on that version uses.
 
 The format (``manifestVersion`` 1)::
 
@@ -14,7 +15,9 @@ The format (``manifestVersion`` 1)::
           "aliases": { "latest": "23.9.0" },
           "versions": {
             "22.1.1": { "treeHash": "<64 hex>", "status": "current", "published": "2026-10-07" },
-            "23.9.0": { "treeHash": "<64 hex>", "status": "current", "published": "2026-10-07" }
+            "23.9.0": { "treeHash": "<64 hex>", "status": "current", "published": "2026-10-07",
+                        "container": { "image": "wbm-v2-lite", "version": "2.0.0",
+                                       "digest": "sha256:<64 hex>" } }
           }
         }
       }
@@ -25,13 +28,17 @@ them). ``status`` is ``current`` (a new snapshot draft may start from a snapshot
 versions may be current), ``legacy`` (existing snapshots on it keep working and stay visible, no new draft
 starts from them) or ``withdrawn`` (known bad; the entry also carries ``"reason"``, and only a withdrawn
 one does). ``aliases.latest`` is the highest version by :func:`version_key`, informational only.
-``published`` is an ISO ``YYYY-MM-DD`` date in UTC. A parse is strict: any other shape is an error.
+``published`` is an ISO ``YYYY-MM-DD`` date in UTC. ``container`` (optional, ADR 0050) is the image a run on
+that version uses, pinned by digest (rule 2): ``image`` and ``version`` name an entry of
+``containers/manifest.json`` and ``digest`` is that entry's ``sha256``, as ``sha256:<64 hex>`` (the form
+``uses.container.digest`` has). A version without one cannot be the basis of a draft. Key order in an entry:
+``treeHash``, ``status``, ``published``, ``container``, ``reason``. A parse is strict: any other shape is an error.
 
 :func:`serialise` is the one writer: fixed key order, versions in :func:`version_key` order, 2-space
 indent, a trailing newline.
 
 Exit codes of a failure here (:class:`ManifestError` and the :class:`PublishError` the writers raise):
-2 bad input (an unknown version, ``withdrawn`` without a reason, no manifest to read), 4 the bucket holds a
+2 bad input (an unknown version or image, ``withdrawn`` without a reason, no manifest to read), 4 the bucket holds a
 manifest that is not valid or disagrees with a ``TREEHASH`` (nothing is replaced), 5 no credentials,
 6 an S3 call failed, 7 the manifest read back after the write is not what was written.
 
@@ -51,7 +58,7 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import fetch
+from . import assets, fetch
 from . import publish as pub
 from .errors import OpenghmError
 from .publish import (EXIT_BAD_INPUT, EXIT_OTHER_BYTES, EXIT_UPLOAD_FAILED, EXIT_VERIFY_FAILED, Anon,
@@ -69,6 +76,11 @@ _VERSION_OK_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]*$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _REVISION_RE = re.compile(r"^(.*)-r([0-9]+)$")
 _NUMERIC_RE = re.compile(r"^[0-9]+$")
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_IMAGE_OK_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]*$")
+CONTAINER_KEYS = ("image", "version", "digest")
+#: Where the image index lives, relative to the bucket.
+CONTAINERS_KEY = "containers/manifest.json"
 
 
 def _echo(line: str) -> None:
@@ -129,7 +141,7 @@ def _check_entry(version: str, entry, where: str) -> None:
         raise _fail(f"{version!r} is not a version string", where)
     if not isinstance(entry, dict):
         raise _fail(f"version {version}: expected an object", where)
-    extra = sorted(set(entry) - {"treeHash", "status", "published", "reason"})
+    extra = sorted(set(entry) - {"treeHash", "status", "published", "container", "reason"})
     if extra:
         raise _fail(f"version {version}: unknown key(s) {', '.join(extra)}", where)
     th = entry.get("treeHash")
@@ -145,12 +157,27 @@ def _check_entry(version: str, entry, where: str) -> None:
         _dt.date.fromisoformat(date)
     except ValueError:
         raise _fail(f"version {version}: published {date!r} is not a date", where)
+    if "container" in entry:
+        _check_container(version, entry["container"], where)
     reason = entry.get("reason")
     if status == "withdrawn":
         if not (isinstance(reason, str) and reason.strip()):
             raise _fail(f"version {version}: a withdrawn version needs a non-empty reason", where)
     elif "reason" in entry:
         raise _fail(f"version {version}: only a withdrawn version carries a reason", where)
+
+
+def _check_container(version: str, pin, where: str) -> None:
+    if not isinstance(pin, dict) or set(pin) != set(CONTAINER_KEYS):
+        raise _fail(f"version {version}: container must be an object with exactly "
+                    f"{', '.join(CONTAINER_KEYS)}", where)
+    for key in ("image", "version"):
+        value = pin[key]
+        ok = _IMAGE_OK_RE if key == "image" else _VERSION_OK_RE
+        if not (isinstance(value, str) and ok.match(value)):
+            raise _fail(f"version {version}: container.{key} {value!r} is not a name", where)
+    if not (isinstance(pin["digest"], str) and _DIGEST_RE.match(pin["digest"])):
+        raise _fail(f"version {version}: container.digest must be sha256:<64 lower-case hex digits>", where)
 
 
 def validate(doc, where: str = MANIFEST_KEY) -> Manifest:
@@ -197,6 +224,8 @@ def serialise(manifest: Manifest) -> bytes:
         for v in sorted(prod["versions"], key=version_key):
             e = prod["versions"][v]
             out = {"treeHash": e["treeHash"], "status": e["status"], "published": e["published"]}
+            if "container" in e:
+                out["container"] = {k: e["container"][k] for k in CONTAINER_KEYS}
             if "reason" in e:
                 out["reason"] = e["reason"]
             versions[v] = out
@@ -261,10 +290,45 @@ def set_status(manifest: Manifest, version: str, status: str, reason: Optional[s
                            "`openghm code publish` or `openghm code manifest sync`")
     before = copy.deepcopy(versions[version])
     after = {"treeHash": before["treeHash"], "status": status, "published": before["published"]}
+    if "container" in before:
+        after["container"] = before["container"]
     if status == "withdrawn":
         after["reason"] = reason
     versions[version] = after
     return before, copy.deepcopy(after)
+
+
+def container_of(manifest: Manifest, version: str) -> Optional[dict]:
+    """The ``container`` pin of ``version`` (``{image, version, digest}``), or ``None`` when the version is
+    listed without one or is not listed."""
+    entry = versions_of(manifest).get(version)
+    return None if entry is None else entry.get("container")
+
+
+def parse_image_ref(ref: str) -> Tuple[str, str]:
+    """``<image>:<version>`` as ``(image, version)``. Raises :class:`PublishError` (exit 2). An alias
+    (``latest``) parses, but :func:`set_container_command` looks the pair up exactly, so it is not found."""
+    image, sep, version = ref.partition(":")
+    if not (sep and _IMAGE_OK_RE.match(image) and _VERSION_OK_RE.match(version)):
+        raise PublishError(f"{ref!r} is not <image>:<version> (for example wbm-v2-lite:2.0.0)")
+    return image, version
+
+
+def pin_container(manifest: Manifest, version: str, container: Dict[str, str]) -> Tuple[Optional[dict], dict]:
+    """Set the ``container`` pin of ``version``. Returns ``(before, after)`` pins (``before`` is ``None`` when
+    there was none). Raises :class:`PublishError` (exit 2) for a version that is not listed."""
+    versions = versions_of(manifest)
+    if version not in versions:
+        listed = ", ".join(sorted(versions, key=version_key)) or "none"
+        raise PublishError(f"{version} is not in {MANIFEST_KEY} (listed: {listed}); a version is added by "
+                           "`openghm code publish` or `openghm code manifest sync`")
+    before = copy.deepcopy(versions[version].get("container"))
+    versions[version]["container"] = {k: container[k] for k in CONTAINER_KEYS}
+    return before, copy.deepcopy(versions[version]["container"])
+
+
+def describe_container(pin: Optional[dict]) -> str:
+    return "none" if pin is None else f"{pin['image']}:{pin['version']} {pin['digest']}"
 
 
 def describe(entry: dict) -> str:
@@ -461,6 +525,45 @@ def set_status_command(anon: Anon, client: Optional[S3Client], version: str, sta
     out(f"after:   {describe(after)}")
     if before == after:
         out("no change: the version already has this status")
+        return False
+    if dry_run:
+        out("dry run: nothing is written")
+        return True
+    assert client is not None
+    write_manifest(manifest, client, anon)
+    out(f"{MANIFEST_KEY} updated")
+    return True
+
+
+def set_container_command(anon: Anon, client: Optional[S3Client], version: str, ref: str, *, dry_run: bool,
+                          out: Callable[[str], None] = _echo) -> bool:
+    """``openghm code set-container``: pin the image ``ref`` (``<image>:<version>``, an entry of
+    ``containers/manifest.json``, whose ``sha256`` is the digest) to ``version``; print before and after, write
+    unless ``dry_run``. Returns whether anything changed. Raises :class:`PublishError` (exit 2) for an image or a
+    version that is not listed."""
+    image, image_version = parse_image_ref(ref)
+    manifest = read_manifest(anon)
+    if manifest is None:
+        raise PublishError(f"{MANIFEST_KEY} does not exist; create it with `openghm code manifest sync`")
+    try:
+        specs = assets.parse_manifest(json.loads(anon.get(CONTAINERS_KEY).decode("utf-8")))
+    except OpenghmError as e:
+        raise PublishError(f"cannot read {CONTAINERS_KEY}: {e}", EXIT_UPLOAD_FAILED)
+    except (ValueError, KeyError, AttributeError) as e:
+        raise PublishError(f"{CONTAINERS_KEY} is not a manifest this toolkit reads: {e}", EXIT_OTHER_BYTES)
+    spec = specs.get(f"{image}:{image_version}")
+    if spec is None:
+        raise PublishError(f"{image}:{image_version} is not in {CONTAINERS_KEY} (listed: "
+                           f"{', '.join(sorted(specs)) or 'none'})")
+    if not spec.sha256:
+        raise PublishError(f"{CONTAINERS_KEY} lists {spec.key} without a sha256, so it cannot be pinned")
+    before, after = pin_container(manifest, version,
+                                  {"image": spec.image, "version": spec.version, "digest": f"sha256:{spec.sha256}"})
+    out(f"version:   {version}")
+    out(f"before:    {describe_container(before)}")
+    out(f"after:     {describe_container(after)}")
+    if before == after:
+        out("no change: the version already has this container")
         return False
     if dry_run:
         out("dry run: nothing is written")

@@ -23,8 +23,9 @@ This module has three parts.
    and ``'`` escaped; an integer or float the way Python writes it, which always has a leading
    digit (``0.5``, never ``.5``); an object as a block, one entry per line.
 3. **The changes file** (:class:`Changes`, :func:`load_changes`, :func:`check_changes`,
-   :func:`apply_changes`): ``code_version``, ``forks`` (copies of data ``.init`` files, ADR 0039),
-   ``set`` (key path to value) and ``unset`` (key paths). The checks are the minimal ones of
+   :func:`apply_changes`): ``code_version``, ``base`` (the init the edits start from: the snapshot's, or
+   an empty one, ADR 0050), ``forks`` (copies of data ``.init`` files, ADR 0039), ``set`` (key path to
+   value) and ``unset`` (key paths). The checks are the minimal ones of
    ADR 0038: they refuse what would make the file unusable, and nothing about whether a value
    suits the model.
 
@@ -582,9 +583,20 @@ class Fork:
         return out
 
 
+BASE_SNAPSHOT = "snapshot"
+BASE_EMPTY = "empty"
+BASES = (BASE_SNAPSHOT, BASE_EMPTY)
+#: What an empty-base run's edits are applied to: a hash with no entry.
+EMPTY_INIT = "{}\n"
+
+
 @dataclass
 class Changes:
-    """A changes file: edits to a snapshot's init, for the WBM ``code_version`` it was written for."""
+    """A changes file: edits to an init, for the WBM ``code_version`` it was written for.
+
+    ``base`` is ``"snapshot"`` (the edits apply to the snapshot's init) or ``"empty"`` (a run on a
+    code version, ADR 0050: they build the whole init from ``{}``, so there is nothing to ``unset``).
+    """
 
     code_version: str
     #: Key path → value (a string, a number, or an object written as a block).
@@ -593,10 +605,14 @@ class Changes:
     unset: List[str] = field(default_factory=list)
     #: Copies of data ``.init`` files, made before ``set`` and ``unset`` are applied.
     forks: List[Fork] = field(default_factory=list)
+    base: str = BASE_SNAPSHOT
 
     def to_dict(self) -> dict:
-        """The file's JSON: ``forks``, ``set`` and ``unset`` only when they have something in them."""
+        """The file's JSON: ``base`` only when it is ``empty``, ``forks``, ``set`` and ``unset`` only when
+        they have something in them."""
         out: Dict[str, Any] = {"code_version": self.code_version}
+        if self.base != BASE_SNAPSHOT:
+            out["base"] = self.base
         if self.forks:
             out["forks"] = [f.to_dict() for f in self.forks]
         if self.set:
@@ -606,7 +622,7 @@ class Changes:
         return out
 
 
-_CHANGES_FIELDS = ("code_version", "forks", "set", "unset")
+_CHANGES_FIELDS = ("code_version", "base", "forks", "set", "unset")
 _FORK_FIELDS = ("from", "to", "set")
 
 
@@ -615,8 +631,8 @@ def load_changes(source: Union[str, "os.PathLike[str]", dict]) -> Changes:
 
     Shape: ``{"code_version": "23.9.0", "forks": [{"from": "/wbm/data_init/x.init", "to":
     "/wbm/wbm_init/datasets/x__1.init", "set": {"Var_Scale": 1.1}}], "set": {"Key.Path": value, ...},
-    "unset": ["Key.Path"]}``; ``code_version`` is required, ``forks``, ``set`` and ``unset`` are
-    optional. Any other top-level field is an error. Whether the paths and values are fit to write is :func:`check_changes`.
+    "unset": ["Key.Path"]}``; ``code_version`` is required, ``base`` (``"snapshot"``, the default, or
+    ``"empty"``), ``forks``, ``set`` and ``unset`` are optional. Any other top-level field is an error. Whether the paths and values are fit to write is :func:`check_changes`.
     """
     label = "changes"
     if isinstance(source, dict):
@@ -645,7 +661,11 @@ def load_changes(source: Union[str, "os.PathLike[str]", dict]) -> Changes:
     unsets = data.get("unset", [])
     if not isinstance(unsets, list) or not all(isinstance(p, str) for p in unsets):
         raise OpenghmError(f"the {label}: unset must be a list of key paths")
-    return Changes(code_version=version, set=dict(sets), unset=list(unsets), forks=_load_forks(data.get("forks", []), label))
+    base = data.get("base", BASE_SNAPSHOT)
+    if base not in BASES:
+        raise OpenghmError(f"the {label}: base must be one of {', '.join(repr(b) for b in BASES)}, not {base!r}")
+    return Changes(code_version=version, set=dict(sets), unset=list(unsets),
+                   forks=_load_forks(data.get("forks", []), label), base=base)
 
 
 def _load_forks(raw: Any, label: str) -> List[Fork]:
@@ -695,7 +715,9 @@ def check_changes(changes: Changes, code_version_of_snapshot: str) -> None:
     """Refuse a changes file that cannot be used, naming the key. Raises :class:`OpenghmError`
     for:
 
-    * a ``code_version`` that is not ``code_version_of_snapshot`` (``uses.modelCode.version``);
+    * a ``code_version`` that is not ``code_version_of_snapshot``: the snapshot's
+      ``uses.modelCode.version``, or the version of ``--code`` for a run on a code version;
+    * ``unset`` with ``base: "empty"``: there is nothing in the init to remove;
     * a key path that is malformed, or a non-ASCII character in a key or a string value;
     * a value that is not a string, a number or an object;
     * a fork that :func:`check_forks` refuses;
@@ -707,9 +729,12 @@ def check_changes(changes: Changes, code_version_of_snapshot: str) -> None:
     """
     if changes.code_version != code_version_of_snapshot:
         raise OpenghmError(
-            f"the changes file's code_version {changes.code_version!r} is not this snapshot's "
-            f"WBM version {code_version_of_snapshot!r} (uses.modelCode.version)"
+            f"the changes file's code_version {changes.code_version!r} is not the WBM version of the code "
+            f"this run uses, {code_version_of_snapshot!r} (the snapshot's uses.modelCode.version, or --code's)"
         )
+    if changes.base == BASE_EMPTY and changes.unset:
+        raise OpenghmError("the changes file has base 'empty', so there is nothing to unset; "
+                           f"remove {', '.join(repr(p) for p in changes.unset)} from unset")
     check_forks(changes.forks)
     legacy = code_version_of_snapshot == _LEGACY_VERSION
     for path in changes.unset:
@@ -898,7 +923,15 @@ def fork_text(original: str, fork: Fork) -> str:
 def apply_changes(text: str, changes: Changes) -> str:
     """The init ``text`` with ``changes`` applied: flat ``Spinup_*`` keys converted first, then every
     ``unset`` path removed, then every ``set`` path written, in the order they are listed. Does not
-    check the changes (:func:`check_changes` does). Without any change, ``text`` itself."""
+    check the changes (:func:`check_changes` does). Without any change, ``text`` itself.
+
+    With ``base: "empty"`` ``text`` is not read: the edits start from :data:`EMPTY_INIT`, so the result
+    holds exactly what ``set`` writes, each block built from its key path in the order listed, in the
+    editor's layout (two-space indent, one entry per line). ``unset`` is an error there."""
+    if changes.base == BASE_EMPTY:
+        if changes.unset:
+            raise OpenghmError("base 'empty' has nothing to unset")
+        text = EMPTY_INIT
     if not changes.set and not changes.unset:
         return text
     ed = InitEditor(text)

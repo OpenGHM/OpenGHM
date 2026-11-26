@@ -11,11 +11,14 @@ The version is the ``WBM_VERSION`` constant in ``model/wbm.pl``. The key prefix 
 ``wbm-code/wbm/<version>/`` (``<version>-r<N>`` with ``--revision N``). The tree is:
 
 - ``model/`` and ``utilities/`` as the source has them, ``_Inline`` included (ADR 0032) although
-  the tree hash leaves it out (ADR 0008), each file public-read with its mode as
+  the tree hash leaves it out (ADR 0008), and ``gdal_test_files/`` when there is one (ADR 0050: the
+  fixtures WBM's start-up self-test reads, published as given, nothing filtered; the source holds it
+  beside ``model/`` and ``utilities/``, or ``--gdal-test-files DIR`` names it, not both), each file public-read with its mode as
   ``mode:<decimal st_mode>`` in ``x-amz-meta-s3cmd-attrs`` (ADR 0022) and its sha256 as
   ``x-amz-meta-sha256``, exactly as ``snapshot publish`` uploads a file;
 - ``SHA256SUMS``, ``<sha256>  ./<path>`` for every one of those files, sorted by path;
-- ``TREEHASH``, one line: the tree hash of the code, written **last**. A prefix without it is an
+- ``TREEHASH``, one line: the tree hash of the code (it covers ``gdal_test_files/``, which a snapshot's
+  ``uses.modelCode.treeHash`` does not, see :mod:`openghm.code`), written **last**. A prefix without it is an
   unfinished publish, and a retry with the same version continues where it stopped.
 
 Modes are the source's own and are never guessed (ADR 0022), with one exception: WBM runs
@@ -193,23 +196,36 @@ def find_root(top: str) -> str:
                        f"single top-level folder. Found at the top: {shown or 'nothing'}")
 
 
-def stage(root: str, dest: str) -> Dict[str, int]:
-    """Copy ``model/`` and ``utilities/`` of ``root`` into ``dest`` with each file's mode, and return
-    ``{rel: mode}``. A symlink or anything that is not a regular file is refused: a tree is published
-    as it is, not as what it points to."""
+def stage(root: str, dest: str, gdal_test_files: Optional[str] = None) -> Dict[str, int]:
+    """Copy ``model/``, ``utilities/`` and ``gdal_test_files/`` of ``root`` (when it has one) into ``dest``
+    with each file's mode, and return ``{rel: mode}``. ``gdal_test_files`` names the fixtures directory
+    when it is not in ``root`` (it is then an error for ``root`` to have one too). A symlink or anything
+    that is not a regular file is refused: a tree is published as it is, not as what it points to."""
+    gdal_in_root = os.path.join(root, wbm_code.GDAL_DIR)
+    if gdal_test_files is not None and os.path.lexists(gdal_in_root):
+        raise PublishError(f"the source already has {wbm_code.GDAL_DIR}/; do not also pass --gdal-test-files")
+    sources = [(os.path.join(root, d), d) for d in wbm_code.CODE_DIRS]
+    if gdal_test_files is not None:
+        if not os.path.isdir(gdal_test_files):
+            raise PublishError(f"--gdal-test-files {gdal_test_files} is not a directory")
+        sources.append((gdal_test_files, wbm_code.GDAL_DIR))
+    elif os.path.lexists(gdal_in_root):
+        if os.path.islink(gdal_in_root):
+            raise PublishError(f"{wbm_code.GDAL_DIR} is a symlink to a directory; it cannot be published")
+        sources.append((gdal_in_root, wbm_code.GDAL_DIR))
     modes: Dict[str, int] = {}
-    for d in wbm_code.CODE_DIRS:
-        for dirpath, dirnames, filenames in os.walk(os.path.join(root, d)):
+    for src, name in sources:
+        for dirpath, dirnames, filenames in os.walk(src):
             dirnames.sort()
             for n in dirnames:
                 full = os.path.join(dirpath, n)
                 if os.path.islink(full):
-                    raise PublishError(f"{os.path.relpath(full, root)} is a symlink to a directory; "
-                                       "it cannot be published")
-            os.makedirs(os.path.join(dest, os.path.relpath(dirpath, root)), exist_ok=True)
+                    raise PublishError(f"{name}/{os.path.relpath(full, src).replace(os.sep, '/')} is a symlink to a "
+                                       "directory; it cannot be published")
+            os.makedirs(os.path.join(dest, name, os.path.relpath(dirpath, src)), exist_ok=True)
             for n in sorted(filenames):
                 full = os.path.join(dirpath, n)
-                rel = os.path.relpath(full, root).replace(os.sep, "/")
+                rel = f"{name}/{os.path.relpath(full, src)}".replace(os.sep, "/")
                 st = os.lstat(full)
                 if not stat.S_ISREG(st.st_mode):
                     raise PublishError(f"{rel} is not a regular file (a symlink or a special file); "
@@ -221,6 +237,9 @@ def stage(root: str, dest: str) -> Dict[str, int]:
                 shutil.copyfile(full, target)
                 os.chmod(target, mode)
                 modes[rel] = mode
+    if gdal_test_files is not None or os.path.lexists(gdal_in_root):
+        if not any(r.startswith(wbm_code.GDAL_DIR + "/") for r in modes):
+            raise PublishError(f"{wbm_code.GDAL_DIR}/ holds no file; WBM stops on an empty one, so it is not published")
     return modes
 
 
@@ -261,14 +280,16 @@ class CodePlan:
     mode_fixes: List[Tuple[str, int, int]] = field(default_factory=list)
 
 
-def build_plan(root: str, workdir: str, revision: Optional[int] = None) -> CodePlan:
+def build_plan(root: str, workdir: str, revision: Optional[int] = None,
+               gdal_test_files: Optional[str] = None) -> CodePlan:
     """Stage the code at ``root`` under ``workdir``, fix the modes of :data:`EXECUTABLE`, and turn it into
-    one :class:`Action` per key. Touches no bucket."""
+    one :class:`Action` per key. ``gdal_test_files`` names the fixtures directory when ``root`` has none.
+    Touches no bucket."""
     version = read_version(root)
     name = version if revision is None else f"{version}-r{revision}"
     prefix = f"{PREFIX}{name}/"
     staged = os.path.join(workdir, "code")
-    modes = stage(root, staged)
+    modes = stage(root, staged, gdal_test_files)
 
     fixes: List[Tuple[str, int, int]] = []
     for rel in EXECUTABLE:
@@ -280,7 +301,7 @@ def build_plan(root: str, workdir: str, revision: Optional[int] = None) -> CodeP
             modes[rel] = 0o755
 
     try:
-        tree_hash = wbm_code.tree_hash(staged)
+        tree_hash = wbm_code.tree_hash(staged, with_gdal=True)
         sums = {rel: assets.sha256_file(os.path.join(staged, *rel.split("/"))) for rel in modes}
     except OpenghmError as e:
         raise PublishError(str(e))
@@ -368,7 +389,8 @@ def verify(plan: CodePlan, anon: Anon) -> int:
     try:
         if anon.get(plan.prefix + TREEHASH_NAME) != plan.treehash_bytes:
             problems.append(f"{TREEHASH_NAME}: what the bucket serves is not what was written")
-        published = wbm_code.tree_hash_of_sums(fetch.parse_sums(anon.get(plan.prefix + SUMS_NAME).decode("utf-8")))
+        published = wbm_code.tree_hash_of_sums(fetch.parse_sums(anon.get(plan.prefix + SUMS_NAME).decode("utf-8")),
+                                               with_gdal=True)
         if published != plan.tree_hash:
             problems.append(f"the tree hash of the published {SUMS_NAME} is {published}, expected {plan.tree_hash}")
     except OpenghmError as e:
@@ -412,6 +434,7 @@ def publish_code(
     source: str,
     *,
     revision: Optional[int] = None,
+    gdal_test_files: Optional[str] = None,
     base_url: Optional[str] = None,
     s3cfg: str = "~/.s3cfg",
     s3cmd: str = "s3cmd",
@@ -423,7 +446,8 @@ def publish_code(
     """Publish the WBM code in ``source`` (see the module docstring).
 
     With ``dry_run`` nothing is written: the plan is printed with each key's action, decided from
-    anonymous reads, so it needs no credentials. ``client`` replaces the ``s3cmd`` one (tests).
+    anonymous reads, so it needs no credentials. ``gdal_test_files`` names the fixtures directory when
+    the source has none. ``client`` replaces the ``s3cmd`` one (tests).
     Raises :class:`PublishError`, whose ``code`` is the exit code.
     """
     base_url = (base_url or fetch.S3_BASE).rstrip("/")
@@ -433,6 +457,8 @@ def publish_code(
     source = os.path.abspath(os.path.expanduser(source))
     if not os.path.exists(source):
         raise PublishError(f"source not found: {source}")
+    if gdal_test_files is not None:
+        gdal_test_files = os.path.abspath(os.path.expanduser(gdal_test_files))
     if not dry_run and client is None:
         exe, cfg = pub.check_credentials(s3cfg, s3cmd)
         client = pub.make_client(exe, cfg, bucket)
@@ -445,7 +471,7 @@ def publish_code(
             os.makedirs(unpacked)
             extract(source, unpacked)
             root = find_root(unpacked)
-        plan = build_plan(root, workdir, revision)
+        plan = build_plan(root, workdir, revision, gdal_test_files)
         anon = Anon(base_url)
         result = CodePublishResult(plan.version, plan.name, plan.prefix, plan.tree_hash, dry_run,
                                    mode_fixes=plan.mode_fixes)

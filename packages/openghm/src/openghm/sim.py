@@ -27,6 +27,13 @@ openghm_jobrun_params.md``):
   the cache (see :mod:`openghm.spool`). ``--spool fresh`` gives the run an empty
   ``<output_base>/<sim_id>/spool`` and shares nothing.
 
+**A run on a code version** (``sim run --code wbm/<version>``, ADR 0050) has no snapshot folder. The code
+comes from the code cache (``code_dir``, put there by ``openghm code fetch``) and is mounted like a
+snapshot's; the image is the ``container`` ``wbm-code/manifest.json`` pins for that version; the model
+inputs, cores and walltime come from the command line, and the run's init is built entirely by a changes
+file with ``"base": "empty"``. Its ``simulation.json`` records ``code`` (name, version, tree hash) where a
+snapshot run records ``snapshot``.
+
 The model image is the one the snapshot pins (``uses.container``), looked up in
 the ``sif_dir`` cache; ``--sif`` overrides it. The model inputs are the ones it links
 (``uses.modelInputs``), looked up in the ``model_input_dir`` cache. Both are put
@@ -61,6 +68,7 @@ from datetime import timedelta
 from typing import List, Optional, Tuple
 
 from . import assets, fetch, post_processing, view as input_view, wbm_init
+from . import code as wbm_code
 from .errors import OpenghmError
 from .runtime import RuntimeContext, display_command
 from .types import (
@@ -87,8 +95,12 @@ SPOOL_MODES = ("cache", "fresh")
 class SubmitOptions:
     """Inputs for ``sim submit`` (see the CLI for flag names)."""
 
-    #: The snapshot folder on disk. Defaults to the current directory.
+    #: The snapshot folder on disk. Defaults to the current directory. Not read with ``code``.
     snapshot_dir: str = "."
+    #: ``--code``: ``<name>/<version>`` of a published code version (``wbm/23.9.0``) to run with no
+    #: snapshot (ADR 0050). It needs ``model_inputs``, ``cores``, ``walltime`` and ``changes`` with
+    #: ``base`` ``empty``.
+    code: Optional[str] = None
     #: Unique simulation ID → per-sim work/output paths + init ``Output_dir``.
     simulation_id: str = ""
     # SLURM (override metadata / config defaults)
@@ -203,6 +215,62 @@ def _pinned_image(config, meta: dict, snap: str, *, check: bool) -> str:
     return path
 
 
+@dataclass
+class CodeBasis:
+    """A published code version a run executes with no snapshot (ADR 0050)."""
+
+    name: str
+    version: str
+    #: ``treeHash`` of ``wbm-code/manifest.json``: what the code cache must hold.
+    tree_hash: str
+    #: Where ``openghm code fetch`` put it: the folder holding ``model/``, ``utilities/`` and
+    #: ``gdal_test_files/``.
+    root: str
+    #: The image ``wbm-code/manifest.json`` pins for it: ``image``, ``version``, ``digest``.
+    container: dict
+
+    @property
+    def ref(self) -> str:
+        return f"{self.name}/{self.version}"
+
+
+def resolve_code_basis(ref: str, config, *, check: bool = True) -> CodeBasis:
+    """The code version ``ref`` (``wbm/<version>``) as a basis: its manifest entry (read from the bucket,
+    anonymously), which must be listed, not withdrawn, and pin a container, and where the fetched code is.
+
+    With ``check``, the code must be in the cache: the message names the command that puts it there.
+    """
+    from . import wbm_code_manifest as wm           # imports publish, which imports this module
+    from .publish import Anon
+
+    name, version = wbm_code.parse_ref(ref)
+    manifest = wm.read_manifest(Anon((config.s3_base_url or fetch.S3_BASE).rstrip("/")))
+    entry = None if manifest is None else wm.versions_of(manifest).get(version)
+    if entry is None:
+        raise OpenghmError(f"{name}/{version} is not in {wm.MANIFEST_KEY}: there is no such published code version")
+    if entry["status"] == "withdrawn":
+        raise OpenghmError(f"{name}/{version} is withdrawn ({entry['reason']}); a run cannot use it")
+    pin = entry.get("container")
+    if pin is None:
+        raise OpenghmError(f"no container pinned for {name}/{version}; run "
+                           f"`openghm code set-container {version} <image>:<version>`")
+    root = os.path.abspath(config.code_path(name, version))
+    if check and not os.path.isdir(os.path.join(root, "model")):
+        raise OpenghmError(f"code not found: {root}\n  get it with `openghm code fetch {name}/{version}`")
+    return CodeBasis(name=name, version=version, tree_hash=entry["treeHash"], root=root, container=dict(pin))
+
+
+def _code_image(config, basis: CodeBasis, *, check: bool) -> Tuple[str, assets.ImageSpec]:
+    """The cached path and spec of the image a code version pins; with ``check`` the file must exist."""
+    pin = assets.spec_from_pin(basis.container)
+    path = assets.cache_path(config, pin)
+    if check and not os.path.isfile(path):
+        raise OpenghmError(
+            f"image not found: {path}\n"
+            f"  {basis.ref} pins {pin.key}. Get it with `openghm sif pull {pin.key}`, or pass --sif PATH")
+    return path, pin
+
+
 _MODEL_INPUT_ID_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -219,7 +287,7 @@ def _given_model_inputs(ids: List[str]) -> List[str]:
     return list(ids)
 
 
-def _model_inputs(config, meta: dict, snap: str, *, check: bool,
+def _model_inputs(config, meta: dict, snap: Optional[str], *, check: bool,
                   given: Optional[List[str]] = None) -> List[Tuple[str, str]]:
     """``[(id, cached path)]`` of the model inputs the snapshot links (``uses.modelInputs``), in its
     order, or of ``given`` (``--model-input``, ADR 0046) in place of them.
@@ -243,11 +311,18 @@ def _model_inputs(config, meta: dict, snap: str, *, check: bool,
     inputs = [(mid, os.path.abspath(config.model_input_path(mid))) for mid in ids]
     missing = [(mid, path) for mid, path in inputs if not os.path.isdir(path)]
     if check and missing:
+        names = ', '.join(mid for mid, _p in missing)
+        if snap is None:          # a run on a code version: no snapshot to fetch them with
+            raise OpenghmError(
+                "model input not found: " + ", ".join(path for _mid, path in missing) + "\n"
+                f"  this run names model input {names}. Get {'them' if len(missing) > 1 else 'it'} with "
+                f"`openghm model-input fetch {missing[0][0]}`"
+            )
         snap_id = meta.get("id") or os.path.basename(snap)
         raise OpenghmError(
             "model input not found: " + ", ".join(path for _mid, path in missing) + "\n"
             f"  this {'run names' if given is not None else 'snapshot links'} model input "
-            f"{', '.join(mid for mid, _p in missing)}. "
+            f"{names}. "
             f"Get {'them' if len(missing) > 1 else 'it'} with `openghm snapshot fetch {snap_id}` "
             f"(the snapshot and its model inputs) or `openghm model-input fetch {missing[0][0]}` "
             "(one model input alone)"
@@ -452,7 +527,7 @@ def _normalise_init(text: str, simulation_id: str) -> str:
 
 
 def _fork_files(
-    changes: Optional[Changes], snap: str, init_filename: str, persim_wbm_init: str,
+    changes: Optional[Changes], snap: Optional[str], init_filename: str, persim_wbm_init: str,
     view: Optional["input_view.InputView"],
 ) -> List[GeneratedFile]:
     """The files the changes file's ``forks`` make in the run's ``wbm_init``: each original read from
@@ -470,7 +545,8 @@ def _fork_files(
     files = []
     for i, fork in enumerate(changes.forks):
         rel = fork.to[len(root):].split("/")
-        if fork.to == f"{root}{init_filename}" or os.path.exists(os.path.join(snap, "wbm_init", *rel)):
+        if fork.to == f"{root}{init_filename}" or (
+                snap is not None and os.path.exists(os.path.join(snap, "wbm_init", *rel))):
             raise OpenghmError(
                 f"forks[{i}]: to {fork.to!r} is already a file of the snapshot's wbm_init/; "
                 "a published file is never overwritten, so the copy needs another name"
@@ -504,7 +580,7 @@ def build_persim_init(template: str, simulation_id: str, opts: SubmitOptions) ->
     changes = opts.changes
     out = template
     if changes is not None:
-        if "PostProcessing.Run" in changes.set:
+        if "PostProcessing.Run" in changes.set and changes.base != wbm_init.BASE_EMPTY:
             _check_post_processing(template)
         out = wbm_init.apply_changes(template, changes)
     out = _normalise_init(out, simulation_id)
@@ -670,7 +746,8 @@ class _Resolved:
     persim_wbm_init: str
     init_filename: str
     persim_init_content: str
-    snap: str
+    #: The snapshot folder; ``None`` for a run on a code version.
+    snap: Optional[str]
     version: str
     #: The model inputs the snapshot links, ``(id, cached path)``, in its order.
     model_inputs: List[Tuple[str, str]]
@@ -690,6 +767,8 @@ class _Resolved:
     #: The copies of data ``.init`` files the changes file's ``forks`` make (ADR 0039), staged in the
     #: run's ``wbm_init`` with the run init, before the spool variant is computed from them.
     fork_files: List[GeneratedFile] = field(default_factory=list)
+    #: The code version a ``--code`` run executes; ``None`` for a snapshot run.
+    code: Optional[CodeBasis] = None
 
 
 def slurm_walltime(text: object) -> Optional[timedelta]:
@@ -770,32 +849,60 @@ def _resolve_run(
     if opts.spool not in SPOOL_MODES:
         raise OpenghmError(f"--spool must be one of {', '.join(SPOOL_MODES)} (got {opts.spool!r})")
 
-    snap = os.path.abspath(opts.snapshot_dir)
-    if not os.path.isdir(snap):
-        raise OpenghmError(f"snapshot folder not found: {snap}")
+    basis: Optional[CodeBasis] = None
+    if opts.code is not None:
+        # nothing to fall back on: the run's whole description is its command line and its changes file
+        if opts.model_inputs is None:
+            raise OpenghmError(f"--code {opts.code} needs --model-input ID: there is no snapshot to take the "
+                               "model inputs from")
+        if not opts.cores or not opts.walltime:
+            raise OpenghmError(f"--code {opts.code} needs --cores and --walltime: there is no snapshot "
+                               "recommendedCompute to take them from")
+        if opts.changes is None or opts.changes.base != wbm_init.BASE_EMPTY:
+            raise OpenghmError(f"--code {opts.code} needs --changes with \"base\": \"empty\": the changes file "
+                               "is the run's whole init")
+        basis = resolve_code_basis(opts.code, config, check=check_assets)
+        wbm_init.check_changes(opts.changes, basis.version)
+        snap = None
+        meta: dict = {}
+        compute: dict = {}
+        code_root = basis.root
+        init_filename = opts.init or f"{sim_id}.init"
+        init_template = wbm_init.EMPTY_INIT
+        version = str(basis.container["version"])
+    else:
+        if opts.changes is not None and opts.changes.base == wbm_init.BASE_EMPTY:
+            raise OpenghmError("the changes file has base 'empty', which builds a run's whole init on a code "
+                               "version: run it with --code instead of a snapshot folder")
+        snap = os.path.abspath(opts.snapshot_dir)
+        if not os.path.isdir(snap):
+            raise OpenghmError(f"snapshot folder not found: {snap}")
 
-    meta = load_metadata(snap)
-    simulation = meta.get("simulation")
-    if not isinstance(simulation, dict):
-        raise OpenghmError(
-            f"{METADATA_FILENAME} has no simulation block; it does not follow the "
-            "snapshot spec (run `openghm snapshot validate` on this folder)"
-        )
+        meta = load_metadata(snap)
+        simulation = meta.get("simulation")
+        if not isinstance(simulation, dict):
+            raise OpenghmError(
+                f"{METADATA_FILENAME} has no simulation block; it does not follow the "
+                "snapshot spec (run `openghm snapshot validate` on this folder)"
+            )
 
-    init_filename = opts.init or simulation.get("init")
-    if not init_filename:
-        raise OpenghmError("simulation.init is missing in metadata.json")
-    init_template_path = os.path.join(snap, "wbm_init", init_filename)
-    if not os.path.isfile(init_template_path):
-        raise OpenghmError(f"init file not found: {init_template_path}")
+        init_filename = opts.init or simulation.get("init")
+        if not init_filename:
+            raise OpenghmError("simulation.init is missing in metadata.json")
+        init_template_path = os.path.join(snap, "wbm_init", init_filename)
+        if not os.path.isfile(init_template_path):
+            raise OpenghmError(f"init file not found: {init_template_path}")
+        with open(init_template_path, "r", encoding="utf-8") as fh:
+            init_template = fh.read()
+        code_root = snap
 
-    version = _container_version(meta)
-    if opts.changes is not None:
-        wbm_init.check_changes(opts.changes, _model_code_version(meta))
+        version = _container_version(meta)
+        if opts.changes is not None:
+            wbm_init.check_changes(opts.changes, _model_code_version(meta))
 
-    # The spec requires both, so there is nothing to fall back to. --cores and
-    # --walltime still override; that is a user's choice, not a default.
-    compute = simulation.get("recommendedCompute") or {}
+        # The spec requires both, so there is nothing to fall back to. --cores and
+        # --walltime still override; that is a user's choice, not a default.
+        compute = simulation.get("recommendedCompute") or {}
     cores = opts.cores or compute.get("cores")
     walltime = opts.walltime or compute.get("walltime")
     if not cores or not walltime:
@@ -807,7 +914,11 @@ def _resolve_run(
     partition = opts.partition or config.partition
     output_base = opts.output_base or config.resolve_output_base()
 
-    image = sif or _pinned_image(config, meta, snap, check=check_assets)
+    if basis is not None:
+        code_image, code_pin = _code_image(config, basis, check=check_assets and not sif)
+        image = sif or code_image
+    else:
+        image = sif or _pinned_image(config, meta, snap, check=check_assets)
     model_inputs = _model_inputs(config, meta, snap, check=check_assets, given=opts.model_inputs)
     ctx = RuntimeContext(runtime=runtime or config.runtime, image=image)
 
@@ -835,9 +946,9 @@ def _resolve_run(
         Mount(output_dir, "/wbm/wbm_output", False),
         Mount(run_state_dir, "/wbm/WBM_run_state", False),
         Mount(persim_wbm_init, "/wbm/wbm_init", False),
-        Mount(posixpath.join(snap, "model"), "/wbm/model", True),
-        Mount(posixpath.join(snap, "utilities"), "/wbm/utilities", True),
-        Mount(posixpath.join(snap, "gdal_test_files"), "/wbm/gdal_test_files", True),
+        Mount(posixpath.join(code_root, "model"), "/wbm/model", True),
+        Mount(posixpath.join(code_root, "utilities"), "/wbm/utilities", True),
+        Mount(posixpath.join(code_root, "gdal_test_files"), "/wbm/gdal_test_files", True),
     ]
 
     threads = wbm_threads(cores if slurm_script else _slurm_cpus_per_task())
@@ -849,9 +960,7 @@ def _resolve_run(
     ]
     exec_argv = _wbm_exec_argv(ctx, mounts, inner_cmd, gdal_cache=True)
     fork_files = _fork_files(opts.changes, snap, init_filename, persim_wbm_init, view)
-    persim_init_content = build_persim_init(
-        open(init_template_path, "r", encoding="utf-8").read(), sim_id, opts
-    )
+    persim_init_content = build_persim_init(init_template, sim_id, opts)
     if view is not None:
         view.check([persim_init_content, *(f.content for f in fork_files)])
     # WBM would launch PostProcessing.pl detached, and a container does not survive that: the
@@ -879,9 +988,12 @@ def _resolve_run(
 
     spool_plan = None
     if cached:
-        pin = None if sif else assets.spec_from_container((meta.get("uses") or {}).get("container") or {})
+        if basis is not None:
+            pin = None if sif else code_pin
+        else:
+            pin = None if sif else assets.spec_from_container((meta.get("uses") or {}).get("container") or {})
         spool_plan = SpoolPlan(
-            sim_id=sim_id, workdir=workdir, snapshot=snap,
+            sim_id=sim_id, workdir=workdir, snapshot=snap or "",
             init_container=f"/wbm/wbm_init/{init_filename}", runtime=ctx.runtime, image=image,
             image_digest=f"sha256:{pin.sha256}" if pin else None,
             model_input_ids=[m for m, _p in model_inputs], model_input_paths=[p for _m, p in model_inputs],
@@ -890,6 +1002,7 @@ def _resolve_run(
             eval_mounts=[(m.host, m.container) for m in mounts if m.readonly and m.container != SPOOL_CACHE_BIND]
             + [(persim_wbm_init, "/wbm/wbm_init")],
             prune_high=config.spool_prune_high, prune_low=config.spool_prune_low,
+            code_tree_hash=basis.tree_hash if basis is not None else None,
         )
 
     return _Resolved(
@@ -900,7 +1013,7 @@ def _resolve_run(
         init_filename=init_filename, persim_init_content=persim_init_content, snap=snap,
         version=version, model_inputs=model_inputs, cores=cores, walltime=walltime,
         account=account, partition=partition, output_base=output_base,
-        spool_mode=opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files,
+        spool_mode=opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis,
         view_tree=view.tree(view_root) if view is not None else None,
     )
 
@@ -909,8 +1022,10 @@ def _base_sidecar(r: _Resolved, opts: SubmitOptions, sim_id: str, now: Optional[
     """Provenance fields common to submit and run (mode-specific keys added by caller)."""
     sidecar = {
         "simulation_id": sim_id,
-        "snapshot": os.path.basename(os.path.normpath(r.snap)),
-        "snapshot_path": r.snap,
+        **({"snapshot": os.path.basename(os.path.normpath(r.snap)), "snapshot_path": r.snap}
+           if r.snap is not None else {}),
+        **({"code": {"name": r.code.name, "version": r.code.version, "treeHash": r.code.tree_hash}}
+           if r.code is not None else {}),
         "init": r.init_filename,
         "wbm_version": r.version,
         "model_inputs": [m for m, _p in r.model_inputs],
@@ -936,16 +1051,17 @@ def _base_sidecar(r: _Resolved, opts: SubmitOptions, sim_id: str, now: Optional[
     return sidecar
 
 
-def _persim_files(r: _Resolved) -> Tuple[GeneratedFile, DirCopy, List[str]]:
+def _persim_files(r: _Resolved) -> Tuple[GeneratedFile, List[DirCopy], List[str]]:
     """The per-sim init file + wbm_init copy + scratch dirs shared by both modes."""
     init_file = GeneratedFile(
         posixpath.join(r.persim_wbm_init, r.init_filename), r.persim_init_content
     )
-    copy = DirCopy(posixpath.join(r.snap, "wbm_init"), r.persim_wbm_init)
     dirs = [r.spool_dir, r.output_dir, r.run_state_dir]
     if r.spool_plan:
         dirs.append(posixpath.join(r.spool_dir, posixpath.basename(SPOOL_CACHE_BIND)))   # its mount point
-    return init_file, copy, dirs
+    # a code-basis run starts with no wbm_init but its own init (and forks)
+    copies = [DirCopy(posixpath.join(r.snap, "wbm_init"), r.persim_wbm_init)] if r.snap is not None else []
+    return init_file, copies, dirs
 
 
 def build_submit(
@@ -964,7 +1080,7 @@ def build_submit(
     """
     r = _resolve_run(
         opts, config, runtime=runtime, sif=sif, check_assets=check_assets, slurm_script=True)
-    init_file, copy, dirs = _persim_files(r)
+    init_file, copies, dirs = _persim_files(r)
 
     sbatch_content = _render_sbatch(
         sim_id=opts.simulation_id, account=r.account, partition=r.partition, cores=r.cores,
@@ -990,7 +1106,7 @@ def build_submit(
         inner_cmd=r.inner_cmd,
         generated_files=generated,
         staged_dirs=dirs,
-        staged_copies=[copy],
+        staged_copies=copies,
         staged_trees=[r.view_tree] if r.view_tree else [],
         display=display_command(["sbatch", sbatch_path]),
         spool=r.spool_plan,
@@ -1017,7 +1133,7 @@ def build_run(
         check_walltime(opts.walltime)
     r = _resolve_run(
         opts, config, runtime=runtime, sif=sif, check_assets=check_assets, slurm_script=False)
-    init_file, copy, dirs = _persim_files(r)
+    init_file, copies, dirs = _persim_files(r)
 
     sidecar = _base_sidecar(r, opts, opts.simulation_id, now)
     sidecar["mode"] = "local"
@@ -1036,7 +1152,7 @@ def build_run(
         inner_cmd=r.inner_cmd,
         generated_files=generated,
         staged_dirs=dirs,
-        staged_copies=[copy],
+        staged_copies=copies,
         staged_trees=[r.view_tree] if r.view_tree else [],
         display=r.exec_line,
         spool=r.spool_plan,

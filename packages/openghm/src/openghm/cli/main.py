@@ -382,16 +382,24 @@ def sim_submit_cmd(**p) -> None:
 
 
 @sim_group.command("run")
-@click.argument("path", default=".", metavar="[PATH]")
+@click.argument("path", default=None, required=False, metavar="[PATH]")
+@click.option("--code", "code", default=None, metavar="wbm/VERSION",
+              help="run a published WBM code version with no snapshot (ADR 0050), instead of PATH: needs "
+                   "--model-input, --cores, --walltime and --changes with \"base\": \"empty\"; the code is the "
+                   "one `openghm code fetch` put in the code cache, the image the one the version pins "
+                   "(`openghm code set-container`)")
 @click.option("--id", "sim_id", required=True, metavar="SIM_ID",
               help="unique simulation ID (per-sim work/output paths)")
+@click.option("--cores", type=int, default=None,
+              help="cores the run holds, recorded in simulation.json (default: the metadata's "
+                   "recommendedCompute.cores; required with --code)")
 @click.option("--output-base", "output_base", default=None, metavar="DIR",
               help="per-sim work/output root (default: config)")
 @click.option("--walltime", default=None, metavar="TIME",
               help="how long this run may last, as SLURM writes it (MM:SS, HH:MM:SS, D-HH, D-HH:MM:SS); "
                    "recorded in simulation.json, where the spool lease takes its length "
                    "(default: the metadata's recommendedCompute.walltime, plus its postProcessingWalltime "
-                   "when the run post-processes)")
+                   "when the run post-processes; required with --code)")
 @changes_option
 @_model_input_option
 @click.option("--user-info", "user_info", default=None,
@@ -402,9 +410,19 @@ def sim_run_cmd(**p) -> None:
 
     Same snapshot/metadata mechanism as `sim submit`, but the WBM model runs
     synchronously on this machine (best for small domains / testing).
+
+    With --code wbm/VERSION the run has no snapshot folder (ADR 0050): the code
+    is the fetched code version (`openghm code fetch`), the image is the one the
+    version pins in wbm-code/manifest.json, and the init is built whole by
+    --changes with "base": "empty". `simulation.json` then records `code`
+    (name, version, treeHash) in place of `snapshot`.
     """
+    if p["code"] and p["path"] is not None:
+        click.echo("openghm: give a snapshot folder or --code, not both", err=True)
+        raise SystemExit(2)
     opts = SubmitOptions(
-        snapshot_dir=p["path"], simulation_id=p["sim_id"], output_base=p["output_base"],
+        snapshot_dir=p["path"] if p["path"] is not None else ".", code=p["code"],
+        simulation_id=p["sim_id"], output_base=p["output_base"], cores=p["cores"],
         walltime=p["walltime"], spool=p["spool"], user_info=p["user_info"], verbose=p["verbose"],
         model_inputs=list(p["model_input_ids"]) or None,
     )
@@ -1097,7 +1115,10 @@ def code_group() -> None:
 
 @code_group.command("hash")
 @click.argument("path", default=".", metavar="[DIR]")
-def code_hash_cmd(path: str) -> None:
+@click.option("--with-gdal-test-files", "with_gdal", is_flag=True,
+              help="also hash gdal_test_files/ when DIR has one: the hash of a code version under wbm-code/ "
+                   "(ADR 0050), not the one a snapshot pins")
+def code_hash_cmd(path: str, with_gdal: bool) -> None:
     """print the tree hash of the WBM code in DIR (the folder holding model/ and utilities/)
 
     The value `uses.modelCode.treeHash` pins: the sha256 of the sorted
@@ -1107,7 +1128,7 @@ def code_hash_cmd(path: str) -> None:
     from ..code import tree_hash
 
     try:
-        click.echo(tree_hash(path))
+        click.echo(tree_hash(path, with_gdal))
     except OpenghmError as e:
         click.echo(f"openghm: {e}", err=True)
         raise SystemExit(2)
@@ -1117,6 +1138,9 @@ def code_hash_cmd(path: str) -> None:
 @click.argument("source", metavar="SOURCE")
 @click.option("--revision", "revision", type=click.IntRange(min=1), default=None, metavar="N",
               help="publish under wbm-code/wbm/<version>-r<N>/ instead of <version>/ (never chosen automatically)")
+@click.option("--gdal-test-files", "gdal_test_files", default=None, metavar="DIR",
+              help="the gdal_test_files/ directory (WBM's start-up self-test fixtures, ADR 0050) when SOURCE has "
+                   "none beside model/ and utilities/; published as given. A SOURCE that has one needs no option")
 @click.option("--dry-run", "dry_run", is_flag=True,
               help="print the version, the tree hash, every key with its action (upload, skip) and the mode "
                    "fixes, and write nothing")
@@ -1126,15 +1150,17 @@ def code_hash_cmd(path: str) -> None:
 @click.option("--base-url", default=None, metavar="URL",
               help="the bucket's public URL (default: Anvil S3); its last path segment is the bucket name")
 @click.option("--jobs", type=click.IntRange(min=1), default=4, show_default=True, help="parallel uploads")
-def code_publish_cmd(source: str, revision: Optional[int], dry_run: bool, s3cfg: str, s3cmd: str,
-                     base_url: Optional[str], jobs: int) -> None:
+def code_publish_cmd(source: str, revision: Optional[int], gdal_test_files: Optional[str], dry_run: bool,
+                     s3cfg: str, s3cmd: str, base_url: Optional[str], jobs: int) -> None:
     """publish WBM code as wbm-code/wbm/<version>/ (ADR 0032)
 
     SOURCE is a directory or a .tar / .tar.gz / .tgz / .zip. The code root is the
     folder holding model/ and utilities/: SOURCE itself or its single top-level
     folder. An archive is extracted safely (absolute paths, '..', links and
     devices are refused). <version> is WBM_VERSION in model/wbm.pl. The tree is
-    model/ and utilities/ (_Inline included), each file public-read with its mode,
+    model/ and utilities/ (_Inline included) and gdal_test_files/ when there is
+    one (in SOURCE beside them, or --gdal-test-files DIR; published as given, and
+    the tree hash covers it), each file public-read with its mode,
     then SHA256SUMS, then TREEHASH last: a prefix without TREEHASH is an unfinished
     publish, and a retry continues where it stopped. Modes are the source's own,
     except model/wbm.pl and utilities/build_spool.pl, which WBM runs directly and
@@ -1146,7 +1172,8 @@ def code_publish_cmd(source: str, revision: Optional[int], dry_run: bool, s3cfg:
     Exit codes:
       0  done, or already published
       2  bad input: unreadable or unsafe source, no code root, no WBM_VERSION, a
-         link or special file in the tree, a bad --revision
+         link or special file in the tree, a bad --revision, an empty or doubly
+         given gdal_test_files/
       4  the version (or a key under it) already holds other bytes
       5  no credentials: --s3cfg missing or unreadable, or no s3cmd
       6  an s3cmd call failed
@@ -1164,8 +1191,8 @@ def code_publish_cmd(source: str, revision: Optional[int], dry_run: bool, s3cfg:
     from ..publish import PublishError
 
     try:
-        result = publish_code(source, revision=revision, base_url=base_url, s3cfg=s3cfg, s3cmd=s3cmd,
-                              dry_run=dry_run, jobs=jobs, out=click.echo)
+        result = publish_code(source, revision=revision, gdal_test_files=gdal_test_files, base_url=base_url,
+                              s3cfg=s3cfg, s3cmd=s3cmd, dry_run=dry_run, jobs=jobs, out=click.echo)
     except PublishError as e:
         click.echo(f"openghm: {e}", err=True)
         raise SystemExit(e.code)
@@ -1230,13 +1257,17 @@ def code_manifest_group(ctx: click.Context, base_url: Optional[str]) -> None:
                       "versions": {"<WBM_VERSION>[-r<N>]": {"treeHash": "<64 hex>",
                                                             "status": "current|legacy|withdrawn",
                                                             "published": "YYYY-MM-DD",
+                                                            "container": {"image": "...", "version": "...",
+                                                                          "digest": "sha256:<64 hex>"},
                                                             "reason": "only when withdrawn"}}}}}
 
     current: new snapshot drafts may start from a snapshot on this code (several
     versions may be current). legacy: existing snapshots keep working and stay
     visible, no new draft starts from them. withdrawn: known bad, with a reason.
+    container (optional) is the image a run on that version uses, pinned by digest.
     `sync` builds or refreshes it from the bucket; `openghm code set-status`
-    changes a status; `openghm code publish` adds a version.
+    changes a status; `openghm code set-container` pins the image; `openghm code
+    publish` adds a version.
 
     \b
     Exit codes:
@@ -1332,6 +1363,93 @@ def code_set_status_cmd(version: str, status: str, reason: Optional[str], dry_ru
         wm.set_status_command(Anon(url), client, version, status, reason, dry_run=dry_run, out=click.echo)
 
     _manifest_run(run)
+
+
+@code_group.command("set-container")
+@click.argument("version", metavar="VERSION")
+@click.argument("image", metavar="IMAGE:VERSION")
+@click.option("--dry-run", "dry_run", is_flag=True, help="print the before and after and write nothing")
+@_s3_options_apply
+@_base_url_option
+def code_set_container_cmd(version: str, image: str, dry_run: bool, s3cfg: str, s3cmd: str,
+                           base_url: Optional[str]) -> None:
+    """pin the container image a run on a WBM code version uses, in wbm-code/manifest.json (ADR 0050)
+
+    IMAGE:VERSION names an entry of containers/manifest.json (for example
+    wbm-v2-lite:2.0.0; an alias such as latest is not an image version). Its
+    sha256 is copied as the pin's digest, so the pin is the file's identity. The
+    code version must already be in the manifest. The code itself is never
+    touched. Prints the before and after; a no-op says so.
+
+    \b
+    Exit codes:
+      0  done, or no change
+      2  bad input: the version is not in the manifest, the image is not in
+         containers/manifest.json, no manifest, IMAGE:VERSION malformed
+      4  a manifest is not valid
+      5  no credentials: --s3cfg missing or unreadable, or no s3cmd
+      6  an s3cmd call or a read failed
+      7  what the bucket serves after the write is not what was written
+    """
+    from .. import fetch, wbm_code_manifest as wm
+    from ..publish import Anon
+
+    def run() -> None:
+        url = (base_url or fetch.S3_BASE).rstrip("/")
+        wm.parse_image_ref(image)                     # bad arguments (2) before credentials (5)
+        client = None if dry_run else wm.client_for(url, s3cfg, s3cmd)
+        wm.set_container_command(Anon(url), client, version, image, dry_run=dry_run, out=click.echo)
+
+    _manifest_run(run)
+
+
+@code_group.command("fetch")
+@click.argument("code", metavar="wbm/VERSION")
+@click.option("--dest", default=None, metavar="DIR",
+              help="where to put the tree (default: <code_dir>/wbm/<version>, where `sim run --code` looks)")
+@click.option("--jobs", type=click.IntRange(min=1), default=8, show_default=True, help="parallel downloads")
+@click.option("--config", "config_path", default=None, metavar="PATH",
+              help="config file (default: ~/.openghm/config.toml)")
+def code_fetch_cmd(code: str, dest: Optional[str], jobs: int, config_path: Optional[str]) -> None:
+    """download wbm-code/wbm/<version>/ from the public bucket, ready for `sim run --code`
+
+    model/, utilities/ and gdal_test_files/ (when the version has it; _Inline
+    included). Each file is checked against SHA256SUMS and gets its mode from the
+    object's metadata, then the tree must hash to the treeHash wbm-code/manifest.json
+    lists (`openghm code hash --with-gdal-test-files DIR` prints it). A version
+    that is not listed, or is withdrawn, is not fetched. Re-running resumes: files
+    already valid are skipped.
+
+    \b
+    Exit codes:
+      0  done
+      1  a file failed its check, or the tree is not the listed code
+      2  cannot start or go on: a malformed reference, no manifest, a version that
+         is not listed or is withdrawn, nothing under its prefix
+    """
+    from ..fetch import CodeOptions, fetch_code, format_failures, summary_line
+
+    tty = sys.stderr.isatty()
+
+    def progress(done: int, total: int) -> None:
+        click.echo(f"\r  {done}/{total} files", nl=False, err=True)
+
+    try:
+        cfg = load_config(path=config_path).config
+        result = fetch_code(CodeOptions(code=code, dest=dest, jobs=jobs, base_url=cfg.s3_base_url or None),
+                            cfg, on_progress=progress if tty else None)
+    except OpenghmError as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(2)
+    if tty:
+        click.echo("", err=True)
+    click.echo(f"code: {result.dest}")
+    click.echo(summary_line(result))
+    if result.failed:
+        click.echo("failed:", err=True)
+        for line in format_failures(result):
+            click.echo(line, err=True)
+        raise SystemExit(1)
 
 
 @cli.group("snapshot")

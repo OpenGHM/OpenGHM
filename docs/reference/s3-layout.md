@@ -15,7 +15,7 @@ openghm/
   snapshots/<id>/…                   # full snapshot tree (snapshot-layout), immutable once published
   model-inputs/<id>/…                # axis 3; internal layout is dataset-specific
   spools/<input set id>/<network>/<variant>/…   # WBM spool days, shared by runs (ADR 0029, 0045)
-  wbm-code/<name>/<version>/…        # model/ + utilities/
+  wbm-code/<name>/<version>/…        # model/ + utilities/ + gdal_test_files/
   containers/<image>/<version>/…     # plain-S3 SIF mirror
   registry/…                         # zot's own blob store, content-addressed, opaque
   schemas/…                          # common/, snapshot-spec/, model-input-spec/ — proxied by nginx
@@ -317,6 +317,7 @@ rather than used as the key ([Anvil S3 bucket](#anvil-s3-bucket)).
 openghm/
   wbm-code/wbm/<version>/model/…         # exactly as a snapshot ships it, _Inline included
   wbm-code/wbm/<version>/utilities/…
+  wbm-code/wbm/<version>/gdal_test_files/…   # optional: the fixtures WBM's start-up self-test reads (ADR 0050)
   wbm-code/wbm/<version>/TREEHASH        # one line: the tree hash of this directory's code
   wbm-code/wbm/<version>/SHA256SUMS      # every file, so a copy is checked file by file
 ```
@@ -329,6 +330,13 @@ openghm/
   directory (recipe: [ADR 0032](../decisions/0032-wbm-code-is-published-and-pinned-by-tree-hash.md);
   `openghm code hash <dir>` prints it). `_Inline` stays in the published tree
   because a read-only bind cannot compile it.
+- **`gdal_test_files/`** is published as given (nothing filtered) when the source has the folder or
+  `openghm code publish --gdal-test-files DIR` names it
+  ([ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md)). The tree hash of a code
+  version covers it: the same recipe over `model/`, `utilities/` and `gdal_test_files/`
+  (`openghm code hash --with-gdal-test-files <dir>`), and a tree without the folder hashes as before.
+  A snapshot's `uses.modelCode.treeHash` never covers it, whatever folder the snapshot carries, so the
+  two hashes of one code agree only when the version has no `gdal_test_files/`.
 - **Every key** is public-read and carries its file mode
   ([ADR 0022](../decisions/0022-file-modes-are-object-metadata.md)).
 - **A snapshot pins its code** in `metadata.json` as `uses.modelCode`
@@ -351,8 +359,14 @@ openghm/
       "aliases": { "latest": "23.9.0" },
       "versions": {
         "22.1.1": { "treeHash": "f210a78b…", "status": "current", "published": "2026-10-07" },
-        "23.9.0": { "treeHash": "664c291d…", "status": "current", "published": "2026-10-07" } } } } }
+        "23.9.0": { "treeHash": "664c291d…", "status": "current", "published": "2026-10-07",
+                    "container": { "image": "wbm-v2-lite", "version": "2.0.0", "digest": "sha256:4ef9e35b…" } } } } } }
   ```
+
+  `container` (optional) is the image a run on that version uses, pinned by digest: `image` and
+  `version` name an entry of `containers/manifest.json` and `digest` is its `sha256` as
+  `sha256:<64 hex>`. A version without one cannot be run with `sim run --code`. Key order in an
+  entry: `treeHash`, `status`, `published`, `container`, `reason`.
 
   `status` says what a version may still be used for: `current` (a new snapshot draft may start
   from a snapshot on it; several versions can be current at once), `legacy` (existing snapshots on it
@@ -363,6 +377,8 @@ openghm/
   - `openghm code publish` adds the version it published as `current` and today's date.
   - `openghm code set-status <version> current|legacy|withdrawn [--reason TEXT]` changes a status; when
     a new WBM release is published, the versions it replaces are set to `legacy` with it.
+  - `openghm code set-container <version> <image>:<version>` pins the image: it looks the pair up in
+    `containers/manifest.json` and copies its `sha256`. `code manifest sync` and `set-status` keep it.
   - `openghm code manifest` prints it; `openghm code manifest sync` builds or repairs it from the
     bucket's `wbm-code/wbm/*/TREEHASH` (a version it adds is `current`).
 - **`openghm code publish <archive or directory>`** puts one there (plan, upload,

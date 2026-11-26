@@ -201,6 +201,23 @@ def spec_from_container(container: dict) -> ImageSpec:
     )
 
 
+def spec_from_pin(pin: dict) -> ImageSpec:
+    """The image a WBM code version pins (``wbm-code/manifest.json`` ``container``: ``image``,
+    ``version``, ``digest``) as a spec. The bucket lays an image out as
+    ``containers/<image>/<version>/<image>-<version>.sif``, which gives the file name and the URL; the
+    digest is what identifies it (rule 2) and what a download is checked against."""
+    missing = [k for k in ("image", "version", "digest") if not pin.get(k)]
+    if missing:
+        raise OpenghmError(f"container.{', container.'.join(missing)} missing in the code version's pin")
+    digest = str(pin["digest"])
+    if not digest.startswith("sha256:"):
+        raise OpenghmError(f"container.digest is not a sha256 digest: {digest!r}")
+    image, version = str(pin["image"]), str(pin["version"])
+    filename = f"{image}-{version}.sif"
+    return ImageSpec(image=image, version=version, filename=filename,
+                     object_key=f"containers/{image}/{version}/{filename}", sha256=digest[len("sha256:"):])
+
+
 def cache_path(config, spec: ImageSpec) -> str:
     """Where ``spec`` is stored under the config's ``sif_dir`` cache."""
     return config.image_path(spec.image, spec.version, spec.filename)

@@ -87,7 +87,8 @@ class SpoolPlan:
     sim_id: str
     #: ``<output_base>/<sim_id>``; its ``spool/`` is the run's own spool.
     workdir: str
-    #: The snapshot folder: its ``SHA256SUMS`` names the model code.
+    #: The snapshot folder: its ``SHA256SUMS`` names the model code. Empty for a run on a code
+    #: version (``sim run --code``), which has ``code_tree_hash`` instead.
     snapshot: str
     #: The generated init as the container sees it (``/wbm/wbm_init/<name>``).
     init_container: str
@@ -109,6 +110,9 @@ class SpoolPlan:
     #: what ``spool prepare`` prunes the cache by on the compute node.
     prune_high: float = SPOOL_PRUNE_HIGH
     prune_low: float = SPOOL_PRUNE_LOW
+    #: The tree hash of the code version a ``sim run --code`` run executes (ADR 0050); the variant
+    #: hashes it where a snapshot run hashes the snapshot's ``SHA256SUMS`` lines.
+    code_tree_hash: Optional[str] = None
 
     @property
     def init_host(self) -> str:

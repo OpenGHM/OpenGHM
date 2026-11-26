@@ -89,7 +89,8 @@ and `wbm-v2-lite:2.0.0`. `sif` in the config (the tools image, for `network`,
 Requires Python ≥ 3.9. All dependencies are pure-Python (`click`, `rich`,
 `questionary`, and `tomli` on < 3.11), so installation needs no compiler — important
 for HPC. Images are cached under `sif_dir` (default `~/.openghm/sif`) and model
-inputs under `model_input_dir` (default `~/.openghm/model-inputs`); spool files shared
+inputs under `model_input_dir` (default `~/.openghm/model-inputs`); fetched WBM code versions under
+`code_dir` (default `~/.openghm/code`); spool files shared
 between runs under `spool_cache` (default `~/.openghm/spools`; keep it on the filesystem
 of `output_base`, see [Simulations](#simulations-openghm-sim)); an existing
 Anvil shared install keeps working without `init`.
@@ -156,8 +157,10 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm snapshot fetch <id>` | anonymous HTTPS | download `snapshots/<id>/`, every model input it links and the image it pins, verified; `--dest`, `--no-model-input`, `--no-image`, `--jobs` |
 | `openghm snapshot publish <run dir> --metadata FILE` | `s3cmd`, anonymous HTTPS | publish a finished run's work directory as `snapshots/<id>/`; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
 | `openghm snapshot validate [PATH]` | — | check a folder's `metadata.json` and layout against the snapshot spec, its WBM code against the tree hash `uses.modelCode.treeHash` pins (ADR 0032), and the cached model inputs it links (`uses.modelInputs`) against the run init (ADR 0045): every `/wbm/data/` and `/wbm/data_init/` path the init names is in one of them, and inputs overlap only with the same bytes; an input not in `model_input_dir` means the check is not run (not a failure); `--config`, `--json` (`modelInputs`) |
-| `openghm code hash [DIR]` | — | print the tree hash of the WBM code in `DIR` (`model/` and `utilities/`, `_Inline` left out; ADR 0032), the value `uses.modelCode.treeHash` pins |
-| `openghm code publish SOURCE` | `s3cmd`, anonymous HTTPS | publish WBM code from a directory or `.tar`/`.tar.gz`/`.tgz`/`.zip` as `wbm-code/wbm/<version>/`; `--revision`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
+| `openghm code hash [DIR]` | — | print the tree hash of the WBM code in `DIR` (`model/` and `utilities/`, `_Inline` left out; ADR 0032), the value `uses.modelCode.treeHash` pins; `--with-gdal-test-files` also covers `gdal_test_files/`, the hash of a code version (ADR 0050) |
+| `openghm code publish SOURCE` | `s3cmd`, anonymous HTTPS | publish WBM code from a directory or `.tar`/`.tar.gz`/`.tgz`/`.zip` as `wbm-code/wbm/<version>/`; `--revision`, `--gdal-test-files DIR`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`; see below |
+| `openghm code fetch wbm/<version>` | anonymous HTTPS | download `wbm-code/wbm/<version>/` (`model/`, `utilities/`, `gdal_test_files/`) into `code_dir`, verified against the manifest's `treeHash`; refuses a `withdrawn` version; `--dest`, `--jobs`, `--config`; exit 0 done, 1 a file or the hash failed, 2 cannot go on |
+| `openghm code set-container <version> <image>:<version>` | `s3cmd`, anonymous HTTPS | pin the image a run on that code version uses, copying its digest from `containers/manifest.json`; `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`; exit codes as `set-status` |
 | `openghm code manifest` | anonymous HTTPS | print `wbm-code/manifest.json`, the index of published WBM code versions and their status; `--base-url` |
 | `openghm code manifest sync` | `s3cmd`, anonymous HTTPS | build or refresh that manifest from the bucket's `wbm-code/wbm/` trees; `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url` |
 | `openghm code set-status <version> current\|legacy\|withdrawn` | `s3cmd`, anonymous HTTPS | change a version's status in the manifest; `--reason` (required for `withdrawn`), `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`; see below |
@@ -165,7 +168,7 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm model-input validate [PATH]` | — | check a folder's `metadata.json` and layout against the model-input spec, and its tree against ADR 0045: every `.init` ASCII with `Code_Name`, `category`, a valid `subcategory` and a citation, one category throughout, every file described by at least one `.init` |
 | `openghm model-input derive <folder> --manifest FILE [-o FILE]` | — | write the folder's `metadata.json` (category, datasets, temporal coverage) from its `.init` files and a manifest (`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); refuses a tree `validate` refuses; stdout by default |
 | `openghm model-input publish <folder> --manifest FILE` | `s3cmd`, anonymous HTTPS | publish a folder as `model-inputs/<id>/` (ADR 0045): the folder's files uploaded, `--copy FILE` (`[{path, from, sha256}]`) files copied server-side from published inputs after checking their `SHA256SUMS`, then `SHA256SUMS` and the derived `metadata.json` last; refuses what `validate` refuses before the first write; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`. Exit codes as `snapshot publish` (no 3); module docstring of `openghm.model_input_publish` |
-| `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit`; `--model-input ID` (repeatable, ordered) runs with those model inputs instead of the snapshot's |
+| `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit`; `--model-input ID` (repeatable, ordered) runs with those model inputs instead of the snapshot's; `--cores N`; `--code wbm/<version>` runs a fetched code version with no snapshot (ADR 0050, see [Simulations](#simulations-openghm-sim)) |
 | `openghm sim submit [PATH]` | `sbatch` + `singularity` WBM run | snapshot folder (default cwd) w/ `metadata.json`; split-mount; `--spool cache\|fresh` (default `cache`); writes `simulation.json` |
 | `openghm spool variant [PATH]` | `perl` in the pinned image | print a snapshot's spool variant and what it is made of, as JSON (`--init`, `--changes`, `--model-input ID`) |
 | `openghm spool has [PATH]` | `perl` in the pinned image, anonymous HTTPS | print whether the spool cache holds what the run would read (`spool variant`'s options): `variant`, `years`, `needed` and `missing` (files) and `state` `cached`, `partial`, `none` or `unknown` (the S3 listing is empty or fails); uses `prepare`'s own selection, writes nothing and runs no WBM (ADR 0049) |
@@ -358,18 +361,23 @@ A line `snapshot id: <id>` is printed, to stdout, before the first write.
 openghm code publish <dir or archive> --dry-run     # version, tree hash, keys, mode fixes; writes nothing, needs no credentials
 openghm code publish <dir or archive>               # publish wbm-code/wbm/<version>/
 openghm code publish <dir or archive> --revision 1  # other bytes under a published version: wbm-code/wbm/<version>-r1/
+openghm code publish <dir or archive> --gdal-test-files <dir>   # when the source has no gdal_test_files/ beside model/
 ```
 
 `SOURCE` is a directory or a `.tar`, `.tar.gz`, `.tgz` or `.zip`. The code root is the folder
 holding `model/` and `utilities/`: the source itself or its single top-level folder; anything
 else is refused, listing what was found. An archive is extracted into a temporary directory
 member by member, and an absolute path, a `..` component, a link, a device or a fifo is refused.
-`<version>` is the `WBM_VERSION` constant in `model/wbm.pl` (ADR 0032). Like `snapshot publish`
+`<version>` is the `WBM_VERSION` constant in `model/wbm.pl` (ADR 0032). `gdal_test_files/` (the fixtures
+WBM's start-up self-test reads, ADR 0050) is taken from the source when it has the folder beside `model/`
+and `utilities/`, or from `--gdal-test-files DIR` when it does not (both is an error, and so is an empty
+folder); it is published as given, and the tree hash covers it, so a source without it hashes as before
+(a snapshot's `uses.modelCode.treeHash` never covers it). Like `snapshot publish`
 it uses `s3cmd` with `--s3cfg` (default `~/.s3cfg`, never read or printed) and writes only keys
 that are absent.
 
 The tree is `model/` and `utilities/` (`_Inline` included, although the tree hash leaves it
-out), each file public-read with its mode and sha256 (`x-amz-meta-s3cmd-attrs`,
+out) and `gdal_test_files/` when there is one, each file public-read with its mode and sha256 (`x-amz-meta-s3cmd-attrs`,
 `x-amz-meta-sha256`; ADR 0022), then `SHA256SUMS`, then `TREEHASH` (one line), **last**: a prefix
 without `TREEHASH` is an unfinished publish, and a retry continues where it stopped. Modes are
 the source's own, except that `model/wbm.pl` and `utilities/build_spool.pl`, which WBM runs
@@ -387,7 +395,7 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | 0 | done, or already published (with `--dry-run`: a plan that would go through) |
-| 2 | bad input: an unreadable or unsafe source, no code root, no `WBM_VERSION`, a link or special file in the tree, a bad `--revision` |
+| 2 | bad input: an unreadable or unsafe source, no code root, no `WBM_VERSION`, a link or special file in the tree, a bad `--revision`, an empty or doubly given `gdal_test_files/` |
 | 4 | the version, or a key under it, already holds other bytes (nothing is replaced) |
 | 5 | no credentials: `--s3cfg` missing or unreadable, or no `s3cmd` |
 | 6 | an `s3cmd` call failed (a read or an upload) |
@@ -412,7 +420,8 @@ The one mutable object under `wbm-code/`, written only by the toolkit (the trees
       "aliases": { "latest": "23.9.0" },
       "versions": {
         "22.1.1": { "treeHash": "<64 hex>", "status": "current", "published": "2026-10-07" },
-        "23.9.0": { "treeHash": "<64 hex>", "status": "legacy", "published": "2026-10-07" },
+        "23.9.0": { "treeHash": "<64 hex>", "status": "legacy", "published": "2026-10-07",
+                    "container": { "image": "wbm-v2-lite", "version": "2.0.0", "digest": "sha256:<64 hex>" } },
         "23.9.0-r1": { "treeHash": "<64 hex>", "status": "withdrawn", "published": "2026-10-08", "reason": "<text>" }
       }
     }
@@ -427,6 +436,18 @@ The one mutable object under `wbm-code/`, written only by the toolkit (the trees
 - `status`: `current` (new snapshot drafts may start from a snapshot on this code; several versions
   may be current), `legacy` (existing snapshots on it keep working and stay visible, no new draft
   starts from them), `withdrawn` (known bad; the entry also has `reason`, and only it does).
+- `container` (optional, ADR 0050) is the image a run on that version uses: `image` and `version` of an
+  entry of `containers/manifest.json`, `digest` its `sha256` as `sha256:<64 hex>`. Entry key order:
+  `treeHash`, `status`, `published`, `container`, `reason`; a parse is strict.
+- `openghm code set-container <version> <image>:<version> [--dry-run]` pins it (the version must be
+  listed, the image must be an exact `<image>:<version>` of `containers/manifest.json`, not an alias),
+  prints the before and after, and says so when nothing changes. `sync` and `set-status` keep an
+  existing pin.
+- `openghm code fetch wbm/<version> [--dest DIR]` downloads `wbm-code/wbm/<version>/` (without `TREEHASH`)
+  into `<code_dir>/wbm/<version>` (config `code_dir`, default `~/.openghm/code`), checks each file
+  against the published `SHA256SUMS`, then the whole tree against the manifest's `treeHash`
+  (`gdal_test_files/` included). A version that is not listed or is `withdrawn` is refused (exit 2); a
+  file or hash that fails is exit 1.
 - `openghm code manifest [--base-url URL]` prints it; a manifest of any other shape is an error (exit 4).
 - `openghm code manifest sync` lists `wbm-code/wbm/` anonymously, reads each `<version>/TREEHASH`, and
   adds the versions the manifest lacks as `current` (published = the `TREEHASH` object's Last-Modified
@@ -588,6 +609,23 @@ the snapshot's order. `sim run --model-input <id>` (repeat it, order kept) repla
 at `<model_input_dir>/<id>` and everything above applies to the given list, including the spool key
 and what `simulation.json` records; `snapshot publish` then needs the new metadata to link the same ids.
 
+A run with no snapshot, `sim run --code wbm/<version> --id ID --model-input ID [--model-input ID ...]
+--cores N --walltime T --changes FILE` (ADR 0050), takes everything a snapshot gave from elsewhere: the
+code is the tree `openghm code fetch wbm/<version>` put in `<code_dir>/wbm/<version>` (not fetched on demand:
+the command stops and names the fetch), mounted read-only as `/wbm/model`, `/wbm/utilities` and
+`/wbm/gdal_test_files`; the image is the `container` that `wbm-code/manifest.json` pins for the version
+(read from the bucket, `s3_base_url`; the command stops with `no container pinned for wbm/<version>; run
+openghm code set-container` when there is none, and refuses a version that is not listed or is
+`withdrawn`), found in `sif_dir` as for a snapshot (`--sif PATH` overrides it); the model inputs,
+cores and walltime are the command line's (all required: there is no metadata to fall back on); and the
+changes file must have `"base": "empty"`, so the run's `wbm_init/` holds only the init it generates,
+named `<id>.init`. `PATH` and `--code` exclude each other, and an empty-base changes file without
+`--code` is refused. `--spool`, `--dry-run`, `--json`, the run-state directories, post-processing and the
+walltime lease work as for a snapshot run. The spool variant hashes the version's manifest `treeHash`
+where a snapshot run hashes its `SHA256SUMS` lines, and the pinned image digest as before.
+`simulation.json` records `"code": {"name", "version", "treeHash"}` in place of `snapshot` and
+`snapshot_path`; `snapshot publish` refuses such a run (a publish with no base snapshot is not built).
+
 ### Changes file (`--changes`)
 
 `sim run`, `sim submit` and `spool variant` take `--changes PATH`, a JSON file of edits to the
@@ -607,9 +645,13 @@ snapshot's init (ADR 0038). It names init key paths, names joined by dots, one p
 }
 ```
 
-- `code_version` (required) must equal the snapshot's `uses.modelCode.version`. A snapshot with no
-  `uses.modelCode.version` refuses any changes file. `forks`, `set` and `unset` are optional; any other
-  top-level field is an error.
+- `code_version` (required) must equal the snapshot's `uses.modelCode.version` (the version of `--code`
+  for a run on a code version). A snapshot with no `uses.modelCode.version` refuses any changes file.
+  `base`, `forks`, `set` and `unset` are optional; any other top-level field is an error.
+- `base` is `"snapshot"` (the default when absent: the edits apply to the snapshot's init) or `"empty"`
+  (ADR 0050: they apply to `{}`, so the file builds the run's whole init, each block created from its key
+  path in the order written, in the layout described below; `unset` is refused there, since there is
+  nothing to remove). `"empty"` is only for `sim run --code`, which requires it.
 - `set` maps a key path to a string, a number, or an object, which is written as a block. A missing
   key, and any block on the way to it, is created. Setting a key that exists replaces its value (an
   object replaces the whole block). `null`, `true`/`false` and arrays are errors.
@@ -635,7 +677,7 @@ the block. `Output_dir` and `spool_dir` are always set to the run's own after th
 file cannot move them.
 
 **Checks.** Before anything is staged, a changes file is refused, naming the key, for: a malformed key
-path; a `code_version` that is not the snapshot's; a non-ASCII character in a key or a string value;
+path; a `code_version` that is not the run's code version; an `unset` with `base: "empty"`; a non-ASCII character in a key or a string value;
 a value that is not a string, a number or an object; a key fatal for WBM, on both versions
 (`FreeWaterEvap`, `MT_relHumidity`, a top-level `spinup_*`) and on 22.1.1 (`Spinup.Save_Vars`, `PET`
 as a block, a `Time_Series` with `[`). Whether a value suits the model is not checked. Three checks run

@@ -317,7 +317,8 @@ def variant(plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None) -> Varian
     canonical JSON (sorted keys, no whitespace) of
 
     * the image digest the snapshot pins (the file's sha256 for a ``--sif`` override);
-    * the sha256 of the snapshot's ``SHA256SUMS`` lines under ``model/`` and ``utilities/``;
+    * the sha256 of the snapshot's ``SHA256SUMS`` lines under ``model/`` and ``utilities/`` (for a run on a
+      code version, ``sim run --code``, the code's ``treeHash`` instead);
     * the network file's sha256, from the linked model inputs' ``SHA256SUMS``;
     * the run's final init, evaluated by ``evaluator`` (default: :func:`container_evaluator`)
       without :data:`STRIPPED_KEYS`.
@@ -327,7 +328,8 @@ def variant(plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None) -> Varian
         raise OpenghmError("the init did not evaluate to a hash")
     network, network_sha = _network_sha256(plan, init)
     image = plan.image_digest or "sha256:" + assets.sha256_file(plan.image)
-    inputs = {"image": image, "code": _code_sha256(plan.snapshot), "network": network_sha,
+    code = plan.code_tree_hash or _code_sha256(plan.snapshot)
+    inputs = {"image": image, "code": code, "network": network_sha,
               "init": _strip(init)}
     canonical = json.dumps(inputs, sort_keys=True, separators=(",", ":"))
     vid = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:VARIANT_LENGTH]

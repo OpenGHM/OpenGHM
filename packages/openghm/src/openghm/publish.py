@@ -341,6 +341,12 @@ def read_run(run_dir: str) -> Run:
         raise PublishError(f"{e} (is this a run directory?)")
     if not isinstance(rec, dict):
         raise PublishError(f"{sim.SIDECAR_NAME} in {path} is not a JSON object")
+    code = rec.get("code")
+    if isinstance(code, dict) and not rec.get("snapshot"):
+        raise PublishError(
+            f"the run in {path} is on the code version {code.get('name')}/{code.get('version')} (`sim run "
+            "--code`), not on a published snapshot: publishing a run that has no base snapshot is not built yet "
+            "(ADR 0050)")
     missing = [k for k in ("simulation_id", "snapshot", "init", "model_inputs") if not rec.get(k)]
     if missing:
         raise PublishError(f"{sim.SIDECAR_NAME} in {path} has no {', '.join(missing)}: is this a run directory?")

@@ -51,6 +51,10 @@ class Config:
     #: fetch``): each one is ``<model_input_dir>/<id>/``, shared by every snapshot
     #: that links it.
     model_input_dir: str = "~/.openghm/model-inputs"
+    #: Cache root for WBM code versions (``openghm code fetch``): each one is
+    #: ``<code_dir>/<name>/<version>/`` (``model/``, ``utilities/``, ``gdal_test_files/``), where
+    #: ``sim run --code`` looks for it (ADR 0050).
+    code_dir: str = "~/.openghm/code"
     #: Cache root for spool files (``sim run`` / ``sim submit`` with ``--spool cache``):
     #: each variant is ``<spool_cache>/<input set>/<network>/<variant>/``
     #: (:func:`openghm.spool.input_set_id`),
@@ -128,6 +132,10 @@ class Config:
         """
         return os.path.join(os.path.expanduser(self.model_input_dir), model_input_id)
 
+    def code_path(self, name: str, version: str) -> str:
+        """Where the code version ``<name>/<version>`` is cached: ``<code_dir>/<name>/<version>``."""
+        return os.path.join(os.path.expanduser(self.code_dir), name, version)
+
     def resolve_spool_cache(self) -> str:
         """The spool cache root, with ``~`` expanded."""
         return os.path.expanduser(self.spool_cache)
@@ -151,6 +159,7 @@ def _render_default_toml(c: Config) -> str:
             f'sif           = "{c.sif}"   # tools-lite image (network/spatial/temporal)',
             f'sif_dir       = "{c.sif_dir}"   # cache root for downloaded images',
             f'model_input_dir = "{c.model_input_dir}"   # cache root for downloaded model inputs',
+            f'code_dir     = "{c.code_dir}"   # cache root for fetched WBM code versions (sim run --code)',
             f'spool_cache  = "{c.spool_cache}"   # cache root for spool files shared by runs (same filesystem as output_base)',
             f'spool_prune_high = {c.spool_prune_high}   # prune the spool cache at this fraction of the scratch file quota used',
             f'spool_prune_low  = {c.spool_prune_low}   # ... down to this fraction (must be below spool_prune_high)',

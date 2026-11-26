@@ -26,6 +26,11 @@ What a snapshot fetch downloads:
 
 A model input fetch downloads all of ``model-inputs/<id>/``, checked the same way.
 
+A code fetch (:func:`fetch_code`, ``openghm code fetch``, ADR 0050) downloads ``wbm-code/wbm/<version>/``
+(``model/``, ``utilities/``, ``gdal_test_files/``; not its ``TREEHASH``) into the ``code_dir`` cache,
+checked the same way, then hashes the tree (``gdal_test_files/`` included) against the ``treeHash`` of
+``wbm-code/manifest.json``. A version that is not listed, or is withdrawn, is not fetched.
+
 How each file is checked:
 
 - a file with a ``SHA256SUMS`` line: its sha256;
@@ -107,6 +112,19 @@ class ModelInputOptions:
 
     model_input_id: str
     #: Where the tree goes. Defaults to ``config.model_input_path(model_input_id)``.
+    dest: Optional[str] = None
+    jobs: int = 8
+    #: The bucket's URL; defaults to :data:`S3_BASE` (looked up at call time).
+    base_url: Optional[str] = None
+
+
+@dataclass
+class CodeOptions:
+    """Inputs for ``code fetch`` (see the CLI for flag names)."""
+
+    #: ``<name>/<version>``, for example ``wbm/23.9.0``.
+    code: str
+    #: Where the tree goes. Defaults to ``config.code_path(name, version)``, where ``sim run --code`` looks.
     dest: Optional[str] = None
     jobs: int = 8
     #: The bucket's URL; defaults to :data:`S3_BASE` (looked up at call time).
@@ -392,6 +410,7 @@ def _fetch_tree(
     excluded: Tuple[str, ...],
     jobs: int,
     on_progress: Optional[Callable[[int, int], None]],
+    metadata: bool = True,
 ) -> dict:
     """Download ``<prefix>*`` into ``dest``, checked against its ``SHA256SUMS``.
 
@@ -399,7 +418,8 @@ def _fetch_tree(
     failures into ``result.failed``. Returns the parsed ``metadata.json``. Raises
     :class:`OpenghmError` for what stops the whole fetch: no objects under the
     prefix, no ``SHA256SUMS`` or ``metadata.json`` (``kind`` names what is not
-    there), an unreadable ``metadata.json``.
+    there), an unreadable ``metadata.json``. A tree with no ``metadata.json`` (a code
+    version) is fetched with ``metadata=False`` and returns ``{}``.
     """
     listing = list_objects(base, prefix)
     if not listing:
@@ -415,7 +435,7 @@ def _fetch_tree(
             result.failed.append((rel, "unsafe path in the listing"))
             continue
         on_offer[rel] = (size, etag)
-    for name in (METADATA_NAME, SUMS_NAME):
+    for name in ((METADATA_NAME, SUMS_NAME) if metadata else (SUMS_NAME,)):
         if name not in on_offer:
             raise OpenghmError(f"{prefix}{name} is not in the bucket; this is not a {kind}")
 
@@ -429,14 +449,16 @@ def _fetch_tree(
     head(SUMS_NAME, None)
     with open(os.path.join(dest, SUMS_NAME), "r", encoding="utf-8") as fh:
         sums = parse_sums(fh.read())
-    head(METADATA_NAME, sums.get(METADATA_NAME))
-    try:
-        with open(os.path.join(dest, METADATA_NAME), "r", encoding="utf-8") as fh:
-            meta = json.load(fh)
-    except (OSError, ValueError) as e:
-        raise OpenghmError(f"cannot read {METADATA_NAME}: {e}")
-    if not isinstance(meta, dict):
-        raise OpenghmError(f"{METADATA_NAME} is not a JSON object")
+    meta: dict = {}
+    if metadata:
+        head(METADATA_NAME, sums.get(METADATA_NAME))
+        try:
+            with open(os.path.join(dest, METADATA_NAME), "r", encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except (OSError, ValueError) as e:
+            raise OpenghmError(f"cannot read {METADATA_NAME}: {e}")
+        if not isinstance(meta, dict):
+            raise OpenghmError(f"{METADATA_NAME} is not a JSON object")
 
     # What to fetch, and what the document and the bucket disagree about.
     items: List[_Item] = []
@@ -444,7 +466,7 @@ def _fetch_tree(
         if select(rel, excluded) is None and rel not in on_offer:
             result.failed.append((rel, f"listed in {SUMS_NAME} but not in the bucket"))
     for rel, (size, etag) in sorted(on_offer.items()):
-        if rel in (METADATA_NAME, SUMS_NAME) or select(rel, excluded) is not None:
+        if rel in ((METADATA_NAME, SUMS_NAME) if metadata else (SUMS_NAME,)) or select(rel, excluded) is not None:
             continue
         sha256 = sums.get(rel)
         if sha256 is None:
@@ -547,6 +569,48 @@ def fetch_model_input(
     return result
 
 
+def fetch_code(
+    opts: CodeOptions,
+    config,
+    *,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+) -> FetchResult:
+    """Download the code version ``opts.code`` (``wbm-code/wbm/<version>/``: ``model/``, ``utilities/``
+    and ``gdal_test_files/`` when it has one) into ``opts.dest``, ready for ``sim run --code`` (ADR 0050).
+
+    The version must be listed in ``wbm-code/manifest.json`` and not ``withdrawn``. Every file is checked
+    against the published ``SHA256SUMS`` like a snapshot's, then the whole tree (``gdal_test_files/`` in)
+    must hash to the manifest's ``treeHash``; a mismatch is a failure in :attr:`FetchResult.failed`.
+    Raises :class:`OpenghmError` for what stops the whole fetch (a bad reference, no manifest, an unlisted
+    or withdrawn version, nothing under the prefix); per-file problems are collected, as for
+    :func:`fetch_snapshot`.
+    """
+    from . import wbm_code_manifest as wm        # imports this module
+    from .publish import Anon
+
+    name, version = wbm_code.parse_ref(opts.code)
+    base = (opts.base_url or S3_BASE).rstrip("/")
+    manifest = wm.read_manifest(Anon(base))
+    if manifest is None:
+        raise OpenghmError(f"{wm.MANIFEST_KEY} does not exist in {base}; there is no published WBM code to fetch")
+    entry = wm.versions_of(manifest).get(version)
+    if entry is None:
+        listed = ", ".join(sorted(wm.versions_of(manifest), key=wm.version_key)) or "none"
+        raise OpenghmError(f"{name}/{version} is not in {wm.MANIFEST_KEY} (listed: {listed})")
+    if entry["status"] == "withdrawn":
+        raise OpenghmError(f"{name}/{version} is withdrawn ({entry['reason']}); it is not fetched")
+    prefix = f"{wm.PREFIX}{version}/"
+    dest = os.path.abspath(opts.dest or config.code_path(name, version))
+    result = FetchResult(dest=dest)
+    # TREEHASH is the publish's marker and has no SHA256SUMS line; the manifest says the hash.
+    _fetch_tree(base, prefix, dest, result, kind="code version", excluded=("TREEHASH",), jobs=opts.jobs,
+                on_progress=on_progress, metadata=False)
+    _code_matches(dest, entry["treeHash"], result, with_gdal=True,
+                  pin=f"{wm.MANIFEST_KEY} lists treeHash")
+    result.failed.sort()
+    return result
+
+
 #: The label a failed code check is listed under (``format_failures``).
 CODE_LABEL = "WBM code"
 
@@ -564,22 +628,23 @@ def _pinned_tree_hash(meta: dict) -> str:
     return pinned
 
 
-def _code_matches(dest: str, pinned: str, result: FetchResult) -> bool:
-    """Whether the downloaded ``model/`` and ``utilities/`` hash to ``pinned``; if not, a failure
-    is added to ``result``.
+def _code_matches(dest: str, pinned: str, result: FetchResult, *, with_gdal: bool = False,
+                  pin: str = "metadata.json pins uses.modelCode.treeHash") -> bool:
+    """Whether the downloaded ``model/`` and ``utilities/`` (and ``gdal_test_files/``, with ``with_gdal``)
+    hash to ``pinned``; if not, a failure is added to ``result``.
 
     Not checked, and ``True``, when a code file already failed: that failure names it, and the
     hash of a tree with a hole in it says nothing more.
     """
-    if any(wbm_code.counts(path) for path, _why in result.failed):
+    if any(wbm_code.counts(path, with_gdal) for path, _why in result.failed):
         return True
     try:
-        actual = wbm_code.tree_hash(dest)
+        actual = wbm_code.tree_hash(dest, with_gdal)
     except OpenghmError as e:
         result.failed.append((CODE_LABEL, str(e)))
         return False
     if actual != pinned:
-        result.failed.append((CODE_LABEL, wbm_code.mismatch_message("the fetched tree", actual, pinned)))
+        result.failed.append((CODE_LABEL, wbm_code.mismatch_message("the fetched tree", actual, pinned, pin)))
         return False
     return True
 
