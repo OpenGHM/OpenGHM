@@ -328,8 +328,7 @@ forcing (`MT_Precip`, `MT_airT` and its min and max, wind, humidity, cloud fract
 `lapseDownscale`), the soil (`soilAWCapacity`, `FieldCap`, `WiltingPoint`, `rootingDepth`), `canopyHt`,
 `openWater.fracOpenWater`, `Impervious`, the three Glaciers datasets and `WaterDemand.PopDensity`. The candidates are the datasets of that subcategory in every model input the
 catalogue holds, linked or not (`model_parameters.read_catalogue`; an unlinked input's files are read through its own
-`Source`), whose unit is the unit of the dataset the field reads now, else the tree's `unit` (the published AWC
-datasets declare mm where the tree says mm/m); a candidate that declares no unit fits. Each carries, beside the
+`Source`), whose unit is the unit of the dataset the field reads now, else the tree's `unit`; a candidate that declares no unit fits. Each carries, beside the
 switch-on keys, its `model_input` (id, name, category), `subcategory`, `temporal_coverage`, `current` and `linked`,
 and the switch-on rules for files and the 23.9.0 repair apply. A save takes a candidate that is not disabled (with its
 repair fork when it needs one) and refuses any other value at the field; a candidate of an unlinked input adds that

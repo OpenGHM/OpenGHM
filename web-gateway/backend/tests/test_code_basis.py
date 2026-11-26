@@ -111,9 +111,8 @@ def patch(api, job_id: str, **body):
 
 
 def complete_params(**custom) -> dict:
-    """Every required input, as the checks see them. Not what a PATCH keeps: the published Soil input's AWC
-    datasets are in `mm` and the tree's `soilAWCapacity` takes `mm/m`, so no dataset is offered for it
-    (`choosable_params`)."""
+    """Every required input, as the checks see them. A PATCH keeps all of it except the rooting depth that
+    needs a copy (`choosable_params`)."""
     return {
         "temporal_range_start": "2001-01-01",
         "temporal_range_end": "2003-12-31",
@@ -126,11 +125,9 @@ def complete_params(**custom) -> dict:
 
 
 def choosable_params(**custom) -> dict:
-    """`complete_params` with only what a save accepts of the recorded inputs: no soil, and the rooting
-    depth that needs no copy."""
-    params = complete_params(rootingDepth=ROOT_PLAIN, **custom)
-    del params["custom_params"]["soilAWCapacity"]
-    return params
+    """`complete_params` with only what a save accepts of the recorded inputs: the rooting depth that needs
+    no copy."""
+    return complete_params(rootingDepth=ROOT_PLAIN, **custom)
 
 
 # ---- the manifest's container pin ----------------------------------------------------------------

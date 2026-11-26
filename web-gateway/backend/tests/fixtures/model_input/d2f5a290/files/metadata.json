@@ -61,7 +61,7 @@
       "category": "Soil",
       "subcategory": "Soil available water capacity",
       "name": "Harmonized Soil Map Available Water Capacity, 30 arc-minute",
-      "unit": "mm",
+      "unit": "mm/m",
       "timeSeries": "yearly_clim",
       "citation": "Fischer, G., F. Nachtergaele, S. Prieler, H.T. van Velthuizen, L. Verelst, D. Wiberg, 2008. Global Agro-ecological Zones Assessment for Agriculture (GAEZ 2008). IIASA, Laxenburg, Austria and FAO, Rome, Italy."
     },
@@ -71,7 +71,7 @@
       "category": "Soil",
       "subcategory": "Soil available water capacity",
       "name": "Harmonized Soil Map Available Water Capacity",
-      "unit": "mm",
+      "unit": "mm/m",
       "timeSeries": "yearly_clim",
       "citation": "Fischer, G., F. Nachtergaele, S. Prieler, H.T. van Velthuizen, L. Verelst, D. Wiberg, 2008. Global Agro-ecological Zones Assessment for Agriculture (GAEZ 2008). IIASA, Laxenburg, Austria and FAO, Rome, Italy."
     },
@@ -81,7 +81,7 @@
       "category": "Soil",
       "subcategory": "Soil available water capacity",
       "name": "Harmonized Soil Map Available Water Capacity Merrimack Basin Extent and Resolution",
-      "unit": "mm",
+      "unit": "mm/m",
       "timeSeries": "yearly_clim",
       "citation": "Fischer, G., F. Nachtergaele, S. Prieler, H.T. van Velthuizen, L. Verelst, D. Wiberg, 2008. Global Agro-ecological Zones Assessment for Agriculture (GAEZ 2008). IIASA, Laxenburg, Austria and FAO, Rome, Italy."
     },

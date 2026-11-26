@@ -217,7 +217,7 @@ def test_wyomings_available_water_capacity_is_offered_the_three_datasets_of_the_
     assert [c["current"] for c in found] == [False, True, False]
     assert {c["model_input"]["id"] for c in found} == {SOIL} and {c["model_input"]["category"] for c in found} == {"Soil"}
     assert all(c["subcategory"] == "Soil available water capacity" and c["disabled"] is None for c in found)
-    assert [c["unit"] for c in found] == ["mm", "mm", "mm"]
+    assert [c["unit"] for c in found] == ["mm/m", "mm/m", "mm/m"]
 
 
 def test_root_depth_is_offered_both_descriptors_and_a_copy_repairs_the_one_23_9_0_refuses(api, snapshots, catalogue):
