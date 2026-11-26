@@ -35,7 +35,6 @@ export function DraftBasis({
   datasetId,
   fallbackTitle,
   action,
-  disabled = false,
 }: {
   ctx: DraftContext;
   datasetId: string;
@@ -43,7 +42,6 @@ export function DraftBasis({
   fallbackTitle: string;
   /** What goes after the repository link: Period & spin-up puts its Help button here. */
   action?: React.ReactNode;
-  disabled?: boolean;
 }) {
   // A new snapshot that starts from a WBM code version (ADR 0050): nothing of a snapshot to show.
   if (ctx.code) {

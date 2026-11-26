@@ -140,29 +140,36 @@ export async function fetchWbmCode(): Promise<WbmCodeResponse | null> {
 }
 
 /**
- * The output variables the published snapshots on one WBM version write, by name with their words and
- * unit: the list a new snapshot that starts from that code version (ADR 0050) offers on Output. The
- * gateway has no other list of the names `Output_vars` accepts that carries words, and the tree does
- * not serve its option list, so this is what the repository publishes for the version (a subset of
- * what WBM can write). Empty when the catalogue cannot be read: the draft keeps its stored variables.
+ * The output variables a new snapshot that starts from a WBM code version (ADR 0050) is offered on
+ * Output: every name `Output_vars` accepts on that version (`GET /repository/wbm-code/{version}/output-variables`,
+ * names only), with the words and unit of the ones the repository's published snapshots on the same version
+ * describe. A name no snapshot describes has an empty `fullName` and `unit`. Empty when the names cannot be
+ * read: the draft keeps its stored variables.
  */
 export async function fetchCodeVariables(
   version: string
 ): Promise<{ name: string; fullName: string; unit: string }[]> {
   try {
     const client = await getApiClient({ allowAnonymous: true });
-    const response = await client.get<CatalogueResponse>("/api/v1/repository/catalogue", {
-      params: { type: "snapshot", page_size: 100 },
-    });
-    const found = new Map<string, { name: string; fullName: string; unit: string }>();
-    for (const item of response.data.items) {
-      const snapshot = item as unknown as Partial<Dataset>;
-      if (snapshot.uses?.modelCode?.version !== version) continue;
-      for (const v of snapshot.simulation?.outputVariables ?? []) {
-        if (!found.has(v.name)) found.set(v.name, { name: v.name, fullName: v.fullName, unit: v.unit });
+    const listed = await client.get<{ variables: { name: string }[] }>(
+      `/api/v1/repository/wbm-code/${encodeURIComponent(version)}/output-variables`
+    );
+    const described = new Map<string, { fullName: string; unit: string }>();
+    try {
+      const catalogue = await client.get<CatalogueResponse>("/api/v1/repository/catalogue", {
+        params: { type: "snapshot", page_size: 100 },
+      });
+      for (const item of catalogue.data.items) {
+        const snapshot = item as unknown as Partial<Dataset>;
+        if (snapshot.uses?.modelCode?.version !== version) continue;
+        for (const v of snapshot.simulation?.outputVariables ?? []) {
+          if (!described.has(v.name)) described.set(v.name, { fullName: v.fullName, unit: v.unit });
+        }
       }
+    } catch {
+      // the words are a courtesy: the names alone are enough
     }
-    return [...found.values()];
+    return listed.data.variables.map(({ name }) => ({ name, fullName: described.get(name)?.fullName ?? "", unit: described.get(name)?.unit ?? "" }));
   } catch {
     return [];
   }

@@ -189,7 +189,7 @@ export function DraftCodeDataStep({
         The river network, then the climate and soil data WBM cannot run without.
       </DraftStepHeading>
 
-      <DraftBasis ctx={ctx} datasetId="" fallbackTitle={ctx.code?.title ?? ""} action={<WizardHelpButton />} disabled={disabled} />
+      <DraftBasis ctx={ctx} datasetId="" fallbackTitle={ctx.code?.title ?? ""} action={<WizardHelpButton />} />
 
       {modelParameters && modelParameters.status !== "ready" && !loading ? (
         <DraftSection title="Region" help="region">

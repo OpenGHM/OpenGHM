@@ -35,6 +35,7 @@ import { draftField } from "@/components/workspace/draft-field";
 import { DraftCollapsible, DraftSection } from "@/components/workspace/draft-section";
 import { NaturalFlowPreset } from "@/components/workspace/model-parameters/natural-flow-preset";
 import { ParamFieldRow } from "@/components/workspace/model-parameters/registry";
+import { isCodeRef } from "@/lib/jobs/basis";
 import { cn } from "@/lib/utils";
 import {
   canonicalForks,
@@ -545,7 +546,7 @@ function ModuleRow({ mod, ctx, depth, listed = false }: { mod: ParamModule; ctx:
             >
               {status}
             </span>
-            {changed && (
+            {changed && !isCodeRef(ctx.datasetId) && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Changed</span>
             )}
           </div>
@@ -815,6 +816,7 @@ function ParamToolbar({
   onShowAdvanced,
   advancedTotal,
   onResetAll,
+  fromCode = false,
 }: {
   query: string;
   onQuery: (query: string) => void;
@@ -826,6 +828,8 @@ function ParamToolbar({
   onShowAdvanced: (on: boolean) => void;
   advancedTotal: number;
   onResetAll: () => void;
+  /** The draft starts from a WBM code version: nothing of a snapshot to go back to. */
+  fromCode?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
   return (
@@ -924,8 +928,9 @@ function ParamToolbar({
           <AlertDialogHeader>
             <AlertDialogTitle>Reset all model parameters?</AlertDialogTitle>
             <AlertDialogDescription>
-              {count(changed, "change")} will be removed, and every model parameter goes back to the snapshot&apos;s value.
-              Modules return to how the snapshot has them.
+              {fromCode
+                ? `${count(changed, "value")} will be cleared, and every model parameter goes back to WBM's default. Every module goes off.`
+                : `${count(changed, "change")} will be removed, and every model parameter goes back to the snapshot's value. Modules return to how the snapshot has them.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1164,6 +1169,7 @@ export function ModelParametersSection({
           onShowAdvanced={setShowAdvanced}
           advancedTotal={totals.advancedTotal}
           onResetAll={resetAll}
+          fromCode={isCodeRef(datasetId)}
         />
         {ctx.narrowed && (
           <p role="status" className="sr-only">

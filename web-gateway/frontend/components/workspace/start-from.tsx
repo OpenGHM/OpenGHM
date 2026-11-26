@@ -69,11 +69,12 @@ export function StartFrom({
     <div className="space-y-4">
       <StepHeaderCard>
         <div className="flex items-center justify-between gap-3">
-          <h2 className={STEP_TITLE}>Choose a model snapshot</h2>
+          <h2 className={STEP_TITLE}>Choose where to start</h2>
           <WizardHelpButton />
         </div>
         <p className="text-sm text-muted-foreground">
-          Reproduce it as it is, or change its settings first.
+          From a published model snapshot, to reproduce it as it is or change its settings first, or from a WBM
+          version alone, to choose every input yourself.
         </p>
       </StepHeaderCard>
 

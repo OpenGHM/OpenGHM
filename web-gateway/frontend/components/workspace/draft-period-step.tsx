@@ -150,7 +150,6 @@ export function DraftPeriodStep({
               <WizardHelpButton />
             </>
           }
-          disabled={disabled}
         />
       )}
 

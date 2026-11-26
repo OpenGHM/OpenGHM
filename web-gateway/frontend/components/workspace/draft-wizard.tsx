@@ -68,7 +68,7 @@ import { useLeaveGuard, type LeaveTarget } from "@/lib/workspace/leave-guard";
 import { describeNotSaved } from "@/lib/workspace/save-new-draft";
 import { checkProblems, customStep, dateMessages } from "@/lib/workspace/draft-checks";
 import { basisOf, basisRef, parseBasisRef } from "@/lib/jobs/basis";
-import { dataIncomplete, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
+import { dataIncomplete, periodIncomplete, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
 import { changedPaths } from "@/lib/workspace/model-parameters";
 import {
   categoryOfInputs,
@@ -544,7 +544,16 @@ function WizardBody({
   const problemSteps = useMemo(() => steps.filter((s) => flagged.some((p) => p.step === s)), [steps, flagged]);
   // Next leaves Data only once the checklist has every required input (the checks must have said so:
   // a check that could not run holds nothing back, the submit asks the same questions).
-  const dataBlocksNext = isCode && step === "data" && checks.status === "ready" && dataIncomplete(checks.errors);
+  // The same on Period: no period yet, a start that is not the first day of a file, or dates outside the forcing.
+  const nextBlock =
+    isCode && checks.status === "ready"
+      ? step === "data" && dataIncomplete(checks.errors)
+        ? "Choose the inputs marked above to go on."
+        : step === "period" && periodIncomplete(checks.errors)
+          ? "Fix the run period marked above to go on."
+          : null
+      : null;
+  const dataBlocksNext = nextBlock !== null;
 
   const recommended = recommendedComputeFor(ctx.dataset);
   const source = draftSource(isCode ? initialJob : { dataset_id: datasetId, dataset_title: initialJob.dataset_title });
@@ -1136,7 +1145,7 @@ function WizardBody({
                 </Button>
                 {dataBlocksNext && (
                   <p id="draft-next-blocked" className="text-xs text-destructive">
-                    Choose the inputs marked above to go on.
+                    {nextBlock}
                   </p>
                 )}
               </div>

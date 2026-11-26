@@ -53,9 +53,9 @@ export interface DraftContext {
   code?: CodeContext | null;
 }
 
-/** The WBM code version a code-basis draft starts from, and the output variables the repository's
- *  snapshots of that version publish: the one list of names with their words and units that exists for
- *  it (the parameter tree does not carry the names `Output_vars` accepts). */
+/** The WBM code version a code-basis draft starts from, and the names `Output_vars` accepts for it
+ *  (`GET /repository/wbm-code/{version}/output-variables`), with `fullName` and `unit` where a published
+ *  snapshot on that version describes the variable and empty otherwise. */
 export interface CodeContext {
   name: string;
   version: string;

@@ -5,6 +5,7 @@ import { ChevronDown, Lock, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
+import { isCodeRef } from "@/lib/jobs/basis";
 import { cn } from "@/lib/utils";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
@@ -443,6 +444,9 @@ export function ParamFieldRow({
   const id = useId();
   const editable = isEditableField(field);
   const valueChanged = isChanged(field.path, custom);
+  // A draft that starts from a WBM code version has no snapshot value to compare with or go back to:
+  // what it sets is simply set (Reset clears the value, and WBM's default applies).
+  const fromCode = datasetId !== undefined && isCodeRef(datasetId);
   const changed = valueChanged || fork !== null;
   const constant = isConstantForDataset(field);
   const pickable = editable && hasCandidates(field) && !isFileField(field);
@@ -459,7 +463,7 @@ export function ParamFieldRow({
   const calibration = numeric ? field.calibration : null;
   const outside = calibration !== null && calibrationBar(calibration, { min: field.min, max: field.max }, field.current, value).outside;
   // The control shows the snapshot's value itself, unless the draft changed it or the box cannot hold it.
-  const snapshotShown = valueChanged || value !== (field.current ?? "");
+  const snapshotShown = !fromCode && (valueChanged || value !== (field.current ?? ""));
   const snapshot = displayValue(field, field.current);
   const ids = {
     facts: `${id}-facts`,
@@ -506,7 +510,7 @@ export function ParamFieldRow({
       data-changed={changed || undefined}
       className={cn(
         "rounded-lg px-3 py-3",
-        changed && "bg-primary/[0.035] shadow-[inset_2px_0_0_0_var(--color-primary)]"
+        changed && !fromCode && "bg-primary/[0.035] shadow-[inset_2px_0_0_0_var(--color-primary)]"
       )}
     >
       <div className="grid gap-x-5 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] sm:items-start">
@@ -523,7 +527,7 @@ export function ParamFieldRow({
                 <Highlighted text={field.label} query={highlight} />
               </span>
             )}
-            {changed && <span className={cn(PILL, "bg-primary/10 text-primary")}>Changed</span>}
+            {changed && !fromCode && <span className={cn(PILL, "bg-primary/10 text-primary")}>Changed</span>}
             {!editable && (
               <span title="Read-only in the wizard" className="inline-flex items-center text-muted-foreground">
                 <Lock aria-hidden="true" className="size-3.5" />
@@ -555,7 +559,7 @@ export function ParamFieldRow({
               <button
                 type="button"
                 aria-label={`Reset ${field.label}`}
-                title="Back to the snapshot's value"
+                title={fromCode ? "Clear this value" : "Back to the snapshot's value"}
                 onClick={onReset}
                 className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8 sm:min-w-8"
               >
@@ -574,7 +578,7 @@ export function ParamFieldRow({
           )}
           {/* One fact a line: the column is narrow, and a wrapped "·" list starts lines with a dot. */}
           <p id={ids.facts} className={cn(MUTED, "mt-1.5 flex flex-col gap-y-0.5")}>
-            {!snapshotShown && <span className="sr-only">In this snapshot: {snapshot}.</span>}
+            {!snapshotShown && !fromCode && <span className="sr-only">In this snapshot: {snapshot}.</span>}
             {facts.map((fact) => (
               <span key={fact.key} className={cn(fact.tone === "warning" && "font-medium text-warning")}>
                 {fact.node}

@@ -127,7 +127,8 @@ describe("StartProgress", () => {
     render(<StartProgress />);
     expect(screen.queryAllByRole("link")).toHaveLength(0);
     expect(screen.getByText("Start from").closest("[aria-current]")?.getAttribute("aria-current")).toBe("step");
-    for (const label of ["Period & spin-up", "Data", "Model", "Output", "Review & submit"]) {
+    // the editing steps differ in order by start, so the strip names them as one
+    for (const label of ["Settings", "Review & submit"]) {
       expect(screen.getByText(label).closest("[aria-current]")).toBeNull();
     }
   });

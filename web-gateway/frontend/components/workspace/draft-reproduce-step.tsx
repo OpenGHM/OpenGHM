@@ -94,7 +94,6 @@ export function DraftReproduceStep({
         datasetId={datasetId}
         fallbackTitle={datasetTitle}
         action={<WizardHelpButton />}
-        disabled={disabled}
       />
 
       <DraftPanel>

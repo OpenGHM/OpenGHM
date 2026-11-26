@@ -25,8 +25,8 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
  * (`AggregationPolygons`, a file pair that needs the snapshot's parameter tree: without it the section
  * is not drawn).
  *
- * A draft that starts from a WBM code version (`ctx.code`, ADR 0050) lists the variables the repository's
- * snapshots on that version write (`ctx.code.variables`), starts at the tree's default (`runoff`,
+ * A draft that starts from a WBM code version (`ctx.code`, ADR 0050) lists every name WBM accepts for that
+ * version (`ctx.code.variables`, with the words of those a published snapshot describes), starts at the tree's default (`runoff`,
  * `discharge`), and has no post-processing choice: nothing was published to take it from, and
  * climatology is not offered.
  *
@@ -66,7 +66,7 @@ export function DraftOutputStep({
   const named = dataset?.simulation.outputVariables ?? ctx.code?.variables ?? [];
   const listed: VariableOption[] = named.map((v) => ({
     name: v.name,
-    title: `${v.fullName} (${v.unit})`,
+    title: v.fullName ? `${v.fullName} (${v.unit})` : null,
     listed: true,
   }));
   const known = new Set(listed.map((v) => v.name));

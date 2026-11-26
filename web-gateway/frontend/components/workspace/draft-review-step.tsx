@@ -126,7 +126,8 @@ export function DraftReviewStep({
   const changes = describeChanges(
     parameters.custom_params,
     modelParameters?.status === "ready" ? modelParameters.tree : null,
-    parameters.forks
+    parameters.forks,
+    !!ctx.code
   );
   const found = ctx.snapshotState === "found" ? ctx.dataset : null;
   const title = basisTitle(ctx, datasetTitle);
@@ -284,7 +285,7 @@ export function DraftReviewStep({
                 edit={<EditLink step="model" field="custom" label="model parameters" onEditStep={onEditStep} />}
               >
                 <span className="font-medium">
-                  {changes.length} changed
+                  {changes.length} {ctx.code ? "set" : "changed"}
                 </span>
                 <ChangeList changes={changes} />
               </Row>

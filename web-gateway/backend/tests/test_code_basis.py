@@ -719,6 +719,23 @@ def test_the_datasets_of_every_input_are_offered_as_choices_for_the_required_fie
     assert NETWORK in network
 
 
+def test_the_output_variables_of_a_version_are_its_generated_list_of_names(api):
+    body = api.get("/api/v1/repository/wbm-code/23.9.0/output-variables").json()
+    names = [v["name"] for v in body["variables"]]
+    assert body["version"] == "23.9.0"
+    assert {"runoff", "discharge"} <= set(names)
+    assert names == sorted(names, key=names.index) and len(names) == len(set(names))
+    assert all(n and not n.startswith("#") and " " not in n for n in names)
+    other = [v["name"] for v in api.get("/api/v1/repository/wbm-code/22.1.1/output-variables").json()["variables"]]
+    assert other != names and "runoff" in other
+
+
+def test_the_output_variables_of_an_unknown_version_are_a_404(api):
+    response = api.get("/api/v1/repository/wbm-code/1.0.0/output-variables")
+    assert response.status_code == 404 and response.json()["detail"]["code"] == "wbm_code_unknown"
+    assert api.get("/api/v1/repository/wbm-code/..%2Fparam_tree/output-variables").status_code == 404
+
+
 def test_an_unknown_version_is_a_404_for_all_three_reads(api):
     assert api.get("/api/v1/repository/wbm-code/1.0.0/model-parameters").status_code == 404
     assert api.get("/api/v1/repository/wbm-code/1.0.0/dataset-init", params={"path": "/wbm/data/x.init"}).status_code == 404

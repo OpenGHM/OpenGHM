@@ -57,7 +57,7 @@ export default async function NewDraftPage({
       <PageHeader
         breadcrumb={draftBreadcrumb("New snapshot")}
         title="New snapshot"
-        meta="Start from a published model snapshot"
+        meta="Start from a published model snapshot or from a WBM code version"
       >
         <StartProgress />
       </PageHeader>

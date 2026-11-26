@@ -73,7 +73,7 @@ from app.services.catalogue import (
     newest_registered_first,
     parse_box,
 )
-from app.wbm_init import cross_rules, model_input
+from app.wbm_init import cross_rules, model_input, output_vars_list
 from app.wbm_init import tree as parameter_tree
 
 router = APIRouter(prefix="/repository", tags=["repository"])
@@ -586,6 +586,16 @@ async def get_code_model_parameters(version: str, model_input_ids: list[str] | N
         _checked_input_ids(model_input_ids) or [],
     )
     return _rendered(loaded)
+
+
+@router.get("/wbm-code/{version}/output-variables")
+async def get_code_output_variables(version: str) -> dict:
+    """The names `Output_vars` accepts on the WBM code `version`, for the Output step of a draft that starts
+    from it (ADR 0050): a snapshot's draft is offered the variables its metadata lists, a code basis has no
+    snapshot. Names only, sorted (WBM states no description or unit for them); open, like the other reads.
+    404 ``wbm_code_unknown`` for a version the tree does not know."""
+    _code_loaded(version)
+    return {"version": version, "variables": [{"name": n} for n in output_vars_list.names(version)]}
 
 
 #: The descriptor keys the Edit dataset panel shows beside the draft's own values.

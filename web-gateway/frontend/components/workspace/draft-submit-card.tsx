@@ -388,7 +388,8 @@ export function DraftSubmitCard({
               changes={describeChanges(
                 saved.parameters.custom_params,
                 modelParameters?.status === "ready" ? modelParameters.tree : null,
-                saved.parameters.forks
+                saved.parameters.forks,
+                saved.basis?.kind === "code"
               )}
               modelInputs={saved.model_input_ids}
               {...(saved.dataset_id ? { datasetId: saved.dataset_id } : {})}

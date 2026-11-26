@@ -134,8 +134,10 @@ export function DraftProgress({
 
 /**
  * The same strip on the Start screen, before there is a draft: "Start from" is
- * the current step, the other two are ahead and are not links (there is
- * nothing to open yet). On a phone only the current step keeps its label.
+ * the current step, the rest are ahead and are not links (there is nothing to open yet).
+ * The editing steps come in another order for a snapshot (Period first) than for a WBM code
+ * version (Data first), and nothing is chosen yet, so the strip names them as one: "Settings".
+ * On a phone only the current step keeps its label.
  */
 export function StartProgress() {
   return (
@@ -146,13 +148,13 @@ export function StartProgress() {
           {START_STEP_LABEL}
         </span>
       </li>
-      {DRAFT_STEPS.map((step, i) => (
-        <Fragment key={step}>
+      {["Settings", STEP_LABELS.review].map((label, i) => (
+        <Fragment key={label}>
           <Connector />
           <li>
             <span className={STEP_IDLE}>
               <span className={AHEAD}>{i + 2}</span>
-              <span className="sr-only sm:not-sr-only">{STEP_LABELS[step]}</span>
+              <span className="sr-only sm:not-sr-only">{label}</span>
             </span>
           </li>
         </Fragment>

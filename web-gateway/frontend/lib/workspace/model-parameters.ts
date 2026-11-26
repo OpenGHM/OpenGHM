@@ -536,7 +536,7 @@ export interface ChangedEntry {
 
 /** What a choice among the datasets of every model input changes, as the Review step says it:
  *  "<snapshot's dataset> → <chosen dataset> (<its model input>)". */
-function describeDatasetChange(field: ParamField, chosen: DatasetCandidate): string {
+function describeDatasetChange(field: ParamField, chosen: DatasetCandidate, fromCode = false): string {
   const own = field.candidates?.find((c) => c.current === true && c.model_input !== undefined);
   let was = own?.name ?? (field.current ? field.current.slice(field.current.lastIndexOf("/") + 1) : "not set");
   let now = chosen.name;
@@ -548,6 +548,8 @@ function describeDatasetChange(field: ParamField, chosen: DatasetCandidate): str
     now += years(chosen);
   }
   const input = chosen.model_input ? ` (${chosen.model_input.name})` : "";
+  // A draft that starts from a WBM code version has nothing before it: the dataset is just the choice.
+  if (fromCode && !own && !field.current) return `${now}${input}`;
   return `${was} → ${now}${input}`;
 }
 
@@ -557,7 +559,9 @@ function describeDatasetChange(field: ParamField, chosen: DatasetCandidate): str
 export function describeChanges(
   custom: CustomParams | null | undefined,
   tree: ModelParameters | null,
-  forks?: readonly DatasetFork[] | null
+  forks?: readonly DatasetFork[] | null,
+  /** The draft starts from a WBM code version: no "not set →" before a chosen dataset. */
+  fromCode = false
 ): ChangedEntry[] {
   if (!custom && !(forks && forks.length > 0)) return [];
   custom = custom ?? {};
@@ -581,7 +585,7 @@ export function describeChanges(
     const chosen = node.candidates?.find((c) => c.value === value && c.model_input !== undefined);
     if (chosen) {
       // named by what the dataset is ("Precipitation"), as the Datasets card does, not by the tree's "Primary dataset"
-      return { kind: "change", path, label: isFileField(node) ? node.label : chosen.subcategory || node.label, value, shown: describeDatasetChange(node, chosen) };
+      return { kind: "change", path, label: isFileField(node) ? node.label : chosen.subcategory || node.label, value, shown: describeDatasetChange(node, chosen, fromCode) };
     }
     return { kind: "change", path, label: node.label, value, shown: displayValue(node, value) };
   });

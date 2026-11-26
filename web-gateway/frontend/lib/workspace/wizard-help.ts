@@ -64,6 +64,9 @@ const START: HelpTopic = {
     text(
       "Choosing one opens Reproduce, which runs it as it was published. From there you can change its settings instead. Choosing does not create or save anything yet."
     ),
+    text(
+      "Or start from a WBM code version alone, with no snapshot behind it: you choose the river network, the climate and soil data and the period yourself. Only a version with its container image pinned can be chosen."
+    ),
     list(
       "Search looks in titles, descriptions and keywords. Filters narrows the list further; the chips under the bar show what is applied.",
       "Used before marks a snapshot that one of your recent snapshot drafts is based on. Without a search, when the list fits on one page, those come first.",

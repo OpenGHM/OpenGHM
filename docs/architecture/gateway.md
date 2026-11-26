@@ -367,12 +367,14 @@ take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that 
   is offered only where the tree has datasets for both, today it has none), soil available water capacity and rooting
   depth, each an empty "Required" slot or the chosen dataset, picked with the usual `DatasetPicker`. The checks run on
   every step for a code basis (after 0.5 s), their `required_input` errors are the text under each empty slot, and Next
-  is off on Data while one remains (the submit is gated by the same errors on the backend).
+  is off on Data while one remains, and on Period while the checklist's period rules fail (the submit is gated by the
+  same errors on the backend).
 - *Period & spin-up*: no default period. The bar and the date limits are the chosen forcing's common coverage
   (`forcingCoverage`), a button offers its whole years, and choosing the start writes the default spin-up, ten loops over
   the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
-- *Output* lists the variables the published snapshots on that version write (`fetchCodeVariables`; the tree does not carry
-  the names `Output_vars` accepts) and has no post-processing choice. *Review* lists every chosen dataset and labels the
+- *Output* lists every name WBM accepts for that version, from `GET /repository/wbm-code/{version}/output-variables`
+  (names only, from the generated `output_vars/<version>.txt`; `fetchCodeVariables` adds the words and unit of those a
+  published snapshot on the version describes) and has no post-processing choice. *Review* lists every chosen dataset and labels the
   compute "estimated from N cells, not measured"; there is no published answer and no spool check. The job page
   names the draft "WBM 23.9.0 · New snapshot" and its publish card says publishing is not available yet.
 

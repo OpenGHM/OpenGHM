@@ -61,9 +61,9 @@ beforeEach(() => {
 });
 
 describe("Start from", () => {
-  it("is one step: Choose a model snapshot, with the snapshot grid", () => {
+  it("is one step: Choose where to start, with the snapshot grid", () => {
     start();
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Choose a model snapshot");
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Choose where to start");
     expect(screen.getByRole("list", { name: "Model snapshots" })).toBeTruthy();
     expect(window.location.search).toBe("");
   });

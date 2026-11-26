@@ -59,7 +59,7 @@ export function ModelInputChanges({
   const lines = describeInputs(snapshot, own, known, categoryOf);
   return (
     <>
-      <span>Different from the snapshot&apos;s</span>
+      <span>{snapshot.length === 0 ? "Chosen for this draft" : "Different from the snapshot's"}</span>
       <ul className="mt-1 space-y-1">
         {lines.map((line) => (
           <li key={line.id} className="min-w-0 text-[13px] font-normal break-words">
@@ -70,9 +70,11 @@ export function ModelInputChanges({
           </li>
         ))}
       </ul>
-      <span className="mt-1 block text-xs font-normal text-muted-foreground">
-        It builds its own spool, so it takes longer.
-      </span>
+      {snapshot.length > 0 && (
+        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+          It builds its own spool, so it takes longer.
+        </span>
+      )}
     </>
   );
 }
