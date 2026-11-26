@@ -26,13 +26,15 @@ from app.api.v1 import repository as repository_router
 from app.api.v1 import users as users_router
 from app.api.v1 import wbm_code as wbm_code_router
 from app.core.config import settings
+from app.models.generated.snapshot import OpenGHMSnapshotMetadata
 from app.models.job import CodeBasis
 from app.models.repository import build_envelope
 from app.services import compute_estimate, draft_basis, job_script, slurm, wbm_code
 from app.services.wbm_code import ManifestInvalid, parse_manifest
 
 from model_input_docs import published
-from route_helpers import make_job, make_user, token_for
+from conftest import REMOTE_BASE
+from route_helpers import OUTPUT_BASE, make_job, make_user, token_for
 from s3_fake import MODEL_INPUTS, FakeBucket
 
 ALICE = "alice"
@@ -661,11 +663,121 @@ def test_the_outcome_writer_reads_a_simulation_json_that_records_a_code(tmp_path
     assert record["output"]["nc_count"] == 1
 
 
-def test_a_publish_of_a_code_basis_is_refused_with_a_code(api, db, draft):
-    response = api.post(f"/api/v1/jobs/{draft['id']}/publish", json={"about": {}}, headers=HEADERS)
-    assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "code_basis_not_publishable"
-    assert "publish" not in db.jobs.docs[draft["id"]] or db.jobs.docs[draft["id"]]["publish"] is None
+# ---- publish without a base (section 6) ------------------------------------------------------------
+
+SNAPSHOT_HASH = "e" * 64
+CONTAINER = {
+    "image": "wbm-v2-lite", "version": "2.0.0", "digest": PIN["digest"],
+    "oras": "oras://registry.example.org/openghm/wbm-v2-lite@sha256:" + "9" * 64,
+    "https": "https://s3.example.org/openghm/containers/wbm-v2-lite/2.0.0/wbm-v2-lite-2.0.0.sif",
+}
+DICTIONARY = (
+    "Var\tRank\tFull_name\tPar_name\tLegend\tUnits\tOrg_units\tScale\n"
+    "runoff\t1\tRunoff\tRunoff\t['x']\t['mm/day']\t['mm/day']\t['']\n"
+    "discharge\t4\tDischarge\tDischarge\t['x']\t['m3/sec']\t['m3/sec']\t['']\n"
+)
+ABOUT = {
+    "name": "A new snapshot", "description": "From WBM code.", "creator": [{"name": "Alice"}],
+    "license": "GPL-3.0-only", "keywords": ["Water Balance Model"], "tags": ["test"],
+}
+
+
+@pytest.fixture
+def code_bucket(monkeypatch):
+    """What the public bucket answers a publish with: the version's snapshot tree hash, its image's block and
+    its variable dictionary (the real reads are `wbm_code`'s, which tests/conftest.py cuts off)."""
+    async def tree_hash(version, manifest_hash):
+        return SNAPSHOT_HASH
+
+    async def container(pin):
+        return dict(CONTAINER)
+
+    async def text(key):
+        assert key == "wbm-code/wbm/23.9.0/model/WBM_dataCube_expand.csv"
+        return DICTIONARY
+
+    monkeypatch.setattr(wbm_code, "snapshot_tree_hash", tree_hash)
+    monkeypatch.setattr(wbm_code, "container_block", container)
+    monkeypatch.setattr(wbm_code, "read_bucket_text", text)
+
+
+@pytest.fixture
+def finished(api, db, ready, sent, monkeypatch, code_bucket) -> dict:
+    """The ready draft after a successful run: submitted, then COMPLETED with the record SLURM leaves."""
+    from route_helpers import NOW
+
+    assert submit(api, ready["id"]).status_code == 202
+    for key, value in {"ANVIL_SSH_USERNAME": "x-openghm", "ANVIL_REMOTE_BASE_DIR": REMOTE_BASE,
+                       "ANVIL_OUTPUT_BASE": OUTPUT_BASE, "ANVIL_S3CFG": "~/.s3cfg",
+                       "PUBLIC_SITE_URL": "https://openghm.org"}.items():
+        monkeypatch.setattr(settings, key, value)
+    db.jobs.docs[ready["id"]].update(
+        remote_job_dir=f"{REMOTE_BASE}/jobs/slurmly-1a2b3c4d", work_dir=f"{OUTPUT_BASE}/{db.jobs.docs[ready['id']]['sim_id']}",
+        status="COMPLETED", files="present", slurm_job_id="22423480", slurm_start=NOW,
+        slurm_end=NOW.replace(minute=12, second=47), slurm_max_rss="967112K", outcome={"spool_first": True},
+    )
+    return db.jobs.docs[ready["id"]]
+
+
+def publish_it(api, job_id, about=ABOUT):
+    return api.post(f"/api/v1/jobs/{job_id}/publish", json={"about": about}, headers=HEADERS)
+
+
+def test_a_finished_code_draft_is_published_with_a_document_made_from_scratch(api, db, finished):
+    response = publish_it(api, finished["_id"])
+    assert response.status_code == 202, response.text
+    stored = db.jobs.docs[finished["_id"]]["publish"]
+    meta = stored["metadata"]
+    OpenGHMSnapshotMetadata.model_validate(meta)
+    assert meta["id"] == stored["snapshot_id"] and "isBasedOn" not in meta["about"]
+    assert meta["simulation"]["init"] == f"{finished['sim_id']}.init"
+    assert meta["simulation"]["temporalCoverage"] == {"start": "2001-01-01", "end": "2003-12-31"}
+    assert [v["role"] for v in meta["simulation"]["inputVariables"]] == ["precipitation", "airTemperature"]
+    assert [v["name"] for v in meta["simulation"]["outputVariables"]] == ["runoff", "discharge"]
+    assert meta["uses"]["modelCode"] == {"name": "wbm", "version": "23.9.0", "treeHash": SNAPSHOT_HASH}
+    assert meta["uses"]["container"] == CONTAINER
+    assert [i["id"] for i in meta["uses"]["modelInputs"]] == [NETWORK_IN, CLIMATE, SOIL]
+    measured = meta["simulation"]["recommendedCompute"]["measured"]["first"]
+    assert measured["cores"] == 2 and measured["maxRss"] == "967112K" and measured["simulatedDays"] == 1095
+    # the same toolkit command as for a snapshot: it reads the run's own record to know there is no base
+    (call,) = db.publish_calls
+    assert f"snapshot publish " in call["body"] and call["metadata_text"].count("isBasedOn") == 0
+    (event,) = [e for e in db.audit_events.docs.values() if e["action"] == "job_publish_submitted"]
+    assert event["detail"]["code_version"] == "23.9.0" and event["detail"]["dataset_id"] is None
+
+
+def test_the_document_is_stored_once_and_a_retry_reuses_it(api, db, finished):
+    publish_it(api, finished["_id"])
+    first = db.jobs.docs[finished["_id"]]["publish"]
+    db.jobs.docs[finished["_id"]]["publish"].update(
+        state="failed", failure={"cause": "publish_upload_failed", "message": "x", "retry": "same", "exit_code": 6}
+    )
+    again = publish_it(api, finished["_id"])
+    assert again.status_code == 202, again.text
+    assert db.jobs.docs[finished["_id"]]["publish"]["metadata"] == first["metadata"]
+
+
+def test_a_publish_the_bucket_cannot_serve_changes_nothing(api, db, finished, monkeypatch):
+    async def nothing(pin):
+        return None
+
+    monkeypatch.setattr(wbm_code, "container_block", nothing)
+    before = copy.deepcopy(db.jobs.docs[finished["_id"]])
+    response = publish_it(api, finished["_id"])
+    assert response.status_code == 503 and response.json()["detail"]["code"] == "wbm_code_unreadable"
+    assert db.jobs.docs[finished["_id"]] == before and db.publish_calls == []
+
+
+def test_an_about_that_is_not_valid_is_the_same_422_as_for_a_snapshot(api, db, finished):
+    response = publish_it(api, finished["_id"], about={**ABOUT, "tags": []})
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "invalid_about"
+    assert db.publish_calls == []
+    assert publish_it(api, finished["_id"], about=None).json()["detail"]["code"] == "invalid_about"
+
+
+def test_a_code_draft_that_has_not_completed_is_not_publishable(api, db, draft):
+    response = publish_it(api, draft["id"])
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "not_publishable"
     assert db.publish_calls == []
 
 

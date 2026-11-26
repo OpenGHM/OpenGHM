@@ -162,7 +162,7 @@ from `wbm-code/` instead of a base snapshot and writes the run's own init; the g
 `inputVariables` and `activeProcesses` from the chosen datasets and modules, `outputVariables` from the
 variable dictionary, `spatialCoverage` and `resolution` from the network (as ADR 0047 already does),
 and `recommendedCompute` from the run's own measurement (ADR 0048 §4). Publish of a code-basis draft is
-built after its run; until then such a draft runs but cannot be published, and the wizard says so.
+built after its run (see "Built and run").
 
 ### Built and run (2026-11-26)
 
@@ -179,6 +179,15 @@ The first run through the local gateway on Anvil (SLURM 22423480, Wyoming, `22.1
 written, `simulation.json` carrying `code`. The estimate was 29 s of WBM time and 1.99 GB; the walltime asks
 for 15 minutes more than 1.5 times the time because a cold job fetches the 485 MB code tree first (the first
 try, SLURM 22423362, was killed inside the fetch at its 1 minute limit).
+
+Publish without a base is built (2026-11-26). `openghm snapshot publish` reads the run's `simulation.json`: with `code` and
+no `snapshot` it copies `model/`, `utilities/` and `gdal_test_files/` server-side from `wbm-code/wbm/<version>/` (after
+checking that the run's `treeHash`, the manifest's, `TREEHASH` and the one computed from `SHA256SUMS` agree), uploads the
+run's own `wbm_init/`, output and run state, and writes a `SHA256SUMS` and a `metadata.json` with no `about.isBasedOn`. The
+gateway composes that document whole (`publish.compose_code_metadata`) and sends the same publish job as for a snapshot.
+One consequence of the tree hash covering `gdal_test_files/`: a snapshot's `uses.modelCode.treeHash` must stay the hash
+without it (the three published snapshots and every snapshot check), so it is not the manifest's `treeHash` for a revision;
+the gateway computes it from the version's `SHA256SUMS` and `codeState` accepts it. The spec is unchanged.
 
 ## Alternatives considered
 
@@ -217,4 +226,5 @@ that the toolkit runs a hand-made snapshot-shaped folder; and that `gdal_test_fi
   constant over-asked the Wyoming month by about 2x (the measurement is the batch step's MaxRSS only).
 - The wizard was walked in the browser as far as the Data step's region choice; the pickers, Period and
   Review were checked in tests only, and a run was started through the API.
-- Publish without a base (§6) is not built.
+- Publish without a base (§6) is built and checked in tests and by a dry-run plan of the first run's real work
+  directory against the real bucket; no real publish of a code-basis snapshot has been made yet.

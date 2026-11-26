@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import json
 from pathlib import Path
 
@@ -511,3 +512,84 @@ def test_a_duplicate_of_a_draft_on_legacy_code_is_allowed(client, db, draft, ser
     response = client.post("/api/v1/jobs/job-1/duplicate", headers=HEADERS)
     assert response.status_code == 201, response.text
     assert response.json()["dataset_id"] == "ds-1"
+
+
+# ---- a snapshot made from a code version pins the hash without the fixtures (ADR 0050 section 6) ----
+
+PIN = {"image": "wbm-v2-lite", "version": "2.0.0", "digest": "sha256:" + "c" * 64}
+SNAPSHOT_H = "e" * 64
+
+
+def pinned_manifest() -> dict:
+    m = manifest_json()
+    m["code"]["wbm"]["versions"]["23.9.0"]["container"] = PIN
+    return m
+
+
+def test_a_snapshot_pinning_the_hash_without_the_fixtures_is_not_a_mismatch():
+    m = parse_manifest(pinned_manifest())
+    entry = m.versions["23.9.0"]
+    assert code_state(_code("23.9.0", SNAPSHOT_H), m) == "mismatch"          # nothing says that hash is the version's
+    known = wbm_code.Manifest({**m.versions, "23.9.0": dataclasses.replace(entry, snapshot_tree_hash=SNAPSHOT_H)}, m.aliases)
+    assert code_state(_code("23.9.0", SNAPSHOT_H), known) == "current"
+    assert code_state(_code("23.9.0", H23), known) == "current"
+    assert code_state(_code("23.9.0", "f" * 64), known) == "mismatch"
+
+
+def test_the_snapshot_hash_of_a_version_with_a_pin_is_read_from_its_sums_once(monkeypatch):
+    seen = []
+    sums = f"{'1' * 64}  ./model/wbm.pl\n{'2' * 64}  ./gdal_test_files/p.tif\n"
+
+    async def text(url):
+        seen.append(url)
+        return sums
+
+    async def fetch(url):
+        return pinned_manifest()
+
+    monkeypatch.setattr(wbm_code, "_fetch", fetch)
+    monkeypatch.setattr(wbm_code, "_fetch_text", text)
+    monkeypatch.setattr(settings, "S3_PUBLIC_BASE_URL", "https://s3.example.test")
+    monkeypatch.setattr(settings, "S3_BUCKET", "openghm")
+    wbm_code.reset()
+    first = asyncio.run(wbm_code.get_manifest())
+    assert seen == ["https://s3.example.test/openghm/wbm-code/wbm/23.9.0/SHA256SUMS"]       # only the pinned version
+    assert first.versions["23.9.0"].snapshot_tree_hash == wbm_code.snapshot_hash_of_sums(sums)
+    assert first.versions["22.1.1"].snapshot_tree_hash is None
+    wbm_code._cached = None                                                                   # the manifest is read again
+    asyncio.run(wbm_code.get_manifest())
+    assert len(seen) == 1                                                                     # the immutable sums are not
+
+
+def test_a_sums_file_that_cannot_be_read_leaves_the_manifest_usable(monkeypatch):
+    async def fetch(url):
+        return pinned_manifest()
+
+    async def broken(url):
+        raise OSError("down")
+
+    monkeypatch.setattr(wbm_code, "_fetch", fetch)
+    monkeypatch.setattr(wbm_code, "_fetch_text", broken)
+    wbm_code.reset()
+    m = asyncio.run(wbm_code.get_manifest())
+    assert m is not None and m.versions["23.9.0"].snapshot_tree_hash is None
+
+
+def test_the_container_block_is_the_pin_with_the_addresses_of_the_image_index(monkeypatch):
+    index = {"manifestVersion": 1, "images": {"wbm-v2-lite": {"versions": {"2.0.0": {
+        "key": "containers/wbm-v2-lite/2.0.0/wbm-v2-lite-2.0.0.sif", "sha256": "c" * 64,
+        "oras": "oras://registry.example.org/openghm/wbm-v2-lite@sha256:" + "9" * 64}}}}}
+
+    async def fetch(url):
+        assert url.endswith("/openghm/containers/manifest.json")
+        return index
+
+    monkeypatch.setattr(wbm_code, "_fetch", fetch)
+    monkeypatch.setattr(settings, "S3_PUBLIC_BASE_URL", "https://s3.example.test")
+    monkeypatch.setattr(settings, "S3_BUCKET", "openghm")
+    pin = parse_manifest(pinned_manifest()).versions["23.9.0"].container
+    block = asyncio.run(wbm_code.container_block(pin))
+    assert block == {**PIN, "oras": "oras://registry.example.org/openghm/wbm-v2-lite@sha256:" + "9" * 64,
+                     "https": "https://s3.example.test/openghm/containers/wbm-v2-lite/2.0.0/wbm-v2-lite-2.0.0.sif"}
+    index["images"]["wbm-v2-lite"]["versions"]["2.0.0"]["sha256"] = "d" * 64
+    assert asyncio.run(wbm_code.container_block(pin)) is None                                 # another digest than the pin

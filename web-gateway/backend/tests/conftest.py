@@ -102,6 +102,7 @@ def _no_code_manifest_read(monkeypatch):
         raise OSError("no network in tests")
 
     monkeypatch.setattr(wbm_code, "_fetch", no_network)
+    monkeypatch.setattr(wbm_code, "_fetch_text", no_network)
     wbm_code.reset()
     yield
     wbm_code.reset()

@@ -1562,7 +1562,11 @@ def snapshot_publish_cmd(run_dir: str, metadata_path: str, snapshot_id: Optional
     <run dir> is a simulation's work directory (simulation.json names the base
     snapshot). The new tree is the base's code and fixtures copied server-side,
     the run's wbm_init/, wbm_output/<sim id>/ and WBM_run_state/ uploaded, a new
-    SHA256SUMS, and your metadata.json last. Everything is checked before the first
+    SHA256SUMS, and your metadata.json last. A run made with `sim run --code`
+    has no base snapshot: its code and fixtures are copied from wbm-code/wbm/<version>/
+    instead, and the snapshot has no about.isBasedOn (ADR 0050); uses.modelCode must be
+    that version (with the tree hash a snapshot pins) and uses.container the image the
+    version pins. Everything is checked before the first
     write; a key that already holds other bytes stops it, and a retry with the same
     --id continues where it stopped. It prints `snapshot id: <id>` before writing,
     then re-reads the result anonymously.
@@ -1572,7 +1576,7 @@ def snapshot_publish_cmd(run_dir: str, metadata_path: str, snapshot_id: Optional
       0  done
       2  bad input: unreadable run, base or metadata.json; metadata.json fails the
          spec or disagrees with the run (uses.modelCode.treeHash included: it must be
-         the tree hash of the base's code that is copied); a bad --id
+         the tree hash of the code that is copied); a bad --id
       3  output incomplete: the run failed, or lacks a year or variable the init
          asked for, or holds an empty file; the tree fails the layout
       4  a key already holds other bytes

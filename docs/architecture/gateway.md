@@ -308,8 +308,24 @@ basis's submit, published answer, spool check, `_refuse_*` helpers and measured 
 base snapshot. The run is read like any other: the outcome record (`outcome.json`) reads `simulation.json`'s `exit_code`,
 `init`, `post_processing` and `spool` and none of `snapshot`, so a `simulation.json` that records `code` instead is read the
 same, and the record adds `code` (`wbm/<version>`) with an empty `snapshot_id`; the output and file routes use the
-simulation id; `GET /jobs/{id}` and `/jobs/{id}/status` carry `basis`. **Not built yet** (ADR 0050 section 6): a publish
-of a code basis is refused (`422 code_basis_not_publishable`, the message says publishing without a base comes later).
+simulation id; `GET /jobs/{id}` and `/jobs/{id}/status` carry `basis`.
+
+**A code basis is published without a base** (ADR 0050 section 6). `POST /jobs/{id}/publish` takes the same `about` and
+the same claim as for a snapshot basis, and runs the same `openghm snapshot publish`, which reads the run's
+`simulation.json` and, finding `code` and no `snapshot`, copies `model/`, `utilities/` and `gdal_test_files/` from
+`wbm-code/wbm/<version>/` instead of a base. `publish.compose_code_metadata` writes the document from scratch, so nothing
+is inherited and **there is no `about.isBasedOn`**: `simulation.init` is `<sim id>.init`; `temporalCoverage` the draft's
+period; `inputVariables` one entry per forcing role the draft chose a dataset for, from its model inputs' metadata (the
+min/max air-temperature form has no role in the closed vocabulary and gets none); `outputVariables` the draft's own, from
+the version's `model/WBM_dataCube_expand.csv` (read over HTTPS; first row of a repeated name); `activeProcesses` the
+modules the composed init has on (their names in the parameter tree) and the processes its outputs turn on;
+`spatialCoverage` and `resolution` the chosen network's `networks[]` entry; `recommendedCompute` the run's own
+measurement (ADR 0048 section 4: `measured.first` or `again`, with `cores` and `walltime` derived from it, or just the
+cores it ran with and its time when its peak memory was not recorded); `uses.modelInputs` the draft's list;
+`uses.container` the image the manifest pins for the version, with the `oras` and `https` of `containers/manifest.json`;
+and `uses.modelCode` the version with **the tree hash a snapshot pins, which leaves out `gdal_test_files/`** and so is not
+the manifest's `treeHash` (computed from the version's `SHA256SUMS`, `wbm_code.snapshot_tree_hash`). What the public bucket
+does not give (the manifest, the sums, the image index, the dictionary) is `503 wbm_code_unreadable` before the claim.
 `GET /api/v1/jobs/derive/{dataset_id}`
 previews the draft the POST would create: it answers with the same fields,
 built by the same code, with an empty `id`, and stores nothing and writes no
@@ -376,7 +392,8 @@ take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that 
   (names only, from the generated `output_vars/<version>.txt`; `fetchCodeVariables` adds the words and unit of those a
   published snapshot on the version describes) and has no post-processing choice. *Review* lists every chosen dataset and labels the
   compute "estimated from N cells, not measured"; there is no published answer and no spool check. The job page
-  names the draft "WBM 23.9.0 · New snapshot" and its publish card says publishing is not available yet.
+  names the draft "WBM 23.9.0 · New snapshot"; its publish card is the snapshot draft's, with the form's name field saying the
+  snapshot is made from that WBM version and is not based on another.
 
 **The wizard saves only when asked**
 ([ADR 0028](../decisions/0028-a-new-simulation-is-stored-when-the-user-saves-it.md)).
@@ -628,7 +645,7 @@ yet" block holds only a stored spatial subset.
 60 s; a failed read is retried after 15 s) and publishes it at `GET /api/v1/wbm-code`
 (`{versions, current, latest, readable}`, public). Every snapshot response carries a top-level
 `codeState` beside `uses`: `current`, `legacy`, `withdrawn`, `unlisted` (its version is not in the
-manifest), `mismatch` (listed, but its tree hash differs) or `unknown` (no manifest could be read, or the
+manifest), `mismatch` (listed, but its tree hash is neither the manifest's nor, for a version with a pinned image, the one a snapshot made from it pins: `wbm_code.snapshot_hash_of_sums`) or `unknown` (no manifest could be read, or the
 snapshot names no code). A new draft may start only from a snapshot whose state is `current` or `unknown`:
 `GET` and `POST /jobs/derive/{dataset_id}` answer 422 `wbm_code_not_current` (with `version`, `state`, `current`)
 for the others, and the New snapshot wizard offers only the allowed ones. Duplicate, Try again and Copy

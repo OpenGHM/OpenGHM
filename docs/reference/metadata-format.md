@@ -164,7 +164,9 @@ and the model inputs it is not fetched from outside: a snapshot ships its own
 `model/` and `utilities/`, and `uses.modelCode` is how a reader knows which
 code that is. `openghm snapshot validate` (on a folder), `snapshot fetch` and
 `snapshot publish` compare the tree they hold with `treeHash` and refuse a
-mismatch. The container carries the runtime and no code, so
+mismatch. For a snapshot made from a code version that carries `gdal_test_files/` the hash is the one
+without that folder, not the version's own in `wbm-code/manifest.json`, which covers it
+([s3-layout.md](s3-layout.md#publish-a-code-version)). The container carries the runtime and no code, so
 `uses.container.version` says nothing about the WBM version.
 
 Defining `init` as relative to `wbm_init/` rather than as a bare filename costs
@@ -412,7 +414,8 @@ that snapshot, so a reader can follow it back
 It is provenance, not a dependency: nothing resolves it, and what a run needs
 stays in `uses`. The field lives in the shared `about` block, so a model input
 carries it with the same meaning. A snapshot that was not derived from another
-one omits it, as the three published snapshots do.
+one omits it, as the three published snapshots do and a snapshot made from a run on a WBM code version
+(`sim run --code`, [ADR 0050](../decisions/0050-a-draft-can-start-from-a-wbm-code-version.md) section 6) does.
 
 #### `runtime.execution`
 

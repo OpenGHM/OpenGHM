@@ -50,6 +50,17 @@ Exit codes (``openghm snapshot publish``; one per kind of failure):
 7     verification failed: a key is missing, not public-read, or the wrong size
 ====  ===========================================================================
 
+**A run on a code version** (``sim run --code``, ADR 0050; its ``simulation.json`` carries ``code`` and no
+``snapshot``) has no base snapshot to copy, so the tree comes from the published code instead: the
+``model/``, ``utilities/`` and ``gdal_test_files/`` of ``wbm-code/wbm/<version>/``, **copied server-side**
+the same way, with the run's own ``wbm_init/``, ``wbm_output/<sim id>/`` and ``WBM_run_state/`` uploaded, a
+new ``SHA256SUMS`` and the ``metadata.json`` last. The snapshot it makes has no ``about.isBasedOn``. What is
+checked before it writes: the code in ``wbm-code/`` is the one the run ran (``wbm-code/manifest.json``, the
+version's ``TREEHASH`` and the tree hash of its ``SHA256SUMS`` agree with ``simulation.json``'s ``code``), the
+metadata pins it (``uses.modelCode`` is that version with the tree hash a snapshot pins, which leaves out
+``gdal_test_files/``, ``code.tree_hash_of_sums`` without ``with_gdal``) and the image the manifest pins for it
+(``uses.container``, with the ``oras`` and ``https`` of ``containers/manifest.json``).
+
 Stdlib only; Python 3.9 (Anvil).
 """
 
@@ -74,7 +85,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 from . import assets, fetch, sim, spec
 from . import code as wbm_code
@@ -313,11 +324,14 @@ def bucket_of(base_url: str) -> str:
 class Run:
     path: str
     sim_id: str
-    base_id: str
+    #: The published snapshot the run was made from; ``None`` for a run on a code version.
+    base_id: Optional[str]
     init: str
     #: The ids of the model inputs the run read (``simulation.json``'s ``model_inputs``).
     model_inputs: List[str]
     exit_code: Optional[int]
+    #: ``simulation.json``'s ``code`` (``name``, ``version``, ``treeHash``) of a run on a code version.
+    code: Optional[dict] = None
 
 
 @dataclass
@@ -328,6 +342,27 @@ class Base:
     sums: Dict[str, str]
     #: ``{rel: (size, etag)}`` from its listing.
     listing: Dict[str, Tuple[int, str]]
+
+
+@dataclass
+class CodeSource:
+    """A published code version, ``wbm-code/wbm/<version>/``: what a run on it is published from."""
+
+    name: str
+    version: str
+    prefix: str
+    #: The version's tree hash as ``wbm-code/manifest.json`` and ``TREEHASH`` give it (covers ``gdal_test_files/``).
+    tree_hash: str
+    #: The tree hash a snapshot pins (``uses.modelCode.treeHash``): the same code without ``gdal_test_files/``.
+    snapshot_tree_hash: str
+    #: The manifest's ``container`` pin: ``image``, ``version``, ``digest``.
+    container: dict
+    #: ``{rel: sha256}`` from its ``SHA256SUMS`` (``model/``, ``utilities/``, ``gdal_test_files/``).
+    sums: Dict[str, str]
+    #: ``{rel: (size, etag)}`` from its listing.
+    listing: Dict[str, Tuple[int, str]]
+    #: What ``uses.container`` has to say of the pin: the pin and the ``oras`` and ``https`` of its image.
+    expected_container: dict
 
 
 def read_run(run_dir: str) -> Run:
@@ -343,19 +378,26 @@ def read_run(run_dir: str) -> Run:
         raise PublishError(f"{sim.SIDECAR_NAME} in {path} is not a JSON object")
     code = rec.get("code")
     if isinstance(code, dict) and not rec.get("snapshot"):
-        raise PublishError(
-            f"the run in {path} is on the code version {code.get('name')}/{code.get('version')} (`sim run "
-            "--code`), not on a published snapshot: publishing a run that has no base snapshot is not built yet "
-            "(ADR 0050)")
+        return _read_code_run(path, rec, code)
     missing = [k for k in ("simulation_id", "snapshot", "init", "model_inputs") if not rec.get(k)]
     if missing:
         raise PublishError(f"{sim.SIDECAR_NAME} in {path} has no {', '.join(missing)}: is this a run directory?")
-    sim_id, base_id = str(rec["simulation_id"]), str(rec["snapshot"])
-    if not sim._SIM_ID_RE.match(sim_id) or sim_id in (".", ".."):
-        raise PublishError(f"not a simulation id: {sim_id!r}")
+    sim_id, base_id = _sim_id(rec), str(rec["snapshot"])
     if not _HEX64_RE.match(base_id):
         raise PublishError(f"the run's base snapshot {base_id!r} is not a published id "
                            "(64 lowercase hex): only a run of a published snapshot can be published")
+    init, ids, exit_code = _init_inputs_exit(path, rec)
+    return Run(path=path, sim_id=sim_id, base_id=base_id, init=init, model_inputs=ids, exit_code=exit_code)
+
+
+def _sim_id(rec: dict) -> str:
+    sim_id = str(rec["simulation_id"])
+    if not sim._SIM_ID_RE.match(sim_id) or sim_id in (".", ".."):
+        raise PublishError(f"not a simulation id: {sim_id!r}")
+    return sim_id
+
+
+def _init_inputs_exit(path: str, rec: dict) -> Tuple[str, List[str], Optional[int]]:
     init = str(rec["init"])
     if not os.path.isfile(os.path.join(path, "wbm_init", init)):
         raise PublishError(f"the run has no wbm_init/{init}")
@@ -363,8 +405,22 @@ def read_run(run_dir: str) -> Run:
     if not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
         raise PublishError(f"model_inputs in {sim.SIDECAR_NAME} of {path} is not a list of ids")
     code = rec.get("exit_code")
-    return Run(path=path, sim_id=sim_id, base_id=base_id, init=init, model_inputs=list(ids),
-               exit_code=code if isinstance(code, int) else None)
+    return init, list(ids), code if isinstance(code, int) else None
+
+
+def _read_code_run(path: str, rec: dict, code: dict) -> Run:
+    """A run on a code version (``sim run --code``): no base snapshot, its ``code`` instead."""
+    missing = [k for k in ("simulation_id", "init", "model_inputs") if not rec.get(k)]
+    if missing:
+        raise PublishError(f"{sim.SIDECAR_NAME} in {path} has no {', '.join(missing)}: is this a run directory?")
+    name, version, tree = code.get("name"), code.get("version"), code.get("treeHash")
+    if name != "wbm" or not isinstance(version, str) or not version or not isinstance(tree, str) \
+            or not _HEX64_RE.match(tree):
+        raise PublishError(f"the code in {sim.SIDECAR_NAME} of {path} is not a published code version "
+                           "(name wbm, a version and a 64-hex treeHash)")
+    init, ids, exit_code = _init_inputs_exit(path, rec)
+    return Run(path=path, sim_id=_sim_id(rec), base_id=None, init=init, model_inputs=ids, exit_code=exit_code,
+               code={"name": name, "version": version, "treeHash": tree})
 
 
 def read_base(anon: Anon, base_id: str) -> Base:
@@ -404,6 +460,76 @@ def read_base(anon: Anon, base_id: str) -> Base:
     return Base(id=base_id, meta=meta, sums=sums, listing=listing)
 
 
+def read_code_source(anon: Anon, code: dict) -> CodeSource:
+    """The published code version ``code`` (``simulation.json``'s: ``name``, ``version``, ``treeHash``) a run on
+    it is published from, read anonymously: ``wbm-code/manifest.json`` (listed, not withdrawn, with a pinned
+    container, the tree hash the run recorded), the version's ``TREEHASH``, ``SHA256SUMS`` and listing. The
+    three tree hashes (the run's, the manifest's and ``TREEHASH``) and the one computed from ``SHA256SUMS``
+    must be the same, and the listing must hold exactly the files ``SHA256SUMS`` lists. Raises
+    :class:`PublishError`."""
+    from . import wbm_code_manifest as wm            # imports this module
+
+    name, version, run_hash = code["name"], code["version"], code["treeHash"]
+    where = f"wbm-code/wbm/{version}"
+    try:
+        manifest = wm.read_manifest(anon)
+    except wm.ManifestError as e:
+        raise PublishError(str(e))
+    entry = None if manifest is None else wm.versions_of(manifest).get(version)
+    if entry is None:
+        raise PublishError(f"{name}/{version} is not in {wm.MANIFEST_KEY}: the run's code is not a published code version")
+    if entry["status"] == "withdrawn":
+        raise PublishError(f"{name}/{version} is withdrawn ({entry.get('reason')}): a run on it is not published")
+    if entry["treeHash"] != run_hash:
+        raise PublishError(wbm_code.mismatch_message(f"{wm.MANIFEST_KEY} for {name}/{version}", entry["treeHash"],
+                                                     run_hash, "the run's simulation.json records"))
+    pin = entry.get("container")
+    if pin is None:
+        raise PublishError(f"no container is pinned for {name}/{version}; run "
+                           f"`openghm code set-container {version} <image>:<version>`")
+    prefix = f"{where}/"
+    listing: Dict[str, Tuple[int, str]] = {}
+    for key, size, etag in fetch.list_objects(anon.base_url, prefix):
+        rel = key[len(prefix):]
+        if rel and not rel.endswith("/"):
+            listing[rel] = (size, etag)
+    for need in (SUMS_NAME, wm.TREEHASH_NAME):
+        if need not in listing:
+            raise PublishError(f"{prefix}{need} is not in the bucket: {name}/{version} is not a published code version")
+    try:
+        sums = fetch.parse_sums(anon.get(prefix + SUMS_NAME).decode("utf-8"))
+        treehash = anon.get(prefix + wm.TREEHASH_NAME).decode("utf-8").strip()
+        containers = assets.parse_manifest(json.loads(anon.get(wm.CONTAINERS_KEY).decode("utf-8")))
+    except (OpenghmError, ValueError, KeyError, AttributeError) as e:
+        raise PublishError(f"cannot read {where}/{SUMS_NAME}, {where}/{wm.TREEHASH_NAME} or {wm.CONTAINERS_KEY}: {e}")
+    actual = wbm_code.tree_hash_of_sums(sums, with_gdal=True)
+    if not (treehash == actual == run_hash):
+        raise PublishError(wbm_code.mismatch_message(f"{where}/", actual, run_hash, "the run's simulation.json records"))
+    problems = []
+    for rel in sums:
+        if rel.split("/", 1)[0] not in (*wbm_code.CODE_DIRS, wbm_code.GDAL_DIR):
+            problems.append(f"{rel}: not under model/, utilities/ or {wbm_code.GDAL_DIR}/")
+        elif rel not in listing:
+            problems.append(f"{rel}: listed in {SUMS_NAME} but not in the bucket")
+    for rel in sorted(listing):
+        if rel in (SUMS_NAME, wm.TREEHASH_NAME):
+            continue
+        if not fetch._safe_rel(rel):
+            problems.append(f"{rel}: unsafe path in the listing")
+        elif rel not in sums:
+            problems.append(f"{rel}: in the bucket but has no {SUMS_NAME} line")
+    if problems:
+        raise PublishError(f"{where}/ does not agree with its own {SUMS_NAME}:\n{_problems(problems)}")
+    image = containers.get(f"{pin['image']}:{pin['version']}")
+    if image is None or f"sha256:{image.sha256}" != pin["digest"] or not image.oras or not image.object_key:
+        raise PublishError(f"the container pinned for {name}/{version} ({pin['image']}:{pin['version']}) is not in "
+                           f"{wm.CONTAINERS_KEY} with that digest, an oras address and a key")
+    expected = {**pin, "oras": image.oras, "https": f"{anon.base_url}/{image.object_key}"}
+    return CodeSource(name=name, version=version, prefix=prefix, tree_hash=run_hash,
+                      snapshot_tree_hash=wbm_code.tree_hash_of_sums(sums), container=dict(pin), sums=sums,
+                      listing=listing, expected_container=expected)
+
+
 def read_metadata(path: str, snapshot_id: str) -> dict:
     """The given ``metadata.json`` with its ``id`` set to ``snapshot_id``.
 
@@ -438,8 +564,12 @@ def check_spec(meta: dict) -> None:
         raise PublishError(f"the given {METADATA_NAME} fails the snapshot spec:\n{_problems(result.errors)}")
 
 
-def check_agreement(meta: dict, run: Run, base: Base) -> None:
-    """``meta`` says what the run did and what it was made from; else :class:`PublishError` (exit 2)."""
+def check_agreement(meta: dict, run: Run, base: Union[Base, CodeSource]) -> None:
+    """``meta`` says what the run did and what it was made from; else :class:`PublishError` (exit 2).
+
+    ``base`` is the base snapshot of a run on one, or the code version of a run on that: then
+    ``uses.container`` is the image the code version pins and ``about.isBasedOn`` is absent, since the
+    snapshot is not derived from another."""
     problems = []
     init = (meta.get("simulation") or {}).get("init")
     if init != run.init:
@@ -450,18 +580,39 @@ def check_agreement(meta: dict, run: Run, base: Base) -> None:
         problems.append(f"uses.modelInputs is {sorted(map(str, ids))!r}, "
                         f"the run used {sorted(run.model_inputs)!r}")
     container = (meta.get("uses") or {}).get("container")
-    base_container = (base.meta.get("uses") or {}).get("container")
-    if container != base_container:
-        problems.append("uses.container is not the base snapshot's")
     based_on = (meta.get("about") or {}).get("isBasedOn") or []
-    if not any(isinstance(e, dict) and e.get("kind") == "snapshot" and e.get("id") == base.id for e in based_on):
-        problems.append(f"about.isBasedOn does not name the base snapshot {base.id}")
+    if isinstance(base, CodeSource):
+        if container != base.expected_container:
+            problems.append(f"uses.container is not the image {base.name}/{base.version} pins "
+                            f"({base.expected_container.get('image')}:{base.expected_container.get('version')}, "
+                            "with the oras and https of containers/manifest.json)")
+        if based_on:
+            problems.append("about.isBasedOn is set, but a snapshot made from a code version is not derived "
+                            "from another snapshot")
+    else:
+        if container != (base.meta.get("uses") or {}).get("container"):
+            problems.append("uses.container is not the base snapshot's")
+        if not any(isinstance(e, dict) and e.get("kind") == "snapshot" and e.get("id") == base.id for e in based_on):
+            problems.append(f"about.isBasedOn does not name the base snapshot {base.id}")
     # `id` was replaced by the one being published (read_metadata); a URL built from another id was not
     url = str((meta.get("about") or {}).get("url") or "")
     if any(i != meta.get("id") for i in re.findall(r"[0-9a-f]{64}", url)):
         problems.append(f"about.url {url!r} names another id than {meta.get('id')}")
     if problems:
         raise PublishError(f"the given {METADATA_NAME} does not agree with the run:\n{_problems(problems)}")
+
+
+def check_code_source(meta: dict, source: CodeSource) -> None:
+    """``meta`` pins the code version this publish copies: ``uses.modelCode`` is its name, version and the
+    tree hash a snapshot pins (without ``gdal_test_files/``); else :class:`PublishError` (exit 2)."""
+    pinned = (meta.get("uses") or {}).get("modelCode") or {}
+    if pinned.get("name") != source.name or pinned.get("version") != source.version:
+        raise PublishError(f"uses.modelCode is {pinned.get('name')}/{pinned.get('version')}, "
+                           f"the run ran {source.name}/{source.version}")
+    if pinned.get("treeHash") != source.snapshot_tree_hash:
+        raise PublishError(wbm_code.mismatch_message(
+            f"the code this publish copies from {source.prefix}", source.snapshot_tree_hash,
+            str(pinned.get("treeHash"))))
 
 
 def check_code(meta: dict, base: Base) -> None:
@@ -584,7 +735,8 @@ class Action:
 @dataclass
 class Plan:
     snapshot_id: str
-    base_id: str
+    #: The base snapshot's id; ``None`` for a snapshot made from a code version.
+    base_id: Optional[str]
     prefix: str
     #: Copies, then uploads, then ``SHA256SUMS``, then ``metadata.json``: the order they are written in.
     actions: List[Action]
@@ -622,19 +774,24 @@ def check_layout(rels: List[str], metadata_bytes: bytes, workdir: str) -> None:
                            + ", ".join(result.missing_required), EXIT_OUTPUT_INCOMPLETE)
 
 
-def build_plan(run: Run, base: Base, meta: dict, snapshot_id: str, workdir: str) -> Plan:
+def build_plan(run: Run, base: Union[Base, CodeSource], meta: dict, snapshot_id: str, workdir: str) -> Plan:
     """The actions for ``snapshot_id`` (see the module docstring). Touches no bucket.
 
     Runs the checks that need the plan's key list (the layout), and hashes every uploaded
-    file. ``SHA256SUMS`` and ``metadata.json`` are written into ``workdir``.
+    file. ``SHA256SUMS`` and ``metadata.json`` are written into ``workdir``. ``base`` is the base snapshot
+    or, for a run on a code version, the code version whose files are copied.
     """
     prefix = f"snapshots/{snapshot_id}/"
-    base_prefix = f"snapshots/{base.id}/"
+    if isinstance(base, CodeSource):
+        base_prefix, base_id = base.prefix, None
+        wanted = sorted(base.sums)
+    else:
+        base_prefix, base_id = f"snapshots/{base.id}/", base.id
+        wanted = [rel for rel in sorted(base.sums) if fetch.select(rel, COPY_EXCLUDED) is None and rel != METADATA_NAME]
     copies = [
         Action(key=prefix + rel, rel=rel, kind="copy", source=base_prefix + rel, size=base.listing[rel][0],
                sha256=base.sums[rel], in_sums=True)
-        for rel in sorted(base.sums)
-        if fetch.select(rel, COPY_EXCLUDED) is None and rel != METADATA_NAME
+        for rel in wanted
     ]
 
     notes: List[str] = []
@@ -662,24 +819,30 @@ def build_plan(run: Run, base: Base, meta: dict, snapshot_id: str, workdir: str)
     for name, data in ((SUMS_NAME, sums_bytes), (METADATA_NAME, metadata_bytes)):
         generated.append(Action(key=prefix + name, rel=name, kind="upload", source=_write(os.path.join(workdir, name), data),
                                 size=len(data), sha256=hashlib.sha256(data).hexdigest(), in_sums=False))
-    return Plan(snapshot_id=snapshot_id, base_id=base.id, prefix=prefix, actions=copies + uploads + generated,
+    return Plan(snapshot_id=snapshot_id, base_id=base_id, prefix=prefix, actions=copies + uploads + generated,
                 sums_bytes=sums_bytes, metadata_bytes=metadata_bytes, notes=notes)
 
 
 def prepare(run_dir: str, metadata_path: str, snapshot_id: str, base_url: str, workdir: str) -> Plan:
     """Read, check and plan. Raises :class:`PublishError` before anything is written anywhere."""
     run = read_run(run_dir)
-    if snapshot_id == run.base_id:
+    if run.base_id is not None and snapshot_id == run.base_id:
         raise PublishError("--id is the base snapshot's own id: a published snapshot is never replaced")
     meta = read_metadata(metadata_path, snapshot_id)
     check_spec(meta)
-    base = read_base(Anon(base_url), run.base_id)
-    check_agreement(meta, run, base)
-    check_code(meta, base)
+    source: Union[Base, CodeSource]
+    if run.code is not None:
+        source = read_code_source(Anon(base_url), run.code)
+        check_agreement(meta, run, source)
+        check_code_source(meta, source)
+    else:
+        source = read_base(Anon(base_url), run.base_id or "")
+        check_agreement(meta, run, source)
+        check_code(meta, source)
     problems, notes = check_output(run)
     if problems:
         raise PublishError(f"the run's output is incomplete:\n{_problems(problems)}", EXIT_OUTPUT_INCOMPLETE)
-    plan = build_plan(run, base, meta, snapshot_id, workdir)
+    plan = build_plan(run, source, meta, snapshot_id, workdir)
     plan.notes = notes + plan.notes
     return plan
 

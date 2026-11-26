@@ -1298,6 +1298,17 @@ async def _cache_holds_days(
     return getattr(answer, "state", None) == "cached"
 
 
+def _peak_rss(doc: dict) -> str | None:
+    """The largest peak memory (sacct's form) over the draft's jobs, the continuations' included; None when
+    none was recorded."""
+    rss = [
+        (compute_estimate.parse_max_rss(str(v)) or 0, str(v))
+        for v in [doc.get("slurm_max_rss"), *(p.get("slurm_max_rss") for p in doc.get("previous_jobs") or [])]
+        if v
+    ]
+    return max(rss)[1] if rss else None
+
+
 async def _run_facts(doc: dict, snapshot: dict) -> publish.RunFacts:
     """What the draft's run measured that a publish records (`publish.RunFacts`): the days it
     simulated, the largest peak memory over its jobs (the continuations' included), and whether it
@@ -1309,13 +1320,8 @@ async def _run_facts(doc: dict, snapshot: dict) -> publish.RunFacts:
         doc.get("model_input_ids"),
         get_db(),
     )
-    rss = [
-        (compute_estimate.parse_max_rss(str(v)) or 0, str(v))
-        for v in [doc.get("slurm_max_rss"), *(p.get("slurm_max_rss") for p in doc.get("previous_jobs") or [])]
-        if v
-    ]
     spool_first = (doc.get("outcome") or {}).get("spool_first")
-    return publish.RunFacts(shape.simulated_days, max(rss)[1] if rss else None, spool_first is not False)
+    return publish.RunFacts(shape.simulated_days, _peak_rss(doc), spool_first is not False)
 
 
 async def _cross_rule_checks(job: JobDB, snapshot: dict) -> cross_rules.Checks | None:
@@ -2042,6 +2048,149 @@ def _publish_submit_failure(exc: Exception, job_id: str) -> tuple[int, publish.P
     return http_status, publish.failure(cause, "same", message)
 
 
+def _require_about(about: object) -> dict:
+    """The `about` of a publish request, which must be an object (422 `invalid_about`)."""
+    if not isinstance(about, dict):
+        raise _invalid_about(
+            [{"field": "about", "message": "Field required" if about is None else "Input should be an object"}]
+        )
+    return about
+
+
+async def _compose_snapshot_publish(doc: dict, about: object, snapshot_id: str) -> dict:
+    """The `metadata.json` of a snapshot published from a snapshot-basis draft: the base's, with what the
+    draft changed (`publish.compose_metadata`). 422 `invalid_about` for what cannot be composed."""
+    db = get_db()
+    envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
+    if envelope is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "snapshot_not_found",
+            "The snapshot this snapshot draft is based on is no longer in the repository, "
+            "so what it was based on cannot be recorded. Nothing was published.",
+        )
+    about = _require_about(about)
+    # What the job asked SLURM for is what its submit stored; a job stored before that is asked again.
+    cores = (doc.get("submit_script") or {}).get("cores")
+    if not cores:
+        try:
+            cores = slurm.resolve_compute(
+                SlurmConfig(**(doc.get("slurm_config") or {})), envelope["document"]
+            )[0]
+        except job_script.SubmitInputError:
+            cores = None
+    # What the run read for the roles the draft changed or forked (ADR 0046 section 4), from the
+    # metadata of the model inputs it ran with.
+    base_forcing = (envelope["document"].get("simulation") or {}).get("inputVariables") or []
+    touched = publish.touched_paths(base_forcing, doc.get("parameters") or {})
+    facts: dict[str, publish.DatasetFacts] = {}
+    documents: dict[str, dict] = {}
+    chose_network = bool(((doc.get("parameters") or {}).get("custom_params") or {}).get("Network"))
+    if touched or chose_network:
+        run_inputs = list(doc.get("model_input_ids") or model_input.linked_ids(envelope["document"]))
+        found_inputs = {i: await db.model_inputs.find_one({"_id": i}) for i in run_inputs}
+        documents = {i: m["document"] for i, m in found_inputs.items() if m}
+    if touched:
+        facts = await publish.read_facts(touched, run_inputs, documents)
+    run_facts = await _run_facts(doc, envelope["document"])
+    try:
+        return publish.compose_metadata(
+            base=envelope["document"],
+            job=doc,
+            about=about,
+            snapshot_id=snapshot_id,
+            now=datetime.now(timezone.utc),
+            site_url=settings.PUBLIC_SITE_URL,
+            cores=cores,
+            facts=facts,
+            documents=documents,
+            run=run_facts,
+        )
+    except publish.ComposeError as exc:
+        raise _invalid_about(exc.errors)
+
+
+def _publish_unavailable(code: str, message: str) -> HTTPException:
+    return _error(status.HTTP_503_SERVICE_UNAVAILABLE, code, f"{message} Nothing was published. Try again in a few minutes.")
+
+
+async def _compose_code_publish(doc: dict, basis: CodeBasis, about: object, snapshot_id: str) -> dict:
+    """The `metadata.json` of a snapshot published from a code-basis draft (ADR 0050 section 6), composed
+    whole (`publish.compose_code_metadata`) from the draft, the code version's manifest entry, its image and
+    variable dictionary, the model inputs' metadata and the run's own measurement. 503 for what the public
+    bucket would not give (the manifest, the version's `SHA256SUMS`, `containers/manifest.json`, the variable
+    dictionary), 422 `invalid_about` for what cannot be composed."""
+    about = _require_about(about)
+    db = get_db()
+    manifest = await wbm_code.get_manifest()
+    entry = manifest.versions.get(basis.version) if manifest is not None else None
+    if entry is None or entry.container is None:
+        raise _publish_unavailable(
+            "wbm_code_manifest_unreadable",
+            f"WBM {basis.version} is not listed with a pinned image in the list of published code versions, "
+            "or the list could not be read.",
+        )
+    tree_hash = await wbm_code.snapshot_tree_hash(basis.version, entry.tree_hash)
+    block = await wbm_code.container_block(entry.container)
+    if tree_hash is None or block is None:
+        raise _publish_unavailable(
+            "wbm_code_unreadable",
+            f"The files of WBM {basis.version} or its image's description could not be read from the repository.",
+        )
+    try:
+        dictionary = publish.parse_variable_dictionary(
+            await wbm_code.read_bucket_text(f"wbm-code/wbm/{basis.version}/model/WBM_dataCube_expand.csv")
+        )
+    except Exception as exc:  # noqa: BLE001 - the network, an HTTP status, a file that is not the dictionary
+        logger.warning("Job %s: cannot read the variable dictionary of WBM %s: %s", doc["_id"], basis.version, exc)
+        raise _publish_unavailable(
+            "wbm_code_unreadable", f"The variable dictionary of WBM {basis.version} could not be read."
+        )
+    parameters = JobParameters.model_validate(read_stored_parameters(doc.get("parameters") or {}))
+    listed = list(doc.get("model_input_ids") or [])
+    try:
+        checked = await code_run.check(basis.version, parameters, listed, db)
+    except model_parameters.Unavailable as exc:
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE if exc.code == "init_unavailable" else status.HTTP_422_UNPROCESSABLE_ENTITY,
+            exc.code,
+            exc.message,
+        )
+    found_inputs = {i: await db.model_inputs.find_one({"_id": i}) for i in listed}
+    documents = {i: m["document"] for i, m in found_inputs.items() if m}
+    touched = publish.touched_paths(publish.forcing_roles(doc.get("parameters") or {}), doc.get("parameters") or {})
+    facts = await publish.read_facts(touched, listed, documents) if touched else {}
+    shape = await compute_estimate.code_shape(basis.version, parameters, listed, checked.loaded, db)
+    spool_first = (doc.get("outcome") or {}).get("spool_first")
+    run_facts = publish.RunFacts(shape.simulated_days, _peak_rss(doc), spool_first is not False)
+    init_name = f"{doc['sim_id']}.init" if doc.get("sim_id") else None
+    if init_name is None:
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "run_files_missing",
+            "This snapshot draft has no simulation to publish.",
+        )
+    try:
+        return publish.compose_code_metadata(
+            job=doc,
+            about=about,
+            snapshot_id=snapshot_id,
+            now=datetime.now(timezone.utc),
+            site_url=settings.PUBLIC_SITE_URL,
+            cores=(doc.get("submit_script") or {}).get("cores"),
+            code=publish.CodeSnapshot(basis.name, basis.version, tree_hash, block),
+            init=init_name,
+            resolved=checked.loaded.resolved,
+            values=checked.composed.values,
+            dictionary=dictionary,
+            facts=facts,
+            documents=documents,
+            run=run_facts,
+        )
+    except publish.ComposeError as exc:
+        raise _invalid_about(exc.errors)
+
+
 @router.post(
     "/{job_id}/publish",
     response_model=JobResponse,
@@ -2057,15 +2206,7 @@ async def publish_simulation(
     # The owner, or an admin (REPO_MANAGE: the permission that writes the
     # catalogue): everyone else gets the 404 a missing id gets.
     doc = await _get_job_for(job_id, user, Permission.REPO_MANAGE)
-    if draft_basis.is_code(draft_basis.basis_of(doc)):
-        # ADR 0050 section 6: a publish without a base is built after the run of such a draft.
-        raise _error(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "code_basis_not_publishable",
-            "A snapshot that starts from a WBM code version can be run but cannot be published yet: "
-            "publishing a snapshot that has no base snapshot is built later (ADR 0050 section 6). "
-            "Nothing was published.",
-        )
+    basis = draft_basis.basis_of(doc)
     reason = publish.publish_refusal(doc)
     if reason is not None:
         raise _not_publishable(reason)
@@ -2084,57 +2225,12 @@ async def publish_simulation(
         snapshot_id, metadata = record["snapshot_id"], record["metadata"]
     else:
         snapshot_id = record["snapshot_id"] if record else publish.mint_snapshot_id()
-        envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
-        if envelope is None:
-            raise _error(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "snapshot_not_found",
-                "The snapshot this snapshot draft is based on is no longer in the repository, "
-                "so what it was based on cannot be recorded. Nothing was published.",
-            )
         about = body.about if body is not None else None
-        if not isinstance(about, dict):
-            raise _invalid_about(
-                [{"field": "about", "message": "Field required" if about is None else "Input should be an object"}]
-            )
-        # What the job asked SLURM for is what its submit stored; a job stored before that is asked again.
-        cores = (doc.get("submit_script") or {}).get("cores")
-        if not cores:
-            try:
-                cores = slurm.resolve_compute(
-                    SlurmConfig(**(doc.get("slurm_config") or {})), envelope["document"]
-                )[0]
-            except job_script.SubmitInputError:
-                cores = None
-        # What the run read for the roles the draft changed or forked (ADR 0046 section 4), from the
-        # metadata of the model inputs it ran with.
-        base_forcing = (envelope["document"].get("simulation") or {}).get("inputVariables") or []
-        touched = publish.touched_paths(base_forcing, doc.get("parameters") or {})
-        facts: dict[str, publish.DatasetFacts] = {}
-        documents: dict[str, dict] = {}
-        chose_network = bool(((doc.get("parameters") or {}).get("custom_params") or {}).get("Network"))
-        if touched or chose_network:
-            run_inputs = list(doc.get("model_input_ids") or model_input.linked_ids(envelope["document"]))
-            found_inputs = {i: await db.model_inputs.find_one({"_id": i}) for i in run_inputs}
-            documents = {i: m["document"] for i, m in found_inputs.items() if m}
-        if touched:
-            facts = await publish.read_facts(touched, run_inputs, documents)
-        run_facts = await _run_facts(doc, envelope["document"])
-        try:
-            metadata = publish.compose_metadata(
-                base=envelope["document"],
-                job=doc,
-                about=about,
-                snapshot_id=snapshot_id,
-                now=datetime.now(timezone.utc),
-                site_url=settings.PUBLIC_SITE_URL,
-                cores=cores,
-                facts=facts,
-                documents=documents,
-                run=run_facts,
-            )
-        except publish.ComposeError as exc:
-            raise _invalid_about(exc.errors)
+        if isinstance(basis, CodeBasis):
+            # ADR 0050 section 6: no base snapshot to copy the document from; it is composed whole.
+            metadata = await _compose_code_publish(doc, basis, about, snapshot_id)
+        else:
+            metadata = await _compose_snapshot_publish(doc, about, snapshot_id)
 
     try:
         remote_dir, work_dir = slurm.removable_paths(doc)
@@ -2274,7 +2370,8 @@ async def publish_simulation(
             "snapshot_id": snapshot_id,
             "attempt": claimed_doc["publish"]["attempts"],
             "slurm_job_id": submitted.slurm_job_id,
-            "dataset_id": doc["dataset_id"],
+            "dataset_id": doc.get("dataset_id"),
+            **({"code_version": basis.version} if isinstance(basis, CodeBasis) else {}),
             "metadata": "reused" if reuse else "composed",
         },
     )

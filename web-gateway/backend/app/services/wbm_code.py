@@ -26,6 +26,8 @@ left alone, so the toolkit can add to the file.
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import logging
 import re
 import time
@@ -81,6 +83,10 @@ class CodeVersion:
     reason: str | None = None
     #: None: the version has no pinned image, so no draft can start from it (ADR 0050 section 2).
     container: ContainerPin | None = None
+    #: The tree hash a snapshot made from this version pins (`uses.modelCode.treeHash`): the same code
+    #: without `gdal_test_files/`, which `tree_hash` covers. Not in the manifest: computed from the
+    #: version's `SHA256SUMS` (`snapshot_hash_of_sums`) for a version with a pinned image, None until read.
+    snapshot_tree_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -195,7 +201,7 @@ def code_state(uses_model_code: Any, manifest: Manifest | None) -> CodeState:
     entry = manifest.versions.get(version) if name in (None, CODE_NAME) else None
     if entry is None:
         return "unlisted"
-    if tree_hash != entry.tree_hash:
+    if tree_hash not in (entry.tree_hash, entry.snapshot_tree_hash):
         return "mismatch"
     return entry.status
 
@@ -210,12 +216,18 @@ def state_of_document(document: Mapping[str, Any], manifest: Manifest | None) ->
 
 #: (manifest or None, when it was read on the monotonic clock). Nothing before the first read.
 _cached: tuple[Manifest | None, float] | None = None
+#: (version, tree hash) -> the snapshot tree hash of that published tree, which never changes, so it is kept;
+#: and, for a read that failed, when (the monotonic clock), so a dead bucket is not asked again each refresh.
+_snapshot_hashes: dict[tuple[str, str], str] = {}
+_snapshot_hash_failed: dict[tuple[str, str], float] = {}
 
 
 def reset() -> None:
     """Forget what was read (tests)."""
     global _cached
     _cached = None
+    _snapshot_hashes.clear()
+    _snapshot_hash_failed.clear()
 
 
 def _now() -> float:
@@ -235,6 +247,97 @@ async def _fetch(url: str) -> Any:
         return response.json()
 
 
+def bucket_url(key: str) -> str:
+    """The public HTTPS URL of a key of the bucket."""
+    return f"{settings.S3_PUBLIC_BASE_URL.rstrip('/')}/{settings.S3_BUCKET}/{key}"
+
+
+async def _fetch_text(url: str) -> str:
+    """The body of `url` as text."""
+    async with httpx.AsyncClient(timeout=_READ_TIMEOUT, follow_redirects=True) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        return response.text
+
+
+async def read_bucket_text(key: str) -> str:
+    """The text of a key of the public bucket; raises on a network or HTTP failure."""
+    return await _fetch_text(bucket_url(key))
+
+
+def snapshot_hash_of_sums(text: str) -> str:
+    """The tree hash a snapshot pins (ADR 0008, ADR 0032) from the text of a code version's `SHA256SUMS`: the
+    sha256 of the sorted `<sha256>  <path>` lines of every file under `model/` and `utilities/` but not
+    `_Inline`. It leaves out `gdal_test_files/`, which the manifest's `treeHash` covers (ADR 0050), so for a
+    version that has the folder the two differ. The same recipe as the toolkit's
+    `openghm.code.tree_hash_of_sums`; raises `ValueError` for a line that is not `<64 hex>  <path>`."""
+    entries: list[tuple[bytes, str]] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        digest, sep, path = line.partition("  ")
+        if not sep or not _HASH_RE.fullmatch(digest):
+            raise ValueError(f"not a SHA256SUMS line: {line!r}")
+        rel = path[2:] if path.startswith("./") else path
+        parts = rel.split("/")
+        if len(parts) > 1 and parts[0] in ("model", "utilities") and "_Inline" not in parts[1:-1]:
+            entries.append((rel.encode(), f"{digest}  {rel}\n"))
+    entries.sort()
+    return hashlib.sha256("".join(text for _key, text in entries).encode()).hexdigest()
+
+
+async def snapshot_tree_hash(version: str, tree_hash: str) -> str | None:
+    """The tree hash a snapshot made from code `version` pins, read from the version's `SHA256SUMS` in the bucket
+    (immutable, so kept for the process); None when it cannot be read. `tree_hash` is the manifest's, which names
+    the published tree the answer belongs to."""
+    key = (version, tree_hash)
+    if key in _snapshot_hashes:
+        return _snapshot_hashes[key]
+    failed = _snapshot_hash_failed.get(key)
+    if failed is not None and _now() - failed < RETRY_SECONDS:
+        return None
+    try:
+        text = await _fetch_text(bucket_url(f"wbm-code/wbm/{version}/SHA256SUMS"))
+        _snapshot_hashes[key] = snapshot_hash_of_sums(text)
+    except Exception as exc:  # network, HTTP status, a file that is not a SHA256SUMS
+        logger.warning("Could not read the SHA256SUMS of WBM code %s: %s", version, exc)
+        _snapshot_hash_failed[key] = _now()
+        return None
+    return _snapshot_hashes[key]
+
+
+async def with_snapshot_hashes(manifest: Manifest) -> Manifest:
+    """`manifest` with `snapshot_tree_hash` filled for each version that pins an image (the ones that carry
+    `gdal_test_files/`, ADR 0050), so a snapshot made from one is not judged `mismatch` against the
+    manifest's own hash. A hash that cannot be read stays None."""
+    versions: dict[str, CodeVersion] = {}
+    for name, entry in manifest.versions.items():
+        found = await snapshot_tree_hash(name, entry.tree_hash) if entry.container is not None else None
+        versions[name] = dataclasses.replace(entry, snapshot_tree_hash=found) if found else entry
+    return Manifest(versions=versions, aliases=manifest.aliases)
+
+
+async def container_block(pin: ContainerPin) -> dict[str, str] | None:
+    """`uses.container` for a snapshot made from a code version that pins `pin`: `image`, `version`, `digest`
+    and the `oras` and `https` addresses `containers/manifest.json` gives that image. None when the image
+    index cannot be read or does not list the pin with that digest."""
+    try:
+        index = await _fetch(bucket_url("containers/manifest.json"))
+        entry = index["images"][pin.image]["versions"][pin.version]
+        if f"sha256:{entry['sha256']}" != pin.digest:
+            return None
+        return {
+            "image": pin.image,
+            "version": pin.version,
+            "digest": pin.digest,
+            "oras": str(entry["oras"]),
+            "https": bucket_url(str(entry["key"])),
+        }
+    except Exception as exc:  # network, HTTP status, JSON, an image or version the index lacks
+        logger.warning("Could not read the container %s:%s from containers/manifest.json: %s", pin.image, pin.version, exc)
+        return None
+
+
 async def get_manifest() -> Manifest | None:
     """The manifest, read at most every `CACHE_SECONDS`; None when it cannot be
     fetched or parsed (logged), which is cached for `RETRY_SECONDS`."""
@@ -246,7 +349,7 @@ async def get_manifest() -> Manifest | None:
     url = manifest_url()
     manifest: Manifest | None
     try:
-        manifest = parse_manifest(await _fetch(url))
+        manifest = await with_snapshot_hashes(parse_manifest(await _fetch(url)))
     except ManifestInvalid as exc:
         logger.warning("The WBM code manifest at %s is not valid: %s", url, exc)
         manifest = None

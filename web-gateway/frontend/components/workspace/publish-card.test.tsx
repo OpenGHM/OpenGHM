@@ -117,6 +117,19 @@ describe("a publishable draft", () => {
     expect(within(sheet).getAllByRole("checkbox")).toHaveLength(6);
   });
 
+  it("offers a draft that started from a WBM code version the same form, with no base to name (ADR 0050 section 6)", async () => {
+    const j = job("completed", { basis: { kind: "code", name: "wbm", version: "22.1.1-r1" }, dataset_id: null, about: null });
+    render(card(j));
+    expect(screen.queryByText(/not available yet/i)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Publish as snapshot" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Publish as snapshot" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Made from WBM 22.1.1-r1. It is not based on another snapshot.")).toBeTruthy();
+    expect(within(sheet).queryByText(/Based on:/)).toBeNull();
+    expect(within(sheet).getByText(/The gateway adds the date and its address\./)).toBeTruthy();
+    expect((within(sheet).getByLabelText("Name") as HTMLInputElement).value).toBe("");
+  });
+
   it("fills creators, license, keywords and tags from the base's about when the draft stores none, and leaves name and description empty", async () => {
     const base = {
       name: "The base snapshot",

@@ -11,7 +11,7 @@ import { useLiveJobContext } from "@/components/workspace/live-job-provider";
 import { PublishSheet } from "@/components/workspace/publish-sheet";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { publishDraft } from "@/lib/jobs/actions";
-import { basisOf, isCodeBasis } from "@/lib/jobs/basis";
+import { basisOf } from "@/lib/jobs/basis";
 import { HUE } from "@/lib/jobs/status-hue";
 import type { Job, PartialAbout, PublishAbout, PublishRecord, PublishRetry } from "@/lib/jobs/types";
 import { cn } from "@/lib/utils";
@@ -103,22 +103,6 @@ export function PublishCard({
   const files = view.files ?? job.files;
   const offered = canPublish({ status, failure, files, publish });
   if (status !== "COMPLETED" || gone || (!offered && !publish)) return null;
-  // A new snapshot that started from a WBM code version has no base to publish beside (ADR 0050
-  // section 6): the backend refuses with `code_basis_not_publishable` until publish without a base is built.
-  if (isCodeBasis(basisOf(job)) && !publish) {
-    return (
-      <section aria-labelledby="publish-heading" className="rounded-card border border-border/70 bg-card p-6 shadow-card sm:p-7">
-        <h2 id="publish-heading" className="text-[17px] font-[650] tracking-[-0.02em]">
-          Publishing is not available yet
-        </h2>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          This simulation started from a WBM code version, not from a published snapshot. Publishing a new
-          snapshot made this way is not available yet; the run&apos;s results stay on Anvil until they are purged.
-        </p>
-      </section>
-    );
-  }
-
   // What the form starts from: the words a failed publish was composed from, else the draft's own.
   const stored: PartialAbout | null = aboutFromRecord(publish) ?? job.about;
   // The form's start adds what the base snapshot says (creators, license,
@@ -389,6 +373,7 @@ export function PublishCard({
         onOpenChange={setOpen}
         jobId={jobId}
         about={prefill}
+        basis={basisOf(job)}
         baseName={baseAbout?.name ?? null}
         preview={preview}
         onPublished={taken}

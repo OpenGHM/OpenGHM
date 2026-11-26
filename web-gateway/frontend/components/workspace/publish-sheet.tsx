@@ -19,7 +19,7 @@ import { ClampedName } from "@/components/common/clamped-name";
 import { ActionError } from "@/components/workspace/action-error";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { publishDraft } from "@/lib/jobs/actions";
-import type { PartialAbout, PublishRecord } from "@/lib/jobs/types";
+import type { JobBasis, PartialAbout, PublishRecord } from "@/lib/jobs/types";
 import { ABOUT_TAGS, humanizeTag, type AboutTag } from "@/lib/repository/catalogue";
 import {
   LICENSE_SUGGESTIONS,
@@ -29,6 +29,8 @@ import {
   isValid,
   newCreatorRow,
   splitServerErrors,
+  publishBasisLine,
+  publishIntro,
   validatePublishForm,
   type PublishField,
   type PublishFormValues,
@@ -64,6 +66,7 @@ export function PublishSheet({
   onOpenChange,
   jobId,
   about,
+  basis,
   baseName = null,
   preview = false,
   onPublished,
@@ -80,6 +83,8 @@ export function PublishSheet({
   /** The base snapshot's name, shown beside the Name field as where this one
    *  comes from; it is never filled in. Null when the base could not be read. */
   baseName?: string | null;
+  /** What the draft started from: a code version has no base snapshot to name. */
+  basis: JobBasis;
   /** Fixture data: there is no real job behind `jobId`, and nothing is sent. */
   preview?: boolean;
   /** The backend took it; `publish` is the record now `publishing`. */
@@ -106,6 +111,7 @@ export function PublishSheet({
           jobId={jobId}
           onBusyChange={setBusy}
           about={about}
+          basis={basis}
           baseName={baseName}
           preview={preview}
           onClose={() => onOpenChange(false)}
@@ -121,6 +127,7 @@ export function PublishSheet({
 function PublishForm({
   jobId,
   about,
+  basis,
   baseName,
   preview,
   onBusyChange,
@@ -132,6 +139,7 @@ function PublishForm({
   onBusyChange: (busy: boolean) => void;
   about: PartialAbout | null;
   baseName: string | null;
+  basis: JobBasis;
   preview: boolean;
   onClose: () => void;
   onPublished: (publish: PublishRecord) => void;
@@ -222,7 +230,8 @@ function PublishForm({
     set({ creators: values.creators.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
 
   const describedBy = (field: PublishField) => (shown(field) ? `${id}-${field}-error` : undefined);
-  const nameDescribedBy = [baseName ? `${id}-name-base` : null, describedBy("name") ?? null]
+  const baseLine = publishBasisLine(basis, baseName);
+  const nameDescribedBy = [baseLine ? `${id}-name-base` : null, describedBy("name") ?? null]
     .filter(Boolean)
     .join(" ") || undefined;
   const creatorProblem = shown("creator");
@@ -232,8 +241,7 @@ function PublishForm({
       <SheetHeader>
         <SheetTitle className="text-base leading-snug">Publish as snapshot</SheetTitle>
         <SheetDescription className="leading-relaxed">
-          Describe the snapshot the way it should read in the Data Repository. The gateway adds the date, its
-          address, and the snapshot it was made from.
+          {publishIntro(basis)}
         </SheetDescription>
       </SheetHeader>
 
@@ -265,9 +273,9 @@ function PublishForm({
             aria-describedby={nameDescribedBy}
             onChange={(e) => set({ name: e.target.value })}
           />
-          {baseName && (
-            <ClampedName as="p" lines={2} title={baseName} className="text-xs text-muted-foreground" id={`${id}-name-base`}>
-              Based on: {baseName}
+          {baseLine && (
+            <ClampedName as="p" lines={2} title={baseLine} className="text-xs text-muted-foreground" id={`${id}-name-base`}>
+              {baseLine}
             </ClampedName>
           )}
           {shown("name") && <FieldError id={`${id}-name-error`}>{shown("name")}</FieldError>}

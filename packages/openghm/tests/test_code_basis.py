@@ -636,9 +636,9 @@ def test_a_code_runs_spool_plan_carries_the_tree_hash_and_the_pinned_digest(tmp_
 # ── what else reads a run's sidecar ────────────────────────────────────────────
 
 
-def test_publish_refuses_a_run_on_a_code_version_instead_of_crashing(tmp_path, listed):
+def test_publish_reads_a_run_on_a_code_version_as_one_with_no_base(tmp_path, listed):
     make_code(tmp_path)
     _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
     stage_files(built)
-    with pytest.raises(pub.PublishError, match="code version wbm/23.9.0.*not built yet"):
-        pub.read_run(str(tmp_path / "out" / "sim1"))
+    run = pub.read_run(str(tmp_path / "out" / "sim1"))
+    assert run.base_id is None and run.code == {"name": "wbm", "version": "23.9.0", "treeHash": TREE}

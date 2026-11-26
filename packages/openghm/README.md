@@ -304,6 +304,16 @@ The new `snapshots/<id>/` holds:
   own line for a copied file, a hash for an uploaded one, no line for `wbm_output/`;
 - `metadata.json`, **last**. A `snapshots/<id>/` without one is an unfinished publish.
 
+**A run on a code version** (`sim run --code`, ADR 0050) has no base snapshot. Its snapshot is made the
+same way from the published code instead: `model/`, `utilities/` and `gdal_test_files/` of
+`wbm-code/wbm/<version>/` are copied server-side (the version's `SHA256SUMS` lines become the new
+`SHA256SUMS`'s lines), and `metadata.json` has **no `about.isBasedOn`**. The checks differ in these:
+`wbm-code/manifest.json` lists the version (not withdrawn, container pinned), its tree hash, the version's
+`TREEHASH` and the one computed from its `SHA256SUMS` are the `treeHash` of the run's `simulation.json`;
+`uses.modelCode` is that version with the tree hash a snapshot pins, which is the same code **without**
+`gdal_test_files/` (so it differs from the manifest's); and `uses.container` is the pinned image with the
+`oras` and `https` that `containers/manifest.json` gives it.
+
 What it checks **before the first write** (a failure writes nothing):
 
 - the given `metadata.json` passes the snapshot spec once its `id` is set (whatever `id` it
@@ -624,7 +634,7 @@ named `<id>.init`. `PATH` and `--code` exclude each other, and an empty-base cha
 walltime lease work as for a snapshot run. The spool variant hashes the version's manifest `treeHash`
 where a snapshot run hashes its `SHA256SUMS` lines, and the pinned image digest as before.
 `simulation.json` records `"code": {"name", "version", "treeHash"}` in place of `snapshot` and
-`snapshot_path`; `snapshot publish` refuses such a run (a publish with no base snapshot is not built).
+`snapshot_path`; `snapshot publish` publishes such a run without a base (below).
 
 ### Changes file (`--changes`)
 

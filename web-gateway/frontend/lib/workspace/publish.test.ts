@@ -11,6 +11,8 @@ import {
   isValid,
   parseKeywords,
   prefillAbout,
+  publishBasisLine,
+  publishIntro,
   publishPhase,
   splitServerErrors,
   validatePublishForm,
@@ -229,5 +231,32 @@ describe("what the backend refused", () => {
     expect(split.fields).toEqual({ name: "Too short. Has no letters.", tags: "Not a known tag." });
     expect(split.general).toEqual(["The document is not valid."]);
     expect(splitServerErrors(undefined)).toEqual({ fields: {}, general: [] });
+  });
+});
+
+describe("what the snapshot is made from", () => {
+  const snapshot = { kind: "snapshot", id: "a".repeat(64) } as const;
+  const code = { kind: "code", name: "wbm", version: "23.9.0-r1" } as const;
+
+  it("names the base of a snapshot draft, and nothing when its name could not be read", () => {
+    expect(publishBasisLine(snapshot, "WBM v2 tutorial")).toBe("Based on: WBM v2 tutorial");
+    expect(publishBasisLine(snapshot, null)).toBeNull();
+  });
+
+  it("says a snapshot made from a code version has no base, and which code it runs", () => {
+    expect(publishBasisLine(code, null)).toBe("Made from WBM 23.9.0-r1. It is not based on another snapshot.");
+    expect(publishBasisLine(code, "ignored: a code version has no base snapshot")).toBe(
+      "Made from WBM 23.9.0-r1. It is not based on another snapshot."
+    );
+  });
+
+  it("says what the gateway adds: the base only where there is one", () => {
+    expect(publishIntro(snapshot)).toContain("the date, its address, and the snapshot it was made from");
+    expect(publishIntro(code)).toContain("adds the date and its address.");
+    expect(publishIntro(code)).not.toContain("snapshot it was made from");
+  });
+
+  it("offers publish to a completed draft whatever it started from", () => {
+    expect(canPublish({ ...completed, publish: null })).toBe(true);
   });
 });

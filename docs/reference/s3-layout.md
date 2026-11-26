@@ -214,6 +214,11 @@ Anvil in a SLURM job, with `x-openghm`'s own `~/.s3cfg`.
   replaced nothing.
 - **After it writes**, it re-reads `SHA256SUMS` and every key anonymously.
 
+A run made with `sim run --code` (ADR 0050) has no base snapshot: the code and fixtures
+(`model/`, `utilities/`, `gdal_test_files/`) are copied server-side from `wbm-code/wbm/<version>/` instead,
+with the same checks of the document against the run, the code's own `SHA256SUMS`, `TREEHASH` and manifest
+entry, and the metadata has no `about.isBasedOn`.
+
 A retry with the same `--id` resumes. So **a `snapshots/<id>/` without a
 `metadata.json` is an unfinished publish**, not a snapshot. Nothing cites it,
 and the gateway's catalogue, not a listing of `snapshots/`, says what is
@@ -346,7 +351,8 @@ openghm/
   refuse a tree whose code does not hash to it.
 - **A snapshot still ships its own copy** of `model/` and `utilities/`, and
   `fetch` still downloads it from the snapshot. Fetching it once from
-  `wbm-code/` instead is not built.
+  `wbm-code/` instead is not built. (A snapshot made from a run on a code version, which has no base,
+  copies the code from `wbm-code/` server-side, as `snapshot publish` above says.)
 - **A new version is a new directory**, never an edit to an existing one.
 - **`wbm-code/manifest.json`** is the index of the published versions, the way
   `containers/manifest.json` is for images, and the only mutable object of this prefix

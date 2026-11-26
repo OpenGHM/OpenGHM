@@ -7,6 +7,7 @@
 import type {
   ActionFieldError,
   FilesState,
+  JobBasis,
   JobFailure,
   JobStatus,
   PartialAbout,
@@ -54,6 +55,24 @@ export function canPublish(job: {
   if (job.status !== "COMPLETED" || job.failure) return false;
   if (job.files === "purged") return false;
   return !job.publish || job.publish.state === "failed";
+}
+
+// ─── What the snapshot is made from ──────────────────────────────────────────
+
+/**
+ * The line under the form's name field about what the snapshot was made from. A snapshot published from a
+ * run of another snapshot says "Based on: <its name>" (nothing when that name could not be read); one made
+ * from a WBM code version (ADR 0050 section 6) has no base snapshot and says which code it runs.
+ */
+export function publishBasisLine(basis: JobBasis, baseName: string | null): string | null {
+  if (basis.kind === "code") return `Made from WBM ${basis.version}. It is not based on another snapshot.`;
+  return baseName ? `Based on: ${baseName}` : null;
+}
+
+/** The form's introduction: what the gateway adds to the description the person writes. */
+export function publishIntro(basis: JobBasis): string {
+  const added = basis.kind === "code" ? "the date and its address" : "the date, its address, and the snapshot it was made from";
+  return `Describe the snapshot the way it should read in the Data Repository. The gateway adds ${added}.`;
 }
 
 // ─── The form ────────────────────────────────────────────────────────────────

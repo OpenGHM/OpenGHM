@@ -21,6 +21,7 @@ tested directly:
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import posixpath
@@ -47,7 +48,7 @@ from app.services import compute_estimate, job_script
 from app.services.job_verdict import slurm_state_head
 from app.wbm_init import choices as wbm_choices
 from app.wbm_init import forks as wbm_forks
-from app.wbm_init import model_input
+from app.wbm_init import model_input, tree
 
 #: The record the publish job leaves in slurmly's job directory, which the
 #: sweep reads (`slurm.read_outcome`).
@@ -330,6 +331,201 @@ def compose_metadata(
             (job.get("submit_script") or {}).get("walltime"),
         )
 
+    try:
+        OpenGHMSnapshotMetadata.model_validate(document)
+    except ValidationError as exc:
+        raise ComposeError(_errors(exc)) from exc
+    return document
+
+
+# ---------------------------------------------------------------------------
+# A snapshot made from a WBM code version: no base to copy (ADR 0050 section 6)
+# ---------------------------------------------------------------------------
+
+SCHEMA_URL = "https://schemas.openghm.org/snapshot-spec/metadata/1.0.0.json"
+
+
+@dataclass(frozen=True)
+class CodeSnapshot:
+    """The code version a snapshot is made from: `name` and `version` as `uses.modelCode` says them, the tree hash
+    a snapshot pins (`wbm_code.snapshot_hash_of_sums`: without `gdal_test_files/`, so not the manifest's own),
+    and `container`, the whole `uses.container` block of the image the version pins."""
+
+    name: str
+    version: str
+    tree_hash: str
+    container: Mapping[str, str]
+
+
+def parse_variable_dictionary(text: str) -> dict[str, dict[str, str]]:
+    """`name -> {name, fullName, unit}` from a code version's `model/WBM_dataCube_expand.csv` (tab-separated,
+    one row per variable: `Var`, `Full_name`, and `Org_units`, a list per aggregation depth of which the first,
+    the native unit, is the one recorded). A variable on several rows (`glMelt`) is the first row's; a row
+    with no name, full name or unit is left out. Raises `ValueError` for a file without those columns."""
+    rows = [line.split("\t") for line in text.splitlines() if line.strip()]
+    if not rows:
+        raise ValueError("the variable dictionary is empty")
+    header = rows[0]
+    try:
+        var, full, units = header.index("Var"), header.index("Full_name"), header.index("Org_units")
+    except ValueError:
+        raise ValueError("the variable dictionary has no Var, Full_name and Org_units columns") from None
+    out: dict[str, dict[str, str]] = {}
+    for row in rows[1:]:
+        if len(row) <= max(var, full, units) or not row[var] or not row[full].strip():
+            continue
+        try:
+            listed = ast.literal_eval(row[units])
+        except (ValueError, SyntaxError):
+            continue
+        unit = str(listed[0]).strip() if isinstance(listed, (list, tuple)) and listed else ""
+        if unit:
+            out.setdefault(row[var], {"name": row[var], "fullName": row[full].strip(), "unit": unit})
+    return out
+
+
+def active_processes(resolved: "tree.Resolved", values: Mapping[str, Any], variables: Sequence[str]) -> list[str]:
+    """`simulation.activeProcesses` of a draft's own init: the name the parameter tree gives each module that is
+    on (its key holds a value, `tree.module_state`), then each derived process an output variable turns on
+    (`on_if`: a regex the name matches, or a suffix it ends in). In the tree's order, once each."""
+    names = [
+        node.label
+        for path, node in resolved.fields.items()
+        if node.kind == "module" and tree.module_state(path, dict(values)) == "on"
+    ]
+    for item in resolved.derived:
+        on_if = item.get("on_if") or {}
+        pattern, suffixes = on_if.get("output_match"), on_if.get("output_suffix")
+        if (pattern and any(re.search(pattern, v) for v in variables)) or (
+            suffixes and any(v.endswith(tuple(suffixes)) for v in variables)
+        ):
+            names.append(item["name"])
+    return list(dict.fromkeys(names))
+
+
+def forcing_roles(parameters: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The roles of `simulation.inputVariables` a code-basis draft chose a dataset for (or forked one of), as the
+    bare entries `derive_input_variables` fills: there is no base to take the other roles from."""
+    forks, custom = _forked(parameters), parameters.get("custom_params") or {}
+    return [{"role": role} for role, field in ROLE_FIELDS.items() if field in forks or field in custom]
+
+
+def compose_code_metadata(
+    *,
+    job: dict,
+    about: dict[str, Any],
+    snapshot_id: str,
+    now: datetime,
+    site_url: str,
+    cores: int | None,
+    code: CodeSnapshot,
+    init: str,
+    resolved: "tree.Resolved",
+    values: Mapping[str, Any],
+    dictionary: Mapping[str, Mapping[str, str]],
+    facts: Mapping[str, DatasetFacts] | None = None,
+    documents: Mapping[str, dict] | None = None,
+    run: RunFacts | None = None,
+) -> dict:
+    """The `metadata.json` of a snapshot made from a code-basis draft (ADR 0050 section 6), from scratch:
+
+    - `about`: what the person wrote (`validate_about`) and the fields the gateway sets, `datePublished` and
+      `url`; **no `isBasedOn`**, the snapshot is not derived from another;
+    - `simulation`: `init` the run's init file; `temporalCoverage` the draft's period; `outputVariables` the
+      draft's own, each from the code version's variable dictionary (`dictionary`); `inputVariables` one entry
+      per forcing role the draft chose a dataset for (`derive_input_variables`, from `facts`, the datasets of
+      its model inputs); `activeProcesses` the modules its init has on and the processes its outputs turn on
+      (`active_processes`, from `values`, the composed init); `spatialCoverage` and `resolution` those of the
+      chosen network's `networks[]` entry in the model input that holds it (`documents`: id -> `metadata.json`);
+      `recommendedCompute` the run's own measurement (`measured_entry`, `run_compute`: ADR 0048 section 4), or,
+      when its peak memory was not recorded, the cores the job ran with and the time it took;
+    - `uses`: `container` and `modelCode` of the code version (`code`), `modelInputs` the draft's list;
+    - `runtime`: generated now, `execution` from the job (`_execution`).
+
+    Raises `ComposeError` for an `about` that fails the spec, an output variable the dictionary lacks, a draft
+    that chose no forcing dataset or no network, a network its model input does not describe, a run whose
+    time is not known, and a result the generated `OpenGHMSnapshotMetadata` does not accept."""
+    validated = validate_about(about)
+    parameters = job.get("parameters") or {}
+    inputs = list(job.get("model_input_ids") or [])
+    problem = lambda field, message: ComposeError([{"field": field, "message": message}])  # noqa: E731
+
+    asked = list(dict.fromkeys(parameters.get("variables") or []))
+    lacking = [name for name in asked if name not in dictionary]
+    if not asked or lacking:
+        raise problem(
+            "simulation.outputVariables",
+            f"WBM {code.version} has no description of {', '.join(lacking)}, so it cannot be published as an "
+            "output variable." if lacking else "The draft lists no output variable.",
+        )
+    start, end = parameters.get("temporal_range_start"), parameters.get("temporal_range_end")
+    if not (start and end):
+        raise problem("simulation.temporalCoverage", "The draft has no run period.")
+
+    roles = forcing_roles(parameters)
+    input_variables = derive_input_variables(roles, parameters, facts or {}) if roles else []
+    if not input_variables:
+        raise problem("simulation.inputVariables", "The draft chose no forcing dataset, so the forcing cannot be recorded.")
+
+    chosen_network = (parameters.get("custom_params") or {}).get("Network")
+    entry = network_entry(chosen_network, inputs, documents or {}) if chosen_network else None
+    coverage, resolution = (entry or {}).get("spatialCoverage"), (entry or {}).get("resolution")
+    if not coverage or not resolution:
+        raise problem(
+            "simulation.spatialCoverage",
+            f"The river network {(chosen_network or 'of this draft').rsplit('/', 1)[-1]} does not state its spatial "
+            "coverage and resolution in its model input (networks[] of metadata.json), so a snapshot on it "
+            "cannot be published until the model input says them.",
+        )
+
+    execution = _execution(job, cores)
+    measured = measured_entry(job, execution, cores, run)
+    if measured is not None:
+        compute = run_compute({}, measured, run.first if run else True, (job.get("submit_script") or {}).get("walltime"))
+    elif cores and execution["elapsedWalltime"] != "unknown":
+        compute = {"cores": cores, "walltime": execution["elapsedWalltime"]}
+    else:
+        raise problem(
+            "simulation.recommendedCompute",
+            "The run's cores and time are not known, so what it needed cannot be recorded.",
+        )
+
+    document: dict[str, Any] = {
+        "$schema": SCHEMA_URL,
+        "id": snapshot_id,
+        "slug": slugify(validated.get("name", ""), snapshot_id),
+        "about": {
+            key: value
+            for key, value in (
+                ("name", validated.get("name")),
+                ("description", validated.get("description")),
+                ("datePublished", now.astimezone(timezone.utc).date().isoformat()),
+                ("tags", validated.get("tags")),
+                ("creator", validated.get("creator")),
+                ("license", validated.get("license")),
+                ("keywords", validated.get("keywords")),
+                ("url", canonical_url(site_url, snapshot_id)),
+                ("relatedLink", validated.get("relatedLink")),
+            )
+            if value is not None
+        },
+        "simulation": {
+            "init": init,
+            "spatialCoverage": copy.deepcopy(coverage),
+            "resolution": copy.deepcopy(resolution),
+            "temporalCoverage": {"start": start, "end": end},
+            "inputVariables": input_variables,
+            "activeProcesses": active_processes(resolved, values, asked),
+            "outputVariables": [dict(dictionary[name]) for name in asked],
+            "recommendedCompute": compute,
+        },
+        "uses": {
+            "container": dict(code.container),
+            "modelCode": {"name": code.name, "version": code.version, "treeHash": code.tree_hash},
+            "modelInputs": [{"id": i} for i in inputs],
+        },
+        "runtime": {"generatedAt": _iso(now), "execution": execution},
+    }
     try:
         OpenGHMSnapshotMetadata.model_validate(document)
     except ValidationError as exc:
