@@ -98,8 +98,9 @@
 #             of code version -> true where only some versions do; or the init path of a module,
 #             where only a run with that module on does. The checks before a submit require that file
 #   same_grid   a module, a map of code version -> init key paths of its dataset fields: that
-#             version stops unless these datasets share one grid, which the gateway cannot read
-#             yet, so the module is not switched on for that version
+#             version stops at the start unless the first files of these datasets (the first listed
+#             against each of the others) have one cell size. The rules `same_grid_datasets` and
+#             `same_grid_unread` read those cells before a submit; the module is switched on like any other
 #   aliases   other keys WBM reads for the same setting; when the init has one, it wins
 #   form: block_or_file   the key takes a block {...} or the path of an .init holding it
 #   switch, on_if   a block that is on when its key holds a value: key_present is a value
@@ -1030,6 +1031,8 @@ cross_rules:
   - { id: springs_need_aquifers, level: error, rule: "springs on -> groundwater_3d on", versions: ["23.9.0", "26.10.0"] }
   - { id: modflow_required, level: error, rule: "groundwater_3d type == ModFlow -> dem, net_dem, thickness are set; head_top and head_depth_top are not both set (nor the bottom pair)" }
   - { id: snow_bands_files, level: error, rule: "snow_elevation_lapse on -> band files exist next to the Network file" }
+  - { id: same_grid_datasets, level: error, rule: "a module with same_grid is on -> the cell sizes of the first files of its datasets (glMelt against glArea and glVolume) differ by at most 0.0001 of the second's, as WBM requires at the start", versions: ["23.9.0", "26.10.0"] }
+  - { id: same_grid_unread, level: warn, rule: "a module with same_grid is on and the gateway could not read the grid of one of those files: WBM stops if they differ", versions: ["23.9.0", "26.10.0"] }
   - { id: irrigation_efficiency, level: error, rule: "irrigated_crops on -> efficiency is an init or raster, unless tech_application_file is set" }
   - { id: water_demand_required, level: error, rule: "water_demand on -> population, both per_capita values and livestock params are set; on WBM 26.10.0 both use_gross_drink and use_gross_service may stand in for the livestock params" }
   - { id: open_water_mask, level: error, rule: "open_water_flush_routing on -> mask is set" }

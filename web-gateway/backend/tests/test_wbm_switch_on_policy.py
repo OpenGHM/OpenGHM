@@ -1,8 +1,8 @@
 """What the tree withholds from switching a module on (mission 2026-10-23-module-switch-on), on the
 tree as published:
 
-* `same_grid` (Glaciers, 23.9.0): the version stops unless the module's datasets share one grid, which
-  the gateway cannot read, so the module is not offered on it;
+* `same_grid` (Glaciers, 23.9.0 and 26.10.0) no longer withholds the module: the datasets are read before a
+  submit (`same_grid_datasets`, tests/test_wbm_cross_rules.py), and the module is decided like any other;
 * `fit`: a dataset is offered to a field only where the tree says what fits (`fit: unit`); where it
   does not, as for `openWaterEvap`, the module says the tree does not say which dataset fits.
 
@@ -20,14 +20,17 @@ from app.wbm_init import tree, validate
 from test_job_checks import api, bucket, owner, snapshots  # noqa: F401  (fixtures shared with the checks tests)
 from test_wbm_cross_rules import snapshot_of
 from app.services import model_parameters
+import s3_fake
 
 MELT = "/wbm/data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m.init"
 AREA = "/wbm/data_init/glaciers/global_rgi6_glaciers_area_1km.init"
 
-GRID_REASON = (
-    "WBM 23.9.0 needs the datasets of Glacier melt discharge, Glacier area fraction and Glacier water volume "
-    "on one grid, which the gateway cannot check yet."
-)
+EVERY_INPUT = ("5ec96e37", "fbf1305f", "27b7c8e7")  # Glaciers, Crops, Hydroinfrastructure: the v2 snapshot links none of them
+
+
+@pytest.fixture
+def v2_links_the_glacier_input(monkeypatch):
+    monkeypatch.setitem(s3_fake.EXTRA_LINKS, "wbm_storage_v2.0.0.json", EVERY_INPUT)
 
 
 def loaded(bucket, name):  # noqa: F811
@@ -46,9 +49,16 @@ def walk(nodes):
         yield from walk(n.get("children", []))
 
 
-def test_glaciers_is_withheld_on_23_9_0_until_the_grids_can_be_checked(bucket):
-    assert decisions(bucket, "v2")["Glaciers"] == tree.SwitchOn(False, GRID_REASON)
+def test_glaciers_is_not_withheld_for_its_grids_on_23_9_0(v2_links_the_glacier_input, bucket):
+    assert decisions(bucket, "v2")["Glaciers"] == tree.SwitchOn(True)
     assert tree.resolve("23.9.0").fields["Glaciers"].same_grid == ("Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume")
+    assert tree.resolve("26.10.0").fields["Glaciers"].same_grid == ("Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume")
+
+
+def test_a_snapshot_that_links_no_glacier_input_is_not_offered_glaciers_for_the_lack_of_datasets(bucket):
+    reason = decisions(bucket, "v2")["Glaciers"].reason
+    assert reason.startswith("It needs a dataset the model inputs of the repository do not have")
+    assert "grid" not in reason
 
 
 def test_the_attribute_is_the_trees_and_belongs_to_one_version():
@@ -61,18 +71,16 @@ def test_glaciers_is_offered_on_22_1_1_where_the_snapshot_has_it_off(bucket):
     assert tree.switch_on_decisions(found.resolved, values, found.choices)["Glaciers"] == tree.SwitchOn(True)
 
 
-def test_the_endpoint_says_why_glaciers_is_not_offered_and_offers_no_datasets(api, snapshots):  # noqa: F811
+def test_the_endpoint_offers_glaciers_and_its_datasets(v2_links_the_glacier_input, api, snapshots):  # noqa: F811
     body = api.get(f"/api/v1/repository/datasets/{snapshots['v2']}/model-parameters").json()
     by_path = {n["path"]: n for n in walk(body["groups"]) if "path" in n}
-    assert by_path["Glaciers"]["switch_on"] is False and by_path["Glaciers"]["switch_on_reason"] == GRID_REASON
-    assert by_path["Glaciers.glMelt"]["candidates"] is None and by_path["Glaciers.glMelt"]["editable"] is False
+    assert by_path["Glaciers"]["switch_on"] is True and by_path["Glaciers"]["switch_on_reason"] is None
+    assert by_path["Glaciers.glMelt"]["candidates"] and by_path["Glaciers.glMelt"]["editable"] is True
 
 
-def test_a_save_that_switches_glaciers_on_for_23_9_0_is_refused_with_the_reason(bucket):
+def test_a_save_that_switches_glaciers_on_for_23_9_0_is_accepted(v2_links_the_glacier_input, bucket):
     found = loaded(bucket, "v2")
-    errors = validate.validate({"Glaciers.glMelt": MELT, "Glaciers.glArea": AREA}, found.resolved, found.values, (), found.choices)
-    assert set(errors) == {"Glaciers.glMelt", "Glaciers.glArea"}
-    assert all(m.startswith("Its module is off in this snapshot and cannot be switched on here. WBM 23.9.0 needs") for m in errors.values())
+    assert validate.validate({"Glaciers.glMelt": MELT, "Glaciers.glArea": AREA}, found.resolved, found.values, (), found.choices) == {}
 
 
 @pytest.mark.parametrize("name", ["wyoming", "global"])

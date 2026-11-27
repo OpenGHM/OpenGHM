@@ -47,11 +47,13 @@ import {
   withoutForks,
   type DatasetFork,
 } from "@/lib/workspace/dataset-forks";
+import { chooseFile, resetFile } from "@/lib/workspace/dataset-choices";
 import {
   changedBelow,
   chooseDataset,
   derivedModuleOn,
   indexByPath,
+  isFileField,
   isSwitchedOn,
   moduleIsOn,
   naturalFlowModules,
@@ -245,11 +247,20 @@ export function ParamFieldView({
       highlight={highlight}
       advanced={advanced}
       onChange={(value) => {
+        if (isFileField(field)) {
+          // a file is written with the file it is paired with (ADR 0047); a file field has no fork
+          update(chooseFile(null, custom, field, value));
+          return;
+        }
         const next = chooseDataset(custom, forks, field, value);
         if (JSON.stringify(next.forks) === JSON.stringify(canonicalForks(forks))) update(next.custom);
         else update(next.custom, next.forks);
       }}
       onReset={() => {
+        if (isFileField(field)) {
+          update(resetFile(null, custom, field));
+          return;
+        }
         const had = forkAt(forks, field.path) !== null;
         if (had) update(resetPath(custom, field.path), withoutFork(forks, field.path));
         else update(resetPath(custom, field.path));

@@ -299,14 +299,20 @@ def v2_links_crops(monkeypatch):
     monkeypatch.setitem(s3_fake.EXTRA_LINKS, "wbm_storage_v2.0.0.json", ("fbf1305f",))
 
 
+#: What a candidate of a module being switched on carries: the dataset, why it cannot be used, and where it comes
+#: from (the input, and whether the snapshot links it: a choice from an unlinked one adds its input, ADR 0046).
+SWITCH_ON_KEYS = {
+    "value", "name", "code", "time_series", "unit", "disabled", "repair",
+    "model_input", "subcategory", "temporal_coverage", "current", "linked",
+}
+
+
 def test_a_module_the_snapshot_has_off_is_offered_the_switch_on_candidates_only(
     v2_links_crops, api, snapshots, catalogue
 ):
     module = served(api, snapshots, "v2")["Impervious"]
     assert module["state"] == "off" and module["switch_on"] is True
-    assert module["candidates"] and set(module["candidates"][0]) == {
-        "value", "name", "code", "time_series", "unit", "disabled", "repair",
-    }
+    assert module["candidates"] and set(module["candidates"][0]) == SWITCH_ON_KEYS
 
 
 # ---- saving a choice --------------------------------------------------------------------------

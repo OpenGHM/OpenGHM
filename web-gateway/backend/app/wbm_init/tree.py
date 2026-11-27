@@ -564,19 +564,20 @@ def editable_now(
 _UNREADABLE = "The snapshot's model inputs could not be read right now, so their datasets cannot be offered."
 
 #: What a required child can lack, from `_lacks`.
-_NEEDS_DEFAULT, _NEEDS_DATASET, _NEEDS_FIT, _NEEDS_RASTER, _NEEDS_FILE, _NEEDS_PART = (
-    "default", "dataset", "fit", "raster", "file", "part",
+_NEEDS_DEFAULT, _NEEDS_DATASET, _NEEDS_FIT, _NEEDS_RASTER, _NEEDS_FILE, _NEEDS_PART, _NEEDS_FILE_LABEL = (
+    "default", "dataset", "fit", "raster", "file", "part", "file_label",
 )
 
 
 def offered_candidates(node: Node, choices: Choices | None) -> list[Candidate]:
-    """The datasets of the model input that `node` (a dataset field, or a module whose own key
-    is a dataset) is offered: where the tree states `fit: unit`, those in the node's `unit`; none
-    otherwise, since the tree then does not say which dataset fits. Some may be disabled
-    (`candidate_reason`)."""
+    """The datasets that `node` (a dataset field, or a module whose own key is a dataset) is offered when its
+    module is switched on: where the tree states `fit: unit`, those in the node's `unit` of the inputs the
+    snapshot links, then those of the catalogue's other inputs (of the node's subcategory, when it has one;
+    choosing one adds its input to the draft, ADR 0046); none otherwise, since the tree then does not say
+    which dataset fits. Some may be disabled (`candidate_reason`)."""
     if choices is None or "init" not in node.accepts or node.fit != "unit":
         return []
-    return choices.for_unit(node.unit)
+    return choices.for_unit(node.unit, categories.matching(node.subcategory) if node.subcategory else None)
 
 
 def candidate_reason(candidate: Candidate, node: Node) -> str | None:
@@ -691,16 +692,23 @@ def is_current(candidate: Candidate, node: Node, values: dict) -> bool:
     return bool(current) and same_dataset_path(candidate.path, current)
 
 
-def _lacks(node: Node, choices: Choices | None) -> str | None:
+def _lacks(node: Node, choices: Choices | None, resolved: Resolved | None = None) -> str | None:
     """What `node` lacks to be given a value from the model input, or None when it can be. A
     scalar starts at WBM's default; a dataset is a constant where the field takes a number, else
     chosen from the model input's datasets in the field's unit (a field with no unit has none to
-    choose from). `unreadable` when the model input is needed and could not be read."""
+    choose from); a file field (`type: file`, or a dataset that takes no data `.init`) that the tree marks with
+    a `subcategory` is chosen from the files of the descriptors of that label (ADR 0047), when one can be used.
+    `unreadable` when the model input is needed and could not be read."""
     if node.type in SCALAR_TYPES:
         return None if node.default is not None else _NEEDS_DEFAULT
+    if node.type == "dataset" and "number" in node.accepts:
+        return None
+    if node.kind == "field" and node.subcategory and file_kind(node) is not None:
+        if choices is None:
+            return "unreadable"
+        usable = [c for c in file_choices(node, choices, resolved) if file_reason(node, c, choices, resolved) is None]
+        return None if usable else _NEEDS_FILE_LABEL
     if node.type == "dataset":
-        if "number" in node.accepts:
-            return None
         if "init" not in node.accepts:
             return _NEEDS_RASTER
         if node.fit != "unit":
@@ -716,15 +724,8 @@ def _join(names: list[str]) -> str:
 
 
 def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: Choices | None) -> SwitchOn:
-    if node.same_grid:  # this version stops unless the datasets share a grid, and the gateway cannot read one
-        labels = [resolved.fields[p].label for p in node.same_grid if p in resolved.fields]
-        return SwitchOn(
-            False,
-            f"WBM {resolved.version} needs the datasets of {_join(labels)} on one grid, "
-            "which the gateway cannot check yet.",
-        )
     if node.type in ("dataset", "file", "flag"):  # the module's own key holds the value
-        lacks = _lacks(node, choices)
+        lacks = _lacks(node, choices, resolved)
         if lacks is None:
             return SwitchOn(True)
         if lacks == "unreadable":
@@ -735,16 +736,19 @@ def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: 
             return SwitchOn(False, "It needs a file of its own, which cannot be chosen here yet.")
         if lacks == _NEEDS_FIT:
             return SwitchOn(False, f"The tree does not say which dataset fits {node.label} ({node.path}).")
-        return SwitchOn(False, f"It needs a dataset in {node.unit}, which the snapshot's model inputs do not have, or have without their data.")
+        return SwitchOn(False, f"It needs a dataset in {node.unit}, which the model inputs of the repository do not have, or have without their data.")
     lacking: dict[str, list[str]] = {}
     for path in required:
         field = resolved.fields.get(path)
-        lacks = _lacks(field, choices) if field is not None else None
+        lacks = _lacks(field, choices, resolved) if field is not None else None
         if lacks == "unreadable":
             return SwitchOn(False, _UNREADABLE)
         if lacks is not None:
-            unit = f", in {field.unit}" if lacks == _NEEDS_DATASET else ""
-            lacking.setdefault(lacks, []).append(f"{field.label} ({path}{unit})")
+            if lacks == _NEEDS_FILE_LABEL:
+                detail = f", no usable file labelled '{field.subcategory}'"
+            else:
+                detail = f", in {field.unit}" if lacks == _NEEDS_DATASET else ""
+            lacking.setdefault(lacks, []).append(f"{field.label} ({path}{detail})")
     if not lacking:
         return SwitchOn(True)
     parts = []
@@ -753,8 +757,10 @@ def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: 
         parts.append("a file, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_FILE]))
     elif _NEEDS_PART in lacking:  # a column or list names a part of such a file
         parts.append("a part of a file, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_PART]))
+    if _NEEDS_FILE_LABEL in lacking:
+        parts.append("a file the model inputs do not have: " + ", ".join(lacking[_NEEDS_FILE_LABEL]))
     if _NEEDS_DATASET in lacking:
-        parts.append("a dataset the snapshot's model inputs do not have, or have without their data: " + ", ".join(lacking[_NEEDS_DATASET]))
+        parts.append("a dataset the model inputs of the repository do not have, or have without their data: " + ", ".join(lacking[_NEEDS_DATASET]))
     if _NEEDS_RASTER in lacking:
         parts.append("a raster, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_RASTER]))
     if _NEEDS_DEFAULT in lacking:
@@ -772,10 +778,11 @@ def switch_on_decisions(
     """For each module the snapshot's init has off and the tree lets the wizard switch (an
     `editable: switch_off` module): whether it can be switched on. It can when everything it
     requires can be given (`module_requirements`): a scalar starts at WBM's default, a dataset
-    that accepts a data `.init` is chosen from the model input (one in the field's unit must be
-    there, when the tree gives it a unit), one that accepts a number takes WBM's default
-    constant. A required file, column, list or raster, a flag that needs files
-    beside the network, and a required value WBM has no default for cannot be given. `choices`
+    that accepts a data `.init` is chosen from the datasets of the snapshot's model inputs and of the catalogue's
+    other inputs (`offered_candidates`: one in the field's unit must be there, when the tree gives it a unit), one that accepts a number takes WBM's default
+    constant. A required file or raster is chosen from the model inputs' files of its label when the tree marks it
+    (`subcategory`, ADR 0047) and one can be used. A required column or list, a file or raster the tree does not
+    mark, a flag that needs files beside the network, and a required value WBM has no default for cannot be given. `choices`
     is None when the model input could not be read, which a module that needs a dataset is
     then refused for. A `required_if` child is not judged: it holds only for a form the wizard
     does not offer."""
@@ -812,12 +819,19 @@ def needs_choices(custom_params: Any, resolved: Resolved, values: dict) -> bool:
 
 
 def _candidates_json(node: Node, choices: Choices) -> list[dict] | None:
-    """The datasets `node` is offered (those in its unit), or None when there are none."""
+    """The datasets `node` is offered when its module is switched on (`offered_candidates`: those in its unit, the
+    linked inputs' first), in the shape of `_choices_json`'s, or None when there are none. `linked` says
+    whether the snapshot links the input, else choosing the dataset adds it to the draft's model inputs."""
     found = offered_candidates(node, choices)
     return [
         {
             "value": c.path, "name": c.name, "code": c.code, "time_series": c.time_series,
             "unit": c.unit, "disabled": candidate_reason(c, node), "repair": c.repair,
+            "model_input": {"id": c.input_id, "name": c.input_name, "category": c.input_category},
+            "subcategory": c.subcategory,
+            "temporal_coverage": {"start": c.coverage[0], "end": c.coverage[1]} if c.coverage else None,
+            "current": False,
+            "linked": c.linked,
         }
         for c in found
     ] or None
@@ -903,11 +917,21 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
             and not block_is_file(node.path, values)
         )
 
+    def picks_file(node: Node) -> bool:
+        """Whether the field is a file field of a module the same save switches on, which is chosen from the
+        files of its label (`_lacks`, ADR 0047)."""
+        if choices is None or node.kind != "field" or not node.subcategory or file_kind(node) is None:
+            return False
+        off = [m for m in node.modules if module_state(m, values) == "off"]
+        return bool(off) and all(m in can_switch for m in off)
+
     def module_candidates(node: Node) -> list[dict] | None:
         if choices is None or (node.type != "dataset" and file_kind(node) is None):
             return None
         if picks(node):
             return _candidates_json(node, choices)
+        if picks_file(node):
+            return _choices_json(node, values, choices, resolved)
         return _choices_json(node, values, choices, resolved) if chooses(node, values) else None
 
     def one(node: Node) -> dict:

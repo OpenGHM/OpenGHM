@@ -213,7 +213,9 @@ def _check(
     pickable = node.type == "dataset" and "init" in node.accepts
     off = [m for m in node.modules if tree.module_state(m, values) == "off"]
     chosen = tree.chooses(node, values) and not _is_constant(node, value)
-    if not node.editable and not (pickable and off) and not chosen:
+    # a file field the tree marks, of a module this save switches on: chosen from the files of its label (ADR 0047)
+    file_pick = bool(off) and bool(node.subcategory) and tree.file_kind(node) is not None
+    if not node.editable and not (pickable and off) and not file_pick and not chosen:
         return "This parameter cannot be changed here."
     for module in off:
         refusal = _cannot_switch_on(decisions.get(module), "Its module is off in this snapshot")
@@ -221,6 +223,8 @@ def _check(
             return refusal
     if off and pickable:
         return _check_dataset(node, value, choices, copies)
+    if file_pick:
+        return _check_chosen(node, value, values, choices, copies, resolved)
     for module in node.modules:
         if module in off_in_save:
             return "Its module is being switched off."
@@ -287,8 +291,8 @@ def _check_dataset(
     node: tree.Node, value: str, choices: Choices | None, copies: Mapping[str, str]
 ) -> str | None:
     """A dataset given to a module the save switches on: a constant number where the field takes one,
-    else a data `.init` of the model input in the field's unit that WBM can read and the field's own
-    rule allows. A field the tree gives no unit has no datasets to choose from."""
+    else a data `.init` in the field's unit that WBM can read and the field's own rule allows, of
+    the snapshot's model inputs or of another input of the catalogue (`tree.offered_candidates`). A field the tree gives no unit has no datasets to choose from."""
     if value == "":
         return "Choose a dataset, or leave this one unset."
     takes_number = "number" in node.accepts
@@ -303,16 +307,15 @@ def _check_dataset(
             "The snapshot's model inputs could not be read right now, so this dataset cannot be checked. "
             "Try again in a few minutes."
         )
-    candidate = choices.get(value)
+    # the linked inputs' datasets, else the catalogue's other inputs' (saving the choice adds its input)
+    candidate = next((c for c in choices.every() if same_dataset_path(c.path, value)), None)
     if candidate is None:
-        return "This is not a dataset of the snapshot's model input."
+        return "This is not a dataset of the model inputs of the repository."
     if not unit_matches(node.unit, candidate):
         return f"{candidate.name} is in {candidate.unit or 'no unit'}, and this field takes {node.unit}."
-    reason = (
-        tree.file_reason(node, candidate, choices, resolved)
-        if tree.file_kind(node) is not None
-        else tree.candidate_reason(candidate, node)
-    )
+    if candidate not in tree.offered_candidates(node, choices):
+        return f"{candidate.name} is not a dataset of the kind this field takes ({node.subcategory})."
+    reason = tree.candidate_reason(candidate, node)
     if reason:
         return f"{candidate.name} cannot be used here. {reason}"
     if candidate.repair and copies.get(node.path) != value:

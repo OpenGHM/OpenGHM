@@ -48,6 +48,15 @@ export function rowName(row: DatasetRow): string {
   return row.field.path === NETWORK_PATH ? regionName(name) : name;
 }
 
+/** The file a dataset row reads, for a row whose name is not already that file's: Review shows it beside the
+ *  name, because datasets of one input can share a name (the glacier area files). A network and a file
+ *  field name what they are. null when there is nothing to add. */
+export function rowFile(row: DatasetRow): string | null {
+  if (!row.value || !row.candidate || isFileField(row.field)) return null;
+  const file = initName(row.value);
+  return file === row.candidate.name ? null : file;
+}
+
 // ─── Coverage against the run period ─────────────────────────────────────────
 
 export interface Period {

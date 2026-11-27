@@ -56,16 +56,17 @@ export interface DatasetCandidate {
    *  its file name, a non-ASCII byte): it is chosen together with a copy that sets nothing (ADR
    *  0039). Null or absent when the file is read as it is. */
   repair?: string | null;
-  /** Only on the candidates of a field of a module that is on (ADR 0046): the datasets of the field's
-   *  subcategory from every model input of the catalogue. The candidates of a module being switched on
-   *  carry none of these. */
+  /** Where the dataset comes from (ADR 0046). On the candidates of a field of a module that is on: the datasets
+   *  of the field's subcategory from every model input of the catalogue. On those of a module being switched on:
+   *  the datasets in the field's unit, the inputs the snapshot links first, then the catalogue's other inputs. */
   model_input?: { id: string; name: string; category: string };
   subcategory?: string;
   /** The coverage the model input declares (`null` for a climatology); the files are the truth. */
   temporal_coverage?: { start: string; end: string } | null;
   /** The field reads this dataset now. */
   current?: boolean;
-  /** The snapshot links the model input that publishes it. A dataset of another input cannot be saved yet. */
+  /** The snapshot links the model input that publishes it. Choosing a dataset of another input adds that input to
+   *  the draft's model inputs on save (ADR 0046). */
   linked?: boolean;
   /** Only on the candidates of a file field (ADR 0047): what kind of file it is. */
   kind?: "raster" | "table";
@@ -186,6 +187,11 @@ export const hasCandidates = (field: ParamField): boolean => field.candidates !=
 /** A field that takes a file and not a data `.init` (ADR 0047: the river network, the mask, the basin IDs,
  *  the crop table): its candidates say what kind of file they are. It has no fork. */
 export const isFileField = (field: ParamField): boolean => (field.candidates ?? []).some((c) => c.kind !== undefined);
+
+/** A file field that has no file in the snapshot, which is chosen on its row: the required file of a module being
+ *  switched on (ADR 0047), the crop parameter file of Irrigation. A file field that has one is changed in the
+ *  Datasets card, where a paired field is set with its partner. */
+export const isFileChosenOnRow = (field: ParamField): boolean => isFileField(field) && (field.current ?? "") === "";
 
 /** A field the wizard may change: the tree says so, and its type is a scalar, or
  *  it is a dataset edited as a constant number (`edit_as`) or chosen from the

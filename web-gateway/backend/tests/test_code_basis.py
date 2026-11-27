@@ -9,6 +9,7 @@ ones (`tests/s3_fake.py`); the snapshot basis keeps its own tests, which this ch
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import math
@@ -29,13 +30,15 @@ from app.core.config import settings
 from app.models.generated.snapshot import OpenGHMSnapshotMetadata
 from app.models.job import CodeBasis
 from app.models.repository import build_envelope
-from app.services import compute_estimate, draft_basis, job_script, slurm, wbm_code
+from app.services import compute_estimate, draft_basis, job_script, model_parameters, slurm, wbm_code
+from app.wbm_init import tree
 from app.services.wbm_code import ManifestInvalid, parse_manifest
 
 from model_input_docs import published
 from conftest import REMOTE_BASE
 from route_helpers import OUTPUT_BASE, make_job, make_user, token_for
 from s3_fake import MODEL_INPUTS, FakeBucket
+from test_wbm_raster_grid import nc_classic, tiff
 
 ALICE = "alice"
 HEADERS = token_for(ALICE)
@@ -977,3 +980,117 @@ def test_the_parameters_of_a_snapshot_published_from_a_revision_load(monkeypatch
     with pytest.raises(model_parameters.Unavailable) as exc:
         asyncio.run(model_parameters.load(unknown, "s"))
     assert exc.value.code == "model_code_version_missing"
+
+
+# ---- a module whose datasets only the catalogue's other inputs hold (ADR 0046) --------------------------------
+
+
+GLACIERS = MODEL_INPUTS["5ec96e37"]
+GLACIER_ROOT = f"model-inputs/{GLACIERS}/"
+MELT = "/wbm/data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m.init"
+AREA_1KM = "/wbm/data_init/glaciers/global_rgi6_glaciers_area_1km.init"
+AREA_6MIN = "/wbm/data_init/glaciers/global_rgi6_glaciers_area_6min.init"
+#: the recorded input lists the 1 km area under a second descriptor too, whose Code_Name is not its file name
+AREA_RENAMED = "/wbm/data_init/glaciers/glacier_RDI6_6min_ERA-Interim_hindcast_Area_yc.init"
+GLACIER_CELLS = ("glaciers/glacier_RDI40_6min_1980_m.nc", "glaciers/global_rgi6_glaciers_1km.tif", "glaciers/global_rgi6_glaciers_area_6min.tif")
+LINKED = [NETWORK_IN, CLIMATE, SOIL]
+
+
+@pytest.fixture
+def glaciers(bucket, db, catalogue) -> str:
+    """The Glaciers input in the fake bucket and the catalogue, with the v3 6-minute area beside the recorded 1 km
+    one (its descriptor and its raster), as the published input holds both."""
+    bucket.add_model_input("5ec96e37")
+    one_km = bucket.objects[f"{GLACIER_ROOT}data_init/glaciers/global_rgi6_glaciers_area_1km.init"].decode()
+    six_min = one_km.replace("area_1km", "area_6min").replace("glaciers_1km.tif", "glaciers_area_6min.tif").replace("1 km", "6 min")
+    bucket.put(f"{GLACIER_ROOT}data_init/glaciers/global_rgi6_glaciers_area_6min.init", six_min)
+    bucket.put(f"{GLACIER_ROOT}glaciers/global_rgi6_glaciers_area_6min.tif", tiff("II", False, scale=(0.1, 0.1, 0.0)))
+    bucket.put(f"{GLACIER_ROOT}glaciers/glacier_RDI40_6min_1980_m.nc", nc_classic(1, [0.1 * i for i in range(4)], [0.1 * i for i in range(4)]))
+    bucket.put(f"{GLACIER_ROOT}glaciers/global_rgi6_glaciers_1km.tif", tiff("II", False, scale=(0.0083333333, 0.0083333333, 0.0)))
+    sums = bucket.objects[f"{GLACIER_ROOT}SHA256SUMS"].decode()
+    sums += "".join(f"{'0' * 64}  {k}\n" for k in ("data_init/glaciers/global_rgi6_glaciers_area_6min.init", GLACIER_CELLS[2]))
+    bucket.put(f"{GLACIER_ROOT}SHA256SUMS", sums)
+    meta = published("5ec96e37")
+    entry = dict(next(d for d in meta["datasets"] if d["init"].endswith("global_rgi6_glaciers_area_1km.init")))
+    meta["datasets"].append({**entry, "code": "global_rgi6_glaciers_area_6min", "name": "Global Glacier Area Fraction, RGI-6, 6 min", "init": "data_init/glaciers/global_rgi6_glaciers_area_6min.init"})
+    db.model_inputs.docs[GLACIERS] = build_envelope(meta)
+    return GLACIERS
+
+
+def glacier_params(**custom) -> dict:
+    return complete_params(**{"Glaciers.glMelt": MELT, "Glaciers.glArea": AREA_6MIN, "rootingDepth": ROOT_PLAIN, **custom})
+
+
+def test_a_module_whose_datasets_the_draft_does_not_link_is_offered_from_the_catalogue(api, glaciers):
+    fields = served(api, ids=LINKED)
+    module = fields["Glaciers"]
+    assert module["state"] == "off" and module["switch_on"] is True and module["switch_on_reason"] is None
+    for path, expected in (("Glaciers.glMelt", {MELT}), ("Glaciers.glArea", {AREA_1KM, AREA_6MIN, AREA_RENAMED})):
+        field = fields[path]
+        assert field["editable"] is True and {c["value"] for c in field["candidates"]} == expected, path
+        # each says the input it would add, which the draft does not link yet
+        assert all(c["model_input"]["id"] == GLACIERS and c["linked"] is False and c["disabled"] is None for c in field["candidates"])
+
+
+def test_a_module_is_offered_the_linked_inputs_datasets_before_the_catalogues(glaciers, bucket, db):
+    """With the Glaciers input linked its datasets are the linked ones; the catalogue's other inputs follow them."""
+    snapshot = draft_basis.snapshot_of(CodeBasis(name="wbm", version="23.9.0"))
+    loaded = model_parameters.load_code("23.9.0")
+    choices = asyncio.run(model_parameters.read_choices(snapshot, "", "23.9.0", asyncio.run(model_parameters.read_catalogue(db)), [GLACIERS]))
+    assert choices.catalogue == () or all(c.input_id != GLACIERS for c in choices.catalogue)
+    field = loaded.resolved.fields["Glaciers.glMelt"]
+    offered = tree.offered_candidates(field, choices)
+    assert [c.path for c in offered] == [MELT] and offered[0].linked is True
+
+
+def test_a_module_the_catalogue_has_no_dataset_for_is_not_offered_and_says_so(api, bucket, catalogue):
+    module = served(api, ids=LINKED)["Glaciers"]
+    assert module["switch_on"] is False
+    assert module["switch_on_reason"].startswith("It needs a dataset the model inputs of the repository do not have")
+
+
+def test_choosing_the_catalogues_glacier_datasets_switches_the_module_on_and_adds_its_input(api, db, draft, glaciers, bucket):
+    response = patch(api, draft["id"], parameters=glacier_params())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["parameters"]["custom_params"]["Glaciers.glMelt"] == MELT
+    assert GLACIERS in body["model_input_ids"] and set(body["model_input_ids"]) == {*LINKED, GLACIERS}
+    assert body["effective_model_input_ids"] == body["model_input_ids"]
+
+
+def test_a_module_switched_on_with_one_of_its_two_required_datasets_is_refused_at_the_module(api, db, draft, glaciers, bucket):
+    params = glacier_params()
+    del params["custom_params"]["Glaciers.glArea"]
+    response = patch(api, draft["id"], parameters=params)
+    assert response.status_code == 422
+    errors = response.json()["detail"]["errors"]
+    assert list(errors) == ["Glaciers"] and "Glaciers.glArea" in errors["Glaciers"]
+
+
+def test_a_glacier_dataset_of_another_kind_is_refused_at_its_field(api, db, draft, glaciers, bucket):
+    params = glacier_params(**{"Glaciers.glArea": MELT})  # discharge in m3/s for the area, in fraction
+    response = patch(api, draft["id"], parameters=params)
+    assert response.status_code == 422 and list(response.json()["detail"]["errors"]) == ["Glaciers.glArea"]
+
+
+def grid_errors(api, area: str, version: str = "23.9.0") -> list[dict]:
+    params = {**glacier_params(**{"Glaciers.glArea": area}), "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-12-31"}
+    body = checks(api, params, ids=[*LINKED, GLACIERS], version=version).json()
+    return [e for e in body["errors"] if e["rule"] == "same_grid_datasets"]
+
+
+@pytest.mark.parametrize("version", ["23.9.0", "26.10.0"])
+def test_the_6_minute_area_is_on_the_grid_of_the_6_minute_melt_and_the_1_km_one_is_not(api, bucket, glaciers, version):
+    """POST /wbm-code/{version}/checks with the Glaciers input in `model_input_ids`, as the wizard sends it."""
+    assert grid_errors(api, AREA_6MIN, version) == []
+    (error,) = grid_errors(api, AREA_1KM, version)
+    assert "Glaciers.glMelt" in error["paths"] and "Glaciers.glArea" in error["paths"]
+    assert "glacier_RDI40_6min_1980_m.nc" in error["message"] and "global_rgi6_glaciers_1km.tif" in error["message"]
+    assert "6 arc-minutes" in error["message"] and "30 arc-seconds" in error["message"]
+
+
+def test_without_the_glaciers_input_in_the_list_the_checks_cannot_read_the_datasets(api, bucket, glaciers):
+    """What the wizard sent while its list lacked the input: the datasets are not in the run's model inputs."""
+    params = {**glacier_params(), "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-12-31"}
+    errors = checks(api, params, ids=LINKED).json()["errors"]
+    assert any("not in the snapshot's model inputs" in e["message"] for e in errors)

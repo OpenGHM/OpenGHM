@@ -299,6 +299,8 @@ _texts: OrderedDict[_Key, str] = OrderedDict()
 _inits: OrderedDict[_Key, "InitFile"] = OrderedDict()
 #: Folder -> its names. Only complete, successful listings of a folder that holds something.
 _folders: OrderedDict[_Key, "FolderNames"] = OrderedDict()
+#: Location -> the cell size of the raster there (`raster_grid.cell_size`). Only successful reads.
+_grids: OrderedDict[_Key, tuple[float, float]] = OrderedDict()
 #: (kind, id, path or folder) -> monotonic time of the last failed read or missing object.
 _failed: dict[_Key, tuple[float, ModelInputError]] = {}
 
@@ -310,6 +312,7 @@ def reset() -> None:
     _texts.clear()
     _inits.clear()
     _folders.clear()
+    _grids.clear()
     _failed.clear()
 
 

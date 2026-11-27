@@ -471,39 +471,57 @@ switch_off`) is **offered** when everything its `required` children need can be 
 |---|---|
 | a scalar (number, int, enum, bool01, string, date) | the tree has a `default` for it: it starts there. One WBM has no default for (`Aquifers.Type`) cannot |
 | a `dataset` that accepts `number` | always: it is a constant the person types (no default is needed) |
-| any other `dataset` that accepts `init` | the tree states `fit: unit` for it and the linked model inputs have a usable dataset in the field's `unit` (a volume per pixel is a volume). Without `fit` the tree does not say which dataset fits, whatever the unit: the field cannot be given and the module says so |
-| a `file`, `column` or `list`, or a raster-only `dataset` | never: the module is not offered (Irrigation, Reservoirs, ConnectivityNetwork, WaterDemand, Runoff_mask) |
+| any other `dataset` that accepts `init` | the tree states `fit: unit` for it and a usable dataset in the field's `unit` (a volume per pixel is a volume) is in the linked model inputs **or in another input of the catalogue** (`Choices.for_unit`: the linked inputs' first, then the catalogue's, which are only of the field's `subcategory` and under it; choosing one of those adds its input to the draft, [ADR 0046](../decisions/0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md) section 2). Without `fit` the tree does not say which dataset fits, whatever the unit: the field cannot be given and the module says so |
+| a `file`, or a `dataset` that takes no `init` (a raster), that the tree marks `subcategory` | a file of that label can be chosen ([ADR 0047](../decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md)): `choices.files`, the files of the descriptors of every published model input, holds one of the field's kind that can be used (its file is in its input; a paired field needs both files of one descriptor). With none, the module is not offered and says `no usable file labelled '<label>'`. Today only `Irrigation.CropParFile` (label "Crop parameter file") is such a required child |
+| a `column` or `list`, or a `file` or raster the tree does not mark | never: the module is not offered (Reservoirs, ConnectivityNetwork, WaterDemand, Runoff_mask) |
 
 Two attributes of the tree decide before the table. `fit` is what states which datasets fit a field: its
 only value today is `unit` (datasets in the field's unit), set on the three glacier datasets and on
 `Impervious`; a field or module without it is offered no dataset, which is the general form of "the tree does
 not say which dataset fits" (a richer statement, a name or `Code_Name` pattern, would be a second value).
-`same_grid` names the dataset fields of a module that a code version needs on one grid, which the gateway
-cannot read (GeoTIFF and NetCDF headers): the module is not offered on that version, with that reason. It
-is on `Glaciers` for 23.9.0 and 26.10.0, which stop when the cell sizes of `glMelt` and `glArea` or `glVolume` differ
-([wbm-init.md](../reference/wbm-init.md#open-not-established)); 22.1.1 has no such check (26.10.0 is listed on the strength of its tree; whether it stops is not measured).
+`same_grid` names the dataset fields of a module that a code version needs on one grid: `Glaciers` for 23.9.0
+and 26.10.0, which stop at the start when the cell sizes of `glMelt` and `glArea`, or of `glMelt` and `glVolume`,
+differ ([wbm-init.md](../reference/wbm-init.md#open-not-established); 22.1.1 has no such check, and 26.10.0 is
+listed on the strength of its code, not of a run). It does not decide whether the module is offered: the module is
+decided like any other, and the grids are judged before a submit (`same_grid_datasets` and `same_grid_unread`, below).
+
+When a file field of a module being switched on is chosen from the files of its label, it is written like any
+other field of the module: `custom_params[<its path>]` is the file's container path, a save accepts only a
+file the field is offered (`validate._check_chosen`, with `_unpaired` for a pair), the module is then on for
+`module_on_has_value`, and the input the file is in joins the draft's list as for any chosen dataset. The wizard
+shows such a field, which the snapshot has no file for, as a choice on its own row; a file field that has a file
+is changed in the Datasets card.
 
 A module that is itself the value (`openWaterEvap`, `Impervious`, `MT_LAI`) follows the same rules with
 its own `unit`, `fit` and `accepts`; a `file` module (Springs, LandCover) and a `flag` that needs
 files beside the network (`snowBands`) are not. A `required_if` child is not judged: it holds only for
 a form the wizard does not offer. A module whose model input cannot be read is not offered when it
-needs a dataset, and says so; one that is given by constants needs no model input. Today, on all three
-published snapshots (v2, Wyoming, Global), Impervious (the fraction datasets, or a constant) and DIN
-(constants for its two land-use fractions) are offered and nothing else: Glaciers on v2 is withheld by
-`same_grid`; openWaterEvap (mm/day would offer precipitation), openWater, MT_LAI and lapseDownscale have no
-`fit`; the rest need a file.
+needs a dataset, and says so; one that is given by constants needs no model input. Computed 2026-11-27 with the
+gateway's code against the seven published model inputs on Anvil S3 (not a test: `Choices` read from the real
+`metadata.json` and descriptors), the modules offered are: on Wyoming and Global (22.1.1), Impervious (the fraction
+datasets, or a constant) and DIN (constants for its two land-use fractions); on v2 the same two and Irrigation, whose
+crop parameter file is the one of the Crops input, which v2 does not link (the save adds the input to the draft's
+list). Those were computed with the linked inputs' datasets alone. A module is now also offered the catalogue's
+datasets (above): Glaciers is offered on every snapshot and code-basis draft while the catalogue holds the Glaciers
+input, and choosing its datasets adds that input. Checked 2026-11-28 through the running backend on a fresh draft
+from 26.10.0 (no linked input) with the local database catalogue, which holds the published Glaciers input:
+`Glaciers.switch_on` is true, `glMelt` is offered the two melt datasets and `glArea` the four area datasets
+(the 1 km one and the 6-minute one among them), each `linked: false` and adding "WBM Ancillary Data: Glaciers". openWaterEvap (mm/day would offer precipitation), openWater, MT_LAI and lapseDownscale have no `fit`;
+the rest need a column or list, or a file the tree does not mark. Not computed: the same answer through the running
+backend with its database catalogue; the local catalogue may hold other inputs.
 
 - **What is served.** `GET .../model-parameters` gives such a module `switch_on` (true or false),
   `switch_on_reason` (the sentence the card shows when it is false) and, for a module that is itself
   a dataset, `candidates`. Every field has `required`, and a `dataset` field of an offered module has
-  `candidates`: `{value (the container path), name, code, time_series, unit, disabled, repair}`,
-  `disabled` being the reason or null (an init WBM cannot read, a Units rule, a data file missing from the model
+  `candidates`: `{value (the container path), name, code, time_series, unit, disabled, repair, model_input, subcategory,
+  temporal_coverage, current, linked}`, the input the dataset is in (`model_input`) and whether the snapshot links it
+  (`linked`; else a choice adds it); the linked inputs' datasets come first. `disabled` being the reason or null (an init WBM cannot read, a Units rule, a data file missing from the model
   input) and `repair` what a copy repairs or null, listed only for a field with a `unit` (a module that is itself
   a dataset also has `edit_as`, `"number"` where it takes a constant). The tree's attribute
   `unit_contains` (`Glaciers.glArea`, on 23.9.0 and 26.10.0: `frac`) is the field's own rule: a dataset whose
   Units lack it is disabled for that field (a field in fractions is offered datasets whose Units
-  already contain it, so it is a second line of defence). The endpoint always reads the linked model inputs'
-  datasets; a model input that cannot be read is no failure.
+  already contain it, so it is a second line of defence). The endpoint reads the linked model inputs' datasets and, from the catalogue, those of the subcategories the
+  tree marks; a model input that cannot be read is no failure.
 - **How it is switched on.** A block module (`Glaciers`) by setting its fields, each required dataset
   chosen from the field's candidates (or typed, where it takes a number), each required scalar
   starting at its default; a module that is itself a dataset by a value on its own key. The keys go into `custom_params` as for any change, a
@@ -513,8 +531,13 @@ published snapshots (v2, Wyoming, Global), Impervious (the fraction datasets, or
 - **What save and submit refuse.** The checks of section 4: a field of an offered module is accepted
   when its value is a candidate WBM can read; the save must set every required child of the module
   (the `module_on_has_value` rule, said on save at the module's path), and then the cross rules run on
-  submit with the module on, so its datasets go through the same coverage check as any other. The
-  datasets of the linked model inputs are read when `custom_params` names such a module and not otherwise.
+  submit with the module on, so its datasets go through the same coverage and grid checks as any other. A dataset of an input the draft does not
+  link is accepted when it is in the catalogue and in the field's unit and subcategory (`validate._check_dataset`),
+  and the save adds its input to the draft's `model_input_ids` as for any chosen dataset
+  (`draft_inputs.reads`, which looks at every candidate); the run's `--model-input` list and the checks read the
+  files through that list. The datasets are read when `custom_params` names such a module and not otherwise.
+  In the wizard the field is a select on its own row (`CandidateControl`): each dataset of an unlinked input says
+  `adds <input>`, and the chosen one says which input joins the run.
 - **Outputs.** A module's `unlocks_outputs` (Glaciers: `glMelt`, `glArea` and `glVolume`, which WBM
   writes only while the block is set) are refused when the module is switched off while one is
   listed, as for a module the snapshot has on. The wizard's variable list is the snapshot's own
@@ -583,6 +606,23 @@ will be.
   the air temperature): the file of the dataset's own `Start_Date`, which no run date needs and WBM opens
   all the same (measured: SLURM 21598634, a 1980 glacier file the v2 model input lacks). The message
   names that file.
+- **Same grid** (`same_grid_datasets`, an error, and `same_grid_unread`, a warning; 23.9.0 and 26.10.0). WBM opens
+  the first file of `glMelt`, `glArea` and `glVolume` and stops at the start when their cell sizes differ by more
+  than 0.0001 of the area's (wbm.pl:675-693; the volume is compared with the melt, `glVolScaleDS` is not
+  compared). The gateway reads that cell size of the first file of each dataset that is set, for a module of the
+  tree's `same_grid` that is on (`cross_rules._read_grids`, in the gathering phase beside the data inits; the rules
+  are pure functions of what it put in `Ctx.grids`), by ranged `GET`s of the public object
+  (`web-gateway/backend/app/wbm_init/raster_grid.py`): an ESRI ASCII grid's `cellsize`, a GeoTIFF's
+  ModelPixelScale or ModelTransformation tag (classic and BigTIFF), a NetCDF's longitude and latitude spacing
+  (classic by its header; NetCDF-4 / HDF5 through h5py over a block-cached ranged file, in a thread). Two known
+  cell sizes that differ are an error that names both fields, both files and both sizes (in arc-minutes or
+  arc-seconds); a size that could not be read (another format, a file the reader cannot parse, a bucket error) is
+  a warning, since nothing is then known and WBM stops only if they differ. A first file that is not in the model
+  input is left to the coverage rule. Two rules because a rule has one level. Measured on the published Glaciers
+  input (2026-11-27): the 6 arc-minute melt and volume (1980 files, 0.1 degrees), the 6 arc-minute area
+  (`global_rgi6_glaciers_6min.tif`, 0.1) agree; the 30 arc-second area (`global_rgi6_glaciers_1km.tif`,
+  0.0083333) does not, so a draft that pairs it with the published melt is refused. The ERA5 set (area, runoff,
+  mass) is 5 arc-minutes throughout.
 - **The other rules.** Every rule id of the tree is in `EVALUATORS` (a pure function of the
   effective run, tested with no network), in `FILE_RULES` (coverage, and `snow_bands_files`, which
   looks for the three `<network>.elv*` files `snowBands_init` requires, wbm.pl:4683-4684) or in

@@ -33,7 +33,7 @@ from test_job_checks import (  # noqa: F401  (fixtures shared with the checks te
     two_year_series,
 )
 from test_wbm_cross_rules import snapshot_of
-from test_wbm_switch_on import one_grid, v2_links_every_input  # noqa: F401  (autouse: Glaciers can be switched on, the repaired datasets have data)
+from test_wbm_switch_on import v2_links_every_input  # noqa: F401  (autouse: Glaciers can be switched on, the repaired datasets have data)
 from s3_fake import MODEL_INPUTS
 
 PRECIP = "MT_Precip.Primary"
@@ -435,5 +435,6 @@ def test_the_tree_says_which_fields_can_be_forked(api, snapshots):
     walk(body["groups"])
     assert nodes[PRECIP]["forkable"] is True and nodes[AIR_T]["forkable"] is True
     assert nodes["MT_Precip.Scale"]["forkable"] is False  # a number
-    assert nodes["Irrigation.CropAreaFrac"]["forkable"] is False  # its module is off and cannot be switched on
+    assert nodes["Irrigation.CropAreaFrac"]["forkable"] is True  # off in v2, but the draft can switch the module on (its crop table is chosen)
+    assert nodes["Reservoirs.File"]["forkable"] is False  # a file, in a module that cannot be switched on
     assert nodes["Glaciers.glArea"]["forkable"] is True  # off in v2, but the draft can switch the module on

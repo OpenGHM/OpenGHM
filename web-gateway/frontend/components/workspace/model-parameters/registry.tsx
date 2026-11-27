@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
 import { isCodeRef } from "@/lib/jobs/basis";
 import { cn } from "@/lib/utils";
+import { addsNote, initName } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
   calibrationBar,
@@ -14,6 +15,7 @@ import {
   displayValue,
   effectiveValue,
   hasCandidates,
+  isFileChosenOnRow,
   isFileField,
   isChanged,
   isConstantForDataset,
@@ -122,9 +124,24 @@ function EnumControl({ field, id, value, describedBy, invalid, onChange }: Field
   );
 }
 
-/** What a dataset is called in a list: its name, time step and unit. */
-const candidateLabel = (c: DatasetCandidate) =>
-  `${c.name} · ${c.time_series || "no time series"} · ${c.unit || "no unit"}`;
+/** What a dataset is called in a list: its name, time step and unit. `ambiguous` is true when another dataset of
+ *  the list has the same name (the glacier area files of one input share a name, a 6 arc-minute and a 1 km
+ *  file among them): the file's name is then added, so the choice can be told apart. */
+const candidateLabel = (c: DatasetCandidate, ambiguous = false) =>
+  (c.kind !== undefined
+    ? [c.name, c.model_input?.name].filter(Boolean).join(" · ")
+    : `${c.name} · ${c.time_series || "no time series"} · ${c.unit || "no unit"}${
+        // a dataset of an input the draft does not link yet: choosing it adds that input (ADR 0046)
+        c.linked === false && c.model_input ? ` · adds ${c.model_input.name}` : ""
+      }`) + (ambiguous ? ` · ${initName(c.value)}` : "");
+
+/** The names that more than one candidate of a list carries. */
+const sharedNames = (candidates: DatasetCandidate[]): Set<string> => {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const c of candidates) (seen.has(c.name) ? shared : seen).add(c.name);
+  return shared;
+};
 
 /** One of the datasets of the snapshot's model input, all in the field's unit, or, where the field
  *  also takes a number (`edit_as`), a constant typed beside the select: both write the same key. A
@@ -132,6 +149,7 @@ const candidateLabel = (c: DatasetCandidate) =>
  *  required field has no "not set". */
 function CandidateControl({ field, id, value, describedBy, invalid, onChange }: FieldControlProps) {
   const candidates = field.candidates ?? [];
+  const shared = sharedNames(candidates);
   const takesNumber = field.edit_as === "number";
   const listed = candidates.some((c) => c.value === value);
   const constant = takesNumber && value !== "" && !listed && Number.isFinite(Number(value));
@@ -145,12 +163,12 @@ function CandidateControl({ field, id, value, describedBy, invalid, onChange }: 
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="" disabled={field.required === true && !takesNumber}>
-          {field.required ? "Choose a dataset…" : "Not set"}
+          {field.required ? (isFileField(field) ? "Choose a file…" : "Choose a dataset…") : "Not set"}
         </option>
         {value !== "" && !listed && !constant && <option value={value}>{value}</option>}
         {candidates.map((c) => (
           <option key={c.value} value={c.value} disabled={c.disabled !== null} title={c.disabled ?? undefined}>
-            {candidateLabel(c)}
+            {candidateLabel(c, shared.has(c.name))}
             {c.disabled !== null && " (cannot be used)"}
           </option>
         ))}
@@ -290,8 +308,9 @@ export const FIELD_CONTROLS: Record<FieldType, ComponentType<FieldControlProps>>
  *  module being switched on, the read-only display for everything else. */
 export function FieldControl(props: FieldControlProps) {
   const { field } = props;
-  // A file field is chosen in the Datasets card, where a paired field is set together with its partner.
-  const Control = !isEditableField(field) || isFileField(field)
+  // A file field that has a file is chosen in the Datasets card, where a paired field is set together with its
+  // partner; one that has none (the required file of a module being switched on) is chosen here.
+  const Control = !isEditableField(field) || (isFileField(field) && !isFileChosenOnRow(field))
     ? ReadOnlyControl
     : hasCandidates(field)
       ? CandidateControl
@@ -449,7 +468,7 @@ export function ParamFieldRow({
   const fromCode = datasetId !== undefined && isCodeRef(datasetId);
   const changed = valueChanged || fork !== null;
   const constant = isConstantForDataset(field);
-  const pickable = editable && hasCandidates(field) && !isFileField(field);
+  const pickable = editable && hasCandidates(field) && (!isFileField(field) || isFileChosenOnRow(field));
   const unusable = (field.candidates ?? []).filter((c) => c.disabled !== null);
   const own = effectiveValue(field, custom) ?? "";
   // A dataset's value is a path, which a number box cannot hold: the box is empty until
@@ -502,6 +521,8 @@ export function ParamFieldRow({
     });
   }
   if (outside) facts.push({ key: "outside", node: <>Outside the suggested range</>, tone: "warning" });
+  const adds = pickable ? field.candidates?.find((c) => c.value === own && c.linked === false && c.model_input) : undefined;
+  if (adds?.model_input) facts.push({ key: "adds", node: <>{addsNote(adds.model_input)}</> });
   if (constant) facts.push({ key: "constant", node: <>A number replaces the dataset with a constant everywhere.</> });
 
   return (

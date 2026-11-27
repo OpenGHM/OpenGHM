@@ -341,7 +341,8 @@ export function readsOf(
 ): string[] {
   if (!tree) return [];
   const holders = new Map<string, string[]>();
-  for (const field of markedFields(tree, null)) {
+  // the fields of the modules this draft switches on too: their datasets can come from an input it does not link
+  for (const field of markedFields(tree, custom)) {
     for (const c of field.candidates ?? []) {
       if (!c.model_input) continue;
       const ids = holders.get(c.value) ?? [];

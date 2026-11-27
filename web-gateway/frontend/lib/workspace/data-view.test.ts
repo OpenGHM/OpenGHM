@@ -9,6 +9,7 @@ import {
   groupSummary,
   regionName,
   rowCategory,
+  rowFile,
   rowName,
   rowTitle,
   viewRows,
@@ -252,6 +253,13 @@ describe("what a row is called", () => {
     expect(rowName(rows.find((r) => r.field.path === "MT_Precip.Primary")!)).toBe("A precipitation");
     // a file the catalogue does not list: its file name
     expect(rowName(rows.find((r) => r.field.path === "soilAWCapacity")!)).toBe("AWC.nc:layer");
+  });
+
+  it("gives the file a row reads when its name does not say it, and nothing for a file's own name", () => {
+    const rows = rowsOf();
+    expect(rowFile(rows.find((r) => r.field.path === "MT_Precip.Primary")!)).toMatch(/\.init$/);
+    // a file the catalogue does not list is already named by its file
+    expect(rowFile(rows.find((r) => r.field.path === "soilAWCapacity")!)).toBeNull();
   });
 
   it("summarises a group: the datasets in use and how many are changed", () => {

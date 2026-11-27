@@ -6,8 +6,12 @@ import type { CustomParams, ModelParameters, ParamGroup } from "@/lib/workspace/
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
+  CROPS_C,
+  CROP_CSV,
+  CROP_CSV_OTHER,
   FORK_PRECIP_INIT,
   FORK_REPAIRED_INIT,
+  fakeFileChoice,
   fakeForkTree,
   fakeModelParameters,
   fakeParamField,
@@ -885,6 +889,93 @@ describe("the Model parameters section: switching a module on", () => {
     const row = area.closest("[data-param-path]") as HTMLElement;
     fireEvent.click(within(row).getByText("1 dataset cannot be used here"));
     expect(within(row).getByText(/Its Code_Name \(fao_irrEfficiency\) differs/)).toBeTruthy();
+  });
+
+  it("chooses the required file of a module being switched on from the files of its label, on the field's row", () => {
+    const tree = fakeSwitchOnTree();
+    const group = tree.groups[0];
+    if (group.kind !== "group") throw new Error("the fixture starts with a group");
+    const irrigation = group.children.find((n) => n.kind === "module" && n.path === "Irrigation");
+    if (irrigation?.kind !== "module") throw new Error("the fixture has Irrigation");
+    irrigation.switch_on = true;
+    irrigation.switch_on_reason = null;
+    irrigation.children = [
+      fakeParamField("Irrigation.CropParFile", {
+        key: "crop_par_file", label: "Crop parameter file", type: "file", required: true, current: null,
+        candidates: [
+          fakeFileChoice(CROP_CSV, CROPS_C, "Crop parameter file", "table", { name: "Crop parameters v1" }),
+          fakeFileChoice(CROP_CSV_OTHER, CROPS_C, "Crop parameter file", "table", { name: "Crop parameters v2", disabled: "Its file is not there." }),
+        ],
+      }),
+    ];
+    const { onChange } = section({ state: { status: "ready", tree } });
+    reach();
+    fireEvent.click(within(card("Irrigation")).getByRole("switch", { name: "Irrigated crops" }));
+    const file = screen.getByLabelText("Crop parameter file") as HTMLSelectElement;
+    expect(file.tagName).toBe("SELECT");
+    expect(file.value).toBe("");
+    expect(within(file).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Choose a file…",
+      "Crop parameters v1 · Crops C",
+      "Crop parameters v2 · Crops C (cannot be used)",
+    ]);
+    expect((within(file).getByRole("option", { name: /v2/ }) as HTMLOptionElement).disabled).toBe(true);
+    choose("Crop parameter file", CROP_CSV);
+    expect(last(onChange)).toEqual({ "Irrigation.CropParFile": CROP_CSV });
+    // Reset puts the field back to none
+    fireEvent.click(screen.getByRole("button", { name: "Reset Crop parameter file" }));
+    expect(last(onChange)).toBeNull();
+  });
+
+  it("offers a module's datasets from an input the draft does not link, says which input a choice adds, and writes the path", () => {
+    const tree = fakeSwitchOnTree();
+    const group = tree.groups[0];
+    if (group.kind !== "group") throw new Error("the fixture starts with a group");
+    const glaciers = group.children.find((n) => n.kind === "module" && n.path === "Glaciers");
+    if (glaciers?.kind !== "module") throw new Error("the fixture has Glaciers");
+    const input = { id: "g".repeat(64), name: "WBM Ancillary Data: Glaciers", category: "Glaciers" };
+    for (const child of glaciers.children) {
+      if (child.kind !== "field") continue;
+      child.candidates = (child.candidates ?? []).map((c) => ({
+        ...c, model_input: input, subcategory: "Glacier runoff", temporal_coverage: null, current: false, linked: false,
+      }));
+    }
+    const { onChange } = section({ state: { status: "ready", tree } });
+    reach();
+    fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
+    const melt = screen.getByLabelText("Glacier melt discharge") as HTMLSelectElement;
+    expect(within(melt).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Choose a dataset…",
+      "Glacier discharge, monthly · monthly · m3/sec · adds WBM Ancillary Data: Glaciers",
+    ]);
+    choose("Glacier melt discharge", MELT);
+    expect(last(onChange)).toEqual({ "Glaciers.glMelt": MELT });
+    expect(within(card("Glaciers")).getByText("adds WBM Ancillary Data: Glaciers (Glaciers) to this run's model inputs")).toBeTruthy();
+  });
+
+  it("adds the file's name to datasets that share a name, and only to those", () => {
+    const tree = fakeSwitchOnTree();
+    const group = tree.groups[0];
+    if (group.kind !== "group") throw new Error("the fixture starts with a group");
+    const glaciers = group.children.find((n) => n.kind === "module" && n.path === "Glaciers");
+    if (glaciers?.kind !== "module") throw new Error("the fixture has Glaciers");
+    const area = glaciers.children.find((n) => n.kind === "field" && n.path === "Glaciers.glArea");
+    if (area?.kind !== "field" || !area.candidates?.length) throw new Error("the fixture has glArea candidates");
+    const first = area.candidates[0];
+    area.candidates = [
+      { ...first, value: "/wbm/data_init/glaciers/area_1km.init", name: "Glacier area, 1 km" },
+      { ...first, value: "/wbm/data_init/glaciers/area_6min.init", name: "Glacier area, 1 km" },
+      { ...first, value: "/wbm/data_init/glaciers/area_other.init", name: "Another area" },
+    ];
+    section({ state: { status: "ready", tree } });
+    reach();
+    fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
+    const options = within(screen.getByLabelText("Glacier area fraction") as HTMLSelectElement)
+      .getAllByRole("option")
+      .map((o) => o.textContent ?? "");
+    expect(options.filter((t) => t.includes("area_1km.init"))).toHaveLength(1);
+    expect(options.filter((t) => t.includes("area_6min.init"))).toHaveLength(1);
+    expect(options.some((t) => t.startsWith("Another area") && !t.includes(".init"))).toBe(true);
   });
 
   it("lets an optional dataset stay unset", () => {

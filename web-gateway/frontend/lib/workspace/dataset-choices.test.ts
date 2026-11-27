@@ -43,8 +43,10 @@ import {
   TEMP_A,
   TEMP_B,
   fakeChoice,
+  fakeCandidate,
   fakeChoiceTree,
   fakeModelParameters,
+  fakeParamField,
 } from "@/lib/workspace/fixtures";
 
 const tree = fakeChoiceTree();
@@ -126,6 +128,23 @@ describe("the list of model inputs", () => {
     // the stored list keeps B only while something reads it
     expect(effectiveList(base, withB, tree, null, null, categoryOf)).toEqual(base);
     expect(effectiveList(base, withB, tree, { "MT_airT.Primary": TEMP_B }, null, categoryOf)).toEqual([...base, CLIMATE_B.id]);
+  });
+
+  it("reads the input of a dataset chosen for a module the draft switches on, which the snapshot has off", () => {
+    const glaciersTree = JSON.parse(JSON.stringify(tree)) as typeof tree;
+    glaciersTree.groups.push({
+      kind: "group", key: "modules", label: "Modules", doc: null, tier: "basic",
+      children: [{
+        kind: "module", key: "glaciers", name: "Glaciers", doc: null, tier: "basic", path: "Glaciers", state: "off",
+        switch_off: false, switch_on: true, switch_on_reason: null, candidates: null,
+        children: [fakeParamField("Glaciers.glMelt", {
+          type: "dataset", required: true,
+          candidates: [{ ...fakeCandidate("/wbm/data_init/glaciers/melt.init"), model_input: { id: "glaciers-input", name: "Glaciers", category: "Glaciers" }, linked: false }],
+        })],
+      }],
+    });
+    expect(readsOf(glaciersTree, null, null, base)).toEqual([]);
+    expect(readsOf(glaciersTree, { "Glaciers.glMelt": "/wbm/data_init/glaciers/melt.init" }, null, base)).toEqual(["glaciers-input"]);
   });
 
   it("reads the original of a copy too, and a path two inputs hold from the one in the list", () => {

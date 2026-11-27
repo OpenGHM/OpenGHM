@@ -83,7 +83,7 @@ def failed(checks: cr.Checks) -> dict[str, cr.Finding]:
 
 def test_every_rule_id_of_the_tree_is_evaluated_or_listed_as_not_evaluated():
     ids = {r["id"] for v in tree.code_versions() for r in tree.cross_rules(v)}
-    assert len(ids) == 43
+    assert len(ids) == 45
     registered = [set(cr.EVALUATORS), set(cr.FILE_RULES), set(cr.NOT_EVALUATED)]
     for i, one in enumerate(registered):
         for other in registered[i + 1 :]:
@@ -981,3 +981,123 @@ def test_a_second_check_reads_nothing_again(bucket):
     assert calls > 20
     assert check("global").findings == ()
     assert len(bucket.calls) == calls
+
+
+# ---- same_grid: the datasets of a module WBM needs on one grid ---------------------------------------
+
+from app.wbm_init import raster_grid  # noqa: E402
+from test_wbm_raster_grid import nc_classic, tiff  # noqa: E402
+
+GLACIER_INPUT = f"model-inputs/{MODEL_INPUTS['5ec96e37']}/glaciers/"
+#: the first file of each glacier dataset (`glacier_*_m.init`, `*_area_1km.init`, `*_y.init`)
+MELT_FILE, AREA_FILE, VOLUME_FILE = (
+    "glacier_RDI40_6min_1980_m.nc", "global_rgi6_glaciers_1km.tif", "glacier_RDI40_6min_1980_y.nc",
+)
+
+
+def nc(cell: float) -> bytes:
+    return nc_classic(1, [cell * i for i in range(4)], [cell * i for i in range(4)])
+
+
+def grids(bucket, changes=None, *, melt=0.1, area=0.1, volume=0.1, drop=()):
+    """The v2 run with the Glaciers datasets set, whose first files are rasters of the cell sizes given (None: the byte
+    the recorded input holds, which is no raster), read as `check` reads them: the context, then what the two rules say."""
+    bucket.add_model_input("5ec96e37")
+    bucket.put(GLACIER_INPUT + MELT_FILE, nc(melt) if melt else b"x")
+    bucket.put(GLACIER_INPUT + AREA_FILE, tiff("II", False, scale=(area, area, 0.0)) if area else b"x")
+    bucket.put(GLACIER_INPUT + VOLUME_FILE, nc(volume) if volume else b"x")
+    for name in drop:
+        del bucket.objects[GLACIER_INPUT + name]
+    mi.reset()
+    mi.tree_browse.reset()
+    snapshot_id, doc, loaded = snapshot_of("v2")
+    run_ = cr.effective_run(doc, loaded, defaults(doc))
+    run_ = cr.Run(run_.version, run_.resolved, cr.apply_changes(run_.values, {**GLACIERS, **(changes or {})}), run_.outputs, run_.changed)
+    ctx = asyncio.run(cr.gather_files(v2_source("5ec96e37"), run_))
+    return ctx, {rule: list(cr.EVALUATORS[rule](ctx)) for rule in ("same_grid_datasets", "same_grid_unread")}
+
+
+def test_the_grid_of_each_glacier_dataset_is_read_from_its_first_file(bucket):
+    ctx, found = grids(bucket)
+    assert {p: g.file for p, g in ctx.grids.items()} == {
+        "Glaciers.glMelt": "/wbm/data/glaciers/" + MELT_FILE,
+        "Glaciers.glArea": "/wbm/data/glaciers/" + AREA_FILE,
+        "Glaciers.glVolume": "/wbm/data/glaciers/" + VOLUME_FILE,
+    }
+    assert all(g.cell == pytest.approx((0.1, 0.1)) for g in ctx.grids.values())
+    assert found == {"same_grid_datasets": [], "same_grid_unread": []}
+
+
+def test_datasets_on_different_grids_are_an_error_that_names_the_fields_the_files_and_the_cells(bucket):
+    _, found = grids(bucket, area=0.0083333333)
+    (issue,) = found["same_grid_datasets"]
+    assert issue.message == (
+        "Glacier melt discharge (Glaciers.glMelt) reads /wbm/data/glaciers/glacier_RDI40_6min_1980_m.nc, with cells of "
+        "6 arc-minutes, and Glacier area fraction (Glaciers.glArea) reads /wbm/data/glaciers/global_rgi6_glaciers_1km.tif, "
+        "with cells of 30 arc-seconds: WBM 23.9.0 stops at start-up unless they share one grid."
+    )
+    assert issue.paths == ("Glaciers.glMelt", "Glaciers.glArea")
+    assert found["same_grid_unread"] == []
+    # the volume is compared with the melt as the area is
+    _, found = grids(bucket, volume=0.05)
+    (issue,) = found["same_grid_datasets"]
+    assert issue.paths == ("Glaciers.glMelt", "Glaciers.glVolume") and "3 arc-minutes" in issue.message
+
+
+def test_wbm_tolerates_a_difference_of_one_ten_thousandth_of_the_cell_and_no_more(bucket):
+    assert grids(bucket, area=0.1 * (1 + 5e-5))[1]["same_grid_datasets"] == []
+    assert len(grids(bucket, area=0.1 * (1 + 2e-4))[1]["same_grid_datasets"]) == 1
+
+
+def test_a_grid_the_gateway_cannot_read_is_a_warning_and_never_an_error(bucket):
+    _, found = grids(bucket, melt=None)
+    assert found["same_grid_datasets"] == []
+    messages = [i.message for i in found["same_grid_unread"]]
+    assert len(messages) == 2  # the melt against the area, and against the volume
+    assert messages[0] == (
+        "The gateway could not read the grid of Glacier melt discharge (Glaciers.glMelt) "
+        "(/wbm/data/glaciers/glacier_RDI40_6min_1980_m.nc); WBM 23.9.0 stops at start-up if Glacier melt discharge "
+        "(Glaciers.glMelt) and Glacier area fraction (Glaciers.glArea) are not on one grid."
+    )
+    # one known cell and one unknown: still a warning; a known pair that differs is an error beside it
+    _, found = grids(bucket, area=None, volume=0.05)
+    assert len(found["same_grid_unread"]) == 1 and len(found["same_grid_datasets"]) == 1
+
+
+def test_an_unset_volume_is_not_compared_and_a_module_that_is_off_or_a_missing_file_has_no_grid(bucket):
+    ctx, found = grids(bucket, {"Glaciers.glVolume": ""}, volume=0.05)
+    assert "Glaciers.glVolume" not in ctx.grids and found == {"same_grid_datasets": [], "same_grid_unread": []}
+    ctx, found = grids(bucket, {"Glaciers": ""}, area=0.01)
+    assert ctx.grids == {} and found == {"same_grid_datasets": [], "same_grid_unread": []}
+    # a first file that is not in the model input is the coverage rule's to say, not this one's
+    ctx, found = grids(bucket, drop=(AREA_FILE,), area=0.01)
+    assert "Glaciers.glArea" not in ctx.grids and found["same_grid_unread"] == [] and found["same_grid_datasets"] == []
+
+
+def test_the_rules_are_the_trees_for_the_versions_that_stop_on_a_different_grid():
+    for version in ("23.9.0", "26.10.0"):
+        levels = {r["id"]: r["level"] for r in tree.cross_rules(version)}
+        assert (levels["same_grid_datasets"], levels["same_grid_unread"]) == ("error", "warn")
+    assert "same_grid_datasets" not in {r["id"] for r in tree.cross_rules("22.1.1")}
+
+
+def test_a_cell_is_written_as_a_person_reads_a_grid():
+    cell = raster_grid.CellSize
+    assert cr._arc(cell(0.1, 0.1)) == "6 arc-minutes"
+    assert cr._arc(cell(1 / 60, 1 / 60)) == "1 arc-minute"
+    assert cr._arc(cell(0.0083333333, 0.0083333333)) == "30 arc-seconds"
+    assert cr._arc(cell(0.5, 0.25)) == "30 arc-minutes by 15 arc-minutes"
+    assert cr._arc(cell(5000.0, 5000.0)) == "5000"  # a projected grid: not degrees
+
+
+def test_a_submit_is_refused_for_glacier_datasets_on_two_grids_and_only_warned_when_a_grid_is_unread(bucket):
+    grids(bucket, area=0.0083333333)
+    snapshot_id, doc, loaded = snapshot_of("v2")
+    parameters = defaults(doc, custom_params=dict(GLACIERS))
+    mi.reset()
+    refused = run(cr.check(snapshot_id, doc, loaded, parameters, model_input_ids=(*[m["id"] for m in doc["uses"]["modelInputs"]], MODEL_INPUTS["5ec96e37"])))
+    assert [f.rule for f in refused.errors] == ["same_grid_datasets"]
+    bucket.put(GLACIER_INPUT + AREA_FILE, b"x")
+    mi.reset()
+    warned = run(cr.check(snapshot_id, doc, loaded, parameters, model_input_ids=(*[m["id"] for m in doc["uses"]["modelInputs"]], MODEL_INPUTS["5ec96e37"])))
+    assert warned.errors == [] and [f.rule for f in warned.warnings] == ["same_grid_unread"]

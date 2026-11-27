@@ -36,7 +36,7 @@ from typing import Awaitable, Callable, Iterable, Mapping, NamedTuple, Sequence
 
 from app.models.job import JobParameters
 from app.services import job_script, model_parameters
-from app.wbm_init import forks, model_input, reader, tree, validate
+from app.wbm_init import forks, model_input, raster_grid, reader, tree, validate
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +177,13 @@ def effective_run(
 # ---------------------------------------------------------------------------
 
 
+class GridRead(NamedTuple):
+    """The first file WBM opens of a dataset, and its cell size (None when the gateway could not read it)."""
+
+    file: str
+    cell: raster_grid.CellSize | None
+
+
 @dataclass
 class Ctx:
     """The run, with the files the rules need read from the model input."""
@@ -193,6 +200,9 @@ class Ctx:
     blocks: dict[str, str] = field(default_factory=dict)
     #: The data inits that the crop parameter tables name, one `Target` per cell.
     tables: list[Target] = field(default_factory=list)
+    #: The grid of the first file of each dataset field a module needs on one grid with its siblings
+    #: (`same_grid`), by the field's init key path; a field that is not set, or whose file is not there, has none.
+    grids: dict[str, "GridRead"] = field(default_factory=dict)
 
     @property
     def outputs(self) -> tuple[str, ...]:
@@ -1010,6 +1020,74 @@ def _glacier_volume_scale_pairing(ctx: Ctx) -> Iterable[Issue]:
         )
 
 
+#: WBM compares the cell sizes of the datasets of a `same_grid` module and stops when they differ by more than this
+#: share of the second one's (`wbm.pl` 675-693).
+_GRID_TOLERANCE = 0.0001
+
+
+def _arc(cell: raster_grid.CellSize) -> str:
+    """A cell size as a person reads a grid: `6 arc-minutes`, `30 arc-seconds`; a size that is not in degrees
+    (a projected grid) as its two numbers."""
+
+    def one(deg: float) -> str:
+        if deg > 2:
+            return f"{deg:g}"
+        minutes = deg * 60
+        number, unit = (f"{minutes:.4g}", "arc-minute") if minutes >= 0.99 else (f"{deg * 3600:.4g}", "arc-second")
+        return f"{number} {unit}" + ("" if number == "1" else "s")
+
+    x, y = one(cell.x), one(cell.y)
+    return x if abs(cell.x - cell.y) <= _GRID_TOLERANCE * cell.y else f"{x} by {y}"
+
+
+def _differ(a: raster_grid.CellSize, b: raster_grid.CellSize) -> bool:
+    return abs(a.x - b.x) > _GRID_TOLERANCE * b.x or abs(a.y - b.y) > _GRID_TOLERANCE * b.y
+
+
+def _same_grid_issues(ctx: Ctx) -> Iterable[tuple[str, Issue]]:
+    """`("error", ...)` for two datasets of a module that is on whose cell sizes are known and differ, `("warn", ...)`
+    for one whose grid could not be read. The first dataset the module lists (the glacier melt) is compared to each
+    of the others that is set, as WBM does."""
+    for module, node in ctx.run.resolved.fields.items():
+        if node.kind != "module" or not node.same_grid or not ctx.on(module):
+            continue
+        set_ = [p for p in node.same_grid if p in ctx.grids]
+        reads = ctx.grids
+        if len(set_) < 2:
+            continue
+        first, others = set_[0], set_[1:]
+        for other in others:
+            a, b = reads[first], reads[other]
+            paths = (first, other)
+            if a.cell is not None and b.cell is not None:
+                if _differ(a.cell, b.cell):
+                    yield "error", Issue(
+                        f"{ctx.label(first)} reads {a.file}, with cells of {_arc(a.cell)}, and {ctx.label(other)} "
+                        f"reads {b.file}, with cells of {_arc(b.cell)}: WBM {ctx.run.version} stops at start-up "
+                        "unless they share one grid.",
+                        paths,
+                    )
+                continue
+            unread = [(p, r) for p, r in ((first, a), (other, b)) if r.cell is None]
+            yield "warn", Issue(
+                "The gateway could not read the grid of "
+                + " or of ".join(f"{ctx.label(p)} ({r.file})" for p, r in unread)
+                + f"; WBM {ctx.run.version} stops at start-up if {ctx.label(first)} and {ctx.label(other)} "
+                "are not on one grid.",
+                paths,
+            )
+
+
+@rule("same_grid_datasets")
+def _same_grid_datasets(ctx: Ctx) -> Iterable[Issue]:
+    return [i for level, i in _same_grid_issues(ctx) if level == "error"]
+
+
+@rule("same_grid_unread")
+def _same_grid_unread(ctx: Ctx) -> Iterable[Issue]:
+    return [i for level, i in _same_grid_issues(ctx) if level == "warn"]
+
+
 _SELF_ADDED_RE = re.compile(r"(?:_irr_\d+|^(?:dischMsk|runoffMsk|grndWtMsk)_.+)$")
 
 
@@ -1343,7 +1421,40 @@ async def gather_files(source: model_input.Source, run: Run) -> Ctx:
     wanted = [t.container_path for rows in texts for t in rows]
     await _read_all(source, ctx, wanted)
     ctx.tables = [t for rows in texts for t in rows]
+    await _read_grids(source, ctx)
     return ctx
+
+
+async def _read_grids(source: model_input.Source, ctx: Ctx) -> None:
+    """The cell size of the first file of each dataset a module that is on needs on one grid with its siblings
+    (`same_grid`), into `ctx.grids`. A field that is not set, or whose first file is not in the model input (the
+    coverage rule says so), is left out; a file the gateway cannot read has no cell size."""
+    wanted: dict[str, tuple[str, model_input.Location]] = {}
+    for module, node in ctx.run.resolved.fields.items():
+        if node.kind != "module" or not node.same_grid or not ctx.on(module):
+            continue
+        for path in node.same_grid:
+            kind = _classify(ctx.text(path))
+            if kind is None:
+                continue
+            if kind[0] == "init":
+                init = ctx.dataset(path)
+                if init is None:
+                    continue  # the coverage rule says it cannot be read
+                file = first_opened_file(init)
+                if file is None:  # a form of dataset whose dates are not read: its grid is not known
+                    ctx.grids[path] = GridRead(kind[1], None)
+                    continue
+            else:
+                file = kind[1]
+            location = model_input.locate(source, file)
+            if location is not None:
+                wanted[path] = (file, location)
+    present = await model_input.gather(model_input.file_exists(loc) for _, loc in wanted.values())
+    found = {p: v for (p, v), here in zip(wanted.items(), present) if here}
+    cells = await model_input.gather(raster_grid.cell_size(loc) for _, loc in found.values())
+    for (path, (file, _)), cell in zip(found.items(), cells):
+        ctx.grids[path] = GridRead(file, cell)
 
 
 async def _read_table(source: model_input.Source, ctx: Ctx, target: Target) -> list[Target]:
@@ -1493,6 +1604,17 @@ def _first_key(s: Series) -> tuple[int, int, int]:
 def _first_file(s: Series) -> str:
     """The first file of a dataset that is not a climatology."""
     return _names(s, _first_key(s))[0]
+
+
+def first_opened_file(init: model_input.InitFile) -> str | None:
+    """The file WBM opens first of a dataset (`fileList[0][0]`): the file of its first date, as `_names` writes it;
+    a climatology's first date is its cycle's first. None for a dataset the rules do not read the dates of."""
+    series = _series(init)
+    if not isinstance(series, Series):
+        return None
+    key = _resolve(series, _cycle(series)[0], False) if series.clim else _first_key(series)
+    names = _names(series, key) if key else []
+    return names[0] if names else None
 
 
 class MissingFiles(NamedTuple):

@@ -21,7 +21,7 @@ import { describeChanges } from "@/lib/workspace/model-parameters";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import { datasetRows, listDiffers } from "@/lib/workspace/dataset-choices";
-import { rowName, rowTitle, viewRows } from "@/lib/workspace/data-view";
+import { rowFile, rowName, rowTitle, viewRows } from "@/lib/workspace/data-view";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
 import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
@@ -224,6 +224,7 @@ export function DraftReviewStep({
                   <span key={row.field.path} className="block">
                     <span className="text-muted-foreground">{rowTitle(row.field)}: </span>
                     {rowName(row)}
+                    {rowFile(row) && <span className="ml-1 font-mono text-xs text-muted-foreground">({rowFile(row)})</span>}
                   </span>
                 ))}
               </Row>
@@ -240,6 +241,7 @@ export function DraftReviewStep({
                   <span key={row.field.path} className="block">
                     <span className="text-muted-foreground">{rowTitle(row.field)}: </span>
                     {rowName(row)}
+                    {rowFile(row) && <span className="ml-1 font-mono text-xs text-muted-foreground">({rowFile(row)})</span>}
                   </span>
                 ))}
               </Row>

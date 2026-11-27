@@ -552,6 +552,34 @@ async def read_object(kind: Kind, artifact_id: str, path: str, *, max_bytes: int
         raise PreviewUnavailable(str(exc)) from exc
 
 
+async def read_range(kind: Kind, artifact_id: str, path: str, start: int, length: int) -> tuple[bytes, int]:
+    """At most `length` bytes (not more than `PREVIEW_BYTES`) of the file at `path` from byte `start`, by one ranged
+    `GET`, and the object's whole size: what a reader of a binary format (a raster's header) needs without the
+    whole file. Fewer bytes come back at the end of the object, none for a `start` past it. Raises `PathNotFound`
+    for an absent object and `PreviewUnavailable` when it cannot be read or the bucket ignores the range."""
+    key = f"{artifact_prefix(kind, artifact_id)}{path}"
+    length = min(length, PREVIEW_BYTES)
+    try:
+        status, headers, data = await _get_head(
+            _object_url(key), headers={"Range": f"bytes={start}-{start + length - 1}"}
+        )
+        if status == 404:
+            raise PathNotFound(path)
+        if status == 416:  # a range past the end of the object
+            match = re.match(r"^bytes \*/(\d+)$", headers.get("Content-Range", ""))
+            return b"", int(match.group(1)) if match else 0
+        if status == 200 and start > 0:
+            raise ValueError("the range was ignored")
+        if status not in (200, 206):
+            raise ValueError(f"HTTP {status}")
+        return data[:length], _size_of(status, headers, data)
+    except PathNotFound:
+        raise
+    except Exception as exc:  # network, HTTP status, a missing Content-Range
+        logger.warning("Could not read %s: %s", key, exc)
+        raise PreviewUnavailable(str(exc)) from exc
+
+
 async def preview(kind: Kind, artifact_id: str, path: str) -> TreePreview:
     """The first `PREVIEW_BYTES` of the file at `path` (already validated with
     `file=True`). Raises `PathNotFound` for an absent object and

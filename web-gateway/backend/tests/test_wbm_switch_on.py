@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import json
 
 import pytest
@@ -35,6 +36,7 @@ from test_job_checks import (  # noqa: F401  (fixtures shared with the checks te
 import s3_fake
 from s3_fake import MODEL_INPUTS
 from test_wbm_cross_rules import snapshot_of
+from test_wbm_dataset_choices import SWITCH_ON_KEYS
 
 MELT = "/wbm/data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m.init"
 VOLUME = "/wbm/data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Volume_y.init"
@@ -43,6 +45,9 @@ AREA = "/wbm/data_init/glaciers/global_rgi6_glaciers_area_1km.init"
 AREA_RENAMED = "/wbm/data_init/glaciers/glacier_RDI6_6min_ERA-Interim_hindcast_Area_yc.init"
 ROOTING = "/wbm/data_init/soil/Effective_Rooting_Depth_mod.init"  # Code_Name root_depth
 GLACIERS_ON = {"Glaciers.glMelt": MELT, "Glaciers.glArea": AREA}
+#: the crop parameter table of the Crops input's descriptor, and what Irrigation needs besides it (a crop area, which takes a number)
+CROP_TABLE = "/wbm/data_init/crops/MIRCA2000_average_landCoverParameters.csv"
+IRRIGATION_ON = {"Irrigation.CropAreaFrac": "0.5", "Irrigation.CropParFile": CROP_TABLE}
 
 
 def run(coro):
@@ -80,26 +85,6 @@ def non_ascii_mirca(bucket):
     old = text.replace("Siebert, S. and Doll, P.", "Siebert, S. & D\u00f6ll, P.").replace("2000 - Global", "2000 \u2013 Global")
     assert old != text
     bucket.put(key, old)
-
-
-@pytest.fixture(autouse=True)
-def one_grid(monkeypatch):
-    """The tree without `same_grid`, so the Glaciers module can be switched on on 23.9.0 and the
-    machinery of switching a module on is tested with it. What `same_grid` withholds, and why, is
-    tests/test_wbm_switch_on_policy.py, which runs on the tree as published."""
-    doc = copy.deepcopy(tree._doc())
-
-    def strip(nodes):
-        for n in nodes:
-            n.pop("same_grid", None)
-            strip(n.get("children") or [])
-
-    strip(doc["tree"])
-    with monkeypatch.context() as m:
-        m.setattr(tree, "_doc", lambda: doc)
-        tree.resolve.cache_clear()
-        yield
-    tree.resolve.cache_clear()
 
 
 def loaded_with_choices(bucket, name: str) -> tuple[str, dict, model_parameters.Loaded]:
@@ -276,7 +261,7 @@ def test_a_module_that_is_on_is_not_offered(bucket, name):
 @pytest.mark.parametrize("name", ["v2", "wyoming", "global"])
 def test_a_module_that_requires_a_file_is_offered_on_no_snapshot(bucket, name):
     found = decisions(bucket, name)
-    for module in ("Irrigation", "Reservoirs", "ConnectivityNetwork", "LandCover", "Springs", "snowBands", "Runoff_mask", "WaterDemand"):
+    for module in ("Reservoirs", "ConnectivityNetwork", "LandCover", "Springs", "snowBands", "Runoff_mask", "WaterDemand"):
         if module in found:
             assert found[module].offered is False, module
             assert found[module].reason, module
@@ -284,11 +269,43 @@ def test_a_module_that_requires_a_file_is_offered_on_no_snapshot(bucket, name):
     assert "USGS" not in found and "WaterRights" not in found
 
 
+def test_a_module_whose_required_file_is_chosen_from_the_model_inputs_files_is_offered(bucket):
+    """Irrigation requires a crop area (it takes a number) and a crop parameter file, a `type: file` the tree marks
+    `subcategory: Crop parameter file` (ADR 0047): the Crops input has a descriptor of that label, so the module is
+    offered, with that file. A module on the snapshot is not judged."""
+    _, _, loaded = loaded_with_choices(bucket, "v2")
+    assert tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Irrigation"] == tree.SwitchOn(True)
+    node = loaded.resolved.fields["Irrigation.CropParFile"]
+    usable = [c for c in tree.file_choices(node, loaded.choices) if tree.file_reason(node, c, loaded.choices, loaded.resolved) is None]
+    assert [c.group.split("/")[-1] for c in usable] == ["MIRCA2000_average_landCoverParameters.init"]
+    for name in ("wyoming", "global"):
+        assert "Irrigation" not in decisions(bucket, name)
+
+
+def test_a_required_file_with_no_usable_candidate_keeps_its_module_off_and_says_which(bucket):
+    _, _, loaded = loaded_with_choices(bucket, "v2")
+    none = dataclasses.replace(loaded.choices, files=())
+    found = tree.switch_on_decisions(loaded.resolved, loaded.values, none)["Irrigation"]
+    assert found == tree.SwitchOn(
+        False,
+        "It needs a file the model inputs do not have: "
+        "Crop parameter file (Irrigation.CropParFile, no usable file labelled 'Crop parameter file').",
+    )
+    # a candidate that has a reason is not usable
+    blocked = dataclasses.replace(
+        loaded.choices, files=tuple(dataclasses.replace(c, reason="Its file is not there.") for c in loaded.choices.files)
+    )
+    assert tree.switch_on_decisions(loaded.resolved, loaded.values, blocked)["Irrigation"].offered is False
+    # without the model inputs read, nothing can be said
+    assert tree.switch_on_decisions(loaded.resolved, loaded.values, None)["Irrigation"].reason == (
+        "The snapshot's model inputs could not be read right now, so their datasets cannot be offered."
+    )
+    # a required column or list stays out of reach: nothing names a part of a file
+    assert "a part of a file" in tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"].reason
+
+
 def test_the_reason_says_what_cannot_be_given(bucket):
     found = decisions(bucket, "v2")
-    assert found["Irrigation"].reason == (
-        "It needs a file, which cannot be chosen here yet: Crop parameter file (Irrigation.CropParFile)."
-    )
     assert "files beside the network file" in found["snowBands"].reason
     assert "Aquifer type (Aquifers.Type)" in found["Aquifers"].reason  # WBM has no default for it
     # a field is offered datasets only where the tree states what fits (`fit: unit`); where it does
@@ -314,7 +331,7 @@ def test_without_the_model_input_a_module_that_needs_a_dataset_is_not_offered(bu
 def test_a_snapshot_with_a_model_input_that_has_no_datasets_is_not_offered_glaciers(bucket):
     _, _, loaded = snapshot_of("v2")
     found = tree.switch_on_decisions(loaded.resolved, loaded.values, ch.Choices())
-    assert found["Glaciers"].offered is False and "dataset the snapshot's model inputs do not have" in found["Glaciers"].reason
+    assert found["Glaciers"].offered is False and "dataset the model inputs of the repository do not have" in found["Glaciers"].reason
 
 
 def test_a_required_scalar_needs_a_default_and_a_number_dataset_takes_a_constant():
@@ -331,11 +348,12 @@ def offered_names(bucket, name: str) -> list[str]:
 
 
 def test_the_modules_offered_on_each_snapshot(bucket):
-    # with the tree's `same_grid` removed (the fixture), Glaciers is offered on 23.9.0 with one dataset of
-    # each of its three units; Impervious (`fit: unit`, fraction) has the fraction ones and a constant, DIN
+    # Glaciers is offered on 23.9.0 with one dataset of each of its three units (its grids are checked before a
+    # submit, `same_grid_datasets`); Impervious (`fit: unit`, fraction) has the fraction ones and a constant, DIN
     # takes constants alone; openWater, MT_LAI, lapseDownscale and openWaterEvap are given no dataset
     # because the tree states no fit for them
-    assert offered_names(bucket, "v2") == ["DIN", "Glaciers", "Impervious"]
+    # Irrigation: its crop parameter file is chosen from the Crops input's (ADR 0047)
+    assert offered_names(bucket, "v2") == ["DIN", "Glaciers", "Impervious", "Irrigation"]
     assert offered_names(bucket, "wyoming") == ["DIN", "Impervious"]
     assert offered_names(bucket, "global") == ["DIN", "Impervious"]
 
@@ -355,7 +373,7 @@ def test_the_v2_tree_marks_glaciers_able_to_switch_on_with_candidates_for_its_th
     for path in ("Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume"):
         field = by_path[path]
         assert field["editable"] is True and field["candidates"], path
-        assert set(field["candidates"][0]) == {"value", "name", "code", "time_series", "unit", "disabled", "repair"}
+        assert set(field["candidates"][0]) == SWITCH_ON_KEYS
     assert by_path["Glaciers.glMelt"]["required"] and by_path["Glaciers.glArea"]["required"]
     assert not by_path["Glaciers.glVolume"]["required"]
     # a field is offered the datasets of its unit and no others: the discharge (m3/s), the volume (m3 per
@@ -412,11 +430,24 @@ def test_the_units_rule_of_glarea_is_the_trees_and_a_dataset_that_breaks_it_is_d
 
 def test_a_module_that_cannot_be_switched_on_says_why_and_offers_no_datasets(api, snapshots):
     by_path = {n["path"]: n for n in walk(served(api, snapshots, "v2")["groups"]) if "path" in n}
-    irrigation = by_path["Irrigation"]
-    assert irrigation["switch_on"] is False and "CropParFile" in irrigation["switch_on_reason"]
-    assert by_path["Irrigation.CropAreaFrac"]["candidates"] is None
-    assert by_path["Irrigation.CropAreaFrac"]["editable"] is False
-    assert by_path["Irrigation.ReturnCoeff"]["editable"] is False
+    reservoirs = by_path["Reservoirs"]
+    assert reservoirs["switch_on"] is False and "Reservoirs.File" in reservoirs["switch_on_reason"]
+    assert by_path["Reservoirs.File"]["candidates"] is None and by_path["Reservoirs.File"]["editable"] is False
+
+
+def test_a_module_switched_on_with_a_file_serves_the_files_of_the_fields_label(api, snapshots):
+    """Irrigation is off in v2 and can be switched on: its crop parameter file is a choice among the files of the
+    descriptors labelled `Crop parameter file`, valued by the file, and the field is editable."""
+    by_path = {n["path"]: n for n in walk(served(api, snapshots, "v2")["groups"]) if "path" in n}
+    assert by_path["Irrigation"]["switch_on"] is True and by_path["Irrigation"]["switch_on_reason"] is None
+    crop = by_path["Irrigation.CropParFile"]
+    assert crop["editable"] is True and crop["current"] is None
+    assert [(c["value"], c["kind"], c["disabled"], c["current"], c["linked"]) for c in crop["candidates"]] == [
+        (CROP_TABLE, "table", None, False, True)
+    ]
+    assert crop["candidates"][0]["with"] is None
+    # an optional file field of the module that the tree does not mark is not chosen here
+    assert by_path["Irrigation.CropParFilePatch"]["candidates"] is None
 
 
 def test_a_module_that_is_itself_a_dataset_carries_the_candidates_on_the_module(api, snapshots):
@@ -484,7 +515,7 @@ def test_a_save_that_switches_glaciers_on_without_glarea_is_refused_at_the_modul
 
 def test_a_dataset_outside_the_model_input_is_refused_at_its_field(v2, bucket):
     errors = check(v2, {**GLACIERS_ON, "Glaciers.glVolume": "/wbm/data_init/glaciers/nowhere.init"})
-    assert errors == {"Glaciers.glVolume": "This is not a dataset of the snapshot's model input."}
+    assert errors == {"Glaciers.glVolume": "This is not a dataset of the model inputs of the repository."}
     # a path the model input has but `datasets[]` does not list is no candidate either (every published
     # init is listed now, so one is put into the Glaciers input here)
     unlisted = "/wbm/data_init/glaciers/unlisted.init"
@@ -492,7 +523,7 @@ def test_a_dataset_outside_the_model_input_is_refused_at_its_field(v2, bucket):
     model_input.reset()
     v2 = loaded_with_choices(bucket, "v2")[2]
     errors = check(v2, {**GLACIERS_ON, "Glaciers.glMelt": unlisted})
-    assert errors == {"Glaciers.glMelt": "This is not a dataset of the snapshot's model input."}
+    assert errors == {"Glaciers.glMelt": "This is not a dataset of the model inputs of the repository."}
 
 
 def test_a_dataset_that_wbm_23_9_0_refuses_is_refused_unless_the_draft_copies_it(v2):
@@ -559,7 +590,7 @@ def test_a_module_that_is_a_dataset_is_switched_on_by_a_dataset_of_its_unit_or_a
     assert check(v2, {"Impervious": "0.2"}) == {}  # a constant, which a number field takes
     assert "only be used as a copy" in check(v2, {"Impervious": mirca})["Impervious"]
     assert check(v2, {"Impervious": MELT})["Impervious"].endswith("is in m3/sec, and this field takes fraction.")
-    assert check(v2, {"Impervious": "/wbm/data_init/nowhere.init"}) == {"Impervious": "This is not a dataset of the snapshot's model input."}
+    assert check(v2, {"Impervious": "/wbm/data_init/nowhere.init"}) == {"Impervious": "This is not a dataset of the model inputs of the repository."}
     assert check(v2, {"Impervious": ""}) == {"Impervious": "This module is already off."}
     assert validate.typed_changes({"Impervious": "0.2"}, v2.resolved, v2.values) == {"Impervious": 0.2}
     assert validate.typed_changes({"Impervious": fallow}, v2.resolved, v2.values) == {"Impervious": fallow}
@@ -578,10 +609,51 @@ def test_a_field_with_no_unit_takes_a_constant_and_no_dataset(v2):
 
 
 def test_a_field_of_a_module_that_cannot_be_switched_on_is_refused_with_the_reason(v2):
-    message = check(v2, {"Irrigation.ReturnCoeff": "0.5"})["Irrigation.ReturnCoeff"]
+    message = check(v2, {"Reservoirs.SkipLines": "1"})["Reservoirs.SkipLines"]
     assert message.startswith("Its module is off in this snapshot and cannot be switched on here. It needs a file")
-    message = check(v2, {"Irrigation": "x"})["Irrigation"]
+    message = check(v2, {"Reservoirs": "x"})["Reservoirs"]
     assert message.startswith("This module is off in this snapshot and cannot be switched on here.")
+
+
+def test_irrigation_is_switched_on_by_a_crop_area_and_a_crop_parameter_file(v2):
+    assert check(v2, IRRIGATION_ON) == {}
+    # the file is the one thing the field is offered: another path, a dataset, or nothing, is refused
+    for value in (MELT, "/wbm/data/crops/nothing.csv", ""):
+        errors = check(v2, {**IRRIGATION_ON, "Irrigation.CropParFile": value})
+        assert errors["Irrigation.CropParFile"] in (
+            "This is not a file this field is offered (Crop parameter file).", "Choose a dataset, or leave this one as it is."
+        ), value
+    # the module's own message, when the file is the one thing missing
+    assert check(v2, {"Irrigation.CropAreaFrac": "0.5"}) == {
+        "Irrigation": "Irrigated Crops is being switched on but does not set Crop parameter file (Irrigation.CropParFile)."
+    }
+
+
+def test_a_file_chosen_for_a_module_switched_on_is_written_as_text_and_read_by_the_checks_rule(v2):
+    assert validate.typed_changes(IRRIGATION_ON, v2.resolved, v2.values) == {
+        "Irrigation.CropAreaFrac": 0.5, "Irrigation.CropParFile": CROP_TABLE,
+    }
+    # a file of the crops input whose file is not there is listed with a reason and refused
+    blocked = dataclasses.replace(v2.choices, files=tuple(dataclasses.replace(c, reason="Its file is not there.") for c in v2.choices.files))
+    errors = validate.validate(IRRIGATION_ON, v2.resolved, v2.values, (), blocked)
+    # no file can be used: the module is not offered
+    assert errors["Irrigation.CropParFile"].startswith("Its module is off in this snapshot and cannot be switched on here.")
+
+
+def test_a_draft_that_switches_irrigation_on_passes_module_on_has_value_and_reads_its_crop_table(bucket):
+    import test_wbm_cross_rules as cross
+
+    snapshot_id, doc, loaded = snapshot_of("v2")
+    parameters = cross.defaults(doc, custom_params=dict(IRRIGATION_ON))
+    checks = run(cross.cr.check(snapshot_id, doc, loaded, parameters))
+    assert checks.files_checked
+    assert "module_on_has_value" not in {f.rule for f in checks.findings}
+    # the crop table is a file the run reads: it is the one the draft chose, and it is there
+    loaded = run(model_parameters.with_choices(doc, snapshot_id, loaded))
+    source = run(model_input.source_of(snapshot_id, doc))
+    ctx = run(cross.cr.gather_files(source, cross.cr.effective_run(doc, loaded, parameters)))
+    assert ctx.on("Irrigation") and ctx.text("Irrigation.CropParFile") == CROP_TABLE
+    assert any(t.field == "Irrigation.CropParFile" and t.container_path == CROP_TABLE for t in cross.cr.dataset_targets(ctx))
 
 
 def test_the_scalars_of_a_module_switched_on_are_checked_as_before(v2):
@@ -702,9 +774,39 @@ def test_glaciers_is_not_switched_off_while_an_output_it_unlocks_is_listed(clien
     assert patch(client, db, {"Glaciers": ""}, variables=["discharge"]).status_code == 200
 
 
-def test_the_checks_pass_the_datasets_of_a_module_switched_on_that_the_model_input_holds(api, db, snapshots):
+def glacier_grids(bucket, *, melt=0.1, area=0.1, volume=0.1) -> None:
+    """Rasters in place of the byte the recorded Glaciers input holds for the first file of each glacier dataset, with
+    the cell sizes given (None: left as it is, which is no raster)."""
+    from test_wbm_raster_grid import nc_classic, tiff
+
+    root = f"model-inputs/{MODEL_INPUTS['5ec96e37']}/glaciers/"
+    nc = lambda cell: nc_classic(1, [cell * i for i in range(4)], [cell * i for i in range(4)])  # noqa: E731
+    if melt:
+        bucket.put(root + "glacier_RDI40_6min_1980_m.nc", nc(melt))
+    if volume:
+        bucket.put(root + "glacier_RDI40_6min_1980_y.nc", nc(volume))
+    if area:
+        bucket.put(root + "global_rgi6_glaciers_1km.tif", tiff("II", False, scale=(area, area, 0.0)))
+
+
+def test_the_checks_pass_the_datasets_of_a_module_switched_on_that_the_model_input_holds(api, db, snapshots, bucket):
+    glacier_grids(bucket)
     body = ask(api, db, snapshots, "v2", custom_params={**GLACIERS_ON, "Glaciers.glVolume": VOLUME}).json()
     assert body == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
+
+
+def test_the_checks_refuse_glacier_datasets_on_two_grids_and_only_warn_when_a_grid_cannot_be_read(api, db, snapshots, bucket):
+    glacier_grids(bucket, area=0.0083333333)  # the 30 arc-second area against the 6 arc-minute melt: the published pair
+    body = ask(api, db, snapshots, "v2", custom_params=GLACIERS_ON).json()
+    (error,) = body["errors"]
+    assert error["rule"] == "same_grid_datasets" and error["paths"] == ["Glaciers.glMelt", "Glaciers.glArea"]
+    assert "6 arc-minutes" in error["message"] and "30 arc-seconds" in error["message"] and "stops at start-up" in error["message"]
+    assert body["warnings"] == []
+    # the same pair with the area not a raster the gateway reads: a warning, and nothing is refused
+    bucket.put(f"model-inputs/{MODEL_INPUTS['5ec96e37']}/glaciers/global_rgi6_glaciers_1km.tif", b"x")
+    model_input.reset()
+    body = ask(api, db, snapshots, "v2", custom_params=GLACIERS_ON).json()
+    assert body["errors"] == [] and [w["rule"] for w in body["warnings"]] == ["same_grid_unread"]
 
 
 def test_coverage_judges_the_chosen_glacier_datasets_by_their_files(api, db, snapshots, bucket):
@@ -744,6 +846,6 @@ def test_glaciers_cannot_be_switched_on_when_no_melt_dataset_has_its_first_file(
     _, _, v2 = loaded_with_choices(bucket, "v2")
     decision = tree.switch_on_decisions(v2.resolved, v2.values, v2.choices)["Glaciers"]
     assert decision.offered is False
-    assert "a dataset the snapshot's model inputs do not have, or have without their data: Glacier melt discharge" in decision.reason
+    assert "a dataset the model inputs of the repository do not have, or have without their data: Glacier melt discharge" in decision.reason
     errors = check(v2, {**GLACIERS_ON, "Glaciers.glVolume": VOLUME})
     assert set(errors) == {"Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume"}

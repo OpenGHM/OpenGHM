@@ -9,9 +9,10 @@ is one entry, keyed by the container path of its init as a run init writes it
 rules about one candidate; reading the model input is `app.services.model_parameters`, and
 which modules can be switched on is `app.wbm_init.tree`.
 
-Which datasets a field is offered is decided by unit alone, because the tree says nothing else about
-what data fits a field: a field whose tree node has a `unit` is offered the datasets of that unit
-(`Choices.for_unit`), and a field with no unit is offered none.
+Which datasets a module being switched on offers a field is decided by unit (and, for the catalogue's other
+inputs, the field's subcategory), because the tree says nothing else about what data fits a field: a field
+whose tree node has a `unit` is offered the datasets of that unit (`Choices.for_unit`), and a field with no
+unit is offered none.
 """
 
 from __future__ import annotations
@@ -97,10 +98,15 @@ class Choices:
         """The linked inputs' datasets, then the catalogue's."""
         return self.candidates + self.catalogue
 
-    def for_unit(self, unit: str | None) -> list[Candidate]:
-        """The datasets a field of the tree's `unit` is offered: those in that unit, in the model
-        input's order. A field with no unit is offered none."""
-        return [c for c in self.candidates if unit_matches(unit, c)]
+    def for_unit(self, unit: str | None, labels: frozenset[str] | None = None) -> list[Candidate]:
+        """The datasets a module being switched on offers a field of the tree's `unit`: those of the linked
+        inputs in that unit, in the model input's order, then the catalogue's other inputs' in that unit
+        (choosing one of those adds its input to the draft, ADR 0046), the ones of a subcategory in `labels`
+        only when it is given (the field's subcategory and the labels under it). A field with no unit is
+        offered none."""
+        linked = [c for c in self.candidates if unit_matches(unit, c)]
+        added = [c for c in self.catalogue if unit_matches(unit, c) and (labels is None or c.subcategory in labels)]
+        return linked + added
 
 
 #: The suffixes of the two kinds of file a file field reads (ADR 0047): a GDAL raster, or a table.
