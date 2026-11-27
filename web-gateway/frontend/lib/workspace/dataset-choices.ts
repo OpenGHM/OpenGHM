@@ -20,6 +20,7 @@
 import type { DatasetFork } from "@/lib/jobs/types";
 import { canonicalForks, forkAt, withoutFork } from "@/lib/workspace/dataset-forks";
 import {
+  allModules,
   chooseDataset,
   effectiveValue,
   hasCandidates,
@@ -84,7 +85,17 @@ export function inputsOfTree(tree: ModelParameters | null): Map<string, InputInf
             found.set(c.model_input.id, { id: c.model_input.id, name: c.model_input.name, category: c.model_input.category });
           }
         }
-      } else visit(node.children);
+      } else {
+        // a module whose own key is chosen (Impervious, Reservoirs) carries its candidates
+        if (node.kind === "module") {
+          for (const c of node.candidates ?? []) {
+            if (c.model_input && !found.has(c.model_input.id)) {
+              found.set(c.model_input.id, { id: c.model_input.id, name: c.model_input.name, category: c.model_input.category });
+            }
+          }
+        }
+        visit(node.children);
+      }
     }
   };
   visit(tree.groups);
@@ -347,6 +358,16 @@ export function readsOf(
   // the fields of the modules this draft switches on too: their datasets can come from an input it does not link
   for (const field of markedFields(tree, custom)) {
     for (const c of field.candidates ?? []) {
+      if (!c.model_input) continue;
+      const ids = holders.get(c.value) ?? [];
+      if (!ids.includes(c.model_input.id)) ids.push(c.model_input.id);
+      holders.set(c.value, ids);
+    }
+  }
+  // and the modules that are on with a key of their own chosen (the dam descriptor of Reservoirs)
+  for (const mod of allModules(tree.groups)) {
+    if (!moduleIsOn(mod, custom)) continue;
+    for (const c of mod.candidates ?? []) {
       if (!c.model_input) continue;
       const ids = holders.get(c.value) ?? [];
       if (!ids.includes(c.model_input.id)) ids.push(c.model_input.id);

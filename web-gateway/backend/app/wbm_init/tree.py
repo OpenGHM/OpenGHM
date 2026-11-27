@@ -166,7 +166,10 @@ def _all_raw(nodes: list[dict]):
 
 def kind_of_file(type_: str | None, accepts: Sequence[str]) -> str | None:
     """`raster` or `table` for a field that takes a file and no data `.init` (`type: dataset` that accepts
-    `raster`, `type: file` that accepts `file`, ADR 0047); None for any other field."""
+    `raster`, `type: file` that accepts `file`, ADR 0047); `block` for a module whose key holds the path of a
+    descriptor that holds its block (`type: file` that accepts `block`: `Reservoirs`); None for any other field."""
+    if type_ == "file" and "block" in accepts:
+        return "block"
     if type_ not in ("dataset", "file") or "init" in accepts:
         return None
     if "raster" in accepts:
@@ -193,7 +196,7 @@ def check_marks(doc: dict) -> None:
             )
         accepts = raw.get("accepts") or ()
         takes_init = raw.get("type") == "dataset" and "init" in accepts
-        if not takes_init and kind_of_file(raw.get("type"), accepts) is None:
+        if not takes_init and kind_of_file(raw.get("type"), accepts) is None and raw.get("type") != "flag":
             raise ValueError(
                 f"The parameter tree marks {where} with a subcategory, but it takes neither a data .init nor a file."
             )
@@ -665,6 +668,30 @@ def marked_file_labels(version: str) -> frozenset[str]:
     return frozenset(found)
 
 
+def marked_block_labels(version: str) -> frozenset[str]:
+    """The labels of the modules whose key holds a descriptor's path (`accepts: [block]`) and the labels under them:
+    a descriptor of such a label is offered as that one block, not as a data file."""
+    found: set[str] = set()
+    for node in resolve(version).fields.values():
+        if node.subcategory and file_kind(node) == "block":
+            found |= categories.matching(node.subcategory)
+    return frozenset(found)
+
+
+def block_columns(version: str, label: str) -> tuple[str, ...]:
+    """The keys of the block of the module whose descriptor label is `label` (or above it) that name columns of its table:
+    the module's `type: column` children, by the last part of their init path (`ID`, `Lon`, `Lat`, ... for Reservoirs)."""
+    found: list[str] = []
+    for module in resolve(version).fields.values():
+        if module.kind != "module" or file_kind(module) != "block" or label not in categories.matching(module.subcategory or ""):
+            continue
+        found += [
+            n.path.rsplit(".", 1)[-1] for n in resolve(version).fields.values()
+            if n.kind == "field" and n.type == "column" and module.path in n.modules
+        ]
+    return tuple(found)
+
+
 def chooses(node: Node, values: dict) -> bool:
     """Whether the field (or module that is itself a dataset) is offered a choice among the datasets of its
     subcategory: the tree marks it, it takes a data `.init`, every module it is in is on, and no block above it
@@ -765,22 +792,45 @@ def table_candidate(table: Node, value: str | None, choices: Choices | None) -> 
     )
 
 
+def _labelled_found(node: Node, choices: Choices, resolved: Resolved | None) -> tuple[bool, list[str]]:
+    """For a node marked `subcategory`: whether a usable candidate of its label is in the repository (the linked inputs'
+    and the catalogue's datasets, and for a file the files of the descriptors), and the reasons the unusable ones give."""
+    labels = categories.matching(node.subcategory or "")
+    if file_kind(node) is not None:
+        found = [c for c in file_choices(node, choices, resolved)]
+        reasons = [file_reason(node, c, choices, resolved) for c in found]
+    elif node.type == "flag":
+        found = [c for c in (*choices.every(), *choices.files) if c.subcategory in labels or c.label in labels]
+        reasons = [c.reason for c in found]
+    else:
+        found = offered_candidates(node, choices)
+        reasons = [candidate_reason(c, node) for c in found]
+    usable = any(r is None for r in reasons)
+    return usable, list(dict.fromkeys(r for r in reasons if r))
+
+
 def _lacks(node: Node, choices: Choices | None, resolved: Resolved | None = None) -> str | None:
-    """What `node` lacks to be given a value from the model input, or None when it can be. A
-    scalar starts at WBM's default; a dataset is a constant where the field takes a number, else
-    chosen from the model input's datasets in the field's unit (a field with no unit has none to
-    choose from); a file field (`type: file`, or a dataset that takes no data `.init`) that the tree marks with
-    a `subcategory` is chosen from the files of the descriptors of that label (ADR 0047), when one can be used.
+    """What `node` lacks to be given a value from the repository, or None when it can. The repository decides: a node
+    the tree marks `subcategory` (a dataset, a file, a descriptor, a flag) can be given a value when a usable
+    candidate of that label is in the linked inputs or the catalogue, and not otherwise, with no other condition. A
+    scalar starts at WBM's default; a dataset that takes a number and has no label is a constant; a dataset with no
+    label (and no `fit: unit`) cannot be chosen from anything, since the category list has no label for what it reads.
     `unreadable` when the model input is needed and could not be read."""
     if node.type in SCALAR_TYPES:
         return None if node.default is not None else _NEEDS_DEFAULT
-    if node.type == "dataset" and "number" in node.accepts:
-        return None
-    if node.kind == "field" and node.subcategory and file_kind(node) is not None:
+    marked = bool(node.subcategory)
+    if node.type == "dataset" and "number" in node.accepts and (not marked or node.fit == "unit"):
+        return None  # a constant is a value of its own (a module that states `fit: unit` is offered the unit's datasets besides)
+    by_unit = node.fit == "unit" and file_kind(node) is None and node.type == "dataset"
+    if marked and not by_unit and (node.kind in ("field", "module") and (file_kind(node) is not None or node.type in ("dataset", "flag"))):
+        if node.type == "dataset" and file_kind(node) is None and "init" not in node.accepts:
+            return _NEEDS_RASTER
         if choices is None:
             return "unreadable"
-        usable = [c for c in file_choices(node, choices, resolved) if file_reason(node, c, choices, resolved) is None]
-        return None if usable else _NEEDS_FILE_LABEL
+        usable, _ = _labelled_found(node, choices, resolved)
+        if usable:
+            return None
+        return _NEEDS_FILE_LABEL if file_kind(node) is not None else _NEEDS_DATASET
     if node.kind == "field" and node.type == "column" and node.column_of and resolved is not None:
         if choices is None:
             return "unreadable"
@@ -800,61 +850,75 @@ def _join(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _lacking_phrase(node: Node, lacks: str, choices: Choices | None, resolved: Resolved) -> tuple[str, str]:
+    """`(what the repository lacks, why a candidate it has cannot be used)` for a child or module that `_lacks` says
+    cannot be given, in plain words from the node's label and subcategory."""
+    label = f"{node.label} ({node.path})"
+    sub = node.subcategory or ""
+    if lacks == _NEEDS_FILE_LABEL:
+        _, why = _labelled_found(node, choices, resolved) if choices else (False, [])
+        kind = {"raster": "raster", "table": "table", "block": "descriptor"}.get(file_kind(node) or "", "file")
+        return (f"no usable '{sub}' {kind}", " ".join(why))
+    if lacks == _NEEDS_DATASET:
+        _, why = _labelled_found(node, choices, resolved) if choices and sub else (False, [])
+        if sub:
+            return (f"no usable '{sub}' dataset" if why else f"no '{sub}' dataset", " ".join(why))
+        return (f"no dataset in {node.unit} for {label}", "")
+    if lacks == _NEEDS_COLUMNS:
+        unread = [c for c in column_tables(node, choices, resolved, readable=False)[1] if not c.columns] if choices else []
+        return (f"no table whose header could be read for {label}", f"{unread[0].name}: {unread[0].columns_note}." if unread else "")
+    if lacks == _NEEDS_DEFAULT:
+        return (f"{label} has no default value in WBM, so the wizard cannot start it; and the data it leads to has no dataset category here", "")
+    # nothing in the repository's categories says where this is read from
+    return (f"a category for what {label} reads", "")
+
+
 def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: Choices | None) -> SwitchOn:
     if node.type in ("dataset", "file", "flag"):  # the module's own key holds the value
         lacks = _lacks(node, choices, resolved)
         if lacks is None:
+            if node.type == "flag":
+                return SwitchOn(False, "It needs band files beside the network file, which the wizard cannot arrange.")
             return SwitchOn(True)
-        if lacks == "unreadable":
-            return SwitchOn(False, _UNREADABLE)
-        if node.type == "flag":
-            return SwitchOn(False, "It needs files beside the network file, which the wizard cannot add.")
-        if node.type == "file":
-            return SwitchOn(False, "It needs a file of its own, which cannot be chosen here yet.")
-        if lacks == _NEEDS_FIT:
-            return SwitchOn(False, f"The tree does not say which dataset fits {node.label} ({node.path}).")
-        return SwitchOn(False, f"It needs a dataset in {node.unit}, which the model inputs of the repository do not have, or have without their data.")
-    lacking: dict[str, list[str]] = {}
-    for path in required:
-        field = resolved.fields.get(path)
-        lacks = _lacks(field, choices, resolved) if field is not None else None
-        if lacks == "unreadable":
-            return SwitchOn(False, _UNREADABLE)
-        if lacks is not None:
-            if lacks == _NEEDS_FILE_LABEL:
-                detail = f", no usable file labelled '{field.subcategory}'"
-            elif lacks == _NEEDS_COLUMNS:
-                unread = [c for c in column_tables(field, choices, resolved, readable=False)[1] if not c.columns]
-                detail = f", {unread[0].name}: {unread[0].columns_note}" if unread else ""
-            else:
-                detail = f", in {field.unit}" if lacks == _NEEDS_DATASET else ""
-            lacking.setdefault(lacks, []).append(f"{field.label} ({path}{detail})")
+        required = ()
+        lacking = {lacks: [node]}
+    else:
+        lacking = {}
+        for path in required:
+            field = resolved.fields.get(path)
+            lacks = _lacks(field, choices, resolved) if field is not None else None
+            if lacks is not None:
+                lacking.setdefault(lacks, []).append(field)
+    if "unreadable" in lacking:
+        return SwitchOn(False, _UNREADABLE)
     if not lacking:
         return SwitchOn(True)
-    parts = []
+    missing: list[str] = []
+    why: list[str] = []
+    unlabelled: list[str] = []
+    sentences_extra: list[str] = []
+    for lacks, nodes in lacking.items():
+        for n in nodes:
+            phrase, reason = _lacking_phrase(n, lacks, choices, resolved)
+            if lacks in (_NEEDS_FIT, _NEEDS_RASTER, _NEEDS_FILE, _NEEDS_PART):
+                unlabelled.append(phrase.removeprefix("a category for what ").removesuffix(" reads"))
+            elif lacks == _NEEDS_DEFAULT:
+                sentences_extra.append(phrase[0].upper() + phrase[1:] + ".")
+            else:
+                missing.append(phrase)
+            if reason:
+                why.append(reason)
     sentences = []
-    if _NEEDS_FILE in lacking:
-        parts.append("a file, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_FILE]))
-    elif _NEEDS_PART in lacking:  # a column or list names a part of such a file
-        parts.append("a part of a file, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_PART]))
-    if _NEEDS_FILE_LABEL in lacking:
-        parts.append("a file the model inputs do not have: " + ", ".join(lacking[_NEEDS_FILE_LABEL]))
-    if _NEEDS_COLUMNS in lacking:
-        parts.append(
-            "a column of a table the model inputs do not have, or whose header cannot be read: "
-            + ", ".join(lacking[_NEEDS_COLUMNS])
+    if missing:
+        sentences.append("The repository has " + _join(missing) + " yet.")
+    if why:
+        sentences.append("What it has cannot be used: " + " ".join(dict.fromkeys(why)))
+    if unlabelled:
+        sentences.append(
+            "It reads " + _join(unlabelled) + ", which the repository's dataset categories have no label for yet, so "
+            "no dataset of the repository can be chosen for it."
         )
-    if _NEEDS_DATASET in lacking:
-        parts.append("a dataset the model inputs of the repository do not have, or have without their data: " + ", ".join(lacking[_NEEDS_DATASET]))
-    if _NEEDS_RASTER in lacking:
-        parts.append("a raster, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_RASTER]))
-    if _NEEDS_DEFAULT in lacking:
-        parts.append("a value that WBM has no default for: " + ", ".join(lacking[_NEEDS_DEFAULT]))
-    if parts:
-        sentences.append("It needs " + "; ".join(parts) + ".")
-    if _NEEDS_FIT in lacking:
-        sentences.append("The tree does not say which dataset fits " + ", ".join(lacking[_NEEDS_FIT]) + ".")
-    return SwitchOn(False, " ".join(sentences))
+    return SwitchOn(False, " ".join([*sentences, *sentences_extra]))
 
 
 def switch_on_decisions(
@@ -960,6 +1024,14 @@ def _choices_json(node: Node, values: dict, choices: Choices, resolved: Resolved
     return out or None
 
 
+def under_block_choice(node: Node, resolved: Resolved) -> bool:
+    """Whether `node` is inside a module whose block comes from a descriptor chosen as the module's value
+    (`Reservoirs`): its settings are the descriptor's and are not edited."""
+    return any(
+        (module := resolved.fields.get(m)) is not None and file_kind(module) == "block" for m in node.modules
+    )
+
+
 def needs_average(groups: Sequence[str]) -> bool:
     """Whether a crop parameter table with these `Group` values can only be read with land collapse `average`: WBM looks
     for `Irrigated_av` and `Rainfed_av` then, for `Irrigated` and `Rainfed` otherwise (wbm.pl `$sfx`)."""
@@ -1016,9 +1088,9 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
     def picks_file(node: Node) -> bool:
         """Whether the field is a file field of a module the same save switches on, which is chosen from the
         files of its label (`_lacks`, ADR 0047)."""
-        if choices is None or node.kind != "field" or not node.subcategory or file_kind(node) is None:
+        if choices is None or not node.subcategory or file_kind(node) is None:
             return False
-        off = [m for m in node.modules if module_state(m, values) == "off"]
+        off = [m for m in (*node.modules, *([node.path] if node.kind == "module" else [])) if module_state(m, values) == "off"]
         return bool(off) and all(m in can_switch for m in off)
 
     def column_view(node: Node) -> dict | None:
@@ -1080,15 +1152,16 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
         return {
             "kind": "field", "key": node.key, "label": node.label, "doc": node.doc,
             "tier": node.tier, "path": node.path, "type": node.type,
-            "editable": candidates is not None
-            or columns is not None
-            or editable_now(resolved, node, values, switchable=can_switch),
+            "editable": not under_block_choice(node, resolved)
+            and (candidates is not None
+                 or columns is not None
+                 or editable_now(resolved, node, values, switchable=can_switch)),
             "column_of": node.column_of,
             "table_columns": columns["table_columns"] if columns else None,
             "column_table": columns["table"] if columns else None,
             "edit_as": node.edit_as,
             "forkable": forkable(node),
-            "required": node.required,
+            "required": node.required and not under_block_choice(node, resolved),
             "candidates": candidates,
             "current": current_text(node, values),
             "default": default_of(node),
@@ -1101,3 +1174,4 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
         }
 
     return [one(g) for g in resolved.groups]
+

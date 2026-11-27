@@ -1885,12 +1885,51 @@ async def _runoff_mask_columns(source: model_input.Source, ctx: Ctx) -> list[Iss
     return issues
 
 
+async def _block_table_columns(source: model_input.Source, ctx: Ctx) -> list[Issue]:
+    """A module whose block holds a table (`Reservoirs`, `ConnectivityNetwork`) reads it with `read_table` (the first line
+    after SkipLines is the header, the file need not be ASCII) and each column by `$$header{$input{ID}}`, `{Lon}`, ...
+    for the names the block gives (RIMS/WBM.pm 3318-3400 for the dams, 2700-2720 for the transfers). A name that is not
+    in the header is not a stop: the lookup is undef and Perl reads the first column in its place, so the coordinates,
+    areas or years of every row are wrong. The checks say so before the run."""
+    issues: list[Issue] = []
+    for module, node in ctx.run.resolved.fields.items():
+        if node.kind != "module" or tree.file_kind(node) != "block" or not ctx.on(module) or ctx.unread(f"{module}.File"):
+            continue
+        kind = _classify(ctx.text(f"{module}.File"))
+        if kind is None or kind[0] != "file":
+            continue
+        location = model_input.locate(source, kind[1])
+        if location is None or not await model_input.file_exists(location):
+            continue  # the coverage rule says the file is missing
+        skip_text = ctx.text(f"{module}.SkipLines").strip()
+        skip = int(skip_text) if skip_text.isdigit() else 0
+        head = await table_header.header(location, skip, ascii_only=False)
+        where = kind[1].rsplit("/", 1)[-1]
+        if head.error:
+            issues.append(Issue(f"WBM cannot read the table {where} of {node.label}: {head.error}.", (f"{module}.File", f"{module}.SkipLines")))
+            continue
+        for child in ctx.run.resolved.fields.values():
+            if child.kind != "field" or child.type != "column" or module not in child.modules:
+                continue
+            name = ctx.text(child.path)
+            if name and name not in head.columns:
+                issues.append(
+                    Issue(
+                        f"{ctx.label(child.path)} is {name!r}, which is not a column of {where} (after skipping {skip} "
+                        "lines); WBM reads the first column instead. The columns are: " + ", ".join(head.columns) + ".",
+                        (child.path, f"{module}.File"),
+                    )
+                )
+    return issues
+
+
 #: rule id -> a function of the model input's files, which raises `model_input.Unavailable` when
 #: the bucket cannot be read: `check` then reports the rules here as not checked.
 FILE_RULES: dict[str, Callable[[model_input.Source, Ctx], Awaitable[list[Issue]]]] = {
     "dataset_file_coverage": _coverage,
     "snow_bands_files": _snow_bands,
     "runoff_mask_columns": _runoff_mask_columns,
+    "block_table_columns": _block_table_columns,
 }
 
 

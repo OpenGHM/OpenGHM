@@ -57,7 +57,7 @@ def test_glaciers_is_not_withheld_for_its_grids_on_23_9_0(v2_links_the_glacier_i
 
 def test_a_snapshot_that_links_no_glacier_input_is_not_offered_glaciers_for_the_lack_of_datasets(bucket):
     reason = decisions(bucket, "v2")["Glaciers"].reason
-    assert reason.startswith("It needs a dataset the model inputs of the repository do not have")
+    assert reason.startswith("The repository has no 'Glacier runoff' dataset")
     assert "grid" not in reason
 
 
@@ -86,7 +86,8 @@ def test_a_save_that_switches_glaciers_on_for_23_9_0_is_accepted(v2_links_the_gl
 @pytest.mark.parametrize("name", ["wyoming", "global"])
 def test_openwaterevap_is_not_offered_because_the_tree_does_not_say_which_dataset_fits(bucket, name):
     found = decisions(bucket, name)["openWaterEvap"]
-    assert found == tree.SwitchOn(False, "The tree does not say which dataset fits Evaporation from Open Water (openWaterEvap).")
+    assert not found.offered and "Evaporation from Open Water (openWaterEvap)" in found.reason
+    assert "dataset categories have no label for yet" in found.reason
     resolved = tree.resolve("22.1.1")
     assert resolved.fields["openWaterEvap"].fit is None and resolved.fields["openWaterEvap"].unit == "mm/day"
 
@@ -95,7 +96,7 @@ def test_a_save_that_gives_openwaterevap_a_dataset_is_refused(bucket):
     found = loaded(bucket, "wyoming")
     precip = "/wbm/data_init/climate/merra2_prectotcorr_d.init"  # mm/day, which is no evaporation
     errors = validate.validate({"openWaterEvap": precip}, found.resolved, found.values, (), found.choices)
-    assert errors["openWaterEvap"].endswith("The tree does not say which dataset fits Evaporation from Open Water (openWaterEvap).")
+    assert "dataset categories have no label for yet" in errors["openWaterEvap"]
 
 
 @pytest.mark.parametrize(

@@ -105,6 +105,9 @@ MARKED = {
     "Glaciers.glMelt": "Glacier runoff", "Glaciers.glArea": "Glacier area", "Glaciers.glVolume": "Glacier mass",
     "Glaciers.glVolScaleDS": "Glacier mass",  # 26.10.0 only
     "WaterDemand.PopDensity": "Population density",
+    "WaterDemand.DomDemandPP": "Per capita domestic water demand", "WaterDemand.IndDemandPP": "Per capita industrial water demand",
+    "WaterDemand.stkUseGrossDrink": "Livestock water use", "WaterDemand.stkUseGrossService": "Livestock water use",  # rasters, 26.10.0
+    "snowBands": "Digital river network sub-grid scale elevation distribution",
     "Irrigation.CropAreaFrac": "Total cropland area", "Irrigation.CropAreaFracPatch": "Total cropland area",
     "Irrigation.IrrEfficiency": "Irrigation efficiency",
     "Irrigation.SW_GW_ratio": "Surface water:groundwater irrigation ratio",
@@ -118,6 +121,9 @@ FILE_MARKED = {
     "Runoff_mask.maskFile": "Masks", "Runoff_mask.attFile": "Masks",
     "Runoff_mask.basinIDFile": "Digital river network basin ID",
     "Irrigation.CropParFile": "Crop parameter file",
+    "Reservoirs": "Reservoirs",  # the module's key holds the path of a descriptor that holds its block
+    "ConnectivityNetwork": "Inter-basin transfers",
+    "WaterDemand.LivestockParam": "Livestock water use",
 }
 
 

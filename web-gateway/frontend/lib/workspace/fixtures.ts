@@ -1246,7 +1246,7 @@ export function fakeFileChoice(
   value: string,
   input: { id: string; name: string; category: string },
   subcategory: string,
-  kind: "raster" | "table",
+  kind: "raster" | "table" | "block",
   overrides: Partial<DatasetCandidate> = {}
 ): DatasetCandidate {
   return fakeChoice(value, input, subcategory, {
@@ -1507,6 +1507,53 @@ export function fakeIrrigationTree(): ModelParameters {
             options: [{ value: "", label: "" }, { value: "average", label: "average" }, { value: "dominant", label: "dominant" }],
             show_if: "modules.land_cover_et@enabled or modules.irrigated_crops@enabled",
           }),
+        ],
+      },
+    ],
+  };
+}
+
+// ─── Reservoirs: the dam descriptor of the Hydroinfrastructure input ────
+
+export const HYDRO_H = { id: "8".repeat(64), name: "Hydro H", category: "Hydroinfrastructure" };
+export const DAMS_INIT = "/wbm/data_init/dams/HydConDams_Global_v2.0.init";
+
+/**
+ * A new snapshot draft's tree (WBM 26.10.0) with `Reservoirs` off and switchable: its key holds the path of a
+ * descriptor that holds the block, chosen from the Hydroinfrastructure input's (not linked); its settings are the
+ * descriptor's, so they are neither editable nor required.
+ */
+export function fakeReservoirsTree(): ModelParameters {
+  const dams = [
+    fakeFileChoice(DAMS_INIT, HYDRO_H, "Reservoirs", "block", { name: "Hydrologically Consistent Dams Database v2.0", linked: false }),
+  ];
+  return {
+    code_version: "26.10.0",
+    groups: [
+      {
+        kind: "group",
+        key: "modules",
+        label: "Modules",
+        doc: null,
+        tier: "basic",
+        children: [
+          {
+            kind: "module",
+            key: "reservoirs",
+            name: "Reservoirs",
+            doc: null,
+            tier: "basic",
+            path: "Reservoirs",
+            state: "off",
+            switch_off: false,
+            switch_on: true,
+            switch_on_reason: null,
+            candidates: dams,
+            children: [
+              fakeParamField("Reservoirs.File", { key: "file", label: "Reservoir file", type: "file", editable: false, required: false }),
+              fakeParamField("Reservoirs.SkipLines", { key: "skip_lines", label: "Header lines to skip", type: "int", editable: false, required: false, default: 0 }),
+            ],
+          },
         ],
       },
     ],

@@ -72,9 +72,11 @@ def _header_cells(first_line: str) -> tuple[list[str], str]:
     return _cells(line.rstrip(_BLANK), separator), separator
 
 
-def parse(data: bytes, complete: bool = True) -> TableHeader:
-    """The header of a table whose first bytes are `data`; `complete` is false when the file goes on past them."""
-    bad = next((i for i, b in enumerate(data) if b > 0x7F), None)
+def parse(data: bytes, complete: bool = True, skip: int = 0, ascii_only: bool = True) -> TableHeader:
+    """The header of a table whose first bytes are `data`; `complete` is false when the file goes on past them. `skip`
+    lines at the top are not part of the table (`read_table`'s SKIP: the header is the line after them);
+    `ascii_only` is false for a table WBM reads without its ASCII check (the reservoir table)."""
+    bad = next((i for i, b in enumerate(data) if b > 0x7F), None) if ascii_only else None
     if bad is not None:
         return TableHeader(
             error=(
@@ -82,13 +84,15 @@ def parse(data: bytes, complete: bool = True) -> TableHeader:
                 "(a byte-order mark counts), and it must be saved as plain ASCII"
             )
         )
-    text = data.decode("ascii")
+    text = data.decode("ascii" if ascii_only else "utf-8", errors="replace")
     lines = text.split("\n")
-    if len(lines) == 1 and not complete:
-        return TableHeader(error=f"its first line is longer than {HEAD_BYTES // 1024} KiB")
+    if len(lines) <= skip + 1 and not complete:
+        where = "its first line is longer than" if skip == 0 else "its header line is beyond the first"
+        return TableHeader(error=f"{where} {HEAD_BYTES // 1024} KiB")
+    lines = lines[skip:]
     # WBM drops the blank lines at the bottom and takes the first line as the header; an empty table has none
     if not any(_trim(line) for line in lines):
-        return TableHeader(error="it is empty")
+        return TableHeader(error="it is empty" if not skip else f"it has no line after the {skip} it skips")
     names, _ = _header_cells(lines[0])
     seen: set[str] = set()
     for name in names:
@@ -103,9 +107,9 @@ def parse(data: bytes, complete: bool = True) -> TableHeader:
     return TableHeader(named)
 
 
-async def header(location: Location) -> TableHeader:
+async def header(location: Location, skip: int = 0, ascii_only: bool = True) -> TableHeader:
     """`parse` of the first `HEAD_BYTES` of the table at `location`. Never raises."""
-    key = (location.kind, location.artifact_id, location.path)
+    key = (location.kind, location.artifact_id, location.path + (f"\0skip{skip}{'' if ascii_only else 'u'}" if skip or not ascii_only else ""))
     cached = model_input._headers.get(key)
     if cached is not None:
         model_input._headers.move_to_end(key)
@@ -122,7 +126,7 @@ async def header(location: Location) -> TableHeader:
         logger.warning("Could not read the header of %s: %s", location.path, exc)
         model_input._fail(failed_key, model_input.Unavailable("its header could not be read right now"))
         return TableHeader(error="its header could not be read right now")
-    found = parse(data, complete=size <= len(data))
+    found = parse(data, complete=size <= len(data), skip=skip, ascii_only=ascii_only)
     model_input._remember(model_input._headers, key, found)
     return found
 

@@ -157,7 +157,7 @@ def test_a_file_the_input_lacks_makes_its_candidate_disabled_with_the_file_named
 def test_the_descriptors_stay_disabled_as_data_and_are_not_data_candidates_of_a_file_label(bucket):
     _, _, loaded = wyoming()
     assert not any(c.file_kind for c in loaded.choices.every())
-    assert {c.file_kind for c in loaded.choices.files} == {"raster", "table"}
+    assert {c.file_kind for c in loaded.choices.files} == {"raster", "table", "block"}
     # the required keys of a data init are not asked of a file candidate: none of the files' descriptors has them
     assert all(c.reason is None for c in loaded.choices.files)
 

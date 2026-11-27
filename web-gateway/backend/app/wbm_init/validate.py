@@ -176,6 +176,8 @@ def _unmet(
     needs = tree.switch_on_requirements(resolved.version)
     out: dict[str, str] = {}
     for module in tree.offered(decisions):
+        if tree.file_kind(resolved.fields[module]) == "block":
+            continue  # its settings are in the descriptor chosen as its value
         touched = any(
             (node := resolved.fields.get(p)) is not None
             and (module in node.modules or (p == module and node.kind == "module" and value != ""))
@@ -220,6 +222,14 @@ def _check(
     if len(value) > MAX_LENGTH:
         return f"The value is too long (at most {MAX_LENGTH} characters)."
 
+    if node.kind == "field" and tree.under_block_choice(node, resolved) and any(
+        tree.module_state(m, values) == "off" and tree.file_kind(resolved.fields[m]) == "block"
+        and decisions.get(m) is not None and decisions[m].offered
+        for m in node.modules
+    ):
+        return (
+            "The descriptor chosen for this module holds its settings (a block in a file), which are not edited here."
+        )
     if node.kind == "module":
         if not node.editable:
             return "This module cannot be switched off here."
@@ -229,6 +239,8 @@ def _check(
             refusal = _cannot_switch_on(decisions.get(path))
             if refusal:
                 return refusal
+            if tree.file_kind(node) == "block":
+                return _check_chosen(node, value, values, choices, copies, resolved)
             if node.type != "dataset":
                 return "Switch this module on by setting its parameters: it has no value of its own."
             return _check_dataset(node, value, choices, copies)

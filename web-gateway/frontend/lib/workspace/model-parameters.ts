@@ -69,7 +69,7 @@ export interface DatasetCandidate {
    *  the draft's model inputs on save (ADR 0046). */
   linked?: boolean;
   /** Only on the candidates of a file field (ADR 0047): what kind of file it is. */
-  kind?: "raster" | "table";
+  kind?: "raster" | "table" | "block";
   /** Only on a file candidate that is a river network its model input lists (`networks[]`): what the
    *  entry states. Either is null when it does not say. */
   network?: { resolution: { value: number; unit: string } | null; cells: number | null } | null;

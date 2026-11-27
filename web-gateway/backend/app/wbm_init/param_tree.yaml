@@ -98,6 +98,9 @@
 #   pair      a file field marked `subcategory`: the init path of the field chosen from the same
 #             descriptor together with it (the mask's raster and its table). A descriptor is offered
 #             only when it names a file of each kind, and a save sets both from one descriptor
+#   accepts: [block]   a module (`type: file`) whose key holds the path of a descriptor that holds its block (`Reservoirs`):
+#             the candidates are the descriptors of the module's `subcategory` whose block names a data file that is in
+#             its model input and whose table has the columns the block names; choosing one sets the key to its path
 #   groups_set  a table file field marked `subcategory`: the init key (`landCollapse`) that WBM reads together with the
 #             table's `Group` column. A table whose groups all end in `_av` sets it to `average`: choosing the file
 #             also sets the key (the candidate's `with`), and the `irrigation_crop_groups` rule judges the pair
@@ -532,10 +535,14 @@ tree:
       - module: inter_basin_transfers
         wbm: ConnectivityNetwork
         name: "Inter-basin transfers"
+        type: file
+        accepts: [block]
+        subcategory: "Inter-basin transfers"
         tier: advanced
         editable: switch_off
         form: block_or_file
         on_if: key_present
+        doc: "The wizard switches it on by choosing a block file (a descriptor labelled Inter-basin transfers in a model input): the key is set to its path, and the settings below are the descriptor's."
         children:
           - { key: file, wbm: ConnectivityNetwork.File, label: "Transfer file", type: file, accepts: [file], required: true,
               doc: "Spreadsheet of inter-basin transfers. Must exist." }
@@ -565,10 +572,13 @@ tree:
       - module: reservoirs
         wbm: Reservoirs
         name: Reservoirs
+        type: file
+        accepts: [block]
+        subcategory: "Reservoirs"
         editable: switch_off
         form: block_or_file
         on_if: key_present
-        doc: "Every published snapshot uses the file form: a block file in the model input. A block file keeps its unknown keys (Comment, Author, Citation, URL, DOI) unchanged."
+        doc: "Every published snapshot uses the file form: a block file in the model input. A block file keeps its unknown keys (Comment, Author, Citation, URL, DOI) unchanged. The wizard switches it on by choosing such a block file (a descriptor labelled Reservoirs in a model input): the key is set to its path, and the settings below are the descriptor's."
         children:
           - { key: file, wbm: Reservoirs.File, label: "Reservoir file", type: file, accepts: [file], required: true,
               doc: "Spreadsheet of reservoirs. Must exist. The optional columns ForceTo_Lon and ForceTo_Lat force a reservoir onto the network." }
@@ -710,7 +720,7 @@ tree:
                   doc: "Raise it when the log reports a stability criterion above 0.5. More steps make the solver more stable and the run slower." }
       - { module: springs, wbm: Springs, name: Springs, type: file, tier: advanced, editable: switch_off, versions: ["23.9.0", "26.10.0"], accepts: [file], requires: [modules.groundwater_3d@enabled], on_if: key_present,
           doc: "CSV with the headers ID, Lon, Lat, Discharge and Elevation. Not on WBM 22.1.1, which ignores it." }
-      - { module: snow_elevation_lapse, wbm: snowBands, name: "Sub-grid scale temperature lapse for snow by elevation gradient", type: flag, editable: switch_off, on_if: key_present,
+      - { module: snow_elevation_lapse, wbm: snowBands, subcategory: "Digital river network sub-grid scale elevation distribution", name: "Sub-grid scale temperature lapse for snow by elevation gradient", type: flag, editable: switch_off, on_if: key_present,
           doc: "Elevation bands for the snowpack, for coarse network grids. Needs the band files made by elevation_bands.pl next to the Network file. Uses the lapse rate of the temperature downscaling." }
       - module: din_tracking
         wbm: DIN
@@ -827,7 +837,7 @@ tree:
           - group: domestic
             label: "Domestic demand"
             children:
-              - { key: per_capita, wbm: WaterDemand.DomDemandPP, label: "Domestic demand per capita", type: dataset, accepts: [init, number, raster], required: true,
+              - { key: per_capita, wbm: WaterDemand.DomDemandPP, subcategory: "Per capita domestic water demand", label: "Domestic demand per capita", type: dataset, accepts: [init, number, raster], required: true,
                   doc: "Domestic demand per capita. Required." }
               - { key: return_fr, wbm: WaterDemand.DomDemandReturnFr, label: "Domestic return fraction", type: number, editable: true, default: 0.84, range: [0, 1],
                   doc: "Share of domestic use that returns to the water cycle. WBM 26.10.0 keeps it between 0.1 and 0.95." }
@@ -836,7 +846,7 @@ tree:
           - group: industrial
             label: "Industrial demand"
             children:
-              - { key: per_capita, wbm: WaterDemand.IndDemandPP, label: "Industrial demand per capita", type: dataset, accepts: [init, number, raster], required: true,
+              - { key: per_capita, wbm: WaterDemand.IndDemandPP, subcategory: "Per capita industrial water demand", label: "Industrial demand per capita", type: dataset, accepts: [init, number, raster], required: true,
                   doc: "Industrial demand per capita. Required." }
               - { key: return_fr, wbm: WaterDemand.IndDemandReturnFr, label: "Industrial return fraction", type: number, editable: true, default: 0.89, range: [0, 1],
                   doc: "Share of industrial use that returns to the water cycle. WBM 26.10.0 keeps it between 0.1 and 0.95." }
@@ -845,13 +855,13 @@ tree:
           - group: livestock
             label: "Livestock demand"
             children:
-              - { key: params, wbm: WaterDemand.LivestockParam, label: "Livestock parameter file", type: file, accepts: [file], required: true,
+              - { key: params, wbm: WaterDemand.LivestockParam, subcategory: "Livestock water use", label: "Livestock parameter file", type: file, accepts: [file], required: true,
                   doc: "CSV; required and must exist. Needs a column named Stock. WBM 26.10.0 does not need it when both livestock use layers below are given." }
               - { key: return_fr, wbm: WaterDemand.StkDemandReturnFr, label: "Livestock return fraction", type: number, editable: true, default: 0.95, range: [0, 1],
                   doc: "Return fraction in livestock water use, read with the parameter file. WBM 26.10.0 keeps it between 0.1 and 0.95." }
-              - { key: use_gross_drink, wbm: WaterDemand.stkUseGrossDrink, label: "Livestock drinking water use", type: dataset, tier: advanced, versions: ["26.10.0"], unit: "mm/year", accepts: [raster], show_if: "params is empty",
+              - { key: use_gross_drink, wbm: WaterDemand.stkUseGrossDrink, subcategory: "Livestock water use", label: "Livestock drinking water use", type: dataset, tier: advanced, versions: ["26.10.0"], unit: "mm/year", accepts: [raster], show_if: "params is empty",
                   doc: "Gross water the livestock drink, per grid cell and year (WBM divides it by 365), as a GDAL raster. Used instead of the parameter file, and only when both this and the service use are given. WBM 26.10.0 only." }
-              - { key: use_gross_service, wbm: WaterDemand.stkUseGrossService, label: "Livestock service water use", type: dataset, tier: advanced, versions: ["26.10.0"], unit: "mm/year", accepts: [raster], show_if: "params is empty",
+              - { key: use_gross_service, wbm: WaterDemand.stkUseGrossService, subcategory: "Livestock water use", label: "Livestock service water use", type: dataset, tier: advanced, versions: ["26.10.0"], unit: "mm/year", accepts: [raster], show_if: "params is empty",
                   doc: "Gross water used for livestock services, per grid cell and year (WBM divides it by 365), as a GDAL raster. Used together with the drinking water use. WBM 26.10.0 only." }
               - { key: drink_return_fr, wbm: WaterDemand.stkDrinkReturnFr, label: "Livestock drinking return fraction", type: number, tier: advanced, editable: true, versions: ["26.10.0"], default: 0.2, range: [0, 1], show_if: "params is empty",
                   doc: "Share of the drinking water that returns to the water cycle, for the two livestock use layers. WBM keeps it between 0.1 and 0.95. WBM 26.10.0 only." }
@@ -1056,6 +1066,7 @@ cross_rules:
   - { id: muskingum_fallback_22, level: warn, rule: "routing.method == Muskingum and any of inter_basin_transfers, water_demand, irrigated_crops, open_water_evaporation is on -> WBM replaces Muskingum by LRR", versions: ["22.1.1"] }
   - { id: muskingum_note, level: info, rule: "routing.method == Muskingum: the manual limits it to coarse grids (Courant number << 1) and says it exits when abstractions exist; WBM 23.9.0 ran it with openWaterEvap, and the code of WBM 26.10.0, like that of 23.9.0, has no fall-back to LRR" }
   - { id: runoff_mask_columns, level: error, rule: "source_water_by_land_area is on with polygon masks -> source_water_by_land_area.col_id and col_name are columns of the header of att_file (the table WBM reads with read_table), differ, and the table can be read by WBM (ASCII, no repeated column name)" }
+  - { id: block_table_columns, level: error, rule: "reservoirs or inter_basin_transfers is on -> the columns the block names (the type: column children, such as id, lon, lat) are in the header of its file after skip_lines lines; WBM reads the first column for a name it does not find" }
   - { id: msk_outputs_runoff_mask_pairing, level: error, rule: "at least one of dischMsk, runoffMsk, grndWtMsk is in outputs.variables <=> source_water_by_land_area (the Runoff_mask block) is on" }
   - { id: din_outputs_din_block, level: error, rule: "any output name starts with DIN -> din_tracking is on (the DIN block is set, with lu_sub and lu_agr)" }
   - { id: din_block_without_output, level: warn, rule: "din_tracking is on and no output name starts with DIN: WBM ignores the block" }

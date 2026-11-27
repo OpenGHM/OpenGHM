@@ -83,7 +83,7 @@ def failed(checks: cr.Checks) -> dict[str, cr.Finding]:
 
 def test_every_rule_id_of_the_tree_is_evaluated_or_listed_as_not_evaluated():
     ids = {r["id"] for v in tree.code_versions() for r in tree.cross_rules(v)}
-    assert len(ids) == 48
+    assert len(ids) == 49
     registered = [set(cr.EVALUATORS), set(cr.FILE_RULES), set(cr.NOT_EVALUATED)]
     for i, one in enumerate(registered):
         for other in registered[i + 1 :]:
@@ -926,6 +926,19 @@ def test_a_block_file_the_init_names_is_read_for_the_keys_inside_it(bucket):
     messages = " ".join(i.message for i in found)
     assert "Reservoirs.File names /wbm/data/dams/d.csv, which is not in the snapshot's model inputs." in messages
     assert "The dataset irr read by Reservoirs.IrrFrequency has no file for" in messages and "irr.nc" in messages
+
+
+def test_the_block_table_columns_the_block_names_are_read_from_the_tables_header(bucket):
+    """`add_reservoirs` reads each column by the name in the header, after SkipLines lines; a name the header lacks is
+    read as the first column (RIMS/WBM.pm 3318-3400). The Wyoming snapshot's own block names the real dam table."""
+    assert "block_table_columns" not in failed(check("wyoming"))
+    key = next(k for k in bucket.objects if k.endswith("dams/HydConDams_Global_2021_v2.0.csv"))
+    text = bucket.objects[key].decode()
+    bucket.put(key, text.replace("ID,Lon,Lat,", "ID,Longitude,Lat,", 1))
+    mi.reset()
+    found = failed(check("wyoming"))["block_table_columns"]
+    assert found.level == "error" and found.paths == ("Reservoirs.Lon", "Reservoirs.File")
+    assert "'Lon'" in found.message and "Longitude" in found.message and "reads the first column" in found.message
 
 
 def test_a_block_file_that_is_missing_is_said(bucket):

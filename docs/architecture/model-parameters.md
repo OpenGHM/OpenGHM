@@ -489,6 +489,32 @@ differ ([wbm-init.md](../reference/wbm-init.md#open-not-established); 22.1.1 has
 listed on the strength of its code, not of a run). It does not decide whether the module is offered: the module is
 decided like any other, and the grids are judged before a submit (`same_grid_datasets` and `same_grid_unread`, below).
 
+**A module is offered exactly when the catalogue has its data.** Built 2026-11-28. The decision (`tree.switch_on_decisions`,
+`_lacks`) asks the repository, never the tree, whether a module can be switched on: every required child, and the
+module itself when its own key is the value, that the tree marks with a `subcategory` needs a usable candidate of that label
+in the linked inputs or the catalogue (a dataset descriptor, a file, or for `accepts: [block]` a descriptor that holds the
+module's block); with one for each, the module is offered, and with the descriptors of the label added to a model input of the
+catalogue it is offered with no change to the tree or the code (`tests/test_wbm_catalogue_driven_switch_on.py`). A required dataset
+that takes a number and carries no `fit: unit` mark is satisfied by a constant only while it has no label; `Impervious`
+(`fit: unit`) and DIN's two fractions keep their constants. What the repository lacks is said in plain words from the
+labels: "The repository has no 'Population density' dataset, no 'Per capita domestic water demand' dataset ... and no
+usable 'Livestock water use' table yet.", with "What it has cannot be used: ..." and the reasons of the descriptors it does have.
+A child with no label (the tree cannot say where it is read from) is said as "It reads <label>, which the repository's dataset
+categories have no label for yet": that is a spec change (a label in `schemas/model-input-spec/categories/1.0.0.json`), not data.
+
+| Module (init key) | Reads, by subcategory | In the repository on 2026-11-28 |
+|---|---|---|
+| `Reservoirs` | the block descriptor "Reservoirs" (`type: file`, `accepts: [block]`; its table columns from the module's `column` children) | yes: Hydroinfrastructure `HydConDams_Global_v2.0.init` |
+| `ConnectivityNetwork` | the block descriptor "Inter-basin transfers" (same mechanism) | no descriptor |
+| `WaterDemand` | "Population density"; "Per capita domestic water demand"; "Per capita industrial water demand"; a table "Livestock water use" (26.10.0 also takes two "Livestock water use" rasters, optional here) | none of them |
+| `lapseDownscale` | "Elevation of climate input data"; "Digital river network elevation" | none |
+| `snowBands` (a flag) | "Digital river network sub-grid scale elevation distribution"; even with data the wizard cannot arrange the band files beside the network, and says so | none |
+| `Glaciers`, `Irrigation`, `Runoff_mask` | as above | yes |
+| `Impervious` | "Impervious surfaces" datasets in fraction, or a constant | constant only |
+| `MT_LAI`, `openWaterEvap`, `openWater` (`MaskDataset`), `LandCover` (a table with a `Description` column), `Springs` | what the category list has no label for: leaf area index; open-water evaporation (`merra2_evwater_dc`, published with no subcategory, in mm/day like precipitation, at `climate/evwater/`, not under `data_init/`); a land-cover index; a land-cover table; a springs table | not offerable |
+| `Aquifers` | `Aquifers.Type` has no WBM default and each type reads data with no label (a parameter file; DEM, network DEM and thickness grids) | not offerable |
+| `USGS` | a gauge table; the tree does not let the wizard switch it | not offerable |
+
 **A module with several forms of its block** (`Runoff_mask`: the polygon form or the sub-pixel form) has its required
 children in groups with a `show_if`, which `module_requirements` leaves out, since they belong to a form. The wizard
 switches such a module on in one form only, which the tree names with `switch_on_form` (`polygon`): the required
@@ -538,6 +564,28 @@ setting looks for, naming the groups the file has, the ones WBM looks for and th
 empty, or choose another table); `irrigation_crop_groups_unread` (warn) says a table could not be read (not ASCII, no
 `Group` column, an unreadable file) or was read only to its first 256 KiB. `LandCover` is not covered: it reads another
 file, by a `Description` column, and collapses by its own parameters.
+
+**A module whose key is a descriptor's path** (`Reservoirs`, tree `type: file`, `accepts: [block]`, `subcategory: "Reservoirs"`).
+WBM reads such a key as a block or as the path of an init that holds it (`read_param_str`, RIMS/WBM.pm 417-428), and every
+published snapshot, UNH's `Wyoming_tracking.init` included, writes `Reservoirs => '/wbm/data_init/dams/HydConDams_Global_v2.0.init'`.
+The wizard writes exactly that: the module is offered when the repository holds a descriptor labelled "Reservoirs" that
+WBM can use, the Model card shows it as a choice (label "Dam database", the dam descriptor of the Hydroinfrastructure input,
+`kind: block` in the candidates), and the save sets `custom_params.Reservoirs` to the descriptor's container path and adds
+its input to the draft's list. Nothing is written beside it: the settings below the module (`File`, `SkipLines`, the column
+names, `IrrFrequency`, ...) are the descriptor's, served as neither editable nor required, and a save that sets one while the
+module is switched on is refused. A descriptor is a usable candidate when its block has `File` and `SkipLines`, the table
+`File` names is in the descriptor's own input, `SkipLines` is a whole number, and the table's header (read after `SkipLines`
+lines, and not as ASCII, since WBM reads this table with `CHECK_ASCII => 0`) has a column for each name the block gives to `ID`,
+`Lon`, `Lat`, `CatchArea`, `Capacity`, `Area`, `StartYear`, `EndYear` and `Purpose`; WBM looks each up by `$$header{name}`
+and reads the first column for a name it does not find (RIMS/WBM.pm 3318-3400), so the cross rule `block_table_columns` (error)
+says so before a run, for a descriptor of a snapshot too. The module's reason, when no descriptor can be used, names why the
+descriptors cannot. The block's `IrrFrequency` dataset comes with the same input and is judged by the coverage rule; it is not
+offered a choice of its own, because a block that comes from a file is not edited. The dam descriptor is the Hydroinfrastructure
+input's `data_init/dams/HydConDams_Global_v2.0.init`; its `Merra_irrigationGross_Freq_dc.init` (subcategory "Irrigation
+frequency") is the one the descriptor names. Checked 2026-11-28 through the running backend
+(`POST .../wbm-code/26.10.0/checks`, Wyoming, 2000-01-01..31, `Spinup.Loops` 0, Climate, Soil, Digital river network and
+Hydroinfrastructure listed, `Reservoirs` = the descriptor): no error; without Hydroinfrastructure in the list the descriptor is
+"not in the snapshot's model inputs".
 
 Switching the module on with the file alone passes the checks only when a crop area and an efficiency follow
 (`module_on_has_value`, `irrigation_efficiency`): the Review step says what is missing. Checked 2026-11-28 through the

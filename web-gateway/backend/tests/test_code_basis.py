@@ -1046,7 +1046,7 @@ def test_a_module_is_offered_the_linked_inputs_datasets_before_the_catalogues(gl
 def test_a_module_the_catalogue_has_no_dataset_for_is_not_offered_and_says_so(api, bucket, catalogue):
     module = served(api, ids=LINKED)["Glaciers"]
     assert module["switch_on"] is False
-    assert module["switch_on_reason"].startswith("It needs a dataset the model inputs of the repository do not have")
+    assert module["switch_on_reason"] == "The repository has no 'Glacier runoff' dataset and no 'Glacier area' dataset yet."
 
 
 def test_choosing_the_catalogues_glacier_datasets_switches_the_module_on_and_adds_its_input(api, db, draft, glaciers, bucket):
@@ -1292,3 +1292,96 @@ def test_land_collapse_is_a_basic_field_the_tree_ties_to_the_crop_table():
     resolved = tree.resolve("26.10.0")
     assert resolved.fields["landCollapse"].tier == "basic"
     assert resolved.fields["Irrigation.CropParFile"].groups_set == "landCollapse"
+
+
+# ---- Reservoirs switched on with a dam descriptor of the catalogue's Hydroinfrastructure input ------------------
+
+
+HYDRO = MODEL_INPUTS["27b7c8e7"]
+DAMS = "/wbm/data_init/dams/HydConDams_Global_v2.0.init"
+DAMS_CSV_KEY = f"model-inputs/{HYDRO}/dams/HydConDams_Global_2021_v2.0.csv"
+
+
+@pytest.fixture
+def hydro(bucket, db, catalogue) -> str:
+    """The recorded Hydroinfrastructure input (the dam table and its descriptor) in the fake bucket and the catalogue,
+    which the draft does not link."""
+    bucket.add_model_input("27b7c8e7")
+    db.model_inputs.docs[HYDRO] = build_envelope(published("27b7c8e7"))
+    return HYDRO
+
+
+def reservoir_params(**custom) -> dict:
+    return {**choosable_params(**{"Reservoirs": DAMS, **custom}), "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-01-31"}
+
+
+def reservoir_findings(api, rules=("block_table_columns",), **custom):
+    body = checks(api, reservoir_params(**custom), ids=[*LINKED, HYDRO], version="26.10.0").json()
+    return [f for f in body["errors"] + body["warnings"] if f["rule"] in rules], body
+
+
+@pytest.mark.parametrize("version", ["23.9.0", "26.10.0"])
+def test_reservoirs_is_offered_with_the_dam_descriptor_of_the_catalogue(api, hydro, version):
+    fields = served(api, version=version, ids=LINKED)
+    module = fields["Reservoirs"]
+    assert module["state"] == "off" and module["switch_on"] is True and module["switch_on_reason"] is None
+    (candidate,) = module["candidates"]
+    assert candidate["value"] == DAMS and candidate["kind"] == "block" and candidate["disabled"] is None
+    assert candidate["linked"] is False and candidate["model_input"]["id"] == HYDRO
+    # the settings are the descriptor's: none is edited or required on the card
+    for path in ("Reservoirs.File", "Reservoirs.SkipLines", "Reservoirs.ID", "Reservoirs.Lon"):
+        assert fields[path]["editable"] is False and not fields[path]["required"], path
+
+
+def test_one_save_switches_reservoirs_on_with_the_descriptor_and_adds_its_input(api, db, draft, hydro):
+    response = patch(api, draft["id"], parameters=reservoir_params(), model_input_ids=LINKED)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["parameters"]["custom_params"]["Reservoirs"] == DAMS
+    assert body["model_input_ids"] == [*LINKED, HYDRO]
+
+
+def test_reservoirs_is_not_switched_on_by_anything_but_a_dam_descriptor(api, db, draft, hydro):
+    for value in ("/wbm/data/dams/HydConDams_Global_2021_v2.0.csv", "1", AIR):
+        response = patch(api, draft["id"], parameters=reservoir_params(Reservoirs=value), model_input_ids=LINKED)
+        assert response.status_code == 422 and "Reservoirs" in response.json()["detail"]["errors"], value
+    # the descriptor's own settings are not edited beside it
+    response = patch(api, draft["id"], parameters=reservoir_params(**{"Reservoirs.SkipLines": "1"}), model_input_ids=LINKED)
+    assert response.status_code == 422
+
+
+def test_the_checks_pass_reservoirs_switched_on_with_the_real_dam_files(api, bucket, hydro):
+    findings, body = reservoir_findings(api, rules=("block_table_columns", "dataset_file_coverage"))
+    assert body["errors"] == [] and body["files_checked"] is True and findings == []
+
+
+def test_the_checks_refuse_the_descriptor_when_its_input_is_not_in_the_list(api, bucket, hydro):
+    body = checks(api, reservoir_params(), ids=LINKED, version="26.10.0").json()
+    assert any("not in the snapshot's model inputs" in e["message"] for e in body["errors"])
+
+
+def test_a_dam_table_without_a_column_the_block_names_stops_the_module_being_offered(api, bucket, hydro):
+    """WBM would read the first column for `Lon`: the descriptor cannot be used, and the module says why."""
+    text = bucket.objects[DAMS_CSV_KEY].decode()
+    bucket.put(DAMS_CSV_KEY, text.replace("ID,Lon,Lat,", "ID,Longitude,Lat,", 1))
+    module = served(api, version="26.10.0", ids=LINKED)["Reservoirs"]
+    assert module["switch_on"] is False and module["candidates"] is None
+    assert "no column for Lon (Lon)" in module["switch_on_reason"] and "reads the first column" in module["switch_on_reason"]
+
+
+def test_a_dam_table_that_is_not_in_the_model_input_stops_the_module_being_offered(api, bucket, hydro):
+    del bucket.objects[DAMS_CSV_KEY]
+    from app.wbm_init import model_input
+    model_input.reset()
+    module = served(api, version="26.10.0", ids=LINKED)["Reservoirs"]
+    # no descriptor can be used: the module is not offered, and says why
+    assert module["switch_on"] is False and module["candidates"] is None
+    assert "Its data file (/wbm/data/dams/HydConDams_Global_2021_v2.0.csv) is not in its model input" in module["switch_on_reason"]
+
+
+def test_the_dam_descriptor_is_a_block_not_a_data_file_in_the_choices(api, hydro):
+    fields = served(api, version="26.10.0", ids=LINKED)
+    assert fields["Reservoirs"]["candidates"][0]["kind"] == "block"
+    # no other file field is offered it
+    for path in ("Irrigation.CropParFile", "Network"):
+        assert all(c["value"] != DAMS for c in fields[path]["candidates"] or [])

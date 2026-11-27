@@ -261,7 +261,7 @@ def test_a_module_that_is_on_is_not_offered(bucket, name):
 @pytest.mark.parametrize("name", ["v2", "wyoming", "global"])
 def test_a_module_that_requires_a_file_is_offered_on_no_snapshot(bucket, name):
     found = decisions(bucket, name)
-    for module in ("Reservoirs", "ConnectivityNetwork", "LandCover", "Springs", "snowBands", "Runoff_mask", "WaterDemand"):
+    for module in ("ConnectivityNetwork", "LandCover", "Springs", "snowBands", "Runoff_mask", "WaterDemand"):
         if module in found:
             assert found[module].offered is False, module
             assert found[module].reason, module
@@ -286,11 +286,7 @@ def test_a_required_file_with_no_usable_candidate_keeps_its_module_off_and_says_
     _, _, loaded = loaded_with_choices(bucket, "v2")
     none = dataclasses.replace(loaded.choices, files=())
     found = tree.switch_on_decisions(loaded.resolved, loaded.values, none)["Irrigation"]
-    assert found == tree.SwitchOn(
-        False,
-        "It needs a file the model inputs do not have: "
-        "Crop parameter file (Irrigation.CropParFile, no usable file labelled 'Crop parameter file').",
-    )
+    assert found == tree.SwitchOn(False, "The repository has no usable 'Crop parameter file' table yet.")
     # a candidate that has a reason is not usable
     blocked = dataclasses.replace(
         loaded.choices, files=tuple(dataclasses.replace(c, reason="Its file is not there.") for c in loaded.choices.files)
@@ -303,23 +299,22 @@ def test_a_required_file_with_no_usable_candidate_keeps_its_module_off_and_says_
     # a required column is chosen from the header of a table the model inputs describe: this snapshot links no Masks
     # input and the catalogue is not read, so there is no polygon set to offer
     reason = tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"].reason
-    assert "Polygon ID raster (Runoff_mask.maskFile, no usable file labelled 'Masks')" in reason
-    assert "a column of a table the model inputs do not have, or whose header cannot be read: ID column (Runoff_mask.colID), Name column (Runoff_mask.colName)" in reason
+    assert "no usable 'Masks' raster" in reason and "no usable 'Masks' table" in reason
+    assert "no table whose header could be read for ID column (Runoff_mask.colID)" in reason
 
 
 def test_the_reason_says_what_cannot_be_given(bucket):
     found = decisions(bucket, "v2")
-    assert "files beside the network file" in found["snowBands"].reason
-    assert "Aquifer type (Aquifers.Type)" in found["Aquifers"].reason  # WBM has no default for it
+    # the repository decides: no 'sub-grid scale elevation distribution' dataset, no switch
+    assert found["snowBands"].reason == "The repository has no 'Digital river network sub-grid scale elevation distribution' dataset yet."
+    assert "Aquifer type (Aquifers.Type) has no default value in WBM" in found["Aquifers"].reason
     # a field is offered datasets only where the tree states what fits (`fit: unit`); where it does
     # not, the module says so, whatever units the model input has
     assert found["lapseDownscale"].reason == (
-        "The tree does not say which dataset fits Climate-driver elevation (lapseDownscale.climElevation), "
-        "Network elevation (lapseDownscale.netElevation)."
+        "The repository has no 'Elevation of climate input data' dataset and no 'Digital river network elevation' dataset yet."
     )
-    assert found["MT_LAI"].reason == "The tree does not say which dataset fits Canopy Interception of Precipitation (MT_LAI)."
-    # a field with no unit is offered no dataset: the tree does not say which data fits
-    assert found["openWater"].reason == "The tree does not say which dataset fits Land-cover index data (openWater.MaskDataset)."
+    assert found["MT_LAI"].reason.startswith("It reads Canopy Interception of Precipitation (MT_LAI), which the repository's dataset categories have no label for yet")
+    assert found["openWater"].reason.startswith("It reads Land-cover index data (openWater.MaskDataset), which the repository's dataset categories have no label for yet")
 
 
 def test_without_the_model_input_a_module_that_needs_a_dataset_is_not_offered(bucket):
@@ -334,7 +329,7 @@ def test_without_the_model_input_a_module_that_needs_a_dataset_is_not_offered(bu
 def test_a_snapshot_with_a_model_input_that_has_no_datasets_is_not_offered_glaciers(bucket):
     _, _, loaded = snapshot_of("v2")
     found = tree.switch_on_decisions(loaded.resolved, loaded.values, ch.Choices())
-    assert found["Glaciers"].offered is False and "dataset the model inputs of the repository do not have" in found["Glaciers"].reason
+    assert found["Glaciers"].offered is False and found["Glaciers"].reason == "The repository has no 'Glacier runoff' dataset and no 'Glacier area' dataset yet."
 
 
 def test_a_required_scalar_needs_a_default_and_a_number_dataset_takes_a_constant():
@@ -356,7 +351,8 @@ def test_the_modules_offered_on_each_snapshot(bucket):
     # takes constants alone; openWater, MT_LAI, lapseDownscale and openWaterEvap are given no dataset
     # because the tree states no fit for them
     # Irrigation: its crop parameter file is chosen from the Crops input's (ADR 0047)
-    assert offered_names(bucket, "v2") == ["DIN", "Glaciers", "Impervious", "Irrigation"]
+    # Reservoirs: its dam descriptor is chosen from the Hydroinfrastructure input's (a block file, the key set to its path)
+    assert offered_names(bucket, "v2") == ["DIN", "Glaciers", "Impervious", "Irrigation", "Reservoirs"]
     assert offered_names(bucket, "wyoming") == ["DIN", "Impervious"]
     assert offered_names(bucket, "global") == ["DIN", "Impervious"]
 
@@ -433,9 +429,9 @@ def test_the_units_rule_of_glarea_is_the_trees_and_a_dataset_that_breaks_it_is_d
 
 def test_a_module_that_cannot_be_switched_on_says_why_and_offers_no_datasets(api, snapshots):
     by_path = {n["path"]: n for n in walk(served(api, snapshots, "v2")["groups"]) if "path" in n}
-    reservoirs = by_path["Reservoirs"]
-    assert reservoirs["switch_on"] is False and "Reservoirs.File" in reservoirs["switch_on_reason"]
-    assert by_path["Reservoirs.File"]["candidates"] is None and by_path["Reservoirs.File"]["editable"] is False
+    transfers = by_path["ConnectivityNetwork"]
+    assert transfers["switch_on"] is False and transfers["switch_on_reason"] == "The repository has no usable 'Inter-basin transfers' descriptor yet."
+    assert by_path["ConnectivityNetwork.File"]["candidates"] is None and by_path["ConnectivityNetwork.File"]["editable"] is False
 
 
 def test_a_module_switched_on_with_a_file_serves_the_files_of_the_fields_label(api, snapshots):
@@ -602,9 +598,9 @@ def test_a_module_that_is_a_dataset_is_switched_on_by_a_dataset_of_its_unit_or_a
 
 def test_a_module_the_tree_gives_no_dataset_for_is_not_switched_on_by_one(v2):
     # the tree states no fit for MT_LAI, though it has a unit; nor for openWater's field
-    assert "The tree does not say which dataset fits Canopy Interception" in check(v2, {"MT_LAI": AREA})["MT_LAI"]
+    assert "which the repository's dataset categories have no label for yet" in check(v2, {"MT_LAI": AREA})["MT_LAI"]
     message = check(v2, {"openWater.MaskDataset": AREA})["openWater.MaskDataset"]
-    assert message.startswith("Its module is off in this snapshot and cannot be switched on here. The tree does not say which dataset fits Land-cover index data")
+    assert message.startswith("Its module is off in this snapshot and cannot be switched on here. It reads Land-cover index data")
 
 
 def test_a_field_with_no_unit_takes_a_constant_and_no_dataset(v2):
@@ -613,10 +609,23 @@ def test_a_field_with_no_unit_takes_a_constant_and_no_dataset(v2):
 
 
 def test_a_field_of_a_module_that_cannot_be_switched_on_is_refused_with_the_reason(v2):
-    message = check(v2, {"Reservoirs.SkipLines": "1"})["Reservoirs.SkipLines"]
-    assert message.startswith("Its module is off in this snapshot and cannot be switched on here. It needs a file")
-    message = check(v2, {"Reservoirs": "x"})["Reservoirs"]
+    message = check(v2, {"ConnectivityNetwork.SkipLines": "1"})["ConnectivityNetwork.SkipLines"]
+    assert message.startswith("Its module is off in this snapshot and cannot be switched on here. The repository has no usable 'Inter-basin transfers' descriptor yet.")
+    message = check(v2, {"ConnectivityNetwork": "x"})["ConnectivityNetwork"]
     assert message.startswith("This module is off in this snapshot and cannot be switched on here.")
+
+
+DAMS = "/wbm/data_init/dams/HydConDams_Global_v2.0.init"
+
+
+def test_reservoirs_is_switched_on_by_a_dam_descriptor_and_by_nothing_else(v2):
+    assert check(v2, {"Reservoirs": DAMS}) == {}
+    assert validate.typed_changes({"Reservoirs": DAMS}, v2.resolved, v2.values) == {"Reservoirs": DAMS}
+    for value in ("x", "/wbm/data/dams/HydConDams_Global_2021_v2.0.csv", MELT, ""):
+        assert "Reservoirs" in check(v2, {"Reservoirs": value}), value
+    # its settings are the descriptor's, set beside it or alone
+    assert "holds its settings" in check(v2, {"Reservoirs": DAMS, "Reservoirs.SkipLines": "1"})["Reservoirs.SkipLines"]
+    assert "Reservoirs.search_dist" in check(v2, {"Reservoirs.search_dist": "3"})
 
 
 def test_irrigation_is_switched_on_by_a_crop_area_and_a_crop_parameter_file(v2):
@@ -886,6 +895,6 @@ def test_glaciers_cannot_be_switched_on_when_no_melt_dataset_has_its_first_file(
     _, _, v2 = loaded_with_choices(bucket, "v2")
     decision = tree.switch_on_decisions(v2.resolved, v2.values, v2.choices)["Glaciers"]
     assert decision.offered is False
-    assert "a dataset the model inputs of the repository do not have, or have without their data: Glacier melt discharge" in decision.reason
+    assert decision.reason.startswith("The repository has no usable 'Glacier runoff' dataset yet. What it has cannot be used:")
     errors = check(v2, {**GLACIERS_ON, "Glaciers.glVolume": VOLUME})
     assert set(errors) == {"Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume"}

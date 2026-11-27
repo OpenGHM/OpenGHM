@@ -143,9 +143,8 @@ def test_without_a_polygon_set_in_the_catalogue_the_module_is_not_offered_and_th
     loaded = new_draft(entries=without_masks())
     decision = tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"]
     assert decision.offered is False
-    assert "Polygon ID raster (Runoff_mask.maskFile, no usable file labelled 'Masks')" in decision.reason
-    assert "Polygon attribute file (Runoff_mask.attFile, no usable file labelled 'Masks')" in decision.reason
-    assert "a column of a table the model inputs do not have, or whose header cannot be read" in decision.reason
+    assert "no usable 'Masks' raster" in decision.reason and "no usable 'Masks' table" in decision.reason
+    assert "no table whose header could be read for ID column (Runoff_mask.colID)" in decision.reason
 
 
 def test_a_polygon_table_whose_header_wbm_cannot_read_keeps_the_module_off(bucket):
@@ -153,7 +152,7 @@ def test_a_polygon_table_whose_header_wbm_cannot_read_keeps_the_module_off(bucke
     loaded = new_draft()
     decision = tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"]
     assert decision.offered is False
-    assert "whose header cannot be read: ID column (Runoff_mask.colID, " in decision.reason
+    assert "no table whose header could be read for ID column (Runoff_mask.colID)" in decision.reason
     assert "it holds a character that is not ASCII" in decision.reason
     assert served(loaded)["Runoff_mask.colID"]["editable"] is False
 

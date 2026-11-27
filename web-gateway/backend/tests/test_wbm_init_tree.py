@@ -56,7 +56,7 @@ DRAFT_FIELDS = {
 }
 
 OPTION_COUNTS = {"26.10.0": 323, "23.9.0": 437, "22.1.1": 407}
-ACCEPTS = {"init", "number", "raster", "file"}
+ACCEPTS = {"init", "number", "raster", "file", "block"}
 TIERS = {"basic", "module", "advanced", "locked"}
 SCALAR_TYPES = {"number", "int", "enum", "bool01", "string", "date"}
 LEVELS = {"error", "warn", "info"}

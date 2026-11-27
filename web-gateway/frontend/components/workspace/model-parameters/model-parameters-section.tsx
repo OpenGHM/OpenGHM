@@ -441,7 +441,8 @@ function ownDatasetField(mod: ParamModule): ParamField | null {
   return {
     kind: "field",
     key: mod.key,
-    label: "Dataset",
+    // a module whose key holds the path of a descriptor (`Reservoirs`) is given one, not a dataset
+    label: candidates[0]?.kind === "block" ? `${mod.name} data` : "Dataset",
     doc: null,
     tier: mod.tier,
     path: mod.path,

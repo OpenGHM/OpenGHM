@@ -205,8 +205,66 @@ def _network_facts(path: str, networks: object) -> choices_mod.NetworkFacts | No
     return None
 
 
+async def _block_candidate(
+    version: str, own: model_input.Source, mi_id: str, relative: str, entry: dict, info: tuple[str, str], linked: bool
+) -> choices_mod.Candidate | None:
+    """The descriptor of a block (`Reservoirs => '/wbm/data_init/dams/x.init'`) as a candidate for a module whose key
+    holds the path of such a file: valued by the descriptor's container path, with the reason WBM cannot use it:
+    its block lacks `File` or `SkipLines` (`add_reservoirs` stops on "wrong format"), the table it names is not in its
+    model input, or the table's header lacks a column the block names (WBM would read the first column instead)."""
+    location = model_input.Location("model-inputs", mi_id, relative)
+    path = model_input.container_path(location)
+    if path is None:
+        return None
+    where = "the snapshot's model inputs" if linked else f"its model input ({info[0] or mi_id[:8]})"
+    code = str(entry.get("code") or "")
+    name = str(entry.get("name") or code or relative.rsplit("/", 1)[-1]).strip()
+    reason: str | None = None
+    try:
+        init = await model_input.read_init(location)
+    except model_input.NotFound:
+        return None
+    except model_input.BadInit as exc:
+        init, reason = None, f"Its init file cannot be read ({exc})."
+    if init is not None:
+        code = init.get("Code_Name") or code
+        if tree.feature(version, "data_init_code_name_and_ascii") and (
+            (init.has("Code_Name") and init.get("Code_Name") != init.name) or not init.is_ascii
+        ):
+            reason = f"Its Code_Name differs from its file name, or it holds a character that is not ASCII, which WBM {version} refuses."
+        elif not init.get("File") or not init.has("SkipLines"):
+            reason = "Its block lacks File or SkipLines, which WBM requires of the reservoir block."
+        else:
+            table = model_input.locate(own, init.get("File"))
+            if table is None or not await model_input.file_exists(table):
+                reason = f"Its data file ({init.get('File')}) is not in {where}."
+            else:
+                try:
+                    skip = int(init.get("SkipLines"))
+                except ValueError:
+                    skip = -1
+                if skip < 0:
+                    reason = "Its SkipLines is not a whole number of lines."
+                else:
+                    head = await table_header.header(table, skip, ascii_only=False)
+                    if head.error:
+                        reason = f"Its table cannot be read: {head.error}."
+                    else:
+                        lacking = [f"{k} ({init.get(k)})" for k in tree.block_columns(version, _label_of(entry)) if init.get(k) and init.get(k) not in head.columns]
+                        if lacking:
+                            reason = (
+                                "Its table has no column for " + ", ".join(lacking)
+                                + ": WBM reads the first column instead."
+                            )
+    return choices_mod.Candidate(
+        path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
+        str(entry.get("subcategory") or ""), None, linked, "block", _label_of(entry), f"{mi_id}/{relative}",
+    )
+
+
 async def _file_candidates(
-    snapshot_id: str, mi_id: str, entry: dict, info: tuple[str, str], linked: bool, networks: object = None
+    snapshot_id: str, mi_id: str, entry: dict, info: tuple[str, str], linked: bool, networks: object = None,
+    version: str | None = None,
 ) -> list[choices_mod.Candidate]:
     """The files a descriptor names (ADR 0047): one candidate per kind (the first `File_Path` entry that is a raster,
     the first that is a table), valued by the file's container path. The file must be in the descriptor's own model
@@ -216,6 +274,9 @@ async def _file_candidates(
     if not isinstance(relative, str) or not relative:
         return []
     own = model_input.Source(snapshot_id, (mi_id,))
+    if version and _label_of(entry) in tree.marked_block_labels(version):
+        block = await _block_candidate(version, own, mi_id, relative, entry, info, linked)
+        return [block] if block is not None else []
     try:
         init = await model_input.read_init(model_input.Location("model-inputs", mi_id, relative))
     except (model_input.NotFound, model_input.BadInit) as exc:
@@ -300,7 +361,7 @@ async def read_choices(
         labels = tree.marked_file_labels(version)
         try:
             found_files = await model_input.gather(
-                _file_candidates(snapshot_id, i, e, info[i], True, docs[i].get("networks"))
+                _file_candidates(snapshot_id, i, e, info[i], True, docs[i].get("networks"), version)
                 for i, e in entries if _label_of(e) in labels
             )
         except model_input.ModelInputError as exc:
@@ -356,7 +417,7 @@ async def _read_catalogue_files(
             continue
         try:
             found = await model_input.gather(
-                _file_candidates(snapshot_id, mi_id, e, _described(doc), False, doc.get("networks")) for e in entries
+                _file_candidates(snapshot_id, mi_id, e, _described(doc), False, doc.get("networks"), version) for e in entries
             )
         except model_input.ModelInputError as exc:
             logger.warning("Could not read the files of model input %s: %s", mi_id[:8], exc)
