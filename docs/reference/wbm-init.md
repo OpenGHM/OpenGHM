@@ -65,7 +65,7 @@ Line numbers are 23.9.0; 22.1.1 is the same unless the row says so.
 | Function | What it does | Consequence |
 |---|---|---|
 | `isInitFile($s)` (M:245-249; M(22):230-234) | True when `$s` contains `/` or `\`, or ends in `.init`, or is a readable text file in the current directory | A raster path handed to a field that reads an init dies in `read_init`, so a raster is valid only where the field accepts one |
-| `attrib($id, $MT, $key)` (M:189-243; M(22):183-228) | Dies on empty. Takes an inline hash, an init file, or a Magic-Table ID looked up in `/wbm/data/DataID_DB.csv`. Needs the keys `Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path` to **exist**; an empty value is accepted (M:205-208). Blank `Var_Scale` or `Var_Offset` is read as 1 and 0 (M:233-234); `Var_Scale` 0 also becomes 1 | A number is not an `attrib` value. No snapshot or model input has a `DataID_DB.csv`, so a Magic-Table ID always fails |
+| `attrib($id, $MT, $key)` (M:189-243; M(22):183-228) | Dies on empty. Takes an inline hash, an init file, or a Magic-Table ID looked up in `/wbm/data/DataID_DB.csv`. Needs the keys `Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path` to **exist**; an empty value is accepted (M:205-208). Blank `Var_Scale` or `Var_Offset` is read as 1 and 0 (M:233-234); `Var_Scale` 0 also becomes 1 | A number is not an `attrib` value. No snapshot or model input has a `DataID_DB.csv`; for 26.10.0 runs the toolkit supplies one with only `country_6min` and `riverbasinmask_207` (ADR 0051 item 11), so any other Magic-Table ID fails |
 | `Code_Name` against the file name | 23.9.0 dies when an init's `Code_Name` differs from its file name without `.init` (M:210-213). 22.1.1 does not check | A copied data init must rewrite `Code_Name` on 23.9.0 |
 | Date check | 23.9.0: `Start_Date` and `End_Date` must match `\d{4}-\d{2}-\d{2}` (so `YYYY-MM-00` and `0000-00-00` pass) or be empty (M:227-230; R:1711-1719; D:62-65). A file path is replaced by the first date in it. 22.1.1 ignores the result (M(22):216-217; R(22):1605-1612) | |
 | `read_Layer` (M:801-818; M(22):744-761) | A number is returned as it is (M:812); a file GDAL opens is read as a raster (M:814); anything else goes through `attrib` and is sampled at 2001-01-01 (M:817) | Number, raster, init or ID. A time-series init in such a field is sampled on one date |
@@ -210,7 +210,7 @@ validator checks.
 - **`Routing`** is always written (required and truthy, measured: `v2_routing_empty`), as the plain method string when only the method is set.
 - **`Spinup`** is always the nested block. The flat keys (`Spinup_Start`, `Spinup_End`, `Spinup_Loops`, `spinup_state_ID`) read as `Spinup.Start`, `End`, `Loops`, `State_ID`, and a source init that has them is converted before anything else. `Save_Vars` is written only for 23.9.0.
 - **Version gating.** A key whose `versions` excludes the code version is never written.
-- **Keys never written:** `MT_Code_Name.spool_dir` (an empty value sends the spool to `/`, measured: `v2_spool_empty`; `WBM.conf` already gives `/wbm/spool/`, model/WBM.conf:14), `run_state_dir` (W:4300; `WBM.conf` gives `/wbm/WBM_run_state/`), `MT_file` (W:4300; no model input has a `DataID_DB.csv`) and `credits` (W:4300; also free text that must stay ASCII). Of the published run inits only `Global_tracking.init` and `Wyoming_tracking.init` set `spool_dir`, to `/wbm/spool/`; none sets the other three. The toolkit rewrites a `spool_dir` an init has to `/wbm/spool/`; a `spool_dir` the source has is passed through, never empty.
+- **Keys never written:** `MT_Code_Name.spool_dir` (an empty value sends the spool to `/`, measured: `v2_spool_empty`; `WBM.conf` already gives `/wbm/spool/`, model/WBM.conf:14), `run_state_dir` (W:4300; `WBM.conf` gives `/wbm/WBM_run_state/`), `MT_file` (W:4300; the toolkit's generated `DataID_DB.csv` is at the default path) and `credits` (W:4300; also free text that must stay ASCII). Of the published run inits only `Global_tracking.init` and `Wyoming_tracking.init` set `spool_dir`, to `/wbm/spool/`; none sets the other three. The toolkit rewrites a `spool_dir` an init has to `/wbm/spool/`; a `spool_dir` the source has is passed through, never empty.
 - **Obsolete and forbidden keys:** `FreeWaterEvap`, `MT_relHumidity` and any `spinup_*` are fatal when present, even empty.
 - **Unknown keys** are ignored silently, so a typo in a block is a silent no-op (measured: `v2_unknown_top`, `v2_typo_block`). The one block file the published inits point to, `HydConDams_Global_v2.0.init`, carries `Comment`, `Author`, `Citation`, `URL` and `DOI`, which WBM does not read; a block file keeps them.
 - **Lowercase `landCover`** is not an alias of `LandCover`: both versions read only `$runIO{LandCover}` (W:5033, 5044; W(22):4524-4526; measured: `w_landcover_lc`).
@@ -326,7 +326,7 @@ Every case ran `wbm.pl -v -test` unless the row says otherwise, with the harness
 | `v2_typo_block` | 23.9.0 | `wbmParam => { alpah => 3 }` | 0 | runs; the key is ignored |
 | `v2_proj_upper` | 23.9.0 | `Projection 'EPSG:4326'` | 2 | "Fix code below for non-geographical projections. Aborting..." |
 | `v2_rootnum` | 23.9.0 | `rootingDepth => '1000'` | 0 | runs; the water balance changes |
-| `v2_owe_num` | 23.9.0 | `openWaterEvap => '2'` | 2 | "Couldn't open /wbm/data/DataID_DB.csv": a number is a Magic-Table ID, and none exists |
+| `v2_owe_num` | 23.9.0 | `openWaterEvap => '2'` | 2 | "Couldn't open /wbm/data/DataID_DB.csv": a number is a Magic-Table ID, and none exists (23.9.0; 26.10.0 runs have two) |
 | `v2_owe_calc` | 23.9.0 | `openWaterEvap => 'Calculate'` | 2 | "MT_cloudFr input is required" |
 | `v2_pm` | 23.9.0 | `PET => 'Penman-Monteith'` with no drivers | 2 | "MT_cloudFr input is required" |
 | `w_pet_block` | 22.1.1 | `PET => { method => 'Hamon' }` | 2 | `Unknown PET method: "HASH(...)"` |
@@ -428,7 +428,7 @@ key. The code value is the one the tree uses. "-" means that source says nothing
 | Aquifers key names | Net_DEM, H_DEM_B/T, Aqf_Kh, Aqf_Kv | STN_DEM, WT_DEM_B/T, Aqf_Kh_B, Aqf_Kv_B (§9.3 input list) | stub, ignored (M(22):2989-2994) | reads the sheet names (M:3450-3497) | - |
 | Aquifers / Springs / USGS availability | enabled | not in the public release (§9.3) | stubs 'Removed from public domain' (M(22):2899-2994) | full ModFlow, Lumped, Virtual, springs, USGS | not run |
 | openWaterEvap value | GDAL-Layer or Calculate | input data or scaled PET; 'Calculate' never appears | init only (W(22):631); Calculate keyword (W(22):560) | init only (W:652-654); Calculate keyword (W:582) | a number is taken as an MT ID: v2_owe_num, SLURM 21521320; 'Calculate' needs MT_cloudFr: v2_owe_calc, SLURM 21521320. Neither is offered |
-| MT_windU/MT_windV/MT_cloudFr/MT_humidity/MT_albedo | GDAL-Layer or MT ID/init | - | init only (W(22):562-567, 614) | init only (W:587-590, 636) | MT IDs cannot work: no DataID_DB.csv (v2_owe_num, SLURM 21521320) |
+| MT_windU/MT_windV/MT_cloudFr/MT_humidity/MT_albedo | GDAL-Layer or MT ID/init | - | init only (W(22):562-567, 614) | init only (W:587-590, 636) | MT IDs cannot work: DataID_DB.csv has no rows for them (v2_owe_num, SLURM 21521320) |
 | Runoff_mask.maskFile | GDAL-Layer or MT ID/init | - | raster only (W(22):4395) | raster only (W:4901) | - |
 | Irrigation.ricePaddyDepth | number \| GDAL-Layer \| MT ID/init | - | number only (W(22):1089) | number only (W:1122) | - |
 | Irrigation.CropParFile cells | GDAL layers, MT IDs/inits or numbers | - | LandFracTS, Kc_TS, RootDepth via attrib (init only); CropDepletionFactor number or init (W(22):4590-4690) | same (W:5120-5150) | - |
@@ -485,7 +485,7 @@ needs none.
 - `MT_Code_Name.Output_dir`: Rule: absolute path (wbm_test.init has 'wbm/...'); the toolkit rewrites it to /wbm/wbm_output/&lt;sim_id>
 - `MT_Code_Name.spool_dir`: never written ('' sends the spool to /: measured v2_spool_empty, SLURM 21521320). WBM.conf already sets /wbm/spool/ (model/WBM.conf:14), and the toolkit rewrites a spool_dir an init has to /wbm/spool/ (sim.py build_persim_init); no -spoolDir is passed. Of the published inits only Global_tracking and Wyoming_tracking set it, to /wbm/spool/; none sets run_state_dir, MT_file or credits (checked 2026-10-21)
 - `MT_Code_Name.run_state_dir`: never written; the toolkit passes -stateDir (/wbm/WBM_run_state/, the WBM.conf default)
-- `MT_Code_Name.MT_file`: never written; no model input has a DataID_DB.csv
+- `MT_Code_Name.MT_file`: never written; the default `/wbm/data/DataID_DB.csv` is generated for 26.10.0 (ADR 0051 item 11)
 - `Spinup`: Allowed keys: Start, End, Loops, State_ID, Force_ID_Date and (23.9.0) Save_Vars; any other key aborts (M:122-123). Always written nested: flat spinup_* keys are fatal in both versions
 - `Spinup.Loops`: Number of spin-up loops. A non-number is read as 0; the code has no upper limit (M:124); ui_max is a UI guard only
 - `Spinup.Start`: The day of Start is forced to 01 (M:4156)
@@ -676,7 +676,7 @@ needs none.
 - `PostProcessing`: Builds a temporal/spatial post-processing script; hourly to daily is done during the run. Off is written as '' (never { Run => 0 }). Needs PP_Perl_path to exist (M:4221) and at least one variable to process (M:4270). The script is started as a background process (W:4271): open
 - `PostProcessing.TA_multi_year_start`: Rule: within the run years whenever the block is present, even with Run 0; start and timestep are both set or both empty (M:4274-4279; measured: v2_dates_short_real, SLURM 21521393)
 - `PostProcessing.Trim`: Absent means 0 (M:4232; 22.1.1: M(22):3198); the sheet's default 1 is wrong
-- `PostProcessing.Polygon_Aggregation`: 0/empty = off, or a block. IDs must be data .init paths: no DataID_DB.csv exists, and the doc examples (country_6min, riverbasinmask_207) are in none of the published model inputs
+- `PostProcessing.Polygon_Aggregation`: 0/empty = off, or a block. IDs must be data .init paths: the doc examples (country_6min, riverbasinmask_207) are in none of the published model inputs, and `DataID_DB.csv` has only those two rows, generated for 26.10.0 runs (ADR 0051 item 11)
 - `PostProcessing.Polygon_Aggregation.MT`: Ignored by WBM: never read (the generated script uses the run's own MT)
 - `PostProcessing.Polygon_Aggregation.Rasterization_Res`: Required for vector polygon masks (M:4250-4254)
 

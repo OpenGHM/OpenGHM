@@ -12,6 +12,7 @@ import pytest
 from openghm import code as wbm_code, code_publish as cp, fetch, spec
 from openghm import spool as spool_mod
 from test_code import needs_shell, shell_recipe
+from test_code_basis import listed  # noqa: F401  (a fixture)
 from test_code_publish import PREFIX, WBM_PL, go, keys, make_tree
 from test_publish import REG, FakeS3, Store, _no_backoff  # noqa: F401  (the fixture is autouse)
 
@@ -164,3 +165,58 @@ def test_lib_dir_as_a_symlink_is_refused(tmp_path, store):
     os.symlink(str(other), tree / "lib_dir")
     with pytest.raises(cp.PublishError, match="lib_dir is a symlink"):
         go(tree, store)
+
+
+# ── DataID_DB.csv: the Magic Table rows WBM 26.10.0 always reads (data_id_db) ──
+
+
+def _run(tmp_path, *, lib_dir=True, provided=False):
+    import test_code_basis as cb
+    from openghm.sim import build_run
+    root = cb.make_code(tmp_path)
+    if lib_dir:
+        (root / "gdal_test_files").rmdir()
+        (root / "lib_dir").mkdir()
+    if provided:
+        (tmp_path / "model-inputs" / cb.MID / "DataID_DB.csv").write_text("from the input\n")
+    _ctx, built = build_run(cb.opts(tmp_path), cb.code_config(tmp_path))
+    return built
+
+
+def _generated(built):
+    return [f for f in built.generated_files if f.host_path.endswith("/data/DataID_DB.csv")]
+
+
+def test_data_id_db_is_generated_with_lib_dir(tmp_path, listed):
+    (gen,) = _generated(_run(tmp_path))
+    assert gen.host_path == str(tmp_path / "out/sim1/data/DataID_DB.csv")
+    lines = gen.content.split("\n")
+    assert len(lines) == 4 and lines[3] == ""
+    assert lines[0].startswith("Code_Name\tData_Cube\t") and lines[0].endswith("\tWMS\tNotes")
+    assert len(lines[0].split("\t")) == 36
+    assert [l.split("\t")[0] for l in lines[1:3]] == ["country_6min", "riverbasinmask_207"]
+    assert all(len(l.split("\t")) == 36 for l in lines[:3])
+    assert "/wbm/data/masks/basin_6min_207.ascii" in lines[2]
+
+
+def test_data_id_db_is_not_generated_without_lib_dir(tmp_path, listed):
+    assert _generated(_run(tmp_path, lib_dir=False)) == []
+
+
+def test_data_id_db_is_not_generated_when_a_model_input_has_it(tmp_path, listed):
+    built = _run(tmp_path, provided=True)
+    assert _generated(built) == []
+    from openghm.run import stage_files
+    stage_files(built)
+    link = tmp_path / "out/sim1/data/DataID_DB.csv"
+    assert link.is_symlink() and link.read_text() == "from the input\n"
+
+
+def test_data_id_db_is_a_real_file_and_survives_a_restage(tmp_path, listed):
+    from openghm.run import stage_files
+    built = _run(tmp_path)
+    for _ in range(2):
+        stage_files(built)
+        path = tmp_path / "out/sim1/data/DataID_DB.csv"
+        assert path.is_file() and not path.is_symlink()
+        assert path.read_text() == _generated(built)[0].content

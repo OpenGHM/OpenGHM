@@ -68,7 +68,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import List, Optional, Tuple
 
-from . import assets, fetch, post_processing, view as input_view, wbm_init
+from . import assets, data_id_db, fetch, post_processing, view as input_view, wbm_init
 from . import code as wbm_code
 from .errors import OpenghmError
 from .runtime import RuntimeContext, display_command
@@ -804,6 +804,8 @@ class _Resolved:
     #: The tree of links the run sees of its model inputs, to stage at ``<workdir>/data``;
     #: ``None`` when the inputs are not in their caches (a ``--dry-run``).
     view_tree: Optional[LinkTree] = None
+    #: The run's generated ``/wbm/data/DataID_DB.csv`` (WBM 26.10.0, :mod:`openghm.data_id_db`).
+    data_id_db: Optional[GeneratedFile] = None
     #: The run asks for post-processing: ``requested``, ``run_value`` (the init's ``Run``
     #: literal) and ``argv`` (the container exec of ``PostProcessing.pl``). ``None`` when it does not.
     post_processing: Optional[dict] = None
@@ -1064,6 +1066,9 @@ def _resolve_run(
         account=account, partition=partition, output_base=output_base,
         spool_mode=opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis, inline_copy=inline_copy,
         view_tree=view.tree(view_root) if view is not None else None,
+        data_id_db=data_id_db.generated_file(
+            view_root, has_lib_dir=any(m.container == "/wbm/lib_dir" for m in mounts),
+            provided=None if view is None else data_id_db.FILENAME in view.files),
     )
 
 
@@ -1146,6 +1151,7 @@ def build_submit(
     generated = [
         init_file,
         *r.fork_files,
+        *([r.data_id_db] if r.data_id_db else []),
         GeneratedFile(sbatch_path, sbatch_content),
         GeneratedFile(posixpath.join(r.workdir, "simulation.json"),
                       json.dumps(sidecar, indent=2) + "\n"),
@@ -1193,6 +1199,7 @@ def build_run(
     generated = [
         init_file,
         *r.fork_files,
+        *([r.data_id_db] if r.data_id_db else []),
         GeneratedFile(posixpath.join(r.workdir, "simulation.json"),
                       json.dumps(sidecar, indent=2) + "\n"),
     ]

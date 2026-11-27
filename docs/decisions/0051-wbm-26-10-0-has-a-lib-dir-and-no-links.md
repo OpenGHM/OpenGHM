@@ -79,6 +79,17 @@ of it fits.
     stages it again); only the `wbm.pl` exec gets the variable (the init evaluator and `PostProcessing.pl`
     do not use Inline). The publish of a run reads only `wbm_init/`, `wbm_output/<id>/` and `WBM_run_state/`,
     so the copy is never published.
+11. **A run whose code tree has `lib_dir/` gets a generated `/wbm/data/DataID_DB.csv`**, unless a model
+    input has one. `lib_dir/RIMS/WBM.pm` `make_dataCube` (line 1056) always adds `country_6min` and
+    `riverbasinmask_207` to the Polygon_Aggregation IDs and reads their attributes (line 1146) from the Magic
+    Table `/wbm/data/DataID_DB.csv`; no model input has one, so every 26.10.0 run died before simulating
+    ("Couldn't open /wbm/data/DataID_DB.csv", Anvil SLURM 22437058). With the header and those two rows of
+    upstream OpenGHM/WBM commit 9fa6d0a at that path the run completed and wrote its output (SLURM 22437190);
+    the mask files the rows name are never opened. `data_id_db.py` holds the text; `sim.py` stages it as a
+    generated file in the run's `data/` after the link tree is rebuilt (a rerun, ADR 0037, writes it again).
+    A tree without `lib_dir/` gets nothing, so 22.1.1 and 23.9.0 runs are unchanged. The publish of a run
+    reads only `wbm_init/`, `wbm_output/<id>/` and `WBM_run_state/`, and the spool variant hashes the init,
+    image, code and network, so the file is never published or hashed.
 
 ## Alternatives considered
 
