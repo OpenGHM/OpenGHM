@@ -60,11 +60,13 @@ import {
   pathsBelow,
   resetModule,
   resetPath,
+  setFieldValue,
   splitTree,
   switchOffModule,
   switchOnModule,
   type CustomParams,
   type DerivedModule,
+  type ModelParameters,
   type ParamField,
   type ParamGroup,
   type ParamModule,
@@ -83,6 +85,8 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
 
 /** What every node of the tree is drawn with. */
 interface Ctx {
+  /** The parameter tree (null while it is not read). */
+  tree: ModelParameters | null;
   custom: CustomParams | null;
   /** The datasets the draft edits as its own copy, by field. */
   forks: readonly DatasetFork[] | null;
@@ -220,6 +224,7 @@ function Level({ nodes, ctx, depth }: { nodes: readonly ParamNode[]; ctx: Ctx; d
  */
 export function ParamFieldView({
   field,
+  tree = null,
   custom,
   forks,
   datasetId,
@@ -229,6 +234,8 @@ export function ParamFieldView({
   update,
 }: {
   field: ParamField;
+  /** The parameter tree, to drop the columns chosen of a table that a new file choice leaves (`chooseFile`). */
+  tree?: ModelParameters | null;
   custom: CustomParams | null;
   forks: readonly DatasetFork[] | null;
   datasetId: string;
@@ -249,7 +256,11 @@ export function ParamFieldView({
       onChange={(value) => {
         if (isFileField(field)) {
           // a file is written with the file it is paired with (ADR 0047); a file field has no fork
-          update(chooseFile(null, custom, field, value));
+          update(chooseFile(tree, custom, field, value));
+          return;
+        }
+        if (field.type === "column") {
+          update(setFieldValue(custom, field, value));
           return;
         }
         const next = chooseDataset(custom, forks, field, value);
@@ -258,7 +269,7 @@ export function ParamFieldView({
       }}
       onReset={() => {
         if (isFileField(field)) {
-          update(resetFile(null, custom, field));
+          update(resetFile(tree, custom, field));
           return;
         }
         const had = forkAt(forks, field.path) !== null;
@@ -276,6 +287,7 @@ function FieldView({ field, ctx }: { field: ParamField; ctx: Ctx }) {
   return (
     <ParamFieldView
       field={field}
+      tree={ctx.tree}
       custom={ctx.custom}
       forks={ctx.forks}
       datasetId={ctx.datasetId}
@@ -1094,6 +1106,7 @@ export function ModelParametersSection({
   const info = analyzeTree(nodes, input);
   const totals = treeTotals(nodes, info);
   const ctx: Ctx = {
+    tree: state.status === "ready" ? state.tree : null,
     custom,
     forks,
     datasetId,

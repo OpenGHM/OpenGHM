@@ -48,7 +48,9 @@ Three attributes carry the contract between the tree and the rest of the system:
   A dataset field whose `accepts` lists `number` is editable as a constant, served as
   `edit_as: "number"` (the loader derives it; the tree has no `edit_as` attribute). Other
   dataset fields, and file, column and list fields, carry no `editable`: they are shown, not
-  changed.
+  changed. What the wizard chooses instead is served `editable: true` by the backend where the
+  field is chosen: a dataset or file field the tree marks `subcategory` (section 6), and a
+  column field the tree gives `column_of` (section 6, "Switching a module on").
 - **`draft_field`** marks an init key an existing wizard field already owns:
   `MT_Code_Name.Run_Start` and `Run_End` (`temporal_range_start` and `temporal_range_end`),
   `Output_vars` (`variables`) and the whole `PostProcessing` block (`post_processing`, for
@@ -281,6 +283,7 @@ The component is chosen by `type` in one registry:
 | a module the snapshot has off | a card with an on/off switch when the backend says it can be, else a line with the reason; switching it back off is the reset | section 6, "Switching a module on" |
 | a `dataset` with `candidates` | a select of the linked model inputs' datasets in the field's unit, and a constant box beside it where the field takes a number | only in a module being switched on; one WBM cannot read, or whose data is not in the model input, is listed and disabled, its reason under the field |
 | a `dataset` that is `forkable` and reads a data `.init` | the current value, read-only, with an **Edit dataset** button | opens the three values a copy may set, each with the original's value beside it, and a box that sets `Var_Scale` as the original's times a factor; section 6, "Data `.init` forks" |
+| a `column` with `table_columns` | a select of the column names in the header of the table the draft chose for the field its `column_of` names, disabled with "Choose the polygons first" until it chose one; the snapshot's column of a table the draft left is listed as it is | only for a module that is on or being switched on (section 6, "Switching a module on") |
 | any other `dataset`, `file`, `column`, `list`, `block`, `flag` | the current value, read-only | choosing another dataset for a module that is on is later work (section 6) |
 
 A field the tree allows but that cannot be set now (its module is off, or a file sets the block
@@ -472,8 +475,9 @@ switch_off`) is **offered** when everything its `required` children need can be 
 | a scalar (number, int, enum, bool01, string, date) | the tree has a `default` for it: it starts there. One WBM has no default for (`Aquifers.Type`) cannot |
 | a `dataset` that accepts `number` | always: it is a constant the person types (no default is needed) |
 | any other `dataset` that accepts `init` | the tree states `fit: unit` for it and a usable dataset in the field's `unit` (a volume per pixel is a volume) is in the linked model inputs **or in another input of the catalogue** (`Choices.for_unit`: the linked inputs' first, then the catalogue's, which are only of the field's `subcategory` and under it; choosing one of those adds its input to the draft, [ADR 0046](../decisions/0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md) section 2). Without `fit` the tree does not say which dataset fits, whatever the unit: the field cannot be given and the module says so |
-| a `file`, or a `dataset` that takes no `init` (a raster), that the tree marks `subcategory` | a file of that label can be chosen ([ADR 0047](../decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md)): `choices.files`, the files of the descriptors of every published model input, holds one of the field's kind that can be used (its file is in its input; a paired field needs both files of one descriptor). With none, the module is not offered and says `no usable file labelled '<label>'`. Today only `Irrigation.CropParFile` (label "Crop parameter file") is such a required child |
-| a `column` or `list`, or a `file` or raster the tree does not mark | never: the module is not offered (Reservoirs, ConnectivityNetwork, WaterDemand, Runoff_mask) |
+| a `file`, or a `dataset` that takes no `init` (a raster), that the tree marks `subcategory` | a file of that label can be chosen ([ADR 0047](../decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md)): `choices.files`, the files of the descriptors of every published model input, holds one of the field's kind that can be used (its file is in its input; a paired field needs both files of one descriptor). With none, the module is not offered and says `no usable file labelled '<label>'`. Such required children today: `Irrigation.CropParFile` (label "Crop parameter file") and the polygon pair of `Runoff_mask` (`maskFile` and `attFile`, label "Masks", one descriptor for both) |
+| a `column` the tree gives `column_of` (a `type: file` field marked `subcategory`, whose header names the columns) | a table of the field `column_of` names that can be used (as for a file above) has a header the gateway could read, with at least one column name (`table_header`, below). With none the module is not offered and says `a column of a table the model inputs do not have, or whose header cannot be read`, with the table and why when the header was unreadable. Today `Runoff_mask.colID` and `colName` |
+| a `column` with no `column_of`, a `list`, or a `file` or raster the tree does not mark | never: the module is not offered (Reservoirs, ConnectivityNetwork, WaterDemand) |
 
 Two attributes of the tree decide before the table. `fit` is what states which datasets fit a field: its
 only value today is `unit` (datasets in the field's unit), set on the three glacier datasets and on
@@ -484,6 +488,14 @@ and 26.10.0, which stop at the start when the cell sizes of `glMelt` and `glArea
 differ ([wbm-init.md](../reference/wbm-init.md#open-not-established); 22.1.1 has no such check, and 26.10.0 is
 listed on the strength of its code, not of a run). It does not decide whether the module is offered: the module is
 decided like any other, and the grids are judged before a submit (`same_grid_datasets` and `same_grid_unread`, below).
+
+**A module with several forms of its block** (`Runoff_mask`: the polygon form or the sub-pixel form) has its required
+children in groups with a `show_if`, which `module_requirements` leaves out, since they belong to a form. The wizard
+switches such a module on in one form only, which the tree names with `switch_on_form` (`polygon`): the required
+children of that group count as the module's own for the decision and for the save (`switch_on_requirements`), and
+`module_on_has_value`, which judges a module that is on in any form, still does not. For `Runoff_mask` they are
+`maskFile`, `attFile` (WBM stops without both, wbm.pl:5154-5156 in 26.10.0) and the two columns; `basinIDFile` is
+optional (wbm.pl:5166, "exists and true") and is not required.
 
 When a file field of a module being switched on is chosen from the files of its label, it is written like any
 other field of the module: `custom_params[<its path>]` is the file's container path, a save accepts only a
@@ -507,7 +519,7 @@ input, and choosing its datasets adds that input. Checked 2026-11-28 through the
 from 26.10.0 (no linked input) with the local database catalogue, which holds the published Glaciers input:
 `Glaciers.switch_on` is true, `glMelt` is offered the two melt datasets and `glArea` the four area datasets
 (the 1 km one and the 6-minute one among them), each `linked: false` and adding "WBM Ancillary Data: Glaciers". openWaterEvap (mm/day would offer precipitation), openWater, MT_LAI and lapseDownscale have no `fit`;
-the rest need a column or list, or a file the tree does not mark. Not computed: the same answer through the running
+the rest need a column that names no table, a list, or a file the tree does not mark. Not computed: the same answer through the running
 backend with its database catalogue; the local catalogue may hold other inputs.
 
 - **What is served.** `GET .../model-parameters` gives such a module `switch_on` (true or false),
@@ -522,6 +534,36 @@ backend with its database catalogue; the local catalogue may hold other inputs.
   Units lack it is disabled for that field (a field in fractions is offered datasets whose Units
   already contain it, so it is a second line of defence). The endpoint reads the linked model inputs' datasets and, from the catalogue, those of the subcategories the
   tree marks; a model input that cannot be read is no failure.
+- **Columns.** A `column` field the tree gives `column_of: <init path of a table file field>` is chosen among the
+  column names in the header of the table the draft chose for that field. WBM finds such a column by the name in the
+  table's header line, not by position (`read_table_hash`, `R:287-301`; wbm.pl:5159 and 5178 in 26.10.0, W:4900 and 4917
+  in 23.9.0, W(22):4394 and 4411 in 22.1.1: `Runoff_mask.colID` is the key of the attribute hash, `colName` the column read
+  for each polygon's name). `app.wbm_init.table_header` reads the first line the way `read_table` does (`R:197-257`, the
+  same code in the three versions apart from the ASCII check): the head of the file only (the first 64 KiB, one ranged
+  `GET`, kept like the other reads of `model_input`); leading blanks and the first carriage return removed and trailing
+  white space trimmed; a tab as separator when the line has one, else a comma, never blanks (WBM is not told another
+  separator for these tables, so a table whose columns are separated by blanks is one column named by the whole line); a
+  cell is a text in double quotes straight after the separator, or the text up to the next separator, trimmed; a
+  repeated name stops WBM (`Duplicate header name`) and a byte that is not ASCII (a byte-order mark too) stops 23.9.0
+  and 26.10.0 (`check_ascii_file`), so such a table gets no columns and a reason (22.1.1 has no ASCII check, so there the
+  gateway is stricter than WBM; no published table has a non-ASCII byte). An empty name is not offered. The names are
+  read for every table candidate (`Candidate.columns`, `columns_note`) when the choices are read. A table of the
+  Masks input, `masks/state.txt` (checked 2026-11-28 against the public file), is tab-separated and gives `Min`, `Max`,
+  `red`, `green`, `blue`, `name`. What is served: a column field has `column_of`, and, where it is chosen (its modules
+  are on or the same save switches them on, no file block above it), `table_columns` (`{<table value>: {names, note}}` for
+  each table the table field is offered, `note` saying why a table has no names) and `column_table` (the table the
+  snapshot's init reads now, null when none), and `editable: true`. The wizard picks the names of the table the draft
+  chose (`custom_params[column_of]`), else `column_table`: a choice of other polygons drops the columns the draft chose
+  of the old table (`pruneColumns`). A save accepts a name only if it is in the header of the table the same save sets
+  for `column_of`, else the snapshot's (`validate._check_column`), and refuses it with the columns the table has;
+  without a table it says "Choose the polygons first". The name column cannot be the ID column: `read_table_hash`
+  removes the ID column from the attributes the names are looked up in (`R:295`), so every polygon would have no name
+  (`validate._same_column`). The checks before a submit judge the same on the run as it will be
+  (`runoff_mask_columns`, a file rule): a column that is not in the header (WBM does not stop: an unknown ID column
+  reads the first column, `$$row[undef]`, and an unknown name column gives empty names), the same column twice, a table
+  WBM cannot read. A draft that changes only the polygons leaves the snapshot's columns behind, which only this rule
+  sees. WBM does not compare the grid of `maskFile` or `basinIDFile` with the network's: both are read onto the run's
+  own grid with nearest neighbour (`read_GDAL($extent, $meta, 0, ...)`, wbm.pl:5161 and 5169), so there is no grid rule.
 - **How it is switched on.** A block module (`Glaciers`) by setting its fields, each required dataset
   chosen from the field's candidates (or typed, where it takes a number), each required scalar
   starting at its default; a module that is itself a dataset by a value on its own key. The keys go into `custom_params` as for any change, a
@@ -624,8 +666,8 @@ will be.
   0.0083333) does not, so a draft that pairs it with the published melt is refused. The ERA5 set (area, runoff,
   mass) is 5 arc-minutes throughout.
 - **The other rules.** Every rule id of the tree is in `EVALUATORS` (a pure function of the
-  effective run, tested with no network), in `FILE_RULES` (coverage, and `snow_bands_files`, which
-  looks for the three `<network>.elv*` files `snowBands_init` requires, wbm.pl:4683-4684) or in
+  effective run, tested with no network), in `FILE_RULES` (coverage, `snow_bands_files`, which
+  looks for the three `<network>.elv*` files `snowBands_init` requires, wbm.pl:4683-4684, and `runoff_mask_columns`, above) or in
   `NOT_EVALUATED` with the reason, and a test fails when one is in none. One is not evaluated:
   `output_dir_absolute`, since the gateway and the toolkit set the output directory. Each message is
   one or more plain sentences, one entry per failed rule.

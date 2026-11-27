@@ -1348,3 +1348,86 @@ export function fakeDataTree(): ModelParameters {
   });
   return tree;
 }
+
+// ─── Source water tracking by land area: the polygon pair and its columns ────
+
+/** The columns of `TABLE_STATE` and `TABLE_OTHER`, as the gateway reads their header lines. */
+export const STATE_COLUMNS = ["Min", "Max", "red", "green", "blue", "name"];
+export const OTHER_COLUMNS = ["ID", "label"];
+
+/**
+ * A new snapshot draft's tree (WBM 23.9.0) with `Runoff_mask` off and switchable: the polygon pair is chosen
+ * from two polygon sets on the row, and the ID and name columns from the header of the table chosen (nothing
+ * is chosen yet, so `column_table` is null), as the gateway serves a module that can be switched on.
+ */
+export function fakeRunoffMaskTree(): ModelParameters {
+  const masks = [
+    fakeFileChoice(MASK_STATE, MASKS_M, "", "raster", { name: "State mask", linked: false, with: { "Runoff_mask.attFile": TABLE_STATE } }),
+    fakeFileChoice(MASK_OTHER, MASKS_M, "", "raster", { name: "Other mask", linked: false, with: { "Runoff_mask.attFile": TABLE_OTHER } }),
+  ];
+  const tables = [
+    fakeFileChoice(TABLE_STATE, MASKS_M, "", "table", { name: "State mask", linked: false, with: { "Runoff_mask.maskFile": MASK_STATE } }),
+    fakeFileChoice(TABLE_OTHER, MASKS_M, "", "table", { name: "Other mask", linked: false, with: { "Runoff_mask.maskFile": MASK_OTHER } }),
+  ];
+  const tableColumns = {
+    [TABLE_STATE]: { names: STATE_COLUMNS, note: null },
+    [TABLE_OTHER]: { names: OTHER_COLUMNS, note: null },
+  };
+  const column = (path: string, label: string) =>
+    fakeParamField(path, {
+      key: path.split(".").pop(),
+      label,
+      type: "column",
+      editable: true,
+      required: true,
+      column_of: "Runoff_mask.attFile",
+      table_columns: tableColumns,
+      column_table: null,
+    });
+  return {
+    code_version: "23.9.0",
+    groups: [
+      {
+        kind: "group",
+        key: "modules",
+        label: "Modules",
+        doc: null,
+        tier: "basic",
+        children: [
+          {
+            kind: "module",
+            key: "source_water_by_land_area",
+            name: "Source water tracking by land area",
+            doc: null,
+            tier: "basic",
+            path: "Runoff_mask",
+            state: "off",
+            switch_off: false,
+            switch_on: true,
+            switch_on_reason: null,
+            candidates: null,
+            children: [
+              {
+                kind: "group",
+                key: "polygon",
+                label: "Polygon masks",
+                doc: null,
+                tier: "basic",
+                children: [
+                  fakeParamField("Runoff_mask.maskFile", {
+                    key: "mask_file", label: "Polygon ID raster", type: "dataset", required: true, candidates: masks, unit: null,
+                  }),
+                  fakeParamField("Runoff_mask.attFile", {
+                    key: "att_file", label: "Polygon attribute file", type: "file", required: true, candidates: tables, unit: null,
+                  }),
+                ],
+              },
+              column("Runoff_mask.colID", "ID column"),
+              column("Runoff_mask.colName", "Name column"),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}

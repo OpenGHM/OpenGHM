@@ -300,8 +300,11 @@ def test_a_required_file_with_no_usable_candidate_keeps_its_module_off_and_says_
     assert tree.switch_on_decisions(loaded.resolved, loaded.values, None)["Irrigation"].reason == (
         "The snapshot's model inputs could not be read right now, so their datasets cannot be offered."
     )
-    # a required column or list stays out of reach: nothing names a part of a file
-    assert "a part of a file" in tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"].reason
+    # a required column is chosen from the header of a table the model inputs describe: this snapshot links no Masks
+    # input and the catalogue is not read, so there is no polygon set to offer
+    reason = tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"].reason
+    assert "Polygon ID raster (Runoff_mask.maskFile, no usable file labelled 'Masks')" in reason
+    assert "a column of a table the model inputs do not have, or whose header cannot be read: ID column (Runoff_mask.colID), Name column (Runoff_mask.colName)" in reason
 
 
 def test_the_reason_says_what_cannot_be_given(bucket):

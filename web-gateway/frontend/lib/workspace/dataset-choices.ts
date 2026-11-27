@@ -26,6 +26,7 @@ import {
   indexByPath,
   isFileField,
   moduleIsOn,
+  pruneColumns,
   resetPath,
   setFieldValue,
   type CustomParams,
@@ -184,7 +185,8 @@ export const NETWORK_SCALED_NOTE =
 /**
  * Choose a file for a file field (ADR 0047): `value` is written, and so is the file of the field it is
  * paired with (`candidate.with`: the mask's raster and its table come from one descriptor, and the server
- * refuses a mismatched pair). A file field has no fork.
+ * refuses a mismatched pair). A file field has no fork. The columns the draft chose of the table it leaves are
+ * dropped when the new table does not have them (`pruneColumns`: `tree` says which fields are columns).
  */
 export function chooseFile(
   tree: ModelParameters | null,
@@ -200,7 +202,8 @@ export function chooseFile(
     if (partner?.kind === "field") next = setFieldValue(next, partner, partnerValue);
     else next = { ...next, [path]: partnerValue };
   }
-  return next;
+  // the columns chosen of the old table are not the new one's (the mask's ID and name columns)
+  return pruneColumns(tree, next);
 }
 
 /** Take a file field back to the snapshot's file, and its partner with it. */
@@ -208,7 +211,7 @@ export function resetFile(tree: ModelParameters | null, custom: CustomParams | n
   let next = resetPath(custom, field.path);
   const partners = new Set((field.candidates ?? []).flatMap((c) => Object.keys(c.with ?? {})));
   for (const path of partners) next = resetPath(next, path);
-  return next;
+  return pruneColumns(tree, next);
 }
 
 /** The rows grouped by category, in the order the categories first appear. */

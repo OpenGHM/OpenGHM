@@ -24,7 +24,7 @@ from typing import Sequence
 
 from app.services import job_script, run_start
 from app.wbm_init import choices as choices_mod
-from app.wbm_init import compose, model_input, reader, tree
+from app.wbm_init import compose, model_input, reader, table_header, tree
 
 logger = logging.getLogger(__name__)
 
@@ -234,11 +234,17 @@ async def _file_candidates(
         if location is None or path is None:
             continue
         reason = None if await model_input.file_exists(location) else f"Its file ({location.path}) is not in {where}."
+        columns: tuple[str, ...] | None = None
+        note = ""
+        if kind == "table" and reason is None:
+            head = await table_header.header(location)
+            columns, note = (head.columns, "") if not head.error else (None, head.error)
         out.append(
             choices_mod.Candidate(
                 path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
                 str(entry.get("subcategory") or ""), None, linked, kind, _label_of(entry), f"{mi_id}/{relative}",
                 _network_facts(location.path, networks) if kind == "raster" else None,
+                columns, note,
             )
         )
     return out

@@ -6,6 +6,7 @@ import {
   changedBelow,
   changedPaths,
   chooseDataset,
+  columnChoice,
   customParamErrors,
   defaultDiffers,
   describeChanges,
@@ -14,10 +15,12 @@ import {
   hasCandidates,
   indexByPath,
   isChanged,
+  isColumnField,
   isEditableField,
   isInitUnavailable,
   isSwitchedOn,
   moduleIsOn,
+  pruneColumns,
   resetModule,
   resetPath,
   sameValue,
@@ -32,7 +35,12 @@ import {
   FORK_PRECIP_INIT,
   FORK_REPAIRED_INIT,
   fakeForkTree,
+  OTHER_COLUMNS,
+  STATE_COLUMNS,
+  TABLE_OTHER,
+  TABLE_STATE,
   fakeModelParameters,
+  fakeRunoffMaskTree,
   fakeStepTree,
   fakeSwitchOnTree,
 } from "@/lib/workspace/fixtures";
@@ -436,5 +444,51 @@ describe("splitTree", () => {
       [{ kind: "group", key: "run", label: "Run", doc: null, tier: "basic", children: [tree.groups[0].kind === "group" ? tree.groups[0].children.find((n) => n.kind === "group")! : tree.groups[0]] }]
     );
     expect(onlySpinup.rest).toEqual([]);
+  });
+});
+
+describe("a column chosen from the header of a table", () => {
+  const runoff = fakeRunoffMaskTree();
+  const col = (path: string) => allFields(runoff.groups).find((f) => f.path === path)!;
+  const id = col("Runoff_mask.colID");
+
+  it("is a column field the wizard can change once the tree serves its table columns", () => {
+    expect(isColumnField(id)).toBe(true);
+    expect(isEditableField(id)).toBe(true);
+    // the tree does not serve them for a column the wizard does not choose: read-only
+    expect(isColumnField({ ...id, table_columns: null })).toBe(false);
+    expect(isEditableField({ ...id, table_columns: null, editable: false })).toBe(false);
+    expect(isColumnField({ ...id, type: "string" })).toBe(false);
+  });
+
+  it("has no columns until the draft has chosen the table, and then those of the table it chose", () => {
+    expect(columnChoice(id, null)).toEqual({ table: null, names: null, note: null });
+    expect(columnChoice(id, { "Runoff_mask.attFile": TABLE_STATE })).toEqual({ table: TABLE_STATE, names: STATE_COLUMNS, note: null });
+    expect(columnChoice(id, { "Runoff_mask.attFile": TABLE_OTHER })?.names).toEqual(OTHER_COLUMNS);
+  });
+
+  it("reads the snapshot's table when the draft chose none (a module that is on)", () => {
+    const on = { ...id, column_table: TABLE_OTHER };
+    expect(columnChoice(on, null)?.names).toEqual(OTHER_COLUMNS);
+    expect(columnChoice(on, { "Runoff_mask.attFile": TABLE_STATE })?.names).toEqual(STATE_COLUMNS);
+  });
+
+  it("says why a table has no columns, and that a table is not known", () => {
+    const unread = { ...id, table_columns: { [TABLE_STATE]: { names: [], note: "it holds a character that is not ASCII" } } };
+    expect(columnChoice(unread, { "Runoff_mask.attFile": TABLE_STATE })).toEqual({
+      table: TABLE_STATE, names: null, note: "it holds a character that is not ASCII",
+    });
+    expect(columnChoice(unread, { "Runoff_mask.attFile": "/wbm/data/masks/x.csv" })?.names).toBeNull();
+  });
+
+  it("drops the columns of a table the draft leaves, and keeps those the new table has", () => {
+    const custom = { "Runoff_mask.attFile": TABLE_OTHER, "Runoff_mask.colID": "Min", "Runoff_mask.colName": "label" };
+    expect(pruneColumns(runoff, custom)).toEqual({ "Runoff_mask.attFile": TABLE_OTHER, "Runoff_mask.colName": "label" });
+    // no table chosen: nothing to say they are wrong
+    expect(pruneColumns(runoff, { "Runoff_mask.colID": "Min" })).toEqual({ "Runoff_mask.colID": "Min" });
+    expect(pruneColumns(null, custom)).toBe(custom);
+    expect(pruneColumns(runoff, { "Runoff_mask.attFile": TABLE_OTHER, "Runoff_mask.colID": "Id" })).toEqual({
+      "Runoff_mask.attFile": TABLE_OTHER,
+    });
   });
 });

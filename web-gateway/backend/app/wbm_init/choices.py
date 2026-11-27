@@ -75,6 +75,10 @@ class Candidate:
     group: str = ""
     #: A file candidate that is a river network the model input lists in `networks[]`: its facts, else None.
     network: NetworkFacts | None = None
+    #: A table candidate: the names of the columns of its header (`table_header`), in order; None when they could
+    #: not be had, and `columns_note` says why. A column field of the tree (`column_of`) is chosen among them.
+    columns: tuple[str, ...] | None = None
+    columns_note: str = ""
 
 
 @dataclass(frozen=True)

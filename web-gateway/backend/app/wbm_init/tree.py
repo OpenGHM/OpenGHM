@@ -117,6 +117,9 @@ class Node:
     #: A file field marked `subcategory`: the init path of the field that is chosen together with it from one
     #: descriptor (the mask's raster and its table, ADR 0047). None for every other field.
     pair: str | None = None
+    #: A `type: column` field: the init path of the table file field whose header names the columns it is chosen
+    #: among (`Runoff_mask.attFile` for `colID` and `colName`). None for every other field.
+    column_of: str | None = None
 
 
 @dataclass(frozen=True)
@@ -148,6 +151,13 @@ def _marks(nodes: list[dict]):
         if "subcategory" in raw:
             yield raw, raw["subcategory"]
         yield from _marks(raw.get("children") or [])
+
+
+def _all_raw(nodes: list[dict]):
+    """Every node of the raw tree, depth first."""
+    for raw in nodes:
+        yield raw
+        yield from _all_raw(raw.get("children") or [])
 
 
 def kind_of_file(type_: str | None, accepts: Sequence[str]) -> str | None:
@@ -185,6 +195,16 @@ def check_marks(doc: dict) -> None:
             )
         if raw.get("pair") and kind_of_file(raw.get("type"), accepts) is None:
             raise ValueError(f"The parameter tree gives {where} a pair, but it is not a file field.")
+    tables = {
+        raw["wbm"]: raw for raw in _all_raw(doc["tree"])
+        if raw.get("wbm") and raw.get("subcategory") and kind_of_file(raw.get("type"), raw.get("accepts") or ()) == "table"
+    }
+    for raw in _all_raw(doc["tree"]):
+        if "column_of" in raw and (raw.get("type") != "column" or raw["column_of"] not in tables):
+            raise ValueError(
+                f"The parameter tree gives {raw.get('wbm') or raw.get('key')} column_of {raw['column_of']!r}: "
+                "it must be a type: column field, and name a table file field the tree marks with a subcategory."
+            )
 
 
 def load_doc(path: Path) -> dict:
@@ -376,6 +396,7 @@ def resolve(version: str) -> Resolved:
                 fit=raw.get("fit"),
                 subcategory=raw.get("subcategory"),
                 pair=raw.get("pair"),
+                column_of=raw.get("column_of"),
                 reads_first_file=_pick(raw.get("reads_first_file"), version) or False,
             )
             fields[path] = node
@@ -439,21 +460,23 @@ def cross_rules(version: str) -> list[dict]:
     ]
 
 
-def module_requirements(version: str) -> dict[str, tuple[str, ...]]:
+def module_requirements(version: str, form: bool = False) -> dict[str, tuple[str, ...]]:
     """module init path -> the init paths of the children it always needs once it is on: a
     `required: true` leaf directly under the module or under a group of it that has no
     `show_if`. A group with a `show_if` holds one of several forms of the block (the polygon
     or the sub-pixel form of `Runoff_mask`, the aquifer types), so its requirements belong to
-    the form and not to the module. A child outside the version is not counted."""
+    the form and not to the module. A child outside the version is not counted. With `form`, a module the tree
+    gives a `switch_on_form` (the key of one of those groups: the form the wizard switches the module on in) also
+    needs the required children of that group, in the tree's order (`switch_on_requirements`)."""
     out: dict[str, tuple[str, ...]] = {}
 
-    def leaves(raws) -> list[str]:
+    def leaves(raws, chosen: str | None = None) -> list[str]:
         found: list[str] = []
         for raw in raws:
             if "versions" in raw and version not in raw["versions"]:
                 continue
             if "children" in raw:
-                if "show_if" not in raw:
+                if "show_if" not in raw or (chosen is not None and raw.get("group") == chosen):
                     found.extend(leaves(raw["children"]))
             elif raw.get("required") is True and raw.get("wbm"):
                 found.append(raw["wbm"])
@@ -464,11 +487,19 @@ def module_requirements(version: str) -> dict[str, tuple[str, ...]]:
             if "versions" in raw and version not in raw["versions"]:
                 continue
             if raw.get("wbm") and ("module" in raw or raw.get("editable") == "switch_off"):
-                out[raw["wbm"]] = tuple(leaves(raw.get("children") or []))
+                out[raw["wbm"]] = tuple(
+                    leaves(raw.get("children") or [], raw.get("switch_on_form") if form else None)
+                )
             walk(raw.get("children") or [])
 
     walk(_doc()["tree"])
     return out
+
+
+def switch_on_requirements(version: str) -> dict[str, tuple[str, ...]]:
+    """`module_requirements` for switching a module on: what the form the wizard switches it on in also requires
+    (the polygon form of `Runoff_mask`: its mask raster and its attribute table)."""
+    return module_requirements(version, form=True)
 
 
 # ---------------------------------------------------------------------------
@@ -564,8 +595,8 @@ def editable_now(
 _UNREADABLE = "The snapshot's model inputs could not be read right now, so their datasets cannot be offered."
 
 #: What a required child can lack, from `_lacks`.
-_NEEDS_DEFAULT, _NEEDS_DATASET, _NEEDS_FIT, _NEEDS_RASTER, _NEEDS_FILE, _NEEDS_PART, _NEEDS_FILE_LABEL = (
-    "default", "dataset", "fit", "raster", "file", "part", "file_label",
+_NEEDS_DEFAULT, _NEEDS_DATASET, _NEEDS_FIT, _NEEDS_RASTER, _NEEDS_FILE, _NEEDS_PART, _NEEDS_FILE_LABEL, _NEEDS_COLUMNS = (
+    "default", "dataset", "fit", "raster", "file", "part", "file_label", "columns",
 )
 
 
@@ -692,6 +723,31 @@ def is_current(candidate: Candidate, node: Node, values: dict) -> bool:
     return bool(current) and same_dataset_path(candidate.path, current)
 
 
+def column_tables(
+    node: Node, choices: Choices | None, resolved: "Resolved", readable: bool = True
+) -> tuple[Node | None, list[Candidate]]:
+    """For a column field (`column_of`): the table file field it is chosen from and the table files that field is
+    offered and can be used, the linked inputs' first; with `readable`, only those whose header could be read.
+    `(None, [])` for any other field."""
+    table = resolved.fields.get(node.column_of) if node.column_of else None
+    if table is None or choices is None:
+        return None, []
+    found = [
+        c for c in file_choices(table, choices, resolved)
+        if file_reason(table, c, choices, resolved) is None and (c.columns or not readable)
+    ]
+    return table, found
+
+
+def table_candidate(table: Node, value: str | None, choices: Choices | None) -> Candidate | None:
+    """The table file candidate whose file is `value` (a container path), or None."""
+    if choices is None or not value:
+        return None
+    return next(
+        (c for c in choices.files if c.file_kind == file_kind(table) and same_dataset_path(c.path, value)), None
+    )
+
+
 def _lacks(node: Node, choices: Choices | None, resolved: Resolved | None = None) -> str | None:
     """What `node` lacks to be given a value from the model input, or None when it can be. A
     scalar starts at WBM's default; a dataset is a constant where the field takes a number, else
@@ -708,6 +764,10 @@ def _lacks(node: Node, choices: Choices | None, resolved: Resolved | None = None
             return "unreadable"
         usable = [c for c in file_choices(node, choices, resolved) if file_reason(node, c, choices, resolved) is None]
         return None if usable else _NEEDS_FILE_LABEL
+    if node.kind == "field" and node.type == "column" and node.column_of and resolved is not None:
+        if choices is None:
+            return "unreadable"
+        return None if column_tables(node, choices, resolved)[1] else _NEEDS_COLUMNS
     if node.type == "dataset":
         if "init" not in node.accepts:
             return _NEEDS_RASTER
@@ -746,6 +806,9 @@ def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: 
         if lacks is not None:
             if lacks == _NEEDS_FILE_LABEL:
                 detail = f", no usable file labelled '{field.subcategory}'"
+            elif lacks == _NEEDS_COLUMNS:
+                unread = [c for c in column_tables(field, choices, resolved, readable=False)[1] if not c.columns]
+                detail = f", {unread[0].name}: {unread[0].columns_note}" if unread else ""
             else:
                 detail = f", in {field.unit}" if lacks == _NEEDS_DATASET else ""
             lacking.setdefault(lacks, []).append(f"{field.label} ({path}{detail})")
@@ -759,6 +822,11 @@ def _decide(node: Node, required: tuple[str, ...], resolved: Resolved, choices: 
         parts.append("a part of a file, which cannot be chosen here yet: " + ", ".join(lacking[_NEEDS_PART]))
     if _NEEDS_FILE_LABEL in lacking:
         parts.append("a file the model inputs do not have: " + ", ".join(lacking[_NEEDS_FILE_LABEL]))
+    if _NEEDS_COLUMNS in lacking:
+        parts.append(
+            "a column of a table the model inputs do not have, or whose header cannot be read: "
+            + ", ".join(lacking[_NEEDS_COLUMNS])
+        )
     if _NEEDS_DATASET in lacking:
         parts.append("a dataset the model inputs of the repository do not have, or have without their data: " + ", ".join(lacking[_NEEDS_DATASET]))
     if _NEEDS_RASTER in lacking:
@@ -780,13 +848,14 @@ def switch_on_decisions(
     requires can be given (`module_requirements`): a scalar starts at WBM's default, a dataset
     that accepts a data `.init` is chosen from the datasets of the snapshot's model inputs and of the catalogue's
     other inputs (`offered_candidates`: one in the field's unit must be there, when the tree gives it a unit), one that accepts a number takes WBM's default
-    constant. A required file or raster is chosen from the model inputs' files of its label when the tree marks it
-    (`subcategory`, ADR 0047) and one can be used. A required column or list, a file or raster the tree does not
+    constant. A module the tree gives a `switch_on_form` also requires what that form requires (`switch_on_requirements`). A required file or raster is chosen from the model inputs' files of its label when the tree marks it
+    (`subcategory`, ADR 0047) and one can be used, and a required column the tree gives `column_of` from the header of such
+    a table, when a table whose header could be read is there. A required list, a column with no `column_of`, a file or raster the tree does not
     mark, a flag that needs files beside the network, and a required value WBM has no default for cannot be given. `choices`
     is None when the model input could not be read, which a module that needs a dataset is
     then refused for. A `required_if` child is not judged: it holds only for a form the wizard
     does not offer."""
-    needs = module_requirements(resolved.version)
+    needs = switch_on_requirements(resolved.version)
     return {
         path: _decide(node, needs.get(path, ()), resolved, choices)
         for path, node in resolved.fields.items()
@@ -801,14 +870,14 @@ def offered(decisions: dict[str, SwitchOn]) -> frozenset[str]:
 
 def needs_choices(custom_params: Any, resolved: Resolved, values: dict) -> bool:
     """Whether `custom_params` names something of a module the snapshot has off (the module's own
-    key, or a field inside it), or a dataset field the tree marks `subcategory`, which only the model
-    inputs can say is allowed."""
+    key, or a field inside it), a dataset field the tree marks `subcategory`, or a column of a table (`column_of`),
+    which only the model inputs can say is allowed."""
     for path in custom_params:
         node = resolved.fields.get(path)
         if node is None:
             continue
         modules = (*node.modules, node.path) if node.kind == "module" else node.modules
-        if any(module_state(m, values) == "off" for m in modules) or chooses(node, values):
+        if any(module_state(m, values) == "off" for m in modules) or chooses(node, values) or node.column_of:
             return True
     return False
 
@@ -925,6 +994,27 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
         off = [m for m in node.modules if module_state(m, values) == "off"]
         return bool(off) and all(m in can_switch for m in off)
 
+    def column_view(node: Node) -> dict | None:
+        """For a column field (`column_of`) of a module that is on or that the same save switches on, with no file
+        block above it: the tables it is chosen from and their columns (`table_columns`, by the table's value, each
+        `{names, note}`, the note saying why a table's columns could not be had), and the table the init reads now
+        (`table`, None when it has none: the draft chooses the polygons first). None for any other field."""
+        if choices is None or node.kind != "field" or not node.column_of:
+            return None
+        if not all(module_state(m, values) == "on" or m in can_switch for m in node.modules):
+            return None
+        if block_is_file(node.path, values):
+            return None
+        table, tables = column_tables(node, choices, resolved, readable=False)
+        if table is None:
+            return None
+        return {
+            "table_columns": {
+                c.path: {"names": list(c.columns or ()), "note": c.columns_note or None} for c in tables
+            },
+            "table": current_text(table, values),
+        }
+
     def module_candidates(node: Node) -> list[dict] | None:
         if choices is None or (node.type != "dataset" and file_kind(node) is None):
             return None
@@ -959,11 +1049,16 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
             }
         options = available_options(node, values)
         candidates = module_candidates(node)
+        columns = column_view(node)
         return {
             "kind": "field", "key": node.key, "label": node.label, "doc": node.doc,
             "tier": node.tier, "path": node.path, "type": node.type,
             "editable": candidates is not None
+            or columns is not None
             or editable_now(resolved, node, values, switchable=can_switch),
+            "column_of": node.column_of,
+            "table_columns": columns["table_columns"] if columns else None,
+            "column_table": columns["table"] if columns else None,
             "edit_as": node.edit_as,
             "forkable": forkable(node),
             "required": node.required,

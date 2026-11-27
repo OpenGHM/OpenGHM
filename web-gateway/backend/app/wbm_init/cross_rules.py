@@ -36,7 +36,7 @@ from typing import Awaitable, Callable, Iterable, Mapping, NamedTuple, Sequence
 
 from app.models.job import JobParameters
 from app.services import job_script, model_parameters
-from app.wbm_init import forks, model_input, raster_grid, reader, tree, validate
+from app.wbm_init import forks, model_input, raster_grid, reader, table_header, tree, validate
 
 logger = logging.getLogger(__name__)
 
@@ -1759,11 +1759,54 @@ async def _snow_bands(source: model_input.Source, ctx: Ctx) -> list[Issue]:
     ]
 
 
+async def _runoff_mask_columns(source: model_input.Source, ctx: Ctx) -> list[Issue]:
+    """The polygon form of `Runoff_mask` reads its ID and name columns of the attribute table by the name in the
+    table's header (wbm.pl:5159 `read_table_hash`, 5178 and 5200). A name that is not in the header is not a stop:
+    the ID column silently becomes the first column and the names are empty (RIMS.pm 308-310). The checks say
+    so before the run; a table WBM cannot read at all (non-ASCII, a repeated name) stops it."""
+    if not ctx.on("Runoff_mask"):
+        return []
+    table = ctx.text("Runoff_mask.attFile")
+    kind = _classify(table)
+    if kind is None or kind[0] != "file":
+        return []  # the sub-pixel form, or a path the coverage rule judges
+    location = model_input.locate(source, kind[1])
+    if location is None or not await model_input.file_exists(location):
+        return []  # the coverage rule says the file is missing
+    head = await table_header.header(location)
+    paths = ("Runoff_mask.attFile", "Runoff_mask.colID", "Runoff_mask.colName")
+    where = kind[1].rsplit("/", 1)[-1]
+    if head.error:
+        return [Issue(f"WBM cannot read the polygon table {where}: {head.error}.", ("Runoff_mask.attFile",))]
+    issues: list[Issue] = []
+    chosen = {path: ctx.text(path) for path in paths[1:]}
+    for path, name in chosen.items():
+        if name and name not in head.columns:
+            issues.append(
+                Issue(
+                    f"{ctx.label(path)} is {name!r}, which is not a column of {where}; WBM reads it by the "
+                    "name in the header and would use the wrong column. The columns are: "
+                    + ", ".join(head.columns) + ".",
+                    (path, "Runoff_mask.attFile"),
+                )
+            )
+    if chosen[paths[1]] and chosen[paths[1]] == chosen[paths[2]]:
+        issues.append(
+            Issue(
+                f"The name column of Runoff_mask is the ID column ({chosen[paths[1]]}): WBM leaves the ID column "
+                "out of the attributes it looks the names up in, so every polygon would have no name.",
+                (paths[1], paths[2]),
+            )
+        )
+    return issues
+
+
 #: rule id -> a function of the model input's files, which raises `model_input.Unavailable` when
 #: the bucket cannot be read: `check` then reports the rules here as not checked.
 FILE_RULES: dict[str, Callable[[model_input.Source, Ctx], Awaitable[list[Issue]]]] = {
     "dataset_file_coverage": _coverage,
     "snow_bands_files": _snow_bands,
+    "runoff_mask_columns": _runoff_mask_columns,
 }
 
 

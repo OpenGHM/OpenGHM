@@ -28,6 +28,7 @@ import {
   MASKS_M,
   MASK_OTHER,
   MASK_STATE,
+  fakeRunoffMaskTree,
   NETWORKS_N,
   NET_MERRIMACK,
   NET_WYOMING,
@@ -306,5 +307,25 @@ describe("file fields (ADR 0047)", () => {
   it("names the change as <old> → <new> (<input>)", () => {
     const shown = describeChanges({ Network: NET_MERRIMACK }, files).map((e) => [e.label, e.shown]);
     expect(shown).toEqual([["River network", "Wyoming 5 arc-minute → Merrimack subset (Networks N)"]]);
+  });
+});
+
+describe("choosing other polygons", () => {
+  it("drops the ID and name columns the draft chose of the old table, and keeps the polygons chosen", () => {
+    const runoff = fakeRunoffMaskTree();
+    const field = (path: string) => allFields(runoff.groups).find((f) => f.path === path)!;
+    const chosen = {
+      "Runoff_mask.maskFile": MASK_STATE, "Runoff_mask.attFile": TABLE_STATE,
+      "Runoff_mask.colID": "Min", "Runoff_mask.colName": "name",
+    };
+    expect(chooseFile(runoff, chosen, field("Runoff_mask.maskFile"), MASK_OTHER)).toEqual({
+      "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER,
+    });
+    // the same polygons again: the columns stay
+    expect(chooseFile(runoff, chosen, field("Runoff_mask.attFile"), TABLE_STATE)).toEqual(chosen);
+    // taking the pair back takes the columns of the table that is gone, too
+    expect(resetFile(runoff, chosen, field("Runoff_mask.maskFile"))).toEqual({
+      "Runoff_mask.colID": "Min", "Runoff_mask.colName": "name",
+    });
   });
 });

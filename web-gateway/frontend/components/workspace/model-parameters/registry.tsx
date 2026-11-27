@@ -14,13 +14,16 @@ import {
   defaultDiffers,
   displayValue,
   effectiveValue,
+  columnChoice,
   hasCandidates,
+  isColumnField,
   isFileChosenOnRow,
   isFileField,
   isChanged,
   isConstantForDataset,
   isEditableField,
   valueType,
+  type ColumnChoice,
   type CustomParams,
   type DatasetCandidate,
   type FieldType,
@@ -37,6 +40,8 @@ export interface FieldControlProps {
   describedBy?: string;
   invalid: boolean;
   onChange: (value: string) => void;
+  /** A column field: what it is chosen among (`columnChoice`). */
+  columns?: ColumnChoice | null;
 }
 
 const CONTROL_INPUT = "h-10 rounded-lg font-mono md:text-sm";
@@ -191,6 +196,35 @@ function CandidateControl({ field, id, value, describedBy, invalid, onChange }: 
   );
 }
 
+/** A column of the table the draft chose, among the names in the table's header (`columnChoice`). The select is
+ *  disabled, with the reason under the field, until the draft has chosen the table and its columns are known. A
+ *  value that is not among the names (the snapshot's column of a table the draft left) is listed as it is, so the
+ *  select shows it. */
+function ColumnControl({ field, id, value, describedBy, invalid, onChange, columns }: FieldControlProps) {
+  const names = columns?.names ?? [];
+  const known = names.includes(value);
+  return (
+    <SelectBox
+      id={id}
+      value={value}
+      disabled={columns?.names == null}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="" disabled={field.required === true}>
+        {columns?.table == null ? "Choose the polygons first" : "Choose a column…"}
+      </option>
+      {value !== "" && !known && <option value={value}>{value}</option>}
+      {names.map((name) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </SelectBox>
+  );
+}
+
 /** A 0/1 flag as a switch: on writes "1", off "0". The checkbox is the switch
  *  itself, laid transparent over its own track (as in post-processing), so it
  *  keeps its role, focus and label. */
@@ -308,6 +342,7 @@ export const FIELD_CONTROLS: Record<FieldType, ComponentType<FieldControlProps>>
  *  module being switched on, the read-only display for everything else. */
 export function FieldControl(props: FieldControlProps) {
   const { field } = props;
+  if (isColumnField(field) && isEditableField(field)) return <ColumnControl {...props} />;
   // A file field that has a file is chosen in the Datasets card, where a paired field is set together with its
   // partner; one that has none (the required file of a module being switched on) is chosen here.
   const Control = !isEditableField(field) || (isFileField(field) && !isFileChosenOnRow(field))
@@ -469,6 +504,8 @@ export function ParamFieldRow({
   const changed = valueChanged || fork !== null;
   const constant = isConstantForDataset(field);
   const pickable = editable && hasCandidates(field) && (!isFileField(field) || isFileChosenOnRow(field));
+  // a column is chosen from the header of the table the draft chose for the field `column_of` names
+  const columns = editable ? columnChoice(field, custom) : null;
   const unusable = (field.candidates ?? []).filter((c) => c.disabled !== null);
   const own = effectiveValue(field, custom) ?? "";
   // A dataset's value is a path, which a number box cannot hold: the box is empty until
@@ -524,6 +561,11 @@ export function ParamFieldRow({
   const adds = pickable ? field.candidates?.find((c) => c.value === own && c.linked === false && c.model_input) : undefined;
   if (adds?.model_input) facts.push({ key: "adds", node: <>{addsNote(adds.model_input)}</> });
   if (constant) facts.push({ key: "constant", node: <>A number replaces the dataset with a constant everywhere.</> });
+  if (columns?.table === null) {
+    facts.push({ key: "columns", node: <>Choose the polygons first: the columns are those of the polygon attribute table.</> });
+  } else if (columns && columns.names === null) {
+    facts.push({ key: "columns", node: <>The columns of this table cannot be read: {columns.note}</>, tone: "warning" });
+  }
 
   return (
     <div
@@ -555,7 +597,7 @@ export function ParamFieldRow({
                 <span className="sr-only">Read-only</span>
               </span>
             )}
-            {pickable && field.required && value === "" && (
+            {(pickable || columns !== null) && field.required && value === "" && (
               <span className={cn(PILL, "bg-muted text-muted-foreground")}>Required</span>
             )}
             {advanced && (
@@ -575,6 +617,7 @@ export function ParamFieldRow({
               describedBy={describedBy}
               invalid={Boolean(error)}
               onChange={onChange}
+              columns={columns}
             />
             {changed && (
               <button

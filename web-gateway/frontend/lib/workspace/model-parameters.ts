@@ -78,6 +78,13 @@ export interface DatasetCandidate {
   with?: Record<string, string> | null;
 }
 
+/** The columns of one table file as its header names them (`ParamField.table_columns`). */
+export interface TableColumns {
+  names: string[];
+  /** Why the names could not be had (the table is not ASCII, repeats a name...); null when they were. */
+  note: string | null;
+}
+
 export interface ParamField {
   kind: "field";
   key: string;
@@ -101,6 +108,15 @@ export interface ParamField {
    *  module the snapshot has off and the draft can switch on. Null or absent otherwise: a
    *  field the tree gives no unit has none, and takes a constant where `edit_as` says so. */
   candidates?: DatasetCandidate[] | null;
+  /** A column field: the init path of the table file field whose header names the columns it is chosen among
+   *  (`Runoff_mask.attFile` for the ID and name columns). Null or absent for every other field. */
+  column_of?: string | null;
+  /** A column field of a module that is on or can be switched on: the columns of each table the table field is
+   *  offered, by the table's value (its file as the draft writes it), each with the reason the names could not be
+   *  had (`note`, with no `names`). Null or absent when the field is not chosen here. */
+  table_columns?: Record<string, TableColumns> | null;
+  /** A column field: the table the snapshot reads now (the value of `column_of`), null when it reads none. */
+  column_table?: string | null;
   /** The snapshot init's value as text; null means the key is absent. */
   current: string | null;
   /** WBM's default, resolved for the code version. */
@@ -193,11 +209,48 @@ export const isFileField = (field: ParamField): boolean => (field.candidates ?? 
  *  Datasets card, where a paired field is set with its partner. */
 export const isFileChosenOnRow = (field: ParamField): boolean => isFileField(field) && (field.current ?? "") === "";
 
+/** A column of a table the draft chooses (`column_of`), of a module that is on or can be switched on: it is chosen
+ *  among the columns in the table's header. */
+export const isColumnField = (field: ParamField): boolean =>
+  field.type === "column" && field.column_of != null && field.table_columns != null;
+
 /** A field the wizard may change: the tree says so, and its type is a scalar, or
  *  it is a dataset edited as a constant number (`edit_as`) or chosen from the
- *  model input (`candidates`). */
+ *  model input (`candidates`), or a column chosen from its table's header. */
 export const isEditableField = (field: ParamField): boolean =>
-  field.editable && (EDITABLE_TYPES.has(field.type) || field.edit_as === "number" || hasCandidates(field));
+  field.editable && (EDITABLE_TYPES.has(field.type) || field.edit_as === "number" || hasCandidates(field) || isColumnField(field));
+
+/** What a column field is chosen among now: the table the draft reads (`table`: its own choice of the table field,
+ *  else the snapshot's), and its columns, or why there are none. `table` is null while the draft has chosen no
+ *  table: the person chooses the polygons first. */
+export interface ColumnChoice {
+  table: string | null;
+  names: string[] | null;
+  note: string | null;
+}
+
+export function columnChoice(field: ParamField, custom: CustomParams | null | undefined): ColumnChoice | null {
+  if (!isColumnField(field)) return null;
+  const table = (has(custom, field.column_of!) ? custom![field.column_of!] : field.column_table ?? "") || null;
+  if (table === null) return { table: null, names: null, note: null };
+  const found = field.table_columns?.[table];
+  if (!found) return { table, names: null, note: "The columns of this table are not known." };
+  return found.note ? { table, names: null, note: found.note } : { table, names: found.names, note: null };
+}
+
+/** `custom` without the column fields whose value is not a column of the table the draft reads now: choosing other
+ *  polygons leaves the ID and name columns of the old table behind, which no table of the draft has. A column
+ *  whose table is not known is left as it is. */
+export function pruneColumns(tree: ModelParameters | null, custom: CustomParams | null): CustomParams | null {
+  if (!tree || !custom) return custom;
+  const next = { ...custom };
+  for (const field of allFields(tree.groups)) {
+    if (!isColumnField(field) || !has(next, field.path)) continue;
+    const choice = columnChoice(field, next);
+    if (choice?.names && !choice.names.includes(next[field.path])) delete next[field.path];
+  }
+  return orNull(next);
+}
 
 /** The type the wizard treats a field as: a dataset edited as a number is a number. */
 export const valueType = (field: ParamField): FieldType => (field.edit_as === "number" ? "number" : field.type);

@@ -29,7 +29,7 @@ NODE_KEYS = {
     "field": {
         "kind", "key", "label", "doc", "tier", "path", "type", "editable", "edit_as", "forkable", "required",
         "candidates", "current", "default", "unit", "options", "min", "max", "calibration", "calibration_source",
-        "show_if",
+        "show_if", "column_of", "table_columns", "column_table",
     },
 }
 FIELD_TYPES = {

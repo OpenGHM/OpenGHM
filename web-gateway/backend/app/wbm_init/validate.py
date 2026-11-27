@@ -96,7 +96,7 @@ def validate(
     decisions = tree.switch_on_decisions(resolved, values, choices)
     errors: dict[str, str] = {}
     for path, value in custom_params.items():
-        message = _check(path, value, resolved, values, off_in_save, decisions, choices, copies)
+        message = _check(path, value, resolved, values, off_in_save, decisions, choices, copies, custom_params)
         if message is None and path in off_in_save:
             message = _outputs_need(resolved.fields[path], variables)
         if message:
@@ -105,7 +105,34 @@ def validate(
         errors.setdefault(path, message)
     for path, message in _unpaired(custom_params, resolved, values, choices).items():
         errors.setdefault(path, message)
+    for path, message in _same_column(custom_params, resolved, values).items():
+        errors.setdefault(path, message)
     return errors
+
+
+#: The two columns of the polygon table that WBM reads by name. `read_table_hash` (RIMS.pm) removes the ID column
+#: from the attributes it looks the names up in, so a name column that is the ID column finds no name.
+_MASK_ID, _MASK_NAME = "Runoff_mask.colID", "Runoff_mask.colName"
+
+
+def _same_column(custom_params: Mapping[str, str], resolved: tree.Resolved, values: dict) -> dict[str, str]:
+    """A message at the name column of the polygon table when the save sets it, or the ID column, so that both are the
+    same column. What a column reads is its value in `custom_params`, else the snapshot's."""
+    if _MASK_ID not in custom_params and _MASK_NAME not in custom_params:
+        return {}
+    ident, name = resolved.fields.get(_MASK_ID), resolved.fields.get(_MASK_NAME)
+    if ident is None or name is None:
+        return {}
+    chosen_id = custom_params.get(_MASK_ID, tree.current_text(ident, values)) or ""
+    chosen_name = custom_params.get(_MASK_NAME, tree.current_text(name, values)) or ""
+    if chosen_id and chosen_id == chosen_name:
+        return {
+            _MASK_NAME: (
+                f"The name column cannot be the ID column ({chosen_id}): WBM leaves the ID column out of the "
+                "attributes it looks the names up in, so every polygon would have no name."
+            )
+        }
+    return {}
 
 
 def _unpaired(
@@ -146,7 +173,7 @@ def _unmet(
     """A message at the path of each module the save switches on that does not set everything it
     requires (the `module_on_has_value` rule of the tree, said on save): a module is switched on
     by any of its fields, or by its own key, and is then on."""
-    needs = tree.module_requirements(resolved.version)
+    needs = tree.switch_on_requirements(resolved.version)
     out: dict[str, str] = {}
     for module in tree.offered(decisions):
         touched = any(
@@ -178,6 +205,7 @@ def _check(
     decisions: dict[str, tree.SwitchOn],
     choices: Choices | None,
     copies: Mapping[str, str],
+    pending: Mapping[str, str] | None = None,
 ) -> str | None:
     node = resolved.fields.get(path)
     if node is None:
@@ -215,7 +243,10 @@ def _check(
     chosen = tree.chooses(node, values) and not _is_constant(node, value)
     # a file field the tree marks, of a module this save switches on: chosen from the files of its label (ADR 0047)
     file_pick = bool(off) and bool(node.subcategory) and tree.file_kind(node) is not None
-    if not node.editable and not (pickable and off) and not file_pick and not chosen:
+    # a column field (`column_of`) of a module that is on or that this save switches on: chosen among the columns of
+    # the table the draft chose
+    column_pick = node.type == "column" and bool(node.column_of)
+    if not node.editable and not (pickable and off) and not file_pick and not chosen and not column_pick:
         return "This parameter cannot be changed here."
     for module in off:
         refusal = _cannot_switch_on(decisions.get(module), "Its module is off in this snapshot")
@@ -230,9 +261,41 @@ def _check(
             return "Its module is being switched off."
     if tree.block_is_file(path, values):
         return "The block that holds it is set from a file in the snapshot, which cannot be edited."
+    if column_pick:
+        return _check_column(node, value, values, choices, resolved, pending or {})
     if chosen:
         return _check_chosen(node, value, values, choices, copies, resolved)
     return _check_value(node, value, values)
+
+
+def _check_column(
+    node: tree.Node, value: str, values: dict, choices: Choices | None, resolved: tree.Resolved,
+    pending: Mapping[str, str],
+) -> str | None:
+    """A column field given a name: a column of the header of the table the draft chose for the field `column_of`
+    names (its value in `pending`, else the snapshot's), which the gateway has read from the model input."""
+    table = resolved.fields[node.column_of]
+    if value == "":
+        return "Choose a column."
+    if choices is None:
+        return (
+            "The model inputs could not be read right now, so this column cannot be checked. "
+            "Try again in a few minutes."
+        )
+    chosen = pending.get(table.path, tree.current_text(table, values)) or ""
+    if not chosen:
+        return f"Choose the polygons first: {node.label} is a column of {table.label} ({table.path})."
+    candidate = tree.table_candidate(table, chosen, choices)
+    if candidate is None:
+        return f"The columns of {chosen} are not known to the gateway, so this column cannot be checked."
+    if candidate.columns is None:
+        return f"The columns of {candidate.name} cannot be read: {candidate.columns_note}."
+    if value not in candidate.columns:
+        return (
+            f"{value!r} is not a column of {candidate.name} ({chosen.rsplit('/', 1)[-1]}). "
+            f"Its columns are: {', '.join(candidate.columns)}."
+        )
+    return None
 
 
 def _is_constant(node: tree.Node, value: str) -> bool:

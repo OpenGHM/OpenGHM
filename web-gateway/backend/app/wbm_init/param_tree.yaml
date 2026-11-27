@@ -35,12 +35,17 @@
 #             switch_off   a module (or switch group) with on_if: key_present, which the
 #                          wizard can switch off when the snapshot's init has it on
 #             Dataset, file, column, list and block fields have no `editable`: they are
-#             shown read-only. A module the init has off is switched on by the wizard when
-#             everything its `required` children need can be given from the draft's model
-#             input: a scalar at its default, a dataset that accepts `init` from the model
-#             input's datasets, one that accepts `number` as its default constant. A
-#             required file, column, list or raster, or a flag that needs files beside the
-#             network, cannot be given, so the module is not offered
+#             shown read-only, except those the wizard chooses (`subcategory`, `column_of`). A module the init has off is
+#             switched on by the wizard when everything its `required` children need can be given
+#             from the draft's model input: a scalar at its default, a dataset that accepts `init`
+#             from the model input's datasets, one that accepts `number` as its default constant, a file or
+#             raster the tree marks `subcategory`, a column the tree gives `column_of`. A required
+#             list, a column with no `column_of`, a file or raster the tree does not mark, or a flag that
+#             needs files beside the network, cannot be given, so the module is not offered
+#   switch_on_form   a module whose required children are in groups with a `show_if` (one group a form of the
+#             block): the `group` key of the form the wizard switches the module on in. The required
+#             children of that group count as the module's own when it is switched on
+#             (`switch_on_requirements`); the other forms' do not
 #   draft_field  the draft field that already owns this init key (a name in
 #             JobParameters). The key is not a custom parameter; on a group it covers
 #             every descendant
@@ -93,6 +98,10 @@
 #   pair      a file field marked `subcategory`: the init path of the field chosen from the same
 #             descriptor together with it (the mask's raster and its table). A descriptor is offered
 #             only when it names a file of each kind, and a save sets both from one descriptor
+#   column_of   a `type: column` field: the init path of the table file field (a `type: file` marked
+#             `subcategory`) whose header line names the columns the field is chosen among. The gateway reads the
+#             header of the table the draft chose for that field, as WBM's read_table does (a tab when the first
+#             line has one, else a comma), and offers its names; a save refuses a name the header lacks
 #   reads_first_file   a dataset field: WBM opens the first file of the dataset (the file of its
 #             `Start_Date`) when it starts, to read the grid, whatever the run's dates. true; a map
 #             of code version -> true where only some versions do; or the init path of a module,
@@ -765,6 +774,7 @@ tree:
         editable: switch_off
         form: block_or_file
         on_if: key_present
+        switch_on_form: polygon
         unlocks_outputs: [dischMsk, runoffMsk, grndWtMsk]
         switch_off_removes_outputs: true
         doc: "The block is the trigger. When present, at least one of dischMsk, runoffMsk and grndWtMsk must be an output; and any of those outputs needs the block. Switching the module off removes the three outputs."
@@ -789,10 +799,10 @@ tree:
                   doc: "CSV listing at least two fraction layers. Selects the sub-pixel branch." }
               - { key: col_file, wbm: Runoff_mask.ColFile, label: "File path column", type: column, required: true,
                   doc: "Column with the file paths." }
-          - { key: col_id, wbm: Runoff_mask.colID, label: "ID column", type: column, required: true,
-              doc: "ID column in the CSV." }
-          - { key: col_name, wbm: Runoff_mask.colName, label: "Name column", type: column, required: true,
-              doc: "Name column in the CSV." }
+          - { key: col_id, wbm: Runoff_mask.colID, label: "ID column", type: column, column_of: Runoff_mask.attFile, required: true,
+              doc: "The column of the polygon attribute table that holds the polygon ID, the number the raster has in the cells of the polygon. WBM finds it by the name in the table's header line." }
+          - { key: col_name, wbm: Runoff_mask.colName, label: "Name column", type: column, column_of: Runoff_mask.attFile, required: true,
+              doc: "The column of the polygon attribute table that holds the polygon's name, shown in the output. WBM finds it by the name in the table's header line; it must not be the ID column, which WBM leaves out of the attributes it looks the names up in." }
           - { key: model, wbm: Runoff_mask.model, label: "Mask tracking model", type: enum, editable: true, default: 0, options: {0: simple, 1: full},
               doc: "Simple: the runoff of a pixel counts as coming from that pixel's own mask. Full: the mask fractions are also carried through runoff storage and shallow groundwater. Any true value means the full model." }
           - { key: post_processing, wbm: Runoff_mask.PostProcessing, label: "Include in post-processing", type: bool01, editable: true, default: 0,
@@ -1039,6 +1049,7 @@ cross_rules:
   - { id: file_modules_need_file, level: error, rule: "inter_basin_transfers or reservoirs on -> file exists and skip_lines is written" }
   - { id: muskingum_fallback_22, level: warn, rule: "routing.method == Muskingum and any of inter_basin_transfers, water_demand, irrigated_crops, open_water_evaporation is on -> WBM replaces Muskingum by LRR", versions: ["22.1.1"] }
   - { id: muskingum_note, level: info, rule: "routing.method == Muskingum: the manual limits it to coarse grids (Courant number << 1) and says it exits when abstractions exist; WBM 23.9.0 ran it with openWaterEvap, and the code of WBM 26.10.0, like that of 23.9.0, has no fall-back to LRR" }
+  - { id: runoff_mask_columns, level: error, rule: "source_water_by_land_area is on with polygon masks -> source_water_by_land_area.col_id and col_name are columns of the header of att_file (the table WBM reads with read_table), differ, and the table can be read by WBM (ASCII, no repeated column name)" }
   - { id: msk_outputs_runoff_mask_pairing, level: error, rule: "at least one of dischMsk, runoffMsk, grndWtMsk is in outputs.variables <=> source_water_by_land_area (the Runoff_mask block) is on" }
   - { id: din_outputs_din_block, level: error, rule: "any output name starts with DIN -> din_tracking is on (the DIN block is set, with lu_sub and lu_agr)" }
   - { id: din_block_without_output, level: warn, rule: "din_tracking is on and no output name starts with DIN: WBM ignores the block" }

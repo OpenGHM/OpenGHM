@@ -9,7 +9,8 @@ ranged `GET`); `FakeBucket.install` puts this in their place. The seven publishe
   A line `@days <folder> <stem> <first> <last>` stands for one file per day under
   `<folder>/<year>/<stem><date>.nc`, which the listing had without a gap (only the Climate input,
   7571ae79, has them: 1980-01-01 to 2024-12-31).
-* `files/`    the `.init` files, the crop parameter table and the `metadata.json`, as published.
+* `files/`    the `.init` files, the crop parameter table, the Masks input's state table and the `metadata.json`, as
+  published.
 
 Every object that is not a recorded file holds the byte `x`.
 """

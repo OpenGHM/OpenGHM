@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { FIELD_CONTROLS, ParamFieldRow } from "@/components/workspace/model-parameters/registry";
 import { allFields, type CustomParams, type FieldType, type ParamField } from "@/lib/workspace/model-parameters";
-import { fakeModelParameters, fakeParamField } from "@/lib/workspace/fixtures";
+import {
+  STATE_COLUMNS,
+  TABLE_OTHER,
+  TABLE_STATE,
+  fakeModelParameters,
+  fakeParamField,
+  fakeRunoffMaskTree,
+} from "@/lib/workspace/fixtures";
 
 // The Edit dataset panel reads the original dataset through a server action, which needs no network here.
 vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn() }));
@@ -469,5 +476,51 @@ describe("a dataset field the draft can copy", () => {
     expect(screen.getByText("Changed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: `Reset ${precip.label}` }));
     expect(onReset).toHaveBeenCalled();
+  });
+});
+
+describe("a column chosen from the header of a table", () => {
+  const id = allFields(fakeRunoffMaskTree().groups).find((f) => f.path === "Runoff_mask.colID")!;
+  const selectOptions = () =>
+    Array.from((screen.getByLabelText("ID column") as HTMLSelectElement).options).map((o) => o.textContent);
+
+  it("is disabled, with the reason under it, until the polygons are chosen", () => {
+    row(id);
+    const select = screen.getByLabelText("ID column") as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+    expect(selectOptions()).toEqual(["Choose the polygons first"]);
+    expect(screen.getByText(/Choose the polygons first: the columns are those of the polygon attribute table/)).toBeTruthy();
+    expect(screen.getByText("Required")).toBeTruthy();
+  });
+
+  it("is a select of the names in the header of the table the draft chose", () => {
+    const { onChange } = row(id, { "Runoff_mask.attFile": TABLE_STATE });
+    expect(selectOptions()).toEqual(["Choose a column…", ...STATE_COLUMNS]);
+    expect((screen.getByLabelText("ID column") as HTMLSelectElement).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("ID column"), { target: { value: "red" } });
+    expect(onChange).toHaveBeenCalledWith("red");
+  });
+
+  it("shows the snapshot's column of the table it reads, and one the table does not have as it is", () => {
+    row({ ...id, current: "Min", column_table: TABLE_STATE });
+    expect((screen.getByLabelText("ID column") as HTMLSelectElement).value).toBe("Min");
+    cleanup();
+    row({ ...id, current: "Id", column_table: TABLE_STATE });
+    expect(selectOptions()).toContain("Id");
+  });
+
+  it("says why a table has no columns", () => {
+    row(
+      { ...id, table_columns: { [TABLE_OTHER]: { names: [], note: "it holds a character that is not ASCII" } } },
+      { "Runoff_mask.attFile": TABLE_OTHER }
+    );
+    expect((screen.getByLabelText("ID column") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByText(/The columns of this table cannot be read: it holds a character that is not ASCII/)).toBeTruthy();
+  });
+
+  it("stays read-only where the tree does not serve the table columns", () => {
+    row({ ...id, table_columns: null, editable: false, current: "Min" });
+    expect(screen.queryByLabelText("ID column")).toBeNull();
+    expect(screen.getByText("Read-only")).toBeTruthy();
   });
 });

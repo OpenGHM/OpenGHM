@@ -1,0 +1,111 @@
+"""The column names of a model-input table, read from its header line over HTTP.
+
+A column field of a module (`Runoff_mask.colID` and `colName`) names a column of a table WBM reads with
+`read_table_hash` (`lib_dir/RIMS.pm`, `read_table`, `read_table_hash`), by the name in the header, not by
+position. `parse` reads the first line the way `read_table` does, so that what the wizard offers is what WBM
+finds:
+
+* the table is ASCII throughout (`check_ascii_file`: WBM stops at the first byte that is not, and a UTF-8
+  byte-order mark is one). Only the head of the file is read here, so a later byte is not seen;
+* the first line has its leading blanks (spaces only) and its first carriage return removed, and its
+  trailing white space trimmed;
+* the separator is a tab when that line holds one, else a comma. WBM is not told another separator for these
+  tables, so a table of columns separated by blanks is one column named by the whole line;
+* a cell is a double-quoted text (no escapes) or the text up to the next separator, with its leading and
+  trailing white space trimmed (`split_csv_line`);
+* the same name twice stops WBM (`Duplicate header name`).
+
+`header` reads the first `HEAD_BYTES` of a published file with one ranged `GET` and keeps the answer like the other
+reads of `model_input`. It never raises: a table that cannot be read has an `error` as a sentence.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import NamedTuple
+
+from app.services import tree_browse
+from app.wbm_init import model_input
+from app.wbm_init.model_input import Location
+
+logger = logging.getLogger(__name__)
+
+#: How much of a table is read: its header line is in the first of it.
+HEAD_BYTES = 64 * 1024
+
+# Perl's `\s` and a space-only left trim, written out (Python's `\s` also holds the separators \x1c-\x1f).
+_BLANK = " \t\n\r\f\v"
+
+
+class TableHeader(NamedTuple):
+    """The names of a table's columns, in order, or why they cannot be had (`error`)."""
+
+    columns: tuple[str, ...] = ()
+    error: str = ""
+
+
+def _trim(text: str) -> str:
+    return text.strip(_BLANK)
+
+
+def parse(data: bytes, complete: bool = True) -> TableHeader:
+    """The header of a table whose first bytes are `data`; `complete` is false when the file goes on past them."""
+    bad = next((i for i, b in enumerate(data) if b > 0x7F), None)
+    if bad is not None:
+        return TableHeader(
+            error=(
+                f"it holds a character that is not ASCII (byte {bad + 1}): WBM refuses such a table "
+                "(a byte-order mark counts), and it must be saved as plain ASCII"
+            )
+        )
+    text = data.decode("ascii")
+    lines = text.split("\n")
+    if len(lines) == 1 and not complete:
+        return TableHeader(error=f"its first line is longer than {HEAD_BYTES // 1024} KiB")
+    # WBM drops the blank lines at the bottom and takes the first line as the header; an empty table has none
+    if not any(_trim(line) for line in lines):
+        return TableHeader(error="it is empty")
+    line = lines[0].lstrip(" ").replace("\r", "", 1)
+    separator = "\t" if "\t" in line else ","
+    line = line.rstrip(_BLANK)
+    pattern = re.compile(r'(?:^|%s)(?:"([^"]*)"|([^%s]*))' % (re.escape(separator), re.escape(separator)))
+    names: list[str] = []
+    for found in pattern.finditer(line):
+        value = found.group(1) if found.group(1) is not None else found.group(2)
+        names.append(_trim(value or ""))
+    seen: set[str] = set()
+    for name in names:
+        if name in seen:
+            shown = f'"{name}"' if name else "an empty name"
+            return TableHeader(error=f"its header names {shown} twice, and WBM stops at a repeated name")
+        seen.add(name)
+    # an empty name cannot be chosen as a column
+    named = tuple(n for n in names if n)
+    if not named:
+        return TableHeader(error="its first line names no column")
+    return TableHeader(named)
+
+
+async def header(location: Location) -> TableHeader:
+    """`parse` of the first `HEAD_BYTES` of the table at `location`. Never raises."""
+    key = (location.kind, location.artifact_id, location.path)
+    cached = model_input._headers.get(key)
+    if cached is not None:
+        model_input._headers.move_to_end(key)
+        return cached
+    failed_key = (location.kind, location.artifact_id, location.path + "\0header")
+    failed = model_input._recently_failed(failed_key)
+    if failed is not None:
+        return TableHeader(error=str(failed))
+    try:
+        data, size = await tree_browse.read_range(location.kind, location.artifact_id, location.path, 0, HEAD_BYTES)
+    except tree_browse.PathNotFound:
+        return TableHeader(error="it is not published")
+    except tree_browse.PreviewUnavailable as exc:
+        logger.warning("Could not read the header of %s: %s", location.path, exc)
+        model_input._fail(failed_key, model_input.Unavailable("its header could not be read right now"))
+        return TableHeader(error="its header could not be read right now")
+    found = parse(data, complete=size <= len(data))
+    model_input._remember(model_input._headers, key, found)
+    return found
