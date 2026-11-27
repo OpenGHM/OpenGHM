@@ -150,7 +150,7 @@ and 0012 were folded into 0010.
 | [0048](decisions/0048-a-draft-asks-for-the-compute-its-run-needs.md) | A draft asks for the compute its run needs | accepted |
 | [0049](decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md) | Review tells whether the draft's spool is cached | accepted |
 | [0050](decisions/0050-a-draft-can-start-from-a-wbm-code-version.md) | A draft can start from a WBM code version | accepted |
-| [0051](decisions/0051-wbm-26-10-0-has-a-lib-dir-and-no-links.md) | WBM 26.10.0 has a `lib_dir/`, and a published code tree has no links | proposed |
+| [0051](decisions/0051-wbm-26-10-0-has-a-lib-dir-and-no-links.md) | WBM 26.10.0 has a `lib_dir/`, and a published code tree has no links | accepted |
 
 ## Missions
 

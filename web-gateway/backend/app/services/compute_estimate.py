@@ -37,8 +37,11 @@ from typing import Any, Literal, Mapping, Sequence
 from app.models.job import MAX_CORES, MAX_WALLTIME_SECONDS
 from app.services import job_script
 
-# Every constant below was measured on WBM 22.1.1 and 23.9.0. WBM 26.10.0 uses them as they are until it
-# is measured on Anvil; nothing here is specific to it.
+# Every constant below was measured on WBM 22.1.1 and 23.9.0, and holds for WBM 26.10.0 within the
+# headrooms: its code-basis runs through the gateway (toolkit 4d5c0bb, 2026-11-27) took, against the
+# cells estimate, Global 31 days 7 cores 389 s WBM / 10.3 GB MaxRSS (estimate 375 s / 9.9 GB, SLURM
+# 22437593), Wyoming 366 days 180 s / 0.50 GB (142 s / 0.97 GB, SLURM 22437494) and Wyoming 31 days
+# 17 s / 0.50 GB (29 s, SLURM 22437414). Nothing here is specific to a version.
 #: What WBM 22.1.1, in the water-tracking configuration, costs per cell more than a smaller
 #: network, measured with toolkit 681cadb on Anvil (2026-11-23) over 41 simulated days:
 #: Wyoming (67,480 cells, SLURM 22370486, WBM 3 min 21 s, `wbm.pl` 2.0 GB) against Global

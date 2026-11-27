@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | proposed |
+| **Status** | accepted (2026-11-27) |
 | **Date** | 2026-11-26 |
 | **Affects** | `openghm.code` (tree hash), `code publish`, `code fetch`, `sim run` / `sim submit`, `spool`, `snapshot publish`; [ADR 0032](0032-wbm-code-is-published-and-pinned-by-tree-hash.md) (tree hash recipe, tree layout), [ADR 0050](0050-a-draft-can-start-from-a-wbm-code-version.md) (`gdal_test_files/`, the spool flag); [`../reference/s3-layout.md`](../reference/s3-layout.md), [`../reference/snapshot-layout.md`](../reference/snapshot-layout.md), `schemas/snapshot-spec/layout/1.0.0.json` |
 
@@ -70,7 +70,7 @@ of it fits.
    `'(1e20,1e5):/wbm/data/...'`; the toolkit strips the prefix before it checks `/wbm/data/` and matches the
    files (`view.py` already looked for the path inside the value).
 10. **A run binds a per-run writable copy of `model/_Inline` at `/wbm/_Inline` and sets
-    `PERL_INLINE_DIRECTORY=/wbm/_Inline`**, for every code tree that has `model/_Inline` (no version switch; a
+    the variable PERL_INLINE_DIRECTORY to /wbm/_Inline**, for every code tree that has `model/_Inline` (no version switch; a
     tree without one gets no copy, mount or variable). `wbm.pl` does `use Inline Pdlpp`, and the v3 image's
     perl 5.34 refuses a non-writable directory even to load the prebuilt cache ("Couldn't find an appropriate
     DIRECTORY"), so a v3 run on the read-only `/wbm/model` failed (Anvil, SLURM 22427722, 22427789, 22427863).
@@ -106,9 +106,21 @@ of it fits.
 - `code.py`: `CODE_DIRS = ("model", "utilities", "lib_dir")`, `REQUIRED_DIRS`, `LIB_DIR`. `code_publish.py`,
   `spool.py`, `publish.py`, `sim.py`, `fetch.py` (text), `model_input.py` follow. No metadata schema changed,
   so `just codegen` has nothing to regenerate; the layout schema is edited in place (development, rule 1).
-- The gateway's own tree hash (`web-gateway/backend/app/services/wbm_code.py`) must cover `lib_dir/` the
-  same way, or a v3 snapshot is judged a `mismatch`. That file is the gateway's, not this change's.
-- Publishing 26.10.0 needs the v3 image (`PERL5LIB`), a staged tree, and a manifest pin for the image;
-  none is part of this decision.
-- Open: the upstream `Irrigation.ReturnCoeff` bug and the other behaviour changes are not toolkit changes
-  and are recorded in the WBM v3 findings, not here.
+- The gateway's own tree hash (`web-gateway/backend/app/services/wbm_code.py`, `CODE_DIRS`) covers `lib_dir/`
+  the same way, so a v3 snapshot is not judged a `mismatch`.
+- A container image a code version pins is not downloaded by a job: it is pulled into the Anvil cache once
+  (`openghm sif pull`) after it is pinned, or the job stops with `image not found`.
+- The upstream behaviour changes and bugs (for example `Irrigation.ReturnCoeff` being ignored) are not
+  toolkit changes; they were reported to UNH, not recorded here.
+
+## Results (2026-11-27)
+
+- `wbm-code/wbm/26.10.0/` published from upstream 9fa6d0a, staged as item 2 says, with an `_Inline` built by
+  the v3 image: tree hash `7d6afd55…`, 25 keys verified anonymously, `current` and `latest` in
+  `wbm-code/manifest.json`, pinned to `wbm-v3-lite` 3.0.0 (`sha256:0ba95510…`).
+- `wbm-v3-lite` 3.0.0 (`images/wbm-v3-lite/`) reproduces UNH's v3 image bit for bit on a six-month
+  Wyoming_tracking run (SLURM 22427142, 22428139) and runs 26.10.0 with a read-only `model/` (item 10).
+- Through the local gateway (toolkit `4d5c0bb`), code-basis drafts on 26.10.0 completed: Wyoming 31 days
+  (SLURM 22437414), Wyoming 366 days (SLURM 22437494) and Global 31 days on 7 cores (SLURM 22437593). The
+  compute estimate's constants hold for 26.10.0 within their headrooms (the numbers are in
+  `compute_estimate.py`).
