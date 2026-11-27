@@ -47,6 +47,8 @@ class DirCopy:
 
     src: str
     dst: str
+    #: Make the copy user-writable (the source may be read-only, e.g. a published code tree).
+    writable: bool = False
 
 
 @dataclass(frozen=True)

@@ -32,8 +32,8 @@ does not repeat it; what follows is what the parts are for.
 
 | Part | Says |
 |---|---|
-| `code_versions` | The three WBM versions it covers, 22.1.1, 23.9.0 and 26.6.2. One tree serves all: a field, module or option that exists in some versions carries `versions`, and a default, option list or `doc` that differs is a map keyed by version. A revision of a code version (`22.1.1-r1`) reads the tree of its WBM (`tree.tree_version`) |
-| `features` | Facts about a version that code needs and no node can carry, each a list of the versions it holds for, read with `tree.feature(version, name)` (a name the tree does not list raises `KeyError`): `data_init_code_name_and_ascii` (23.9.0, 26.6.2), `data_init_scale_offset_keys` (26.6.2), `livestock_direct_use` (26.6.2), `humidity_hpa` (26.6.2), `output_vars_monthly` (26.6.2) |
+| `code_versions` | The three WBM versions it covers, 22.1.1, 23.9.0 and 26.10.0. One tree serves all: a field, module or option that exists in some versions carries `versions`, and a default, option list or `doc` that differs is a map keyed by version. A revision of a code version (`22.1.1-r1`) reads the tree of its WBM (`tree.tree_version`) |
+| `features` | Facts about a version that code needs and no node can carry, each a list of the versions it holds for, read with `tree.feature(version, name)` (a name the tree does not list raises `KeyError`): `data_init_code_name_and_ascii` (23.9.0, 26.10.0), `data_init_scale_offset_keys` (26.10.0), `livestock_direct_use` (26.10.0), `humidity_hpa` (26.10.0), `output_vars_monthly` (26.10.0) |
 | `tree` | The fields, in groups. A field names its init key path (`wbm`), its `type`, its tier, its default, unit and options, the rules that bound it, and one or two sentences of help |
 | `cross_rules` | Checks across fields, each with an id and a level (error, warn, info): a run window, a dataset's file coverage, the drivers a PET method needs, the outputs a module needs. The gateway evaluates them before a submit (section 6, "What the gateway checks before a submit") |
 | `validation` | The rules that apply to every value: unknown keys, version gating, forbidden keys, locked fields, ASCII, number form, empty values, output names. The section is documentation of the rules; the checks that run are in `validate.py` (section 4) and cover the scalar fields a draft may change |
@@ -55,9 +55,9 @@ Three attributes carry the contract between the tree and the rest of the system:
   now the post-processing choice owns it). Such a key is not a custom parameter.
 
 The output-variable lists are not in the tree. `Output_vars` points to one file per version,
-`web-gateway/backend/app/wbm_init/output_vars/26.6.2.txt` (323 names), `23.9.0.txt` (437) and `22.1.1.txt` (407),
+`web-gateway/backend/app/wbm_init/output_vars/26.10.0.txt` (323 names), `23.9.0.txt` (437) and `22.1.1.txt` (407),
 generated from WBM's own `wbm.pl` and variable table by
-`web-gateway/backend/scripts/gen_output_vars.py` (for 26.6.2 the per-crop suffixes come from the table's `CROP_` and `CROP_LAND_` rows, for the others from a fixed list of eight); the header of each file holds the sha256
+`web-gateway/backend/scripts/gen_output_vars.py` (for 26.10.0 the per-crop suffixes come from the table's `CROP_` and `CROP_LAND_` rows, for the others from a fixed list of eight); the header of each file holds the sha256
 of the two files it came from.
 
 The tree is data, and a test checks its structure
@@ -82,12 +82,12 @@ the post-processing settings (`web-gateway/backend/app/services/run_start.py`).
 
 Built (`web-gateway/backend/app/wbm_init/tree.py`, `reader.py`). The loader reads the file once
 and keeps each version's result for the life of the process. Given the WBM version of the
-draft's snapshot (`uses.modelCode.version`, 22.1.1, 23.9.0 or 26.6.2, or a revision of one such as `22.1.1-r1`; any other is refused) it:
+draft's snapshot (`uses.modelCode.version`, 22.1.1, 23.9.0 or 26.10.0, or a revision of one such as `22.1.1-r1`; any other is refused) it:
 
 1. drops every node whose `versions` excludes it, so on 22.1.1 there is no `Spinup.Save_Vars`,
    no `PET.Scale`, no Aquifers;
 2. picks the version's side of every version-keyed map the wizard serves: `default`, `pattern`,
-   `options` and `doc`, so `wbmParam.RhRt2` defaults to 0.56 on 22.1.1 and 0.2 on 23.9.0 and 26.6.2, and `wbmParam.HBV_Beta` to 3 on 26.6.2 and 60 on the others (`forms`,
+   `options` and `doc`, so `wbmParam.RhRt2` defaults to 0.56 on 22.1.1 and 0.2 on 23.9.0 and 26.10.0, and `wbmParam.HBV_Beta` to 3 on 26.10.0 and 60 on the others (`forms`,
    `n_values` and `options_from` are not resolved or served: the output-variable lists belong to
    the draft's variables field);
 3. takes each node's effective tier (the rule is in the tree's header) and serves it as `basic`
@@ -305,8 +305,8 @@ input's `datasets[]`, read once and kept (`web-gateway/backend/app/services/mode
 read it, and the data files it names are there (below). A field is offered the entries whose unit is the field's (`unit_matches`: spelling-insensitive,
 m3/sec is m3/s) and no others; the tree says nothing else about what data fits a field, so a field
 with no `unit` is offered none. An init that is not there, is not a dataset (no `Code_Name`), or lacks a key WBM requires of a data init
-(`Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path`, and on 26.6.2 `Var_Scale` and `Var_Offset`, where an empty value is accepted but a missing key is not; a descriptor written only for the
-catalogue, which aborts a run) is listed with that reason and cannot be chosen. One that on 23.9.0 or 26.6.2 (feature `data_init_code_name_and_ascii`) has a `Code_Name` that is not its file name, or a non-ASCII byte, is
+(`Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path`, and on 26.10.0 `Var_Scale` and `Var_Offset`, where an empty value is accepted but a missing key is not; a descriptor written only for the
+catalogue, which aborts a run) is listed with that reason and cannot be chosen. One that on 23.9.0 or 26.10.0 (feature `data_init_code_name_and_ascii`) has a `Code_Name` that is not its file name, or a non-ASCII byte, is
 offered as **repaired by a copy** (`repair` on the candidate, `disabled` null): choosing it makes a fork
 that sets nothing, and a save refuses the choice without it (`Data .init forks`, below).
 
@@ -316,7 +316,7 @@ does not know. A climatology, or a dataset with no `Time_Series`, needs the file
 them the candidate is **disabled** with "Its data file is not in the snapshot's model inputs: <path>." (said before a
 repair, since a copy does not bring data). A dated dataset is judged only for a field the tree marks
 `reads_first_file`, where WBM opens the dataset's first file at the start to read the grid
-(`Glaciers.glMelt`, `glVolume`, and `glArea` on 23.9.0 and 26.6.2): its first file must be there, else it is disabled for that
+(`Glaciers.glMelt`, `glVolume`, and `glArea` on 23.9.0 and 26.10.0): its first file must be there, else it is disabled for that
 field with that reason. For any other field a run reads the files of its own dates and the coverage check at
 Review judges them, with the draft's dates. The save refuses a disabled candidate with the same reason, and a
 module none of whose required fields has a usable dataset is not offered. A folder that cannot be listed makes the
@@ -332,7 +332,7 @@ forcing (`MT_Precip`, `MT_airT` and its min and max, wind, humidity, cloud fract
 catalogue holds, linked or not (`model_parameters.read_catalogue`; an unlinked input's files are read through its own
 `Source`), whose unit is the unit of the dataset the field reads now, else the tree's `unit`; a candidate that declares no unit fits. Each carries, beside the
 switch-on keys, its `model_input` (id, name, category), `subcategory`, `temporal_coverage`, `current` and `linked`,
-and the switch-on rules for files and the 23.9.0 / 26.6.2 repair apply. A save takes a candidate that is not disabled (with its
+and the switch-on rules for files and the 23.9.0 / 26.10.0 repair apply. A save takes a candidate that is not disabled (with its
 repair fork when it needs one) and refuses any other value at the field; a candidate of an unlinked input adds that
 input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). The checks judge coverage with the
 chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2018/2019 descriptors.
@@ -457,8 +457,8 @@ and description (`Code_Name`, locked, and the descriptive keys), with these chec
 | Level | Check |
 |---|---|
 | error | the required keys exist (an empty value is fine); `Time_Series` is one of the forms; `File_Path` is not empty; `Var_Scale` and `Var_Offset` are numbers or blank. A dataset's date and file coverage is the `dataset_file_coverage` rule of the tree |
-| error | on 23.9.0 and 26.6.2, `Code_Name` equals the file name and the file has no non-ASCII byte |
-| error | on 26.6.2, the keys `Var_Scale` and `Var_Offset` exist (rule `data_init_scale_offset_keys`) |
+| error | on 23.9.0 and 26.10.0, `Code_Name` equals the file name and the file has no non-ASCII byte |
+| error | on 26.10.0, the keys `Var_Scale` and `Var_Offset` exist (rule `data_init_scale_offset_keys`) |
 | warn | `Time_Series` is empty; `Var_Scale` is 0 (WBM reads 1); a `*_clim` dataset uses `_YEAR_`; `Projection` differs from the run's; a referenced file is not in the snapshot's model inputs; two datasets share a `Code_Name`; a time series sits in a field that samples one date |
 
 ### Switching a module on
@@ -480,8 +480,8 @@ only value today is `unit` (datasets in the field's unit), set on the three glac
 not say which dataset fits" (a richer statement, a name or `Code_Name` pattern, would be a second value).
 `same_grid` names the dataset fields of a module that a code version needs on one grid, which the gateway
 cannot read (GeoTIFF and NetCDF headers): the module is not offered on that version, with that reason. It
-is on `Glaciers` for 23.9.0 and 26.6.2, which stop when the cell sizes of `glMelt` and `glArea` or `glVolume` differ
-([wbm-init.md](../reference/wbm-init.md#open-not-established)); 22.1.1 has no such check (26.6.2 is listed on the strength of its tree; whether it stops is not measured).
+is on `Glaciers` for 23.9.0 and 26.10.0, which stop when the cell sizes of `glMelt` and `glArea` or `glVolume` differ
+([wbm-init.md](../reference/wbm-init.md#open-not-established)); 22.1.1 has no such check (26.10.0 is listed on the strength of its tree; whether it stops is not measured).
 
 A module that is itself the value (`openWaterEvap`, `Impervious`, `MT_LAI`) follows the same rules with
 its own `unit`, `fit` and `accepts`; a `file` module (Springs, LandCover) and a `flag` that needs
@@ -500,7 +500,7 @@ published snapshots (v2, Wyoming, Global), Impervious (the fraction datasets, or
   `disabled` being the reason or null (an init WBM cannot read, a Units rule, a data file missing from the model
   input) and `repair` what a copy repairs or null, listed only for a field with a `unit` (a module that is itself
   a dataset also has `edit_as`, `"number"` where it takes a constant). The tree's attribute
-  `unit_contains` (`Glaciers.glArea`, on 23.9.0 and 26.6.2: `frac`) is the field's own rule: a dataset whose
+  `unit_contains` (`Glaciers.glArea`, on 23.9.0 and 26.10.0: `frac`) is the field's own rule: a dataset whose
   Units lack it is disabled for that field (a field in fractions is offered datasets whose Units
   already contain it, so it is a second line of defence). The endpoint always reads the linked model inputs'
   datasets; a model input that cannot be read is no failure.

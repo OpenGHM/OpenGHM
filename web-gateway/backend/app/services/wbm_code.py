@@ -266,7 +266,7 @@ async def read_bucket_text(key: str) -> str:
 
 
 #: The top-level folders of a code tree that are hashed (the toolkit's `openghm.code.CODE_DIRS`): `lib_dir/` only
-#: where the release has it (WBM 26.6.2), so a tree without it hashes as it always did.
+#: where the release has it (WBM 26.10.0), so a tree without it hashes as it always did.
 CODE_DIRS = ("model", "utilities", "lib_dir")
 
 

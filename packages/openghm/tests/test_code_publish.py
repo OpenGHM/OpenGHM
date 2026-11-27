@@ -194,6 +194,20 @@ def test_symlinks_and_special_members_are_refused(tmp_path, store):
     assert keys(store) == []
 
 
+def test_a_ds_store_and_a_path_stored_as_a_module_are_refused(tmp_path, store):
+    """WBM 9fa6d0a: model/RIMS/WBM.pm is a one-line text file holding the old link target, and the archive
+    carries .DS_Store files (ADR 0051). Neither is published."""
+    tree = make_tree(tmp_path / "ds")
+    (tree / "model/.DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+    assert exit_code(tree, store) == 2
+    tree = make_tree(tmp_path / "lnk", {**FILES, "model/RIMS/WBM.pm": (b"/wbm/lib_dir/RIMS/WBM.pm", 0o644)})
+    assert exit_code(tree, store) == 2
+    assert keys(store) == []
+    # a real module with a path in it is not a link
+    ok = make_tree(tmp_path / "ok", {**FILES, "model/RIMS/Real.pm": (b"package RIMS::Real;\n1;\n", 0o644)})
+    go(ok, store)
+
+
 # ── the bucket ────────────────────────────────────────────────────────────────
 
 

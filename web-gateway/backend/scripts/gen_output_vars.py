@@ -5,7 +5,7 @@ WBM accepts an output variable name only if it is
   (a) in WBM_dataCube_expand.csv (column Var), and
   (b) one of the names in the %data_out block of that version's wbm.pl (found with the regex
       of RIMS/WBM.pm get_wbm_var_list), or ends in a per-crop suffix that make_list_out accepts:
-      one of eight fixed suffixes up to WBM 23.9.0, and from WBM 26.6.2 the suffixes of the
+      one of eight fixed suffixes up to WBM 23.9.0, and from WBM 26.10.0 the suffixes of the
       CSV's CROP_ and CROP_LAND_ rows.
 A CSV name that fails (b) aborts WBM ("does not exist in the WBM output list"), and so does a
 code name that is not in the CSV ("not found in the WBM variable table"). The list is the
@@ -18,7 +18,7 @@ Usage, from web-gateway/backend (the output paths are the defaults):
         ../../images/wbm-tools-lite/wbm/model/WBM_dataCube_expand.csv
 
     python scripts/gen_output_vars.py 22.1.1 <wbm.pl> <WBM_dataCube_expand.csv>
-    python scripts/gen_output_vars.py 26.6.2 <wbm.pl> <WBM_dataCube_expand.csv>
+    python scripts/gen_output_vars.py 26.10.0 <wbm.pl> <WBM_dataCube_expand.csv>
 
 WBM 22.1.1 is not in this repository. Fetch its two files from the public bucket first:
 
@@ -36,14 +36,14 @@ from pathlib import Path
 
 #: WBM up to 23.9.0 hard-codes the per-crop suffixes in RIMS/WBM.pm make_list_out.
 LEGACY_CROP = ('_irrigation', '_irrDemand', '_soilMoistFrac', '_PET', '_AET', '_netIrrigation', '_BW_ET', '_GW_ET')
-#: WBM 26.6.2 builds them from the CSV (lib_dir/RIMS/WBM.pm make_list_out), so the list below
+#: WBM 26.10.0 builds them from the CSV (lib_dir/RIMS/WBM.pm make_list_out), so the list below
 #: is derived the same way. Versions not named here use LEGACY_CROP.
-CROP_FROM_CSV = {'26.6.2'}
+CROP_FROM_CSV = {'26.10.0'}
 OUT_DIR = Path(__file__).resolve().parent.parent / 'app' / 'wbm_init' / 'output_vars'
 SOURCES = {
     '23.9.0': 'images/wbm-tools-lite/wbm/model/',
     '22.1.1': 'https://s3.anvil.rcac.purdue.edu/openghm/wbm-code/wbm/22.1.1/model/',
-    '26.6.2': 'lib_dir/ and model/ of the OpenGHM/WBM tree wbm_storage_v3.0.0 (WBM_VERSION 26.6.2)',
+    '26.10.0': 'lib_dir/ and model/ of the OpenGHM/WBM tree wbm_storage_v3.0.0 (WBM_VERSION 26.10.0)',
 }
 
 

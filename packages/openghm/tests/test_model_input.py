@@ -159,7 +159,7 @@ def test_file_path_outside_the_data_prefix(tmp_path):
 
 
 def test_a_range_prefix_is_not_part_of_the_file_path(tmp_path):
-    # WBM 26.6.2 glacier inits: File_Path => '(1e20,1e5):/wbm/data/...'
+    # WBM 26.10.0 glacier inits: File_Path => '(1e20,1e5):/wbm/data/...'
     good_tree(tmp_path)
     put(tmp_path, "climate/t.init", init("t", file_path="(1e20,1e5):/wbm/data/climate/t.nc"))
     assert problems(tmp_path) == []

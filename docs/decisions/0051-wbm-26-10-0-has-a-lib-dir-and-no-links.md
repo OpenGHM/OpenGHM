@@ -1,4 +1,4 @@
-# ADR 0051 — WBM 26.6.2 has a `lib_dir/`, and a published code tree has no links
+# ADR 0051 — WBM 26.10.0 has a `lib_dir/`, and a published code tree has no links
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 
 ## Context
 
-UNH's WBM 26.6.2 (`WBM_VERSION` in `model/wbm.pl`; tree wbm_storage_v3.0.0, checked 2026-11-26) differs
+UNH's WBM 26.10.0 (`WBM_VERSION` in `model/wbm.pl`; tree wbm_storage_v3.0.0, checked 2026-11-26) differs
 from 22.1.1 and 23.9.0 in the shape of its code, not only in its behaviour:
 
 - A new `lib_dir/` holds RIMS.pm, RIMS::WBM and RIMS::DataSet. Three files in `model/` (RIMS.pm and RIMS/WBM.pm and
@@ -18,9 +18,14 @@ from 22.1.1 and 23.9.0 in the shape of its code, not only in its behaviour:
 - `model/WBM.conf` defaults `spool_dir` to `/wbm/WBM_spool/` (it was `/wbm/spool/`).
 - There is no `model/_Inline` and no `gdal_test_files/`. `GDAL_test` in the RIMS::WBM module returns 0 when
   the directory does not exist (`return 0 unless $test_dir && -e $test_dir`), so the folder is not needed.
-- Two strays are in the archive: `model/.r` and WBM_orig.pm under `model/RIMS`.
+- Two strays are in the archive: `model/.r` and WBM_orig.pm under `model/RIMS`, and `.DS_Store` files.
+- Upstream 9fa6d0a turned `model/RIMS/WBM.pm` and `model/RIMS/DataSet.pm` into plain one-line text files holding
+  the old symlink target (`/wbm/lib_dir/RIMS/WBM.pm` and so on), not Perl. Staging drops them like the links:
+  `wbm.pl` unshifts `lib_dir` onto `@INC` and the image's PERL5LIB is /wbm/lib_dir followed by /wbm/model, so `lib_dir/`
+  wins anyway. `code publish` refuses a `.DS_Store` and a `.pm` file that is only one absolute path.
+- 9fa6d0a's `RIMS.conf` has no `cloud_file` and no `cloud_host` any more.
 - The run-state files changed layout (`$sMoistFrac` was inserted), so state written by 23.9.0 cannot be read
-  by 26.6.2.
+  by 26.10.0.
 
 `openghm code publish` refuses a symlink (ADR 0032: a tree is published as it is), hashes `model/` and
 `utilities/` only, and `sim run` mounts `model/`, `utilities/` and `gdal_test_files/` unconditionally. None
@@ -49,7 +54,7 @@ of it fits.
    catches a snapshot of 22.1.1 or 23.9.0 code that lacks the folder (ADR 0050: the container does not start
    without it), which `sim run` finds out.
 5. **The run command always passes `-spoolDir /wbm/spool/`.** Checked in each `wbm.pl`: 22.1.1 line 210,
-   23.9.0 line 219 and 26.6.2 line 246 all have `'spoolDir=s'`. The v3 default never matters, and
+   23.9.0 line 219 and 26.10.0 line 246 all have `'spoolDir=s'`. The v3 default never matters, and
    `_normalise_init` keeps rewriting an init's own `spool_dir` to the same path.
 6. **Every file that is executable in the source is published 0755**, under `model/`, `utilities/` and
    `lib_dir/`. `model/wbm.pl` and `utilities/build_spool.pl` stay required to be 0755 whatever the source
@@ -60,10 +65,20 @@ of it fits.
 8. **Run state is never resumed across code versions.** Checked: a run's state lives in
    `<work dir>/WBM_run_state/`, and a continuation (ADR 0037) re-runs the same work directory, whose
    `simulation.json` fixes the code; a snapshot publish uploads the state but a new run starts with an empty
-   one (`fetch` excludes it). Nothing carries 23.9.0 state into a 26.6.2 run, and nothing was added.
+   one (`fetch` excludes it). Nothing carries 23.9.0 state into a 26.10.0 run, and nothing was added.
 9. **`File_Path` may start with `(a,b):`.** Three v3 glacier inits write
    `'(1e20,1e5):/wbm/data/...'`; the toolkit strips the prefix before it checks `/wbm/data/` and matches the
    files (`view.py` already looked for the path inside the value).
+10. **A run binds a per-run writable copy of `model/_Inline` at `/wbm/_Inline` and sets
+    `PERL_INLINE_DIRECTORY=/wbm/_Inline`**, for every code tree that has `model/_Inline` (no version switch; a
+    tree without one gets no copy, mount or variable). `wbm.pl` does `use Inline Pdlpp`, and the v3 image's
+    perl 5.34 refuses a non-writable directory even to load the prebuilt cache ("Couldn't find an appropriate
+    DIRECTORY"), so a v3 run on the read-only `/wbm/model` failed (Anvil, SLURM 22427722, 22427789, 22427863).
+    With the copy the run does not recompile and is bit-identical to a run on a writable model. `sim.py`
+    stages the copy at `<work dir>/_Inline` with the work directory's other staging (a rerun, ADR 0037,
+    stages it again); only the `wbm.pl` exec gets the variable (the init evaluator and `PostProcessing.pl`
+    do not use Inline). The publish of a run reads only `wbm_init/`, `wbm_output/<id>/` and `WBM_run_state/`,
+    so the copy is never published.
 
 ## Alternatives considered
 
@@ -82,7 +97,7 @@ of it fits.
   so `just codegen` has nothing to regenerate; the layout schema is edited in place (development, rule 1).
 - The gateway's own tree hash (`web-gateway/backend/app/services/wbm_code.py`) must cover `lib_dir/` the
   same way, or a v3 snapshot is judged a `mismatch`. That file is the gateway's, not this change's.
-- Publishing 26.6.2 needs the v3 image (`PERL5LIB`), a staged tree, and a manifest pin for the image;
+- Publishing 26.10.0 needs the v3 image (`PERL5LIB`), a staged tree, and a manifest pin for the image;
   none is part of this decision.
 - Open: the upstream `Irrigation.ReturnCoeff` bug and the other behaviour changes are not toolkit changes
   and are recorded in the WBM v3 findings, not here.

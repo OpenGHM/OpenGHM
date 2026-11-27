@@ -45,7 +45,7 @@ RUN_START = "MT_Code_Name.Run_Start"
 RUN_END = "MT_Code_Name.Run_End"
 SPINUP_START = "Spinup.Start"
 SPINUP_END = "Spinup.End"
-#: The monthly-only output list of WBM 26.6.2, added to `Output_vars` by WBM.
+#: The monthly-only output list of WBM 26.10.0, added to `Output_vars` by WBM.
 OUTPUT_VARS_MONTHLY_KEY = "Output_vars_m"
 
 
@@ -808,7 +808,7 @@ def _water_demand_required(ctx: Ctx) -> Iterable[Issue]:
         return
     needed = ["WaterDemand.PopDensity", "WaterDemand.DomDemandPP", "WaterDemand.IndDemandPP"]
     gross = ("WaterDemand.stkUseGrossDrink", "WaterDemand.stkUseGrossService")
-    # From WBM 26.6.2 the two livestock use layers stand in for the parameter file
+    # From WBM 26.10.0 the two livestock use layers stand in for the parameter file
     if not (tree.feature(ctx.run.version, "livestock_direct_use") and not _missing(ctx, gross)):
         needed.append("WaterDemand.LivestockParam")
     gone = _missing(ctx, needed)
@@ -958,14 +958,14 @@ def _hbv_with_tracking(ctx: Ctx) -> Iterable[Issue]:
         names.append("the Runoff_mask block")
     if names:
         yield Issue(
-            "WBM 26.6.2 stops when HBV infiltration is used with water tracking: " + ", ".join(names) + ".",
+            "WBM 26.10.0 stops when HBV infiltration is used with water tracking: " + ", ".join(names) + ".",
             ("wbmParam.Infiltration", "Output_vars"),
         )
 
 
 @rule("data_init_scale_offset_keys")
 def _data_init_scale_offset_keys(ctx: Ctx) -> Iterable[Issue]:
-    """WBM 26.6.2 stops at a data init without the keys Var_Scale and Var_Offset (an empty value does)."""
+    """WBM 26.10.0 stops at a data init without the keys Var_Scale and Var_Offset (an empty value does)."""
     seen: dict[str, str] = {}
     for target in (*dataset_targets(ctx), *ctx.tables):
         if target.kind == "init":
@@ -975,7 +975,7 @@ def _data_init_scale_offset_keys(ctx: Ctx) -> Iterable[Issue]:
         gone = [k for k in model_input.WBM_REQUIRED_KEYS_SCALE if init is not None and not init.has(k)]
         if gone:
             yield Issue(
-                f"{path} has no {' and '.join(gone)}, which WBM 26.6.2 requires of every data init "
+                f"{path} has no {' and '.join(gone)}, which WBM 26.10.0 requires of every data init "
                 "(an empty value is accepted).",
                 (field_path,),
             )

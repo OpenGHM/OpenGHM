@@ -27,7 +27,7 @@ from .errors import OpenghmError
 #: Where a run sees the model input's tree. A ``File_Path`` entry starts with it.
 DATA_PREFIX = "/wbm/data/"
 
-#: A WBM ``File_Path`` entry may begin with ``(a,b):`` (valid-range limits, WBM 26.6.2: ``(1e20,1e5):/wbm/data/...``);
+#: A WBM ``File_Path`` entry may begin with ``(a,b):`` (valid-range limits, WBM 26.10.0: ``(1e20,1e5):/wbm/data/...``);
 #: it is not part of the path.
 _RANGE_PREFIX = re.compile(r"^\(\s*[^()]*\)\s*:\s*")
 

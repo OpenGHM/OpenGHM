@@ -1,0 +1,12 @@
+--- FlexRaw_org.pm	2026-08-19 10:32:56.480435181 -0400
++++ FlexRaw.pm	2026-08-19 10:32:38.608299571 -0400
+@@ -837,6 +837,9 @@
+     my $type = $_->{Type};
+     barf "Writeflexhdr: will only print data elements, not $type"
+       if !exists $flextypes{$type};
++#<start> Bug fixed by Alex P.- BadValue must be defined if BadFlag is TRUE
++        $_->{BadValue} = '' if $_->{BadFlag} && !defined($_->{BadValue});
++#<end>
+     print $h join("\n",$type, $_->{NDims},
+       (join ' ',ref $_->{Dims} ? @{$_->{Dims}} : $_->{Dims}) . (($_->{BadFlag}) ? " badvalue $_->{BadValue}" : '')),
+       "\n\n";

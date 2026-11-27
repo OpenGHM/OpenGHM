@@ -18,7 +18,7 @@ openghm_jobrun_params.md``):
   ``data_init/`` at ``/wbm/data_init``, and the cache directory is bound at its own path so the
   links resolve; and from the snapshot ``model``,
   ``utilities``, ``lib_dir`` and ``gdal_test_files`` (each of the last two only when the tree has the
-  folder: WBM 26.6.2 has ``lib_dir`` and no ``gdal_test_files``, ADR 0051), plus a **per-sim copy** of ``wbm_init``.
+  folder: WBM 26.10.0 has ``lib_dir`` and no ``gdal_test_files``, ADR 0051), plus a **per-sim copy** of ``wbm_init``.
 - **write** (per-simulation scratch under ``<output_base>/<sim_id>/``):
   ``wbm_output``, ``WBM_run_state``.
 - **spool** (``--spool``): by default ``cache``: the run's own
@@ -528,7 +528,7 @@ def _normalise_init(text: str, simulation_id: str) -> str:
 
     ``Output_dir`` (in ``MT_Code_Name``, or at the top level of an older init) is always present
     and is the v2 relative-path leak bug, so one of them is required. ``spool_dir`` is often absent
-    (the run command passes ``-spoolDir /wbm/spool/`` in every case: WBM 26.6.2 defaults to
+    (the run command passes ``-spoolDir /wbm/spool/`` in every case: WBM 26.10.0 defaults to
     ``/wbm/WBM_spool/``, 22.1.1 and 23.9.0 to ``/wbm/spool/``), so it is only rewritten where present.
     """
     ed = wbm_init.InitEditor(text, convert_spinup=False)
@@ -623,19 +623,43 @@ def build_persim_init(template: str, simulation_id: str, opts: SubmitOptions) ->
 GDAL_CACHEMAX_MB = 256
 
 
+#: Where the run's writable copy of the code tree's ``model/_Inline`` is bound, and the directory
+#: ``Inline`` is told to use (``PERL_INLINE_DIRECTORY``). ``wbm.pl`` does ``use Inline Pdlpp``; the
+#: perl 5.34 of the WBM v3 image refuses a non-writable directory even to load the prebuilt cache
+#: (SLURM 22427722/22427789/22427863, ADR 0051), so the cache is copied per run (:func:`_inline_copy`).
+INLINE_BIND = "/wbm/_Inline"
+INLINE_DIR_NAME = "_Inline"
+
+
+def _inline_copy(code_root: str, workdir: str) -> Optional[DirCopy]:
+    """The per-run writable copy of ``<code_root>/model/_Inline`` at ``<workdir>/_Inline``, or ``None``
+    when the code tree has no ``_Inline`` (nothing to copy, mount or set)."""
+    src = posixpath.join(code_root, "model", INLINE_DIR_NAME)
+    if not os.path.isdir(src):
+        return None
+    return DirCopy(src, posixpath.join(workdir, INLINE_DIR_NAME), writable=True)
+
+
 def _wbm_exec_argv(
     ctx: RuntimeContext, mounts: List[Mount], inner_cmd: List[str], *, gdal_cache: bool = False,
+    inline: bool = False,
 ) -> List[str]:
     """The container exec of ``inner_cmd``. ``gdal_cache`` passes ``GDAL_CACHEMAX`` (see
     :data:`GDAL_CACHEMAX_MB`); the WBM run asks for it, the init evaluator (``perl`` only) and
-    the post-processing script (nothing measured) do not."""
+    the post-processing script (nothing measured) do not. ``inline`` passes ``PERL_INLINE_DIRECTORY``
+    (:data:`INLINE_BIND`): only ``wbm.pl`` uses ``Inline``."""
     binds: List[str] = []
     is_docker = ctx.runtime == "docker"
     flag = "-v" if is_docker else "-B"
     for m in mounts:
         binds.append(flag)
         binds.append(f"{m.host}:{m.container}:ro" if m.readonly else f"{m.host}:{m.container}")
-    env = [("-e" if is_docker else "--env"), f"GDAL_CACHEMAX={GDAL_CACHEMAX_MB}"] if gdal_cache else []
+    flag_env = "-e" if is_docker else "--env"
+    env: List[str] = []
+    if gdal_cache:
+        env += [flag_env, f"GDAL_CACHEMAX={GDAL_CACHEMAX_MB}"]
+    if inline:
+        env += [flag_env, f"PERL_INLINE_DIRECTORY={INLINE_BIND}"]
     if is_docker:
         return ["docker", "run", "--rm", *env, *binds, ctx.image, *inner_cmd]
     return [ctx.runtime, "exec", *env, *binds, ctx.image, *inner_cmd]
@@ -788,6 +812,8 @@ class _Resolved:
     fork_files: List[GeneratedFile] = field(default_factory=list)
     #: The code version a ``--code`` run executes; ``None`` for a snapshot run.
     code: Optional[CodeBasis] = None
+    #: The writable copy of the code tree's ``model/_Inline`` to stage; ``None`` when it has none.
+    inline_copy: Optional[DirCopy] = None
 
 
 def slurm_walltime(text: object) -> Optional[timedelta]:
@@ -955,6 +981,8 @@ def _resolve_run(
     view = input_view.plan_view(model_inputs) if all(os.path.isdir(p) for _m, p in model_inputs) else None
     cache_root = config.model_input_root()
 
+    inline_copy = _inline_copy(code_root, workdir)
+
     # split mounts: read (model inputs + snapshot, :ro) + write (per-sim scratch)
     mounts = [
         Mount(view_root, "/wbm/data", True),
@@ -968,6 +996,7 @@ def _resolve_run(
         Mount(posixpath.join(code_root, "model"), "/wbm/model", True),
         Mount(posixpath.join(code_root, "utilities"), "/wbm/utilities", True),
         *_optional_code_mounts(code_root),
+        *([Mount(inline_copy.dst, INLINE_BIND, False)] if inline_copy else []),
     ]
 
     threads = wbm_threads(cores if slurm_script else _slurm_cpus_per_task())
@@ -978,7 +1007,7 @@ def _resolve_run(
         "-spoolDir", "/wbm/spool/",
         f"/wbm/wbm_init/{init_filename}",
     ]
-    exec_argv = _wbm_exec_argv(ctx, mounts, inner_cmd, gdal_cache=True)
+    exec_argv = _wbm_exec_argv(ctx, mounts, inner_cmd, gdal_cache=True, inline=inline_copy is not None)
     fork_files = _fork_files(opts.changes, snap, init_filename, persim_wbm_init, view)
     persim_init_content = build_persim_init(init_template, sim_id, opts)
     if view is not None:
@@ -1033,7 +1062,7 @@ def _resolve_run(
         init_filename=init_filename, persim_init_content=persim_init_content, snap=snap,
         version=version, model_inputs=model_inputs, cores=cores, walltime=walltime,
         account=account, partition=partition, output_base=output_base,
-        spool_mode=opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis,
+        spool_mode=opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis, inline_copy=inline_copy,
         view_tree=view.tree(view_root) if view is not None else None,
     )
 
@@ -1081,6 +1110,8 @@ def _persim_files(r: _Resolved) -> Tuple[GeneratedFile, List[DirCopy], List[str]
         dirs.append(posixpath.join(r.spool_dir, posixpath.basename(SPOOL_CACHE_BIND)))   # its mount point
     # a code-basis run starts with no wbm_init but its own init (and forks)
     copies = [DirCopy(posixpath.join(r.snap, "wbm_init"), r.persim_wbm_init)] if r.snap is not None else []
+    if r.inline_copy is not None:
+        copies.append(r.inline_copy)
     return init_file, copies, dirs
 
 

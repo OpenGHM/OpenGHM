@@ -267,7 +267,7 @@ def test_a_line_that_is_not_a_sum_is_refused():
         wbm_code.snapshot_hash_of_sums("not a line\n")
 
 
-# ---- a tree with lib_dir/ (WBM 26.6.2, ADR 0051) -------------------------------------------------------
+# ---- a tree with lib_dir/ (WBM 26.10.0, ADR 0051) -------------------------------------------------------
 
 #: The SHA256SUMS lines of a v3-shaped tree (model/, utilities/ and lib_dir/), and its tree hash as the
 #: toolkit's `openghm.code.tree_hash_of_sums` gives it.

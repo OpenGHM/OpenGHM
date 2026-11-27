@@ -969,7 +969,7 @@ def test_the_parameters_of_a_snapshot_published_from_a_revision_load(monkeypatch
         return "{ Project => 'x' }"
 
     monkeypatch.setattr(run_start, "read_init_text", init_text)
-    for version, tree_version in (("22.1.1-r1", "22.1.1"), ("23.9.0-r2", "23.9.0"), ("26.6.2-r1", "26.6.2")):
+    for version, tree_version in (("22.1.1-r1", "22.1.1"), ("23.9.0-r2", "23.9.0"), ("26.10.0-r1", "26.10.0")):
         snapshot = {"uses": {"modelCode": {"name": "wbm", "version": version}}}
         loaded = asyncio.run(model_parameters.load(snapshot, "s"))
         assert loaded.code_version == tree_version and loaded.values == {"Project": "x"}

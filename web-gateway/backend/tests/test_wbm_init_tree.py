@@ -20,11 +20,11 @@ from app.models.job import JobParameters
 WBM_INIT = Path(__file__).resolve().parent.parent / "app" / "wbm_init"
 TREE = WBM_INIT / "param_tree.yaml"
 
-CODE_VERSIONS = ["22.1.1", "23.9.0", "26.6.2"]
+CODE_VERSIONS = ["22.1.1", "23.9.0", "26.10.0"]
 
 # The top-level keys WBM copies from a run init: wbm_params() in RIMS/WBM.pm, lines 92-95,
 # identical in WBM 22.1.1 and 23.9.0 (RIMS/WBM.pm of 23.9.0 is images/wbm-tools-lite/wbm/model/RIMS/WBM.pm;
-# 22.1.1 is in the public bucket under wbm-code/wbm/22.1.1/model/RIMS/). WBM 26.6.2 adds Output_vars_m and
+# 22.1.1 is in the public bucket under wbm-code/wbm/22.1.1/model/RIMS/). WBM 26.10.0 adds Output_vars_m and
 # Permafrost (lib_dir/RIMS/WBM.pm line 114); of these the tree models Output_vars_m, and leaves out Permafrost,
 # which only writes output attribute rows. `Elevation` is read by wbm.pl but is not in the list.
 WBM_PARAMS = """
@@ -55,7 +55,7 @@ DRAFT_FIELDS = {
     "PostProcessing": "post_processing",
 }
 
-OPTION_COUNTS = {"26.6.2": 323, "23.9.0": 437, "22.1.1": 407}
+OPTION_COUNTS = {"26.10.0": 323, "23.9.0": 437, "22.1.1": 407}
 ACCEPTS = {"init", "number", "raster", "file"}
 TIERS = {"basic", "module", "advanced", "locked"}
 SCALAR_TYPES = {"number", "int", "enum", "bool01", "string", "date"}
@@ -153,7 +153,7 @@ def test_parses_with_the_expected_sections(doc):
 
 
 def test_wbm_params_list_is_the_49_keys_and_output_vars_m():
-    # 49 keys on 22.1.1 and 23.9.0; 26.6.2 adds Output_vars_m and Permafrost, of which WBM_PARAMS has the first
+    # 49 keys on 22.1.1 and 23.9.0; 26.10.0 adds Output_vars_m and Permafrost, of which WBM_PARAMS has the first
     assert len(WBM_PARAMS) == 50 and len(set(WBM_PARAMS)) == 50
 
 
@@ -223,18 +223,18 @@ def test_default_maps_and_default_from(doc):
         if "default_from" in n:
             assert n["default_from"] in paths and "default" not in n, n
     by_wbm = {n["wbm"]: n for n in nodes(doc) if "wbm" in n}
-    assert by_wbm["wbmParam.RhRt2"]["default"] == {"26.6.2": 0.2, "23.9.0": 0.2, "22.1.1": 0.56}
-    assert by_wbm["wbmParam.HBV_Beta"]["default"] == {"26.6.2": 3, "23.9.0": 60, "22.1.1": 60}
-    # kept on 26.6.2 (verified in its wbm.pl and RIMS/WBM.pm)
+    assert by_wbm["wbmParam.RhRt2"]["default"] == {"26.10.0": 0.2, "23.9.0": 0.2, "22.1.1": 0.56}
+    assert by_wbm["wbmParam.HBV_Beta"]["default"] == {"26.10.0": 3, "23.9.0": 60, "22.1.1": 60}
+    # kept on 26.10.0 (verified in its wbm.pl and RIMS/WBM.pm)
     for path in ("Spinup.Save_Vars", "Aquifers", "PET.Scale", "Springs", "USGS", "wbmParam.ncDouble", "Irrigation.ExtraAqfCoeff"):
-        assert by_wbm[path]["versions"] == ["23.9.0", "26.6.2"], path
-    # new in 26.6.2
+        assert by_wbm[path]["versions"] == ["23.9.0", "26.10.0"], path
+    # new in 26.10.0
     for path in (
         "wbmParam.snowSublimation", "wbmParam.saveEndoMask", "Output_vars_m", "Routing.InstreamFlag", "Routing.SinuosityFlag",
         "WaterDemand.stkUseGrossDrink", "WaterDemand.stkUseGrossService", "WaterDemand.stkDrinkReturnFr",
         "WaterDemand.stkServiceReturnFr", "Glaciers.glVolScaleDS", "Glaciers.glVolScaleDate", "Aquifers.DC_coef",
     ):
-        assert by_wbm[path]["versions"] == ["26.6.2"], path
+        assert by_wbm[path]["versions"] == ["26.10.0"], path
     # renamed: saveEndorhMask on the older two
     assert by_wbm["wbmParam.saveEndorhMask"]["versions"] == ["22.1.1", "23.9.0"]
     # 22.1.1 only
@@ -254,7 +254,7 @@ def test_option_files_exist_with_the_expected_counts(doc):
             assert len(names) == OPTION_COUNTS[version], (path, len(names))
             assert names == sorted(set(names)), f"{path} is not sorted and unique"
             assert all(re.fullmatch(r"[A-Za-z0-9_]+", name) for name in names), path
-    # Output_vars (three versions) and Output_vars_m (26.6.2)
+    # Output_vars (three versions) and Output_vars_m (26.10.0)
     assert found == 4
 
 

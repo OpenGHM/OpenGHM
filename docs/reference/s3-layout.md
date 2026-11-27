@@ -67,7 +67,8 @@ WBM's own spool layout, `<dataset ID>[_<patch>]/<date>.dat` with its
 **`containers/` and `registry/` hold real content as of `2026-09-25-zot-deploy`
 (private):** three images (`wbm-v1-lite`, `wbm-v2-lite`, `wbm-tools-lite`,
 the non-`-s3` variants), pushed to zot and mirrored to
-`containers/<name>/<version>/`, `containers/manifest.json` listing all three.
+`containers/<name>/<version>/`; `wbm-v3-lite` 3.0.0 followed on 2026-11-27
+(ADR 0051), and `containers/manifest.json` lists all four.
 Pushing the first one 413'd — ingress-nginx's own default request-body cap is
 1m, nowhere near a ~300 MiB SIF — fixed with
 `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on zot's Ingress. Anyone
@@ -322,7 +323,7 @@ rather than used as the key ([Anvil S3 bucket](#anvil-s3-bucket)).
 openghm/
   wbm-code/wbm/<version>/model/…         # exactly as a snapshot ships it, _Inline included
   wbm-code/wbm/<version>/utilities/…
-  wbm-code/wbm/<version>/lib_dir/…       # optional: WBM 26.6.2 and later (ADR 0051); no symlinks anywhere in the tree
+  wbm-code/wbm/<version>/lib_dir/…       # optional: WBM 26.10.0 and later (ADR 0051); no symlinks anywhere in the tree
   wbm-code/wbm/<version>/gdal_test_files/…   # optional: the fixtures WBM's start-up self-test reads (ADR 0050)
   wbm-code/wbm/<version>/TREEHASH        # one line: the tree hash of this directory's code
   wbm-code/wbm/<version>/SHA256SUMS      # every file, so a copy is checked file by file
@@ -336,7 +337,7 @@ openghm/
   directory (recipe: [ADR 0032](../decisions/0032-wbm-code-is-published-and-pinned-by-tree-hash.md);
   `openghm code hash <dir>` prints it). `_Inline` stays in the published tree
   because a read-only bind cannot compile it.
-- **`lib_dir/`** ([ADR 0051](../decisions/0051-wbm-26-6-2-has-a-lib-dir-and-no-links.md)) is published and
+- **`lib_dir/`** ([ADR 0051](../decisions/0051-wbm-26-10-0-has-a-lib-dir-and-no-links.md)) is published and
   hashed like `model/`; a tree without it hashes as before. Every file executable in the source is published 0755.
 - **`gdal_test_files/`** is published as given (nothing filtered) when the source has the folder or
   `openghm code publish --gdal-test-files DIR` names it

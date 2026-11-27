@@ -29,7 +29,7 @@ def test_human_bytes():
 
 def test_parse_recorded_manifest():
     manifest = assets.parse_manifest(_recorded())
-    assert set(manifest) == {"wbm-v1-lite:1.0.0", "wbm-v2-lite:2.0.0", "wbm-tools-lite:2026-05-31"}
+    assert set(manifest) == {"wbm-v1-lite:1.0.0", "wbm-v2-lite:2.0.0", "wbm-v3-lite:3.0.0", "wbm-tools-lite:2026-05-31"}
     v2 = manifest["wbm-v2-lite:2.0.0"]
     assert (v2.image, v2.version) == ("wbm-v2-lite", "2.0.0")
     assert v2.filename == "wbm-v2-lite-2.0.0.sif"

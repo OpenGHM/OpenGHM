@@ -254,7 +254,7 @@ def test_a_code_version_without_fixtures_is_published_without_them(tmp_path, sto
     meta["uses"]["container"]["https"] = f"{store.url}/{KEY}"
     path = tmp_path / "metadata.json"
     path.write_text(json.dumps(meta))
-    # gdal_test_files/ is optional in the layout since WBM 26.6.2 has none (ADR 0051)
+    # gdal_test_files/ is optional in the layout since WBM 26.10.0 has none (ADR 0051)
     pub.publish(str(run), str(path), snapshot_id=NEW, base_url=store.url, client=FakeS3(store), jobs=1,
                 out=lambda _l: None)
     assert store.keys(f"snapshots/{NEW}/") and not any("gdal_test_files" in k for k in store.keys(f"snapshots/{NEW}/"))

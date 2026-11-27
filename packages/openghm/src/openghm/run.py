@@ -19,6 +19,8 @@ def stage_files(cmd: BuiltCommand) -> None:
     """
     for c in cmd.staged_copies:
         shutil.copytree(c.src, c.dst, dirs_exist_ok=True)
+        if c.writable:
+            _make_writable(c.dst)
     for tree in cmd.staged_trees:
         _build_tree(tree)
     for d in cmd.staged_dirs:
@@ -29,6 +31,16 @@ def stage_files(cmd: BuiltCommand) -> None:
             os.makedirs(directory, exist_ok=True)
         with open(f.host_path, "w", encoding="utf-8") as fh:
             fh.write(f.content)
+
+
+def _make_writable(root: str) -> None:
+    """Add owner write (and, for directories, owner execute) to everything under ``root``."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in [*dirnames, *filenames]:
+            path = os.path.join(dirpath, name)
+            if not os.path.islink(path):
+                os.chmod(path, os.stat(path).st_mode | (0o700 if os.path.isdir(path) else 0o200))
+    os.chmod(root, os.stat(root).st_mode | 0o700)
 
 
 def _build_tree(tree) -> None:

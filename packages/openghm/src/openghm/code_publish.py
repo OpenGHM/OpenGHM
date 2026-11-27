@@ -10,7 +10,7 @@ link and a device or fifo are refused, and nothing is written outside the direct
 The version is the ``WBM_VERSION`` constant in ``model/wbm.pl``. The key prefix is
 ``wbm-code/wbm/<version>/`` (``<version>-r<N>`` with ``--revision N``). The tree is:
 
-- ``model/``, ``utilities/`` and ``lib_dir/`` (WBM 26.6.2 and later) as the source has them, ``_Inline`` included (ADR 0032) although
+- ``model/``, ``utilities/`` and ``lib_dir/`` (WBM 26.10.0 and later) as the source has them, ``_Inline`` included (ADR 0032) although
   the tree hash leaves it out (ADR 0008), and ``gdal_test_files/`` when there is one (ADR 0050: the
   fixtures WBM's start-up self-test reads, published as given, nothing filtered; the source holds it
   beside ``model/`` and ``utilities/``, or ``--gdal-test-files DIR`` names it, not both), each file public-read with its mode as
@@ -28,7 +28,7 @@ Modes are the source's own and are never guessed (ADR 0022), with two exceptions
 is published 0755 (ADR 0051). Each change is printed.
 
 A published tree holds no symlink (ADR 0051). A release whose ``model/RIMS*.pm`` link into
-``/wbm/lib_dir`` (WBM 26.6.2) is staged first: remove those links (the v3 image finds the modules
+``/wbm/lib_dir`` (WBM 26.10.0) is staged first: remove those links (the v3 image finds the modules
 through ``PERL5LIB=/wbm/lib_dir:/wbm/model``) and any stray file the release carries.
 
 Three phases, like ``snapshot publish``. **Plan** reads and stages the source, hashes it and reads
@@ -201,6 +201,15 @@ def find_root(top: str) -> str:
                        f"single top-level folder. Found at the top: {shown or 'nothing'}")
 
 
+def _is_path_text(path: str) -> bool:
+    """True when a file is one short line that is an absolute path: what an archive tool leaves of a symlink
+    it cannot make (WBM 9fa6d0a ships ``model/RIMS/WBM.pm`` so, holding ``/wbm/lib_dir/RIMS/WBM.pm``)."""
+    with open(path, "rb") as f:
+        head = f.read(512)
+    text = head.decode("utf-8", "replace").strip()
+    return 0 < len(text) < 512 and text.startswith("/") and "\n" not in text and ";" not in text and " " not in text
+
+
 def stage(root: str, dest: str, gdal_test_files: Optional[str] = None) -> Dict[str, int]:
     """Copy ``model/``, ``utilities/``, ``lib_dir/`` and ``gdal_test_files/`` of ``root`` (the last two when
     it has them) into ``dest``
@@ -245,6 +254,12 @@ def stage(root: str, dest: str, gdal_test_files: Optional[str] = None) -> Dict[s
                                 "from the release before publishing, the image's PERL5LIB finds the modules)")
                     raise PublishError(f"{rel} is not a regular file (a symlink or a special file); "
                                        f"it cannot be published{hint}")
+                if n == ".DS_Store":
+                    raise PublishError(f"{rel} is a macOS stray; remove every .DS_Store from the release before publishing")
+                if n.endswith(".pm") and _is_path_text(full):
+                    raise PublishError(f"{rel} holds only a path, not Perl: a link that was unpacked as a text file "
+                                       "(remove it from the release; the image's PERL5LIB finds the module in "
+                                       f"{wbm_code.LIB_DIR}/)")
                 mode = st.st_mode & 0o777
                 if not mode & 0o400:
                     raise PublishError(f"{rel}: mode {oct(mode)} is not readable by its owner; it cannot be published")

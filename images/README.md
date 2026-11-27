@@ -9,18 +9,19 @@ Full background, version pins and bit-identity method: `wbm_lite_container.md`
 in the `toolkits` checkout, which is this directory's archive — it is not in
 this repository.
 
-## The five images
+## The six images
 
 | Dir | Image | Base | Scope | Deployed SIF (Anvil) |
 |-----|-------|------|-------|----------------------|
 | `wbm-v1-lite/` | **v1-lite** | `ubuntu:20.04` | runtime only, **no model code** (bound from the snapshot, which pins it in `uses.modelCode`); WBM **1.0.0** environment, **bit-identical** to prod-1.0.0 | `…/apps/wbm/v1-lite/wbm_v1_lite.sif` |
 | `wbm-v2-lite/` | **v2-lite** | `ubuntu:20.04` | runtime only, **no model code** (bound from the snapshot, which pins it in `uses.modelCode`); WBM **2.0.0** environment, **bit-identical** to prod-2.0.0 | `…/apps/wbm/v2-lite/wbm_v2_lite.sif` |
+| `wbm-v3-lite/` | **v3-lite** | `ubuntu:22.04` | runtime only, **no model code** (bound from the code tree, which pins it in `uses.modelCode`; `lib_dir/` is bound too); WBM **3.0.0** environment (perl 5.34, GDAL 3.4.3 from source, PDL 2.100), **bit-identical** to prod-3.0.0 | `…/apps/wbm/v3-lite/wbm_v3_lite.sif` |
 | `wbm-tools-lite/` | **tools-lite** | `debian:bookworm-slim` | the 3 utility scripts, with the WBM source embedded (`wbm/`, 23.9.0, the same tree hash as the v2 tutorial's code) | `…/apps/wbm/lite/wbm_tools_lite.sif` |
 | `wbm-v1-lite-s3/` | **v1-lite-s3** | `wbm_v1_lite` | v1 reading NetCDF forcing directly from S3 over GDAL `/vsicurl` | `…/apps/wbm/v1-lite-s3/wbm_v1_lite_s3.sif` |
 | `wbm-v2-lite-s3/` | **v2-lite-s3** | `wbm_v2_lite` | the same for v2; slim build, with a full-conda-GDAL variant beside it | `…/apps/wbm/v2-lite-s3/wbm_v2_lite_s3.sif` |
 
-**Which WBM code a run used is not an image question.** `wbm-v1-lite/` and
-`wbm-v2-lite/` hold the runtime and no code (their Dockerfiles say "NO embedded
+**Which WBM code a run used is not an image question.** `wbm-v1-lite/`,
+`wbm-v2-lite/` and `wbm-v3-lite/` hold the runtime and no code (their Dockerfiles say "NO embedded
 code"), so the same image runs whatever `model/` the snapshot binds, and
 `uses.container.version` says nothing about the WBM version. A snapshot pins its
 code by tree hash in `uses.modelCode`
@@ -33,7 +34,7 @@ glacier regridding, and everything downstream of it, reproduces bit-for-bit.
 
 ## Two build styles
 
-The first three are Dockerfile images and carry their own deploy script:
+The Dockerfile images (v1-lite, v2-lite, v3-lite, tools-lite) and carry their own deploy script:
 
 ```
 wbm-<name>/
@@ -45,7 +46,7 @@ wbm-<name>/
 ```
 
 ```bash
-cd wbm-v1-lite                                              # or wbm-v2-lite, wbm-tools-lite
+cd wbm-v1-lite                                              # or wbm-v2-lite, wbm-v3-lite, wbm-tools-lite
 docker build --platform linux/amd64 -t wbm-v1-full:latest .  # amd64 mandatory on Apple Silicon
 ./deploy_to_anvil.sh                                         # -> SIF on Anvil
 ```
@@ -72,7 +73,7 @@ directory: it is the only recipe for rebuilding it.
 
 ## What the Dockerfiles pin
 
-The three Dockerfile images pin every input they can
+The Dockerfile images pin every input they can
 ([ADR 0004](../docs/decisions/0004-store-images-not-rebuild.md)); each recipe is
 written from the committed lock record
 (`<name>/lock/<version>.dpkg.txt` and `.lock.json`), not from memory:
@@ -126,6 +127,10 @@ Per-image, in each image's own `test/`:
   prod-1.0.0 co-run; pass = spool identical and all daily vars `maxabs=0`.
   (`compare_stored_v1.slurm` is the full Wyoming run against the stored golden,
   ~6 h.)
+- `wbm-v3-lite/test/reproduce_v3.slurm` — fresh prod-3.0.0 against lite and a
+  lite-vs-lite control on the same code tree, shortened Wyoming_tracking; pass =
+  file lists identical, spool sha256 identical, every `.nc` identical per
+  `verification/nc_datacmp.pl`.
 - `wbm-v2-lite/test/reproduce_v2.slurm` — fresh prod-2.0.0 against lite; pass =
   spool identical and `maxabs=0`. (`compare_v2_prodlite.slurm` adds drift
   against the stale 2021 golden.)

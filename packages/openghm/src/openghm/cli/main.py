@@ -1123,7 +1123,7 @@ def code_hash_cmd(path: str, with_gdal: bool) -> None:
 
     The value `uses.modelCode.treeHash` pins: the sha256 of the sorted
     `<sha256>  <path>` lines of every file under model/, utilities/ and lib_dir/ (when
-    DIR has one; WBM 26.6.2 does, earlier releases do not), skipping
+    DIR has one; WBM 26.10.0 does, earlier releases do not), skipping
     any _Inline directory (ADR 0032). Prints only the 64 hex digits.
     """
     from ..code import tree_hash
@@ -1156,7 +1156,7 @@ def code_publish_cmd(source: str, revision: Optional[int], gdal_test_files: Opti
     """publish WBM code as wbm-code/wbm/<version>/ (ADR 0032)
 
     SOURCE is a directory or a .tar / .tar.gz / .tgz / .zip. The code root is the
-    folder holding model/ and utilities/ (and lib_dir/, from WBM 26.6.2): SOURCE
+    folder holding model/ and utilities/ (and lib_dir/, from WBM 26.10.0): SOURCE
     itself or its single top-level folder. An archive is extracted safely (absolute paths, '..', links and
     devices are refused). <version> is WBM_VERSION in model/wbm.pl. The tree is
     model/, utilities/ and lib_dir/ when there is one (_Inline included) and gdal_test_files/ when there is
@@ -1167,7 +1167,7 @@ def code_publish_cmd(source: str, revision: Optional[int], gdal_test_files: Opti
     except that every executable file is published 0755 and model/wbm.pl and
     utilities/build_spool.pl, which WBM runs directly, always are (the command says
     so). A tree with a symlink is refused: remove the links into lib_dir/ that a
-    WBM 26.6.2 release has under model/ (ADR 0051). The same tree hash already
+    WBM 26.10.0 release has under model/ (ADR 0051). The same tree hash already
     published is reported and changes nothing; other bytes under the same version
     are refused and the next free -r<N> is named. It re-reads the result anonymously.
 

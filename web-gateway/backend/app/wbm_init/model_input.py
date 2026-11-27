@@ -425,7 +425,7 @@ class InitFile:
 WBM_REQUIRED_KEYS = (
     "Code_Name", "Time_Series", "Start_Date", "End_Date", "Var_Name", "Bands", "Projection", "File_Path",
 )
-#: What WBM 26.6.2 also requires of a data init (the tree's feature `data_init_scale_offset_keys`): the keys, an
+#: What WBM 26.10.0 also requires of a data init (the tree's feature `data_init_scale_offset_keys`): the keys, an
 #: empty value being accepted.
 WBM_REQUIRED_KEYS_SCALE = ("Var_Scale", "Var_Offset")
 

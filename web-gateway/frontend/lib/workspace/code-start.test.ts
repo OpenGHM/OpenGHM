@@ -36,6 +36,12 @@ describe("codeOptions", () => {
     expect(codeOptions(response()).map((o) => o.version)).toEqual(["24.1.0", "23.9.0", "22.1.1", "21.0.0"]);
   });
 
+  it("breaks a tie on the publish date by the number in the version, so 26.10.0 comes before 26.6.2 and 23.9.0", () => {
+    const same = { treeHash: "h", status: "current" as const, published: "2026-11-27" };
+    const versions = ["23.9.0", "26.6.2", "26.10.0"].map((version) => ({ ...same, version }));
+    expect(codeOptions(response({ versions })).map((o) => o.version)).toEqual(["26.10.0", "26.6.2", "23.9.0"]);
+  });
+
   it("offers nothing when the list could not be read", () => {
     expect(codeOptions(null)).toEqual([]);
     expect(codeOptions(response({ readable: false, versions: [] }))).toEqual([]);

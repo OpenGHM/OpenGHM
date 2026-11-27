@@ -1,4 +1,4 @@
-"""WBM 26.6.2 (the code of the WBM v3 release) in the parameter tree and the checks.
+"""WBM 26.10.0 (the code of the WBM v3 release) in the parameter tree and the checks.
 
 What differs from 23.9.0 was read in the release's `wbm.pl` and `lib_dir/RIMS/WBM.pm` (the release
 is the OpenGHM/WBM repository, `wbm_storage_v3.0.0/`). The inits are the release's own example runs,
@@ -19,7 +19,7 @@ from app.wbm_init import output_vars_list, reader, tree
 FIXTURES = Path(__file__).parent / "fixtures" / "wbm_init"
 RUN = reader.read((FIXTURES / "v3_Wyoming_tracking.init").read_text())
 POST = reader.read((FIXTURES / "v3_Wyoming_tracking_Post.init").read_text())
-V = "26.6.2"
+V = "26.10.0"
 
 
 def walk(nodes):
@@ -57,7 +57,8 @@ def test_the_release_inits_have_no_key_the_tree_does_not_know(init):
 def test_the_release_inits_resolve_and_render(init):
     nodes = tree.render(tree.resolve(V), init)
     fields = {n["path"]: n for n in walk(nodes) if "path" in n}
-    assert fields["wbmParam.snowSublimation"]["current"] == "None"
+    # the run init has the key commented out (upstream 9fa6d0a), the post-processing init sets it
+    assert fields["wbmParam.snowSublimation"]["current"] == ("None" if init is POST else None)
     assert fields["Routing.method"]["current"] == "LRR"
     assert fields["Irrigation.ReturnCoeff"]["current"] == "0.5"
     assert fields["Irrigation.IrrSearchDist"]["current"] == "100"  # the init writes the alias SearchDist
@@ -96,7 +97,7 @@ def test_an_init_round_trips_through_the_reader_and_the_tree_keeps_its_values():
                 assert n["current"] is None, n["path"]
 
 
-# ---- what the tree says for 26.6.2 -----------------------------------------------------------------
+# ---- what the tree says for 26.10.0 -----------------------------------------------------------------
 
 NEW_IN_V3 = (
     "wbmParam.snowSublimation", "wbmParam.saveEndoMask", "Output_vars_m", "Routing.InstreamFlag",
@@ -110,14 +111,14 @@ KEPT = (
 )
 
 
-def test_the_new_keys_are_26_6_2_only_and_the_kept_ones_are_on_23_9_0_and_26_6_2():
+def test_the_new_keys_are_26_10_0_only_and_the_kept_ones_are_on_23_9_0_and_26_10_0():
     v22, v23, v3 = (tree.resolve(v).fields for v in ("22.1.1", "23.9.0", V))
     for path in NEW_IN_V3:
         assert path in v3, path
         assert path not in v22 and path not in v23, path
     for path in KEPT:
         assert path in v3 and path in v23 and path not in v22, path
-    # the 22.1.1-only keys stay away from 26.6.2
+    # the 22.1.1-only keys stay away from 26.10.0
     assert "Irrigation.AqfCoeff" not in v3 and "Irrigation.AqfCoeff" in v22
 
 
@@ -148,7 +149,7 @@ def test_the_help_of_return_coeff_says_where_it_has_no_effect():
     assert tree.resolve(V).fields["Irrigation.ReturnCoeff"].editable  # the key is kept, as the init has it
 
 
-def test_the_time_series_and_glacier_checks_carry_over_to_26_6_2():
+def test_the_time_series_and_glacier_checks_carry_over_to_26_10_0():
     fields = tree.resolve(V).fields
     assert "daily\\[" in fields["MT_Code_Name.Time_Series"].pattern
     assert fields["Glaciers"].same_grid == ("Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume")
@@ -189,24 +190,24 @@ def test_the_features_of_a_version():
     assert tree.feature("23.9.0", "data_init_code_name_and_ascii") and tree.feature(V, "data_init_code_name_and_ascii")
     assert not tree.feature("22.1.1", "data_init_code_name_and_ascii")
     # a revision is the same WBM
-    assert tree.feature("26.6.2-r1", "humidity_hpa") and not tree.feature("23.9.0-r1", "humidity_hpa")
+    assert tree.feature("26.10.0-r1", "humidity_hpa") and not tree.feature("23.9.0-r1", "humidity_hpa")
     with pytest.raises(KeyError):
         tree.feature(V, "no_such_feature")
 
 
 def test_a_revision_of_the_version_reads_its_tree():
-    assert tree.tree_version("26.6.2-r1") == V
+    assert tree.tree_version("26.10.0-r1") == V
     assert tree.tree_version("9.9.9-r1") == "9.9.9-r1"
 
 
 # ---- the output list ---------------------------------------------------------------------------------
 
 
-def test_the_output_names_of_26_6_2():
+def test_the_output_names_of_26_10_0():
     names = output_vars_list.names(V)
     assert len(names) == 323 and list(names) == sorted(set(names))
     assert {"snowEvap", "airTmax", "airTmin", "evapDIL", "strDlt"} <= set(names)
-    assert {"endoArea", "endoStrg_mm"}.isdisjoint(names)  # dropped by WBM 26.6.2
+    assert {"endoArea", "endoStrg_mm"}.isdisjoint(names)  # dropped by WBM 26.10.0
     older = set(output_vars_list.names("23.9.0"))
     assert {"runoff", "discharge", "runoff_pg", "dischMsk"} <= set(names) & older
 
@@ -223,7 +224,7 @@ def test_the_generator_builds_the_crop_suffixes_from_the_csv(tmp_path):
     csv.write_text("Rank\tVar\n1\trunoff\n2\tCROP_irrigation\n3\tCROP_rfd_AET\n4\tCROP_LAND_PET\n5\tCROP_LAND_soilMoistFrac\n")
     # the CROP_ rows give their suffix after CROP; the CROP_LAND_ rows give theirs after CROP_LAND
     assert gen.crop_suffixes(str(csv)) == ["_PET", "_irrigation", "_rfd_AET", "_soilMoistFrac"]
-    assert "26.6.2" in gen.SOURCES and "26.6.2" in gen.CROP_FROM_CSV and "23.9.0" not in gen.CROP_FROM_CSV
+    assert "26.10.0" in gen.SOURCES and "26.10.0" in gen.CROP_FROM_CSV and "23.9.0" not in gen.CROP_FROM_CSV
 
 
 # ---- the rules ----------------------------------------------------------------------------------------
@@ -240,7 +241,7 @@ def run_rule(rule: str, values: dict, **kw) -> list[cr.Issue]:
     return list(cr.EVALUATORS[rule](ctx_of(values, **kw)))
 
 
-def test_the_rules_of_26_6_2_are_the_ones_of_23_9_0_and_the_new_ones():
+def test_the_rules_of_26_10_0_are_the_ones_of_23_9_0_and_the_new_ones():
     v23 = {r["id"] for r in tree.cross_rules("23.9.0")}
     v3 = {r["id"] for r in tree.cross_rules(V)}
     assert v23 <= v3
@@ -266,7 +267,7 @@ def test_the_release_inits_pass_the_rules_that_need_no_file():
                 assert found == [], (entry["id"], found)
 
 
-def test_hbv_stops_with_tracking_on_26_6_2():
+def test_hbv_stops_with_tracking_on_26_10_0():
     values = {"wbmParam": {"Infiltration": "HBV"}, "Output_vars": "runoff discharge"}
     assert run_rule("hbv_with_tracking", values) == []
     for name in ("runoff_ps", "discharge_pg", "runoff_irr", "streamAge", "runoff_gm", "discharge_twt", "DIN_Load", "strDlt"):
@@ -298,7 +299,7 @@ def test_a_glacier_volume_to_match_needs_a_date_and_the_volume():
     assert run_rule("glacier_volume_scale_pairing", {"Glaciers": {"glMelt": "m"}}) == []
 
 
-def test_the_livestock_use_layers_stand_in_for_the_parameter_file_on_26_6_2_only():
+def test_the_livestock_use_layers_stand_in_for_the_parameter_file_on_26_10_0_only():
     demand = {"PopDensity": "p.init", "DomDemandPP": "1", "IndDemandPP": "1"}
     assert "LivestockParam" in run_rule("water_demand_required", {"WaterDemand": demand})[0].message
     gross = {**demand, "stkUseGrossDrink": "/wbm/data/a.tif", "stkUseGrossService": "/wbm/data/b.tif"}
@@ -309,7 +310,7 @@ def test_the_livestock_use_layers_stand_in_for_the_parameter_file_on_26_6_2_only
     assert run_rule("water_demand_required", {"WaterDemand": gross}, version="23.9.0")
 
 
-def test_a_humidity_in_hpa_is_read_on_26_6_2_only():
+def test_a_humidity_in_hpa_is_read_on_26_10_0_only():
     def humidity(units):
         return mi.InitFile(mi.Location("model-inputs", "x", "h.init"), "", {"Units": units})
 
@@ -322,7 +323,7 @@ def test_a_humidity_in_hpa_is_read_on_26_6_2_only():
     assert old and "not ones WBM reads" in old[0].message
 
 
-def test_a_data_init_without_var_scale_and_var_offset_is_refused_on_26_6_2():
+def test_a_data_init_without_var_scale_and_var_offset_is_refused_on_26_10_0():
     def init(**keys):
         return mi.InitFile(mi.Location("model-inputs", "x", "p.init"), "", keys)
 
@@ -367,7 +368,7 @@ def _init(text_name: str, **keys) -> mi.InitFile:
     return mi.InitFile(mi.Location("model-inputs", "x", f"data_init/{text_name}.init"), "", keys)
 
 
-def test_a_data_init_without_the_scale_keys_is_unreadable_on_26_6_2_only():
+def test_a_data_init_without_the_scale_keys_is_unreadable_on_26_10_0_only():
     from app.services import model_parameters
 
     base = dict(Time_Series="daily", Start_Date="2000-01-01", End_Date="2000-12-31", Var_Name="x", Bands="1",
@@ -381,7 +382,7 @@ def test_a_data_init_without_the_scale_keys_is_unreadable_on_26_6_2_only():
     assert model_parameters._unreadable_by(V, full) == (None, None)
 
 
-def test_the_code_name_and_ascii_repair_is_offered_on_23_9_0_and_26_6_2_not_on_22_1_1():
+def test_the_code_name_and_ascii_repair_is_offered_on_23_9_0_and_26_10_0_not_on_22_1_1():
     from app.services import model_parameters
 
     base = dict(Time_Series="daily", Start_Date="2000-01-01", End_Date="2000-12-31", Var_Name="x", Bands="1",
@@ -393,7 +394,7 @@ def test_the_code_name_and_ascii_repair_is_offered_on_23_9_0_and_26_6_2_not_on_2
     assert model_parameters._unreadable_by("22.1.1", renamed) == (None, None)
 
 
-def test_the_two_keys_26_6_2_requires_are_the_ones_a_fork_may_set():
+def test_the_two_keys_26_10_0_requires_are_the_ones_a_fork_may_set():
     from app.wbm_init import forks
 
     assert forks.EDITABLE_KEYS == ("Var_Scale", "Var_Offset", "Units")

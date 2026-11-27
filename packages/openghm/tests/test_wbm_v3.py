@@ -1,4 +1,4 @@
-"""WBM 26.6.2 code shape (ADR 0051): a ``lib_dir/`` beside ``model/`` and ``utilities/``, no
+"""WBM 26.10.0 code shape (ADR 0051): a ``lib_dir/`` beside ``model/`` and ``utilities/``, no
 ``gdal_test_files/``, no symlinks in the published tree."""
 
 from __future__ import annotations

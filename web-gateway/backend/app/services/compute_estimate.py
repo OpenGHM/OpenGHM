@@ -37,7 +37,7 @@ from typing import Any, Literal, Mapping, Sequence
 from app.models.job import MAX_CORES, MAX_WALLTIME_SECONDS
 from app.services import job_script
 
-# Every constant below was measured on WBM 22.1.1 and 23.9.0. WBM 26.6.2 uses them as they are until it
+# Every constant below was measured on WBM 22.1.1 and 23.9.0. WBM 26.10.0 uses them as they are until it
 # is measured on Anvil; nothing here is specific to it.
 #: What WBM 22.1.1, in the water-tracking configuration, costs per cell more than a smaller
 #: network, measured with toolkit 681cadb on Anvil (2026-11-23) over 41 simulated days:

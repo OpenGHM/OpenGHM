@@ -29,7 +29,7 @@ function whyNot(version: WbmCodeVersion, startable: readonly string[] | undefine
 export function codeOptions(code: WbmCodeResponse | null): CodeOption[] {
   if (!code || !code.readable) return [];
   return [...code.versions]
-    .sort((a, b) => b.published.localeCompare(a.published) || b.version.localeCompare(a.version))
+    .sort((a, b) => b.published.localeCompare(a.published) || b.version.localeCompare(a.version, undefined, { numeric: true }))
     .map((v) => {
       const why = whyNot(v, code.startable);
       return { version: v.version, startable: why === null, why };

@@ -375,7 +375,7 @@ openghm code publish <dir or archive> --gdal-test-files <dir>   # when the sourc
 ```
 
 `SOURCE` is a directory or a `.tar`, `.tar.gz`, `.tgz` or `.zip`. The code root is the folder
-holding `model/` and `utilities/` (and `lib_dir/`, from WBM 26.6.2): the source itself or its single top-level folder; anything
+holding `model/` and `utilities/` (and `lib_dir/`, from WBM 26.10.0): the source itself or its single top-level folder; anything
 else is refused, listing what was found. An archive is extracted into a temporary directory
 member by member, and an absolute path, a `..` component, a link, a device or a fifo is refused.
 `<version>` is the `WBM_VERSION` constant in `model/wbm.pl` (ADR 0032). `gdal_test_files/` (the fixtures

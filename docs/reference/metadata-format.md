@@ -155,7 +155,7 @@ Required, and all three fields are:
 |---|---|
 | `name` | `"wbm"`, the only code there is |
 | `version` | the `WBM_VERSION` constant in the tree's `model/wbm.pl`, such as `23.9.0`; bytes that declare a version already published get the suffix `-r<N>` |
-| `treeHash` | 64 lowercase hex: the sha256 of the sorted `<sha256>  <path>` lines of every file under `model/`, `utilities/` and `lib_dir/` (each one that is present), skipping any `_Inline` directory ([ADR 0008](../decisions/0008-exclude-inline-from-code-hash.md), [ADR 0051](../decisions/0051-wbm-26-6-2-has-a-lib-dir-and-no-links.md)); `openghm code hash <dir>` prints it |
+| `treeHash` | 64 lowercase hex: the sha256 of the sorted `<sha256>  <path>` lines of every file under `model/`, `utilities/` and `lib_dir/` (each one that is present), skipping any `_Inline` directory ([ADR 0008](../decisions/0008-exclude-inline-from-code-hash.md), [ADR 0051](../decisions/0051-wbm-26-10-0-has-a-lib-dir-and-no-links.md)); `openghm code hash <dir>` prints it |
 
 The hash is the identity ([rule 2](../../AGENTS.md)); the name and version say
 which directory under `wbm-code/` holds the bytes
@@ -706,8 +706,8 @@ not a placeholder, and is recorded as the first day of that month for
 
 One per published image version, committed beside the recipe at
 `images/<name>/lock/<version>.lock.json`, with the image's full apt list in
-`<version>.dpkg.txt` next to it. Three exist, one each for `wbm-v1-lite`
-1.0.0, `wbm-v2-lite` 2.0.0 and `wbm-tools-lite` 2026-05-31
+`<version>.dpkg.txt` next to it. Four exist, one each for `wbm-v1-lite`
+1.0.0, `wbm-v2-lite` 2.0.0, `wbm-v3-lite` 3.0.0 and `wbm-tools-lite` 2026-05-31
 (`2026-09-25-image-lock-records`, private). This is the v2 one, with its
 one long reason shortened:
 

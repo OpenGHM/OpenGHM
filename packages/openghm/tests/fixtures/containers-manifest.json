@@ -42,6 +42,20 @@
           "oras": "oras://registry.openghm.org/openghm/wbm-tools-lite@sha256:419b002d7323e89c9a0392161ef67a33d90aab84e35341f915a8ce777e24eb5f"
         }
       }
+    },
+    "wbm-v3-lite": {
+      "aliases": {
+        "latest": "3.0.0"
+      },
+      "versions": {
+        "3.0.0": {
+          "key": "containers/wbm-v3-lite/3.0.0/wbm-v3-lite-3.0.0.sif",
+          "size": 495628288,
+          "sha256": "0ba95510a63a6436d4cd4a9eefc1c7723650d4c2d9db4e4226cc616aed13ef32",
+          "status": "current",
+          "oras": "oras://registry.openghm.org/openghm/wbm-v3-lite@sha256:574f7813b79485ed7024773b1e394a65fd4a32979a84eff27680be7e3272ef6b"
+        }
+      }
     }
   }
 }

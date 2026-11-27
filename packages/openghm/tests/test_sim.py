@@ -1566,3 +1566,95 @@ def test_the_spool_variant_is_computed_from_the_staged_fork_so_a_new_value_is_a_
         assert primary["init_file"].endswith("/datasets/merra2_t2m_d__0a1b2c3d.init")   # a file perl found: the fork
         digests[scale] = primary["sha256"]
     assert digests[1.1] != digests[1.2]
+
+
+# ── the writable Inline cache (WBM v3, ADR 0051) ──────────────────────────────
+
+
+def _add_inline(snap: Path, *, readonly: bool = True) -> Path:
+    inline = snap / "model" / "_Inline"
+    (inline / "lib" / "auto").mkdir(parents=True)
+    f = inline / "config-x86_64-linux"
+    f.write_text("cache", encoding="utf-8")
+    (inline / "lib" / "auto" / "x.so").write_bytes(b"\x7fELF")
+    if readonly:
+        for p in (f, inline / "lib" / "auto" / "x.so"):
+            p.chmod(0o444)
+        for d in (inline / "lib" / "auto", inline / "lib", inline):
+            d.chmod(0o555)
+    return inline
+
+
+@pytest.fixture
+def _restore_modes(tmp_path):
+    yield
+    for dirpath, dirnames, _files in os.walk(tmp_path):
+        for d in dirnames:
+            os.chmod(os.path.join(dirpath, d), 0o755)
+
+
+@pytest.mark.parametrize("builder", [build_submit, build_run])
+def test_inline_cache_is_copied_bound_writable_and_named_by_env(tmp_path, builder, _restore_modes):
+    snap = _make_snapshot(tmp_path)
+    _add_inline(snap)
+    _ctx, built = builder(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))
+
+    copy_dst = str(tmp_path / "out" / "sim1" / "_Inline")
+    m = _find(built, "/wbm/_Inline")
+    assert m.host == copy_dst and m.readonly is False
+    assert any(c.src == str(snap / "model" / "_Inline") and c.dst == copy_dst and c.writable
+               for c in built.staged_copies)
+    # the code tree itself stays read-only
+    assert _find(built, "/wbm/model").readonly is True
+    run_argv = built.argv if builder is build_run else None
+    text = built.display if builder is build_run else _gen(built, ".sbatch").content
+    assert "--env PERL_INLINE_DIRECTORY=/wbm/_Inline" in text
+    assert "--env GDAL_CACHEMAX=256" in text
+    if run_argv:
+        assert run_argv.count("PERL_INLINE_DIRECTORY=/wbm/_Inline") == 1
+
+
+def test_inline_cache_env_for_docker(tmp_path, _restore_modes):
+    snap = _make_snapshot(tmp_path)
+    _add_inline(snap)
+    _ctx, built = build_run(
+        SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path), runtime="docker")
+    i = built.argv.index("PERL_INLINE_DIRECTORY=/wbm/_Inline")
+    assert built.argv[i - 1] == "-e"
+    assert f"{tmp_path}/out/sim1/_Inline:/wbm/_Inline" in built.argv
+
+
+@pytest.mark.parametrize("builder", [build_submit, build_run])
+def test_no_inline_cache_no_copy_mount_or_env(tmp_path, builder):
+    snap = _make_snapshot(tmp_path)
+    _ctx, built = builder(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))
+    assert not [m for m in built.mounts if m.container == "/wbm/_Inline"]
+    assert not [c for c in built.staged_copies if c.dst.endswith("_Inline")]
+    text = built.display if builder is build_run else _gen(built, ".sbatch").content
+    assert "PERL_INLINE_DIRECTORY" not in text and "_Inline" not in text
+
+
+def test_staged_inline_copy_is_writable_and_a_rerun_restages_it(tmp_path, _restore_modes):
+    snap = _make_snapshot(tmp_path)
+    inline = _add_inline(snap)
+    opts = SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1")
+    for _ in range(2):    # the second is a rerun on the same work directory (ADR 0037)
+        _ctx, built = build_run(opts, _config(tmp_path))
+        stage_files(built)
+        copy = tmp_path / "out" / "sim1" / "_Inline"
+        assert (copy / "config-x86_64-linux").read_text(encoding="utf-8") == "cache"
+        for p in (copy, copy / "lib" / "auto", copy / "lib" / "auto" / "x.so"):
+            assert os.access(p, os.W_OK)
+        (copy / "new-file").write_text("compiled", encoding="utf-8")    # Inline may add files
+    # the source is untouched
+    assert not os.access(inline, os.W_OK)
+    assert not (inline / "new-file").exists()
+
+
+def test_post_processing_and_init_evaluator_get_no_inline_env(tmp_path, _restore_modes):
+    snap = _make_snapshot(tmp_path)
+    _add_inline(snap)
+    from openghm.sim import _wbm_exec_argv
+    from openghm.runtime import RuntimeContext
+    argv = _wbm_exec_argv(RuntimeContext(runtime="singularity", image="x.sif"), [], ["perl", "-v"])
+    assert "PERL_INLINE_DIRECTORY" not in " ".join(argv)

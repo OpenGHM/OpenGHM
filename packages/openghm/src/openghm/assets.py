@@ -92,6 +92,10 @@ BUILTIN_MANIFEST: Dict[str, ImageSpec] = {
               "4ef9e35b3c15f08721a165cccb15266ab812f5fa51e0266d36061e9a77f222ea",
               "oras://registry.openghm.org/openghm/wbm-v2-lite@sha256:"
               "a9fc0281ed4010fcb89c788edcd53639cfc4fe76e5bc6b245d8c407d7cc76f43"),
+        _spec("wbm-v3-lite", "3.0.0", 495_628_288,
+              "0ba95510a63a6436d4cd4a9eefc1c7723650d4c2d9db4e4226cc616aed13ef32",
+              "oras://registry.openghm.org/openghm/wbm-v3-lite@sha256:"
+              "574f7813b79485ed7024773b1e394a65fd4a32979a84eff27680be7e3272ef6b"),
         _spec("wbm-tools-lite", "2026-05-31", 309_235_712,
               "409eb15bcb9f3c637853f340c202f384fc97dc2e65c2ebc58632b292adc723a8",
               "oras://registry.openghm.org/openghm/wbm-tools-lite@sha256:"

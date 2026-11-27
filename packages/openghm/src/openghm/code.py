@@ -4,7 +4,7 @@ A snapshot pins the WBM code it runs by tree hash in ``uses.modelCode.treeHash``
 (ADR 0032). The recipe (ADR 0008, ADR 0032):
 
 - take every regular file under ``model/``, ``utilities/`` and, when the release has one, ``lib_dir/``
-  (WBM 26.6.2 moved ``RIMS.pm`` and its modules there), as a path relative to
+  (WBM 26.10.0 moved ``RIMS.pm`` and its modules there), as a path relative to
   the tree's root (``model/wbm.pl``), skipping any path with an ``_Inline`` directory
   in it (``_Inline`` is what perl compiles at run time; it is not the code);
 - sort the paths bytewise;
@@ -44,7 +44,7 @@ from .errors import OpenghmError
 #: The top-level directories every WBM code tree has.
 REQUIRED_DIRS = ("model", "utilities")
 
-#: A code directory only some releases have (WBM 26.6.2, ADR 0051): hashed and published when present.
+#: A code directory only some releases have (WBM 26.10.0, ADR 0051): hashed and published when present.
 LIB_DIR = "lib_dir"
 
 #: The top-level directories that make up the code. ``model`` and ``utilities`` are required;

@@ -1,0 +1,80 @@
+{
+  "image": "wbm-v3-lite",
+  "version": "3.0.0",
+  "base": {
+    "os": "Ubuntu 22.04.5 LTS",
+    "versionId": "22.04",
+    "digest": null
+  },
+  "aptPins": "3.0.0.dpkg.txt",
+  "cpanScope": "inc",
+  "cpanPins": {
+    "Alien::gdal": "1.44",
+    "CGI": "4.54",
+    "FFI::Platypus": "2.11",
+    "File::Tee": "0.07",
+    "File::Which": "1.27",
+    "Geo::GDAL::FFI": "0.11",
+    "Inline": "0.86",
+    "PDL": "2.100",
+    "PDL::Core": "2.096",
+    "PDL::IO::FITS": "0.92",
+    "PDL::IO::Storable": "2.096",
+    "PDL::NetCDF": "4.25",
+    "PDL::NiceSlice": "1.001",
+    "PDL::Options": "0.92",
+    "PkgConfig": "0.26026",
+    "Sort::Versions": "1.62",
+    "Text::Balanced": "2.07",
+    "Time::DaysInMonth": "99.1117",
+    "Time::JulianDay": "2011.0505",
+    "Time::Timezone": "2015.0925"
+  },
+  "cpanUnversioned": [
+    "Inline::denter",
+    "PDL::Bad",
+    "PDL::Basic",
+    "PDL::Char",
+    "PDL::Exporter",
+    "PDL::GSL::MROOT",
+    "PDL::IO::FlexRaw",
+    "PDL::IO::Misc",
+    "PDL::IO::Pic",
+    "PDL::IO::Pnm",
+    "PDL::Image2D",
+    "PDL::ImageRGB",
+    "PDL::Math",
+    "PDL::MatrixOps",
+    "PDL::NiceSlice::FilterSimple",
+    "PDL::Ops",
+    "PDL::Primitive",
+    "PDL::Slices",
+    "PDL::Types",
+    "PDL::Ufunc"
+  ],
+  "supportsCode": {
+    "wbmVersion": "26.10.0",
+    "perl": "5.34.0",
+    "inlineAbi": "perl-5.34"
+  },
+  "sif": {
+    "filename": "wbm-v3-lite-3.0.0.sif",
+    "size": 495628288,
+    "sha256": "0ba95510a63a6436d4cd4a9eefc1c7723650d4c2d9db4e4226cc616aed13ef32",
+    "oras": "oras://registry.openghm.org/openghm/wbm-v3-lite@sha256:574f7813b79485ed7024773b1e394a65fd4a32979a84eff27680be7e3272ef6b"
+  },
+  "verification": {
+    "script": "images/wbm-v3-lite/test/reproduce_v3.slurm",
+    "against": "wbm_opensource_v3.0.0.sif",
+    "result": "Wyoming_tracking (2000-01-01..2000-06-30, spin-up 2000-01-01..2000-03-31 x1) on the same v3 code tree (WBM 26.6.2, 321d5ce): prod vs lite and lite vs lite control each have identical file lists (5554 files), spool identical 5463/5463 by sha256, and all 54 netCDF outputs data-identical per images/verification/nc_datacmp.pl. The script's own comparison of daily/wbm_2000.nc (1.16 GB) was OOM-killed (exit 137, 4 x 1.9 GiB), so that one file was compared again with more memory in job 22428139 (54/54 variables bit-identical, both pairs); the script now requests --mem=32G. The image is code-independent; WBM 26.10.0 (9fa6d0a) was run on the lite image alone (jobs 22427597, 22427722, 22427789, 22427863: model/_Inline loaded read-only through a per-run writable copy, PERL_INLINE_DIRECTORY, no recompile).",
+    "date": "2026-11-26",
+    "slurmJobId": "22427142",
+    "dataCompare": {
+      "script": "images/verification/nc_datacmp.pl",
+      "slurmJobId": "22428139"
+    }
+  },
+  "unrecoverable": {
+    "base.digest": "The SIF was built with `apptainer build docker-archive://wbm-v3-full.tar` from a Docker-saved tar that deploy_to_anvil.sh deletes after the build, and the archive carries no base-image registry digest; the only base-related label is `org.opencontainers.image.version: 22.04`, a tag. The Dockerfile pins the base image it was built from (ubuntu jammy-20260810, sha256:2edbbc5d...), but that is the recipe, not something read from the SIF."
+  }
+}
