@@ -1431,3 +1431,84 @@ export function fakeRunoffMaskTree(): ModelParameters {
     ],
   };
 }
+
+// ─── Irrigated Crops: the crop area, the crop parameter file and the efficiency from the Crops input ────
+
+export const CROP_AREA_INIT = "/wbm/data_init/crops/mirca_cropAreaFraction.init";
+export const CROP_AREA_OTHER_INIT = "/wbm/data_init/crops/crop_area_fraction.init";
+export const CROP_TABLE_INIT = "/wbm/data_init/crops/MIRCA2000_average_landCoverParameters.csv";
+export const IRR_EFFICIENCY_INIT = "/wbm/data_init/irrigation/irrEfficiency.init";
+
+/**
+ * A new snapshot draft's tree (WBM 26.10.0) with `Irrigation` off and switchable, as the gateway serves a code
+ * basis that links no Crops input: the crop area (which also takes a constant), the irrigation efficiency and the
+ * crop parameter file are each chosen from the Crops input's datasets of their subcategory, none of them linked.
+ */
+export function fakeIrrigationTree(): ModelParameters {
+  const area = [
+    fakeChoice(CROP_AREA_INIT, CROPS_C, "Total cropland area", { name: "MIRCA2000 crop area as fraction of cell area", linked: false, time_series: "", temporal_coverage: null, unit: "fraction" }),
+    fakeChoice(CROP_AREA_OTHER_INIT, CROPS_C, "Total cropland area", { name: "Crop area fraction (MIRCA2000)", linked: false, time_series: "", temporal_coverage: null, unit: "fraction" }),
+  ];
+  const efficiency = [
+    fakeChoice(IRR_EFFICIENCY_INIT, CROPS_C, "Irrigation efficiency", { name: "Irrigation efficiency", linked: false, time_series: "yearly_clim", temporal_coverage: null, unit: "fraction" }),
+  ];
+  // its groups are Irrigated_av and Rainfed_av, so WBM reads it only with the land collapse "average": the choice sets that
+  const table = [
+    fakeFileChoice(CROP_TABLE_INIT, CROPS_C, "Crop parameter file", "table", {
+      name: "MIRCA2000 average land cover (crop) parameters", linked: false, with: { landCollapse: "average" },
+    }),
+  ];
+  return {
+    code_version: "26.10.0",
+    groups: [
+      {
+        kind: "group",
+        key: "modules",
+        label: "Modules",
+        doc: null,
+        tier: "basic",
+        children: [
+          {
+            kind: "module",
+            key: "irrigated_crops",
+            name: "Irrigated Crops",
+            doc: null,
+            tier: "basic",
+            path: "Irrigation",
+            state: "off",
+            switch_off: false,
+            switch_on: true,
+            switch_on_reason: null,
+            candidates: null,
+            children: [
+              fakeParamField("Irrigation.CropAreaFrac", {
+                key: "crop_area_frac", label: "Crop area fraction", type: "dataset", required: true, edit_as: "number", candidates: area, unit: "fraction",
+              }),
+              fakeParamField("Irrigation.CropParFile", {
+                key: "crop_par_file", label: "Crop parameter file", type: "file", required: true, candidates: table, unit: null,
+                doc: "A table whose groups are Irrigated_av and Rainfed_av is read only with Land cover aggregation average: choosing it sets Land cover aggregation to average.",
+              }),
+              fakeParamField("Irrigation.IrrEfficiency", {
+                key: "efficiency", label: "Irrigation efficiency", type: "dataset", required: false, candidates: efficiency, unit: null,
+              }),
+            ],
+          },
+        ],
+      },
+      {
+        kind: "group",
+        key: "land",
+        label: "Land",
+        doc: null,
+        tier: "basic",
+        children: [
+          fakeParamField("landCollapse", {
+            key: "land_collapse", label: "Land cover aggregation", type: "enum", editable: true,
+            options: [{ value: "", label: "" }, { value: "average", label: "average" }, { value: "dominant", label: "dominant" }],
+            show_if: "modules.land_cover_et@enabled or modules.irrigated_crops@enabled",
+          }),
+        ],
+      },
+    ],
+  };
+}

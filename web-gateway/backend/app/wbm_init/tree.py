@@ -117,6 +117,10 @@ class Node:
     #: A file field marked `subcategory`: the init path of the field that is chosen together with it from one
     #: descriptor (the mask's raster and its table, ADR 0047). None for every other field.
     pair: str | None = None
+    #: A table file field marked `subcategory` whose `Group` column WBM reads together with an init key
+    #: (`Irrigation.CropParFile` and `landCollapse`): the key's path. A table whose groups end in `_av` sets it to
+    #: `average` when it is chosen (the candidate's `with`). None for every other field.
+    groups_set: str | None = None
     #: A `type: column` field: the init path of the table file field whose header names the columns it is chosen
     #: among (`Runoff_mask.attFile` for `colID` and `colName`). None for every other field.
     column_of: str | None = None
@@ -396,6 +400,7 @@ def resolve(version: str) -> Resolved:
                 fit=raw.get("fit"),
                 subcategory=raw.get("subcategory"),
                 pair=raw.get("pair"),
+                groups_set=raw.get("groups_set"),
                 column_of=raw.get("column_of"),
                 reads_first_file=_pick(raw.get("reads_first_file"), version) or False,
             )
@@ -605,10 +610,22 @@ def offered_candidates(node: Node, choices: Choices | None) -> list[Candidate]:
     module is switched on: where the tree states `fit: unit`, those in the node's `unit` of the inputs the
     snapshot links, then those of the catalogue's other inputs (of the node's subcategory, when it has one;
     choosing one adds its input to the draft, ADR 0046); none otherwise, since the tree then does not say
-    which dataset fits. Some may be disabled (`candidate_reason`)."""
-    if choices is None or "init" not in node.accepts or node.fit != "unit":
+    which dataset fits. A field the tree marks `subcategory` with no `fit` is offered the datasets of that
+    subcategory (`chosen_by_label`), as it is once its module is on (`field_choices`). Some may be disabled
+    (`candidate_reason`)."""
+    if choices is None or "init" not in node.accepts:
+        return []
+    if chosen_by_label(node):
+        return [c for c in choices.every() if c.subcategory in categories.matching(node.subcategory or "") and unit_fits(node.unit, c)]
+    if node.fit != "unit":
         return []
     return choices.for_unit(node.unit, categories.matching(node.subcategory) if node.subcategory else None)
+
+
+def chosen_by_label(node: Node) -> bool:
+    """Whether a dataset field is offered by its `subcategory` alone, even while its module is off: it takes a data
+    `.init`, the tree marks it, and it has no `fit: unit` (which offers the linked inputs' datasets of its unit)."""
+    return bool(node.subcategory) and node.type == "dataset" and "init" in node.accepts and node.fit != "unit"
 
 
 def candidate_reason(candidate: Candidate, node: Node) -> str | None:
@@ -937,8 +954,18 @@ def _choices_json(node: Node, values: dict, choices: Choices, resolved: Resolved
                 }
             partner = partner_of(node, c, choices, resolved)
             item["with"] = {node.pair: partner.path} if partner is not None and node.pair else None
+            if node.groups_set and needs_average(c.groups):
+                item["with"] = {**(item["with"] or {}), node.groups_set: "average"}
         out.append(item)
     return out or None
+
+
+def needs_average(groups: Sequence[str]) -> bool:
+    """Whether a crop parameter table with these `Group` values can only be read with land collapse `average`: WBM looks
+    for `Irrigated_av` and `Rainfed_av` then, for `Irrigated` and `Rainfed` otherwise (wbm.pl `$sfx`)."""
+    return any(g in ("Irrigated_av", "Rainfed_av") for g in groups) and not any(
+        g in ("Irrigated", "Rainfed") for g in groups
+    )
 
 
 def derived_modules(resolved: Resolved) -> list[dict]:

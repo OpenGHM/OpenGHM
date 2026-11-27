@@ -203,6 +203,9 @@ class Ctx:
     #: The grid of the first file of each dataset field a module needs on one grid with its siblings
     #: (`same_grid`), by the field's init key path; a field that is not set, or whose file is not there, has none.
     grids: dict[str, "GridRead"] = field(default_factory=dict)
+    #: The groups of the crop parameter table `Irrigation.CropParFile` names, by the file's container path; a table
+    #: that is not there is left out (the coverage rule says so).
+    crop_groups: dict[str, table_header.TableGroups] = field(default_factory=dict)
 
     @property
     def outputs(self) -> tuple[str, ...]:
@@ -810,6 +813,70 @@ def _irrigation_efficiency(ctx: Ctx) -> Iterable[Issue]:
             "constant, and on the missing value, which it takes as the constant 1.",
             ("Irrigation", "Irrigation.IrrEfficiency"),
         )
+
+
+_COLLAPSE_RE = re.compile(r"avg|average|one|dominant", re.I)
+_AVERAGE_RE = re.compile(r"avg|average", re.I)
+
+
+def _crop_group_issues(ctx: Ctx) -> Iterable[tuple[str, Issue]]:
+    """WBM picks the crops of the crop parameter table by its `Group` column: `Irrigated` and `Rainfed`, or
+    `Irrigated_av` and `Rainfed_av` when `landCollapse` is average (wbm.pl 5299-5301, 5372-5385 in 26.10.0; the same
+    in 22.1.1 and 23.9.0). It stops with "No crops initialized" when it finds none of the two. `("error", ...)` for a
+    table that has neither group under the draft's setting, `("warn", ...)` for one that could not be read."""
+    if not ctx.on("Irrigation"):
+        return
+    table = ctx.text("Irrigation.CropParFile")
+    kind = _classify(table)
+    read = ctx.crop_groups.get(kind[1]) if kind and kind[0] == "file" else None
+    if read is None:
+        return
+    where = kind[1].rsplit("/", 1)[-1]
+    paths = ("Irrigation.CropParFile", "landCollapse")
+    if read.error:
+        yield "warn", Issue(
+            f"The gateway could not read the groups of {where}: {read.error}. WBM stops with \"No crops initialized\" "
+            "unless it has the groups the Land cover aggregation setting looks for.",
+            paths,
+        )
+        return
+    method = ctx.text("landCollapse")
+    if method and method != "0" and not _COLLAPSE_RE.search(method):
+        return  # WBM stops on the unknown method first; the tree's own check says so
+    average = bool(method and method != "0" and _AVERAGE_RE.search(method))
+    sfx = "_av" if average else ""
+    wanted = (f"Irrigated{sfx}", f"Rainfed{sfx}")
+    if any(read.groups.get(g) for g in wanted):
+        return
+    have = ", ".join(read.groups) or "none"
+    if read.groups.get("Irrigated_av") or read.groups.get("Rainfed_av"):
+        fix = "Set Land cover aggregation to average."
+    elif read.groups.get("Irrigated") or read.groups.get("Rainfed"):
+        fix = "Leave Land cover aggregation empty."
+    else:
+        fix = "Choose another crop parameter file."
+    if not read.complete:
+        yield "warn", Issue(
+            f"The gateway read only the start of {where}, whose groups so far are {have}; WBM looks for "
+            f"{wanted[0]} or {wanted[1]} with Land cover aggregation {method or 'empty'}.",
+            paths,
+        )
+        return
+    yield "error", Issue(
+        f"{where} has the groups {have}, but with Land cover aggregation {method or 'empty'} WBM looks for "
+        f"{wanted[0]} or {wanted[1]} and stops with \"No crops initialized\". {fix}",
+        paths,
+    )
+
+
+@rule("irrigation_crop_groups")
+def _irrigation_crop_groups(ctx: Ctx) -> Iterable[Issue]:
+    return [i for level, i in _crop_group_issues(ctx) if level == "error"]
+
+
+@rule("irrigation_crop_groups_unread")
+def _irrigation_crop_groups_unread(ctx: Ctx) -> Iterable[Issue]:
+    return [i for level, i in _crop_group_issues(ctx) if level == "warn"]
 
 
 @rule("water_demand_required")
@@ -1422,7 +1489,24 @@ async def gather_files(source: model_input.Source, run: Run) -> Ctx:
     await _read_all(source, ctx, wanted)
     ctx.tables = [t for rows in texts for t in rows]
     await _read_grids(source, ctx)
+    await _read_crop_groups(source, ctx)
     return ctx
+
+
+async def _read_crop_groups(source: model_input.Source, ctx: Ctx) -> None:
+    """The `Group` column of the crop parameter table of Irrigation, which WBM reads whole (`read_land_param`) and
+    picks the crops of by the land collapse setting (`_crop_group_issues`)."""
+    if not ctx.on("Irrigation"):
+        return
+    kind = _classify(ctx.text("Irrigation.CropParFile"))
+    if kind is None or kind[0] != "file":
+        return
+    location = model_input.locate(source, kind[1])
+    if location is None:
+        return
+    found = await table_header.read_groups(location)
+    if found.error != "it is not published":  # an absent table is the coverage rule's
+        ctx.crop_groups[kind[1]] = found
 
 
 async def _read_grids(source: model_input.Source, ctx: Ctx) -> None:

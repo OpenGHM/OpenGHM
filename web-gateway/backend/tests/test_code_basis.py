@@ -1094,3 +1094,201 @@ def test_without_the_glaciers_input_in_the_list_the_checks_cannot_read_the_datas
     params = {**glacier_params(), "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-12-31"}
     errors = checks(api, params, ids=LINKED).json()["errors"]
     assert any("not in the snapshot's model inputs" in e["message"] for e in errors)
+
+
+# ---- Irrigation switched on from the Crops input of the catalogue ------------------------------------------------
+
+
+CROPS = MODEL_INPUTS["fbf1305f"]
+CROP_TABLE = "/wbm/data_init/crops/MIRCA2000_average_landCoverParameters.csv"
+CROP_AREA = "/wbm/data_init/crops/mirca_cropAreaFraction.init"
+CROP_AREA_2 = "/wbm/data_init/crops/crop_area_fraction.init"
+EFFICIENCY = "/wbm/data_init/irrigation/irrEfficiency.init"
+SW_GW = "/wbm/data_init/irrigation/FAO_SWGW_ratio_mod.init"
+RICE_PERC = "/wbm/data_init/crops/rice_percolationRate.init"
+IRRIGATION = {
+    "Irrigation.CropParFile": CROP_TABLE, "Irrigation.CropAreaFrac": CROP_AREA, "Irrigation.IrrEfficiency": EFFICIENCY,
+    "landCollapse": "average",  # the published crop table has the groups Irrigated_av and Rainfed_av
+}
+CROP_TABLE_KEY = f"model-inputs/{CROPS}/data_init/crops/MIRCA2000_average_landCoverParameters.csv"
+
+
+@pytest.fixture
+def crops(bucket, db, catalogue) -> str:
+    """The recorded Crops input in the fake bucket and the catalogue, which the draft does not link."""
+    bucket.add_model_input("fbf1305f")
+    # the published input has Code_Name equal to the file name in these two (the recorded copy predates that repair),
+    # so WBM 23.9.0 and 26.10.0 read them as they are
+    for name, old, new in (("irrEfficiency", "fao_irrEfficiency", "irrEfficiency"), ("FAO_SWGW_ratio_mod", "FAO_SW_GW_ratio_mod", "FAO_SWGW_ratio_mod")):
+        key = f"model-inputs/{CROPS}/data_init/irrigation/{name}.init"
+        text = bucket.objects[key].decode()
+        assert old in text
+        bucket.put(key, text.replace(old, new))
+    db.model_inputs.docs[CROPS] = build_envelope(published("fbf1305f"))
+    return CROPS
+
+
+def irrigation_params(version="26.10.0", **custom) -> dict:
+    return {**choosable_params(**{**IRRIGATION, **custom}), "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-01-31"}
+
+
+@pytest.mark.parametrize("version", ["23.9.0", "26.10.0"])
+def test_irrigation_is_offered_with_the_crops_datasets_of_each_field_by_their_subcategory(api, crops, version):
+    fields = served(api, version=version, ids=LINKED)
+    module = fields["Irrigation"]
+    assert module["state"] == "off" and module["switch_on"] is True and module["switch_on_reason"] is None
+    offered = {
+        "Irrigation.CropAreaFrac": {CROP_AREA, CROP_AREA_2},
+        "Irrigation.CropAreaFracPatch": {CROP_AREA, CROP_AREA_2},
+        "Irrigation.IrrEfficiency": {EFFICIENCY},
+        "Irrigation.SW_GW_ratio": {SW_GW},
+        "Irrigation.ricePercolation": {RICE_PERC},
+        "Irrigation.CropParFile": {CROP_TABLE},
+    }
+    for path, expected in offered.items():
+        field = fields[path]
+        assert field["editable"] is True and {c["value"] for c in field["candidates"]} == expected, path
+        # the Crops input is not linked: choosing any of them adds it
+        assert all(c["model_input"]["id"] == CROPS and c["linked"] is False and c["disabled"] is None for c in field["candidates"]), path
+    # a dataset field the tree marks no subcategory is not offered one
+    assert fields["Irrigation.ExtraCoeff"]["candidates"] is None
+
+
+def test_the_crop_area_is_offered_no_dataset_of_another_input_that_is_in_fraction(api, crops):
+    """Linked Soil holds datasets in fraction (field capacity, ...): the crop area is offered the Total cropland area ones only."""
+    candidates = served(api, version="26.10.0", ids=LINKED)["Irrigation.CropAreaFrac"]["candidates"]
+    assert {c["subcategory"] for c in candidates} == {"Total cropland area"}
+
+
+def test_one_save_switches_irrigation_on_with_the_file_and_the_datasets_of_the_crops_input_and_adds_it_once(api, db, draft, crops):
+    """The file (CropParFile) and the datasets (crop area, efficiency) all come from the Crops input, which the draft
+    does not link: one save links it, once."""
+    response = patch(api, draft["id"], parameters=irrigation_params(), model_input_ids=LINKED)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    custom = body["parameters"]["custom_params"]
+    assert (custom["Irrigation.CropParFile"], custom["Irrigation.CropAreaFrac"], custom["Irrigation.IrrEfficiency"]) == (CROP_TABLE, CROP_AREA, EFFICIENCY)
+    assert body["model_input_ids"] == [*LINKED, CROPS]
+
+
+def test_the_list_a_save_names_is_kept_when_the_crops_input_is_not_in_it_the_save_adds_it_once(api, db, draft, crops):
+    """The client's list lacks Crops, as the wizard's does before a save: the datasets and the file add it, once."""
+    response = patch(api, draft["id"], parameters=irrigation_params(), model_input_ids=None)
+    assert response.status_code == 200, response.text
+    assert response.json()["model_input_ids"].count(CROPS) == 1
+
+
+def test_a_crop_dataset_of_another_kind_is_refused_at_its_field(api, db, draft, crops):
+    for path, value in (("Irrigation.IrrEfficiency", CROP_AREA), ("Irrigation.CropAreaFrac", EFFICIENCY)):
+        response = patch(api, draft["id"], parameters=irrigation_params(**{path: value}), model_input_ids=LINKED)
+        assert response.status_code == 422 and path in response.json()["detail"]["errors"], path
+    message = patch(api, draft["id"], parameters=irrigation_params(**{"Irrigation.CropAreaFrac": SW_GW}), model_input_ids=LINKED)
+    assert "is not a dataset of the kind this field takes (Total cropland area)." in message.json()["detail"]["errors"]["Irrigation.CropAreaFrac"]
+
+
+def irrigation_errors(api, custom=None, ids=(*LINKED, CROPS), version="26.10.0") -> list[dict]:
+    params = irrigation_params(**(custom or {}))
+    return checks(api, params, ids=ids, version=version).json()["errors"]
+
+
+def test_the_checks_pass_irrigation_switched_on_with_the_crops_datasets(api, bucket, crops):
+    response = checks(api, irrigation_params(), ids=[*LINKED, CROPS], version="26.10.0")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["errors"] == [], body["errors"]
+    assert body["files_checked"] is True
+
+
+def test_the_checks_pass_the_optional_crop_datasets_too(api, bucket, crops):
+    custom = {"Irrigation.SW_GW_ratio": SW_GW, "Irrigation.ricePercolation": RICE_PERC, "Irrigation.CropAreaFracPatch": CROP_AREA_2}
+    assert irrigation_errors(api, custom) == []
+
+
+def test_the_checks_say_what_irrigation_lacks_when_the_crop_area_or_the_efficiency_is_not_set(api, bucket, crops):
+    params = irrigation_params()
+    for path, fragment in (
+        ("Irrigation.CropAreaFrac", "does not set Irrigation.CropAreaFrac"),
+        ("Irrigation.IrrEfficiency", "Irrigation needs an efficiency"),
+    ):
+        custom = {k: v for k, v in params["custom_params"].items() if k != path}
+        body = checks(api, {**params, "custom_params": custom}, ids=[*LINKED, CROPS], version="26.10.0").json()
+        assert [e["message"] for e in body["errors"] if fragment in e["message"]], path
+
+
+def test_without_the_crops_input_in_the_list_the_checks_cannot_read_the_crop_datasets(api, bucket, crops):
+    assert any("not in the snapshot's model inputs" in e["message"] for e in irrigation_errors(api, ids=LINKED))
+
+
+def groups_of_published_table(bucket) -> list[str]:
+    lines = bucket.objects[CROP_TABLE_KEY].decode().splitlines()
+    head = lines[0].split("\t")
+    return sorted({row.split("\t")[head.index("Group")] for row in lines[1:] if row.strip()})
+
+
+def test_the_published_crop_table_has_only_the_averaged_groups(bucket, crops):
+    assert groups_of_published_table(bucket) == ["Fallow", "Irrigated_av", "Rainfed_av"]
+
+
+def group_findings(api, custom=None, drop=(), ids=(*LINKED, CROPS)):
+    params = irrigation_params(**(custom or {}))
+    params["custom_params"] = {k: v for k, v in params["custom_params"].items() if k not in drop}
+    body = checks(api, params, ids=ids, version="26.10.0").json()
+    return [f for f in body["errors"] + body["warnings"] if f["rule"].startswith("irrigation_crop_groups")]
+
+
+def test_irrigation_without_land_collapse_stops_on_a_table_that_has_only_the_averaged_groups(api, bucket, crops):
+    """SLURM 22443769: WBM looks for Irrigated and Rainfed, finds neither and stops with 'No crops initialized'."""
+    (finding,) = group_findings(api, drop=("landCollapse",))
+    assert finding["rule"] == "irrigation_crop_groups" and finding["level"] == "error"
+    assert finding["paths"] == ["Irrigation.CropParFile", "landCollapse"]
+    message = finding["message"]
+    assert "Fallow, Irrigated_av, Rainfed_av" in message and "Irrigated or Rainfed" in message
+    assert "Set Land cover aggregation to average." in message and "No crops initialized" in message
+
+
+def test_irrigation_with_land_collapse_average_finds_the_averaged_groups(api, bucket, crops):
+    assert group_findings(api) == []
+
+
+def test_land_collapse_dominant_looks_for_the_plain_groups_again(api, bucket, crops):
+    (finding,) = group_findings(api, {"landCollapse": "dominant"})
+    assert finding["level"] == "error" and "with Land cover aggregation dominant WBM looks for Irrigated or Rainfed" in finding["message"]
+
+
+def test_a_table_with_the_plain_groups_needs_land_collapse_empty(api, bucket, crops):
+    text = bucket.objects[CROP_TABLE_KEY].decode().replace("Irrigated_av", "Irrigated").replace("Rainfed_av", "Rainfed")
+    bucket.put(CROP_TABLE_KEY, text)
+    assert group_findings(api, drop=("landCollapse",)) == []
+    (finding,) = group_findings(api)
+    assert finding["level"] == "error" and "Leave Land cover aggregation empty." in finding["message"]
+
+
+def test_a_crop_table_with_neither_kind_of_group_says_to_choose_another(api, bucket, crops):
+    text = bucket.objects[CROP_TABLE_KEY].decode().replace("Irrigated_av", "Wet").replace("Rainfed_av", "Dry")
+    bucket.put(CROP_TABLE_KEY, text)
+    (finding,) = group_findings(api)
+    assert "Choose another crop parameter file." in finding["message"]
+
+
+def test_a_crop_table_the_gateway_cannot_read_is_a_warning_not_an_error(api, bucket, crops):
+    bucket.put(CROP_TABLE_KEY, b"Land_ID\tGroup\nx\tIrrigated_av \xc3\xa9\n")
+    (finding,) = group_findings(api)
+    assert finding["rule"] == "irrigation_crop_groups_unread" and finding["level"] == "warn"
+    assert "not ASCII" in finding["message"] or "not an ASCII" in finding["message"] or "ASCII" in finding["message"]
+
+
+def test_the_crop_table_candidate_sets_land_collapse_when_its_groups_are_the_averaged_ones(api, bucket, crops):
+    table = served(api, version="26.10.0", ids=LINKED)["Irrigation.CropParFile"]["candidates"]
+    assert [c["with"] for c in table] == [{"landCollapse": "average"}]
+    text = bucket.objects[CROP_TABLE_KEY].decode().replace("Irrigated_av", "Irrigated").replace("Rainfed_av", "Rainfed")
+    bucket.put(CROP_TABLE_KEY, text)
+    from app.wbm_init import model_input
+    model_input.reset()
+    table = served(api, version="26.10.0", ids=LINKED)["Irrigation.CropParFile"]["candidates"]
+    assert [c["with"] for c in table] == [None]
+
+
+def test_land_collapse_is_a_basic_field_the_tree_ties_to_the_crop_table():
+    resolved = tree.resolve("26.10.0")
+    assert resolved.fields["landCollapse"].tier == "basic"
+    assert resolved.fields["Irrigation.CropParFile"].groups_set == "landCollapse"

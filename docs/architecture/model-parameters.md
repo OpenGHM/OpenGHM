@@ -504,6 +504,47 @@ file the field is offered (`validate._check_chosen`, with `_unpaired` for a pair
 shows such a field, which the snapshot has no file for, as a choice on its own row; a file field that has a file
 is changed in the Datasets card.
 
+**A dataset field the tree marks `subcategory` and gives no `fit`** is offered, while its module is being switched on,
+the datasets of that subcategory and under it (`tree.chosen_by_label`, `offered_candidates`): those of the linked
+inputs and of the catalogue's, each in the field's `unit` or declaring none (`unit_fits`), and a save accepts only one
+of them (`validate._check_dataset`). It is what a field of a module that is already on is offered
+(`field_choices`), so a module is chosen from before and after it is on alike; it needs no `fit` because the
+subcategory already says which datasets fit, where `fit: unit` offers every dataset of the unit. The decision to offer
+the module does not change: such a field that is required and takes no number still needs `fit: unit` (`_lacks`).
+**Irrigated Crops** (`Irrigation`) is the module that has it: every code-basis draft, and v2, is offered it with these
+choices, each from the Crops input (category Crops, id `fbf1305f`), which the save links to the draft once, whichever
+of them is chosen first:
+
+| Field | Chosen from (subcategory) | Note |
+|---|---|---|
+| `Irrigation.CropParFile` | files of "Crop parameter file" (the CSV), required | ADR 0047 |
+| `Irrigation.CropAreaFrac` | "Total cropland area", `mirca_cropAreaFraction.init` or `crop_area_fraction.init`, in fraction; or a constant | required; `CropAreaFracPatch` (advanced) is offered the same |
+| `Irrigation.IrrEfficiency` | "Irrigation efficiency", `irrEfficiency.init` | an init or a raster, never a constant; judged by `irrigation_efficiency` unless `IrrTechApplicationFile` is set. The tree gives it no `unit`: WBM reads percent (clip at 10, divide by 100, wbm.pl:2684-2686) while the descriptor's `Units` say `fraction`, and a `unit` would hide the only dataset |
+| `Irrigation.SW_GW_ratio` | "Surface water:groundwater irrigation ratio", `FAO_SWGW_ratio_mod.init` | optional; a climatology, as WBM requires (it cannot be a time series) |
+| `Irrigation.ricePercolation` | "Rice percolation rate", `rice_percolationRate.init`, in mm/day | optional |
+
+**The crop table and Land cover aggregation.** WBM takes the crops of the table by its `Group` column and the init key
+`landCollapse`: empty or `dominant` reads the groups `Irrigated` and `Rainfed`, `average` reads `Irrigated_av` and
+`Rainfed_av`, and it stops with "No crops initialized" when it finds neither (measured: SLURM 22443769; the same code in
+all three versions). The published `MIRCA2000_average_landCoverParameters.csv` has only `Irrigated_av`, `Rainfed_av` and
+`Fallow`, so Irrigation needs `landCollapse` `average`. The gateway ties the two: the tree gives the crop table field
+`groups_set: landCollapse`, the served candidate reads the table's groups (one ranged `GET`, `table_header.read_groups`)
+and, when they are the `_av` ones only, carries `with: {landCollapse: average}`, so choosing the file sets the setting
+in the same change as a paired file sets its partner (the wizard's `chooseFile`; Reset on the file takes it back). The
+field Land cover aggregation is `basic` (it was `advanced`) and is in the Model parameters editor, not on the Irrigation
+card; the file's own help says what choosing it sets. The cross rule `irrigation_crop_groups` (error, all versions) reads the
+chosen table's groups the way `read_land_param` does and refuses a table that has neither group the draft's
+setting looks for, naming the groups the file has, the ones WBM looks for and the fix (set it to average, leave it
+empty, or choose another table); `irrigation_crop_groups_unread` (warn) says a table could not be read (not ASCII, no
+`Group` column, an unreadable file) or was read only to its first 256 KiB. `LandCover` is not covered: it reads another
+file, by a `Description` column, and collapses by its own parameters.
+
+Switching the module on with the file alone passes the checks only when a crop area and an efficiency follow
+(`module_on_has_value`, `irrigation_efficiency`): the Review step says what is missing. Checked 2026-11-28 through the
+running backend (`POST .../wbm-code/26.10.0/checks`, Wyoming, MERRA2, 2000-01-01..31, `Spinup.Loops` 0, the four inputs
+Climate, Crops, Soil and Digital river network listed, `Irrigation.CropParFile`, `CropAreaFrac` =
+`mirca_cropAreaFraction.init` and `IrrEfficiency` = `irrEfficiency.init` chosen): no error. With the Crops input left out of the list the same draft is refused with `not in the snapshot's model inputs`.
+
 A module that is itself the value (`openWaterEvap`, `Impervious`, `MT_LAI`) follows the same rules with
 its own `unit`, `fit` and `accepts`; a `file` module (Springs, LandCover) and a `flag` that needs
 files beside the network (`snowBands`) are not. A `required_if` child is not judged: it holds only for
@@ -512,8 +553,8 @@ needs a dataset, and says so; one that is given by constants needs no model inpu
 gateway's code against the seven published model inputs on Anvil S3 (not a test: `Choices` read from the real
 `metadata.json` and descriptors), the modules offered are: on Wyoming and Global (22.1.1), Impervious (the fraction
 datasets, or a constant) and DIN (constants for its two land-use fractions); on v2 the same two and Irrigation, whose
-crop parameter file is the one of the Crops input, which v2 does not link (the save adds the input to the draft's
-list). Those were computed with the linked inputs' datasets alone. A module is now also offered the catalogue's
+crop parameter file, crop area and efficiency are the Crops input's, which v2 does not link (the save adds the input to the draft's
+list; the choices are in the table above). Those were computed with the linked inputs' datasets alone. A module is now also offered the catalogue's
 datasets (above): Glaciers is offered on every snapshot and code-basis draft while the catalogue holds the Glaciers
 input, and choosing its datasets adds that input. Checked 2026-11-28 through the running backend on a fresh draft
 from 26.10.0 (no linked input) with the local database catalogue, which holds the published Glaciers input:

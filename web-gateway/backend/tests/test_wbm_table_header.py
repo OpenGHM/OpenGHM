@@ -130,3 +130,28 @@ def test_a_table_that_is_not_there_or_cannot_be_read_has_an_error_and_never_rais
     bucket.fail = RuntimeError("the bucket is down")
     found = run(table_header.header(Location("model-inputs", MASKS, "t.csv")))
     assert found.columns == () and "could not be read right now" in found.error
+
+
+# ---- the Group column of a crop parameter table (read_land_param) -----------------------------------------
+
+
+def test_the_groups_of_a_tab_separated_crop_table_count_their_rows():
+    data = b"Land_ID\tGroup\tPriority\nA\tIrrigated_av\t1\nB\tIrrigated_av\t2\nC\tRainfed_av\t3\nD\tFallow\t4\n\n"
+    found = table_header.parse_groups(data)
+    assert found.groups == {"Irrigated_av": 2, "Rainfed_av": 1, "Fallow": 1} and found.error == ""
+
+
+def test_a_comma_table_and_quoted_cells_and_a_row_without_a_group():
+    data = b'Land_ID,Comment,Group\r\n1,"a, b",Irrigated\r\n2,x,\r\n3,y, Rainfed \r\n'
+    assert table_header.parse_groups(data).groups == {"Irrigated": 1, "Rainfed": 1}
+
+
+def test_a_table_without_a_group_column_or_not_ascii_has_no_groups():
+    assert "no Group column" in table_header.parse_groups(b"Land_ID\tName\nA\tB\n").error
+    assert "not ASCII" in table_header.parse_groups("Land_ID\tGroup\nA\tIrrigatedé\n".encode()).error
+    assert table_header.parse_groups(b"").error
+
+
+def test_a_table_cut_off_in_the_middle_of_a_row_leaves_that_row_out():
+    found = table_header.parse_groups(b"Land_ID\tGroup\nA\tIrrigated_av\nB\tRainf", complete=False)
+    assert found.groups == {"Irrigated_av": 1} and found.complete is False

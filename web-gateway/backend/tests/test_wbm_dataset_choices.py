@@ -37,6 +37,7 @@ from s3_fake import MODEL_INPUTS
 from test_wbm_cross_rules import defaults, snapshot_of
 
 CLIMATE, SOIL, GLACIERS = MODEL_INPUTS["7571ae79"], MODEL_INPUTS["d2f5a290"], MODEL_INPUTS["5ec96e37"]
+CROPS = MODEL_INPUTS["fbf1305f"]
 
 #: the two descriptors of one precipitation dataset in the Climate input: 2000-2015 (climate/precip) and
 #: 1980-2018 (data_init/climate)
@@ -104,6 +105,10 @@ MARKED = {
     "Glaciers.glMelt": "Glacier runoff", "Glaciers.glArea": "Glacier area", "Glaciers.glVolume": "Glacier mass",
     "Glaciers.glVolScaleDS": "Glacier mass",  # 26.10.0 only
     "WaterDemand.PopDensity": "Population density",
+    "Irrigation.CropAreaFrac": "Total cropland area", "Irrigation.CropAreaFracPatch": "Total cropland area",
+    "Irrigation.IrrEfficiency": "Irrigation efficiency",
+    "Irrigation.SW_GW_ratio": "Surface water:groundwater irrigation ratio",
+    "Irrigation.ricePercolation": "Rice percolation rate",
 }
 
 
@@ -288,9 +293,9 @@ def test_the_catalogue_is_read_once_per_loaded_and_only_when_asked_for(bucket):
     fuller = run(model_parameters.with_choices(doc, snapshot_id, plain, catalogue_of()))
     assert fuller.catalogue_read is True and fuller is not plain
     assert run(model_parameters.with_choices(doc, snapshot_id, fuller, catalogue_of())) is fuller
-    # the v2 snapshot links Climate, Soil and the network: the others (Glaciers, ...) hold no dataset of any subcategory the
-    # tree marks for an on-field but the glacier ones, which are read as catalogue datasets
-    assert {c.input_id for c in fuller.choices.catalogue} == {GLACIERS}
+    # the v2 snapshot links Climate, Soil and the network: of the others only Glaciers and Crops hold datasets of a
+    # subcategory the tree marks (the glacier ones; the crop area, irrigation efficiency, ... ones), read as catalogue datasets
+    assert {c.input_id for c in fuller.choices.catalogue} == {GLACIERS, CROPS}
     assert all(not c.linked for c in fuller.choices.catalogue)
 
 

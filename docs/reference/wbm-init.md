@@ -396,6 +396,7 @@ Every case ran `wbm.pl -v -test` unless the row says otherwise, with the harness
 |---|---|---|---|---|
 | `v2` + precipitation fork (SLURM 21609692, local gateway) | 23.9.0 | `MT_Precip.Primary` to a copy of `merra2_prectotcorr_d.init` with `Var_Scale` 95040 (86400 x 1.1), staged as `wbm_init/datasets/merra2_prectotcorr_d__4af6b921.init` with that `Code_Name` | 0 | completed in 14 min; mean daily `runoff` over 2000-2001 0.709 against 0.564 for the same draft unforked (SLURM 21609701), +26 %; mean `discharge` 49.0 against 37.8 |
 | `v2_fork_irr` (SLURM 21609705, harness) | 23.9.0 | `Impervious` to a repaired copy of `irrEfficiency.init` (empty `set`: `Code_Name` `irrEfficiency__542d381d`, `Döll` written `Doll`), copied in with `WBM_INIT_EXTRA` | 2 | passes the descriptor checks and stops later, reading the data: "Requested file (in read_GDAL)- /wbm/data/irrigation/Global_Crops_IrrEfficiencyGlobalExtent_30min.nc does not exist": the then v2 model input (`52585562`, since regrouped) had no such file. The gateway's coverage check refuses the same draft before submit |
+| `irr_no_collapse` (SLURM 22443769, local gateway, sim-20261127-10b435) | 26.10.0 | Wyoming, 2000-01-01..31, `Irrigation` on with `MIRCA2000_average_landCoverParameters.csv`, a crop area and the efficiency from the Crops input, `landCollapse` unset | 2 | "No crops initialized. Possible error in the CropParFile" (wbm.pl 5467): with no collapse WBM reads the groups `Irrigated` and `Rainfed` (`$sfx` empty, 5372-5385) and the published table has only `Irrigated_av`, `Rainfed_av` and `Fallow`. With `landCollapse => 'average'` it reads the `_av` groups; the code is the same in 22.1.1 (4602, 4682) and 23.9.0 (5111, 5193) |
 | `v2_orig_irr` (SLURM 21609705, harness) | 23.9.0 | `Impervious` to the original `irrEfficiency.init` | 25 | "It has non-ASCII character \xC3 at column 15 of line 15", at reading the init |
 
 ## 10. Where the sources disagree
@@ -538,7 +539,7 @@ needs none.
   Accepted kinds: a number crashes (measured: v2_awc_num, SLURM 21521585, wbm.pl:5024)
 - `FieldCap`: Rule: FieldCap and WiltingPoint must not both be numbers: (FieldCap - WiltingPoint)->lclip(0) is a method call on a plain scalar (W:5023-5025)
 - `rootingDepth`: A number works (measured: v2_rootnum, SLURM 21521320). Code_Name root_depth names two different files in the Soil input (soil/root_depth.init and data_init/soil/Effective_Rooting_Depth_mod.init): pick by path
-- `landCollapse`: Empty: use all land covers/crops; average: averaged (WBM also accepts avg); dominant: whole-cell dominant type (also accepts one). Read only with LandCover or Irrigation (W:5033-5035)
+- `landCollapse`: Empty: use all land covers/crops; average: averaged (WBM also accepts avg); dominant: whole-cell dominant type (also accepts one). Read only with LandCover or Irrigation (W:5033-5035). With Irrigation it picks the crop groups of `CropParFile`: empty or dominant reads `Irrigated` and `Rainfed`, average reads `Irrigated_av` and `Rainfed_av`; WBM stops with "No crops initialized" when neither group of the kind it reads is in the table (measured: SLURM 22443769, section 9)
 - `canopyHt`: A number crashes: the code calls ->lclip on it (W:4463; inferred from the code, same pattern as measured w_irreff_num)
 
 #### Model parameters
@@ -810,8 +811,10 @@ The wiki (github.com/wsag/WBM/wiki, the July 2023 workshop pages) adds:
 - It calls a data `.init` a "metadata.init file", says its file name must equal its `Code_Name`
   (section 8: enforced on 23.9.0), and uses `Var_Scale` and `Var_Offset` for a linear unit
   conversion.
-- It says `landCollapse` is required with crop inputs. The code reads it only when it is set and
-  uses every crop when it is empty (W:5033-5035), so the tree keeps it optional.
+- It says `landCollapse` is required with crop inputs. The code reads it only when it is set (W:5033-5035), but
+  an empty one reads the groups `Irrigated` and `Rainfed`, not every crop: with the published table, which
+  has only the `_av` groups, Irrigation stops (SLURM 22443769, section 9). The tree keeps it optional and the rule
+  `irrigation_crop_groups` judges it against the table.
 - Its `-h` text lists `-by`. WBM 23.9.0 has no such option (W:215-219); 22.1.1 has it
   (W(22):207), as the tree's `bench_year` says.
 - A block key takes a block or the path of an `.init` that holds it: the tree's

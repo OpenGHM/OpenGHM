@@ -98,6 +98,9 @@
 #   pair      a file field marked `subcategory`: the init path of the field chosen from the same
 #             descriptor together with it (the mask's raster and its table). A descriptor is offered
 #             only when it names a file of each kind, and a save sets both from one descriptor
+#   groups_set  a table file field marked `subcategory`: the init key (`landCollapse`) that WBM reads together with the
+#             table's `Group` column. A table whose groups all end in `_av` sets it to `average`: choosing the file
+#             also sets the key (the candidate's `with`), and the `irrigation_crop_groups` rule judges the pair
 #   column_of   a `type: column` field: the init path of the table file field (a `type: file` marked
 #             `subcategory`) whose header line names the columns the field is chosen among. The gateway reads the
 #             header of the table the draft chose for that field, as WBM's read_table does (a tab when the first
@@ -448,7 +451,7 @@ tree:
           - { key: wilting_point, wbm: WiltingPoint, subcategory: "Soil wilting point", label: "Wilting point", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp" }
       - { key: rooting_depth, wbm: rootingDepth, subcategory: "Root depth", label: "Rooting depth", type: dataset, tier: basic, unit: mm, accepts: [init, number, raster], required: true,
           doc: "Rooting depth. A constant works." }
-      - { key: land_collapse, wbm: landCollapse, label: "Land cover aggregation", type: enum, tier: advanced, editable: true, options: ["", average, dominant], values_accepted: {avg: average, one: dominant}, show_if: "modules.land_cover_et@enabled or modules.irrigated_crops@enabled",
+      - { key: land_collapse, wbm: landCollapse, label: "Land cover aggregation", type: enum, tier: basic, editable: true, options: ["", average, dominant], values_accepted: {avg: average, one: dominant}, show_if: "modules.land_cover_et@enabled or modules.irrigated_crops@enabled",
           doc: "Empty uses all land covers or crops, 'average' averages them, 'dominant' uses the dominant type of each cell. Read only together with LandCover or Irrigation." }
       - { key: canopy_height, wbm: canopyHt, subcategory: "Canopy height", label: "Canopy height", type: dataset, tier: advanced, unit: m, accepts: [init, raster], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt",
           doc: "Canopy height, a data .init or raster. A constant aborts WBM." }
@@ -872,18 +875,19 @@ tree:
           - group: crop_data
             label: "Crop data"
             children:
-              - { key: crop_area_frac, wbm: Irrigation.CropAreaFrac, label: "Crop area fraction", type: dataset, unit: fraction, accepts: [init, number, raster], required: true }
-              - { key: crop_area_frac_patch, wbm: Irrigation.CropAreaFracPatch, label: "Crop area fraction patch", type: dataset, tier: advanced, accepts: [init, number, raster],
+              - { key: crop_area_frac, wbm: Irrigation.CropAreaFrac, subcategory: "Total cropland area", label: "Crop area fraction", type: dataset, unit: fraction, accepts: [init, number, raster], required: true,
+                  doc: "Total cropland as a fraction of the cell: a data .init, a raster or a number, chosen from the datasets labelled Total cropland area." }
+              - { key: crop_area_frac_patch, wbm: Irrigation.CropAreaFracPatch, subcategory: "Total cropland area", label: "Crop area fraction patch", type: dataset, tier: advanced, unit: fraction, accepts: [init, number, raster],
                   doc: "Fills nodata cells of CropAreaFrac." }
-              - { key: crop_par_file, wbm: Irrigation.CropParFile, subcategory: "Crop parameter file", label: "Crop parameter file", type: file, accepts: [file], required: true,
-                  doc: "Crop parameters CSV for 26 crop categories. LandFracTS, Kc_TS and RootDepth cells are data .init paths; CropDepletionFactor is a number or a data .init." }
+              - { key: crop_par_file, wbm: Irrigation.CropParFile, subcategory: "Crop parameter file", groups_set: landCollapse, label: "Crop parameter file", type: file, accepts: [file], required: true,
+                  doc: "Crop parameters CSV for 26 crop categories. LandFracTS, Kc_TS and RootDepth cells are data .init paths; CropDepletionFactor is a number or a data .init. WBM picks the crops by the table's Group column and the setting Land cover aggregation: the groups Irrigated and Rainfed with it empty, Irrigated_av and Rainfed_av with it average, and it stops with 'No crops initialized' if the groups are not there. A table with only the _av groups sets Land cover aggregation to average when it is chosen." }
               - { key: crop_par_file_patch, wbm: Irrigation.CropParFilePatch, label: "Crop parameter file patch", type: file, tier: advanced, accepts: [file] }
               - { key: extend_crop_ts, wbm: Irrigation.extendCropTS, label: "Extend crop time series", type: bool01, editable: true, default: 0,
                   doc: "Extend the crop time series using the first and last years (for future scenarios)." }
           - group: water_sources
             label: "Water sources"
             children:
-              - { key: sw_gw_ratio, wbm: Irrigation.SW_GW_ratio, label: "Surface-to-groundwater ratio", type: dataset, accepts: [init, number, raster],
+              - { key: sw_gw_ratio, wbm: Irrigation.SW_GW_ratio, subcategory: "Surface water:groundwater irrigation ratio", label: "Surface-to-groundwater ratio", type: dataset, accepts: [init, number, raster],
                   doc: "Share of irrigation demand meant for surface water: shallow groundwater supplies the rest first, then the river. If absent, Order is used. Cannot be a time series." }
               - { key: order, wbm: Irrigation.Order, label: "Source priority", type: enum, editable: true, default: 1, options: {0: "Groundwater first", 1: "Surface water first"}, show_if: "not sw_gw_ratio",
                   doc: "Which source irrigation takes from first: 0 groundwater, 1 stream. WBM uses it as a number, so it applies only when SW_GW_ratio is absent." }
@@ -900,8 +904,8 @@ tree:
           - group: application
             label: "Irrigation application"
             children:
-              - { key: efficiency, wbm: Irrigation.IrrEfficiency, label: "Irrigation efficiency", type: dataset, unit: "%", accepts: [init, raster], required_if: "tech_application_file is empty",
-                  doc: "Irrigation efficiency in percent. Needs a data .init or raster: a constant aborts WBM, and so does leaving it out, unless IrrTechApplicationFile supplies the efficiency." }
+              - { key: efficiency, wbm: Irrigation.IrrEfficiency, subcategory: "Irrigation efficiency", label: "Irrigation efficiency", type: dataset, accepts: [init, raster], required_if: "tech_application_file is empty",
+                  doc: "Irrigation efficiency, which WBM reads as a percentage (it clips at 10 and divides by 100). The tree gives it no unit: the published descriptor labels its Units 'fraction', and a unit would hide it. Needs a data .init or raster: a constant aborts WBM, and so does leaving it out, unless IrrTechApplicationFile supplies the efficiency." }
               - key: return_coeff
                 wbm: Irrigation.ReturnCoeff
                 label: "Return flow to groundwater"
@@ -923,7 +927,7 @@ tree:
             label: "Rice paddies"
             children:
               - { key: paddy_depth, wbm: Irrigation.ricePaddyDepth, label: "Paddy depth", type: number, editable: true, default: 50, unit: mm }
-              - { key: percolation, wbm: Irrigation.ricePercolation, label: "Paddy percolation rate", type: dataset, default: 5, unit: mm/day, accepts: [init, number, raster] }
+              - { key: percolation, wbm: Irrigation.ricePercolation, subcategory: "Rice percolation rate", label: "Paddy percolation rate", type: dataset, default: 5, unit: mm/day, accepts: [init, number, raster] }
           - group: area_growth
             label: "Area growth"
             tier: advanced
@@ -1044,6 +1048,8 @@ cross_rules:
   - { id: same_grid_datasets, level: error, rule: "a module with same_grid is on -> the cell sizes of the first files of its datasets (glMelt against glArea and glVolume) differ by at most 0.0001 of the second's, as WBM requires at the start", versions: ["23.9.0", "26.10.0"] }
   - { id: same_grid_unread, level: warn, rule: "a module with same_grid is on and the gateway could not read the grid of one of those files: WBM stops if they differ", versions: ["23.9.0", "26.10.0"] }
   - { id: irrigation_efficiency, level: error, rule: "irrigated_crops on -> efficiency is an init or raster, unless tech_application_file is set" }
+  - { id: irrigation_crop_groups, level: error, rule: "irrigated_crops on -> the Group column of the crop parameter table has Irrigated or Rainfed, or with land_collapse average Irrigated_av or Rainfed_av: WBM stops with 'No crops initialized' otherwise" }
+  - { id: irrigation_crop_groups_unread, level: warn, rule: "irrigated_crops on and the gateway could not read the groups of the crop parameter table (or read only its start): WBM stops if the groups its land_collapse setting looks for are not there" }
   - { id: water_demand_required, level: error, rule: "water_demand on -> population, both per_capita values and livestock params are set; on WBM 26.10.0 both use_gross_drink and use_gross_service may stand in for the livestock params" }
   - { id: open_water_mask, level: error, rule: "open_water_flush_routing on -> mask is set" }
   - { id: file_modules_need_file, level: error, rule: "inter_basin_transfers or reservoirs on -> file exists and skip_lines is written" }

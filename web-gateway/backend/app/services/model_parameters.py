@@ -239,12 +239,15 @@ async def _file_candidates(
         if kind == "table" and reason is None:
             head = await table_header.header(location)
             columns, note = (head.columns, "") if not head.error else (None, head.error)
+        groups: tuple[str, ...] = ()
+        if kind == "table" and reason is None and entry.get("subcategory") == table_header.CROP_TABLE_LABEL:
+            groups = tuple((await table_header.read_groups(location)).groups)
         out.append(
             choices_mod.Candidate(
                 path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
                 str(entry.get("subcategory") or ""), None, linked, kind, _label_of(entry), f"{mi_id}/{relative}",
                 _network_facts(location.path, networks) if kind == "raster" else None,
-                columns, note,
+                columns, note, groups,
             )
         )
     return out

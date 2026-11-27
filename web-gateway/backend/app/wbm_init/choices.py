@@ -79,6 +79,9 @@ class Candidate:
     #: not be had, and `columns_note` says why. A column field of the tree (`column_of`) is chosen among them.
     columns: tuple[str, ...] | None = None
     columns_note: str = ""
+    #: A table candidate of a field the tree gives `groups_set`: the values of its `Group` column, in order; empty
+    #: when they could not be had.
+    groups: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

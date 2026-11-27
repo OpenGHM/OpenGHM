@@ -448,7 +448,8 @@ def test_a_module_switched_on_with_a_file_serves_the_files_of_the_fields_label(a
     assert [(c["value"], c["kind"], c["disabled"], c["current"], c["linked"]) for c in crop["candidates"]] == [
         (CROP_TABLE, "table", None, False, True)
     ]
-    assert crop["candidates"][0]["with"] is None
+    # its groups are Irrigated_av and Rainfed_av, which WBM reads only with the land collapse average: the choice sets it
+    assert crop["candidates"][0]["with"] == {"landCollapse": "average"}
     # an optional file field of the module that the tree does not mark is not chosen here
     assert by_path["Irrigation.CropParFilePatch"]["candidates"] is None
 
@@ -630,6 +631,42 @@ def test_irrigation_is_switched_on_by_a_crop_area_and_a_crop_parameter_file(v2):
     assert check(v2, {"Irrigation.CropAreaFrac": "0.5"}) == {
         "Irrigation": "Irrigated Crops is being switched on but does not set Crop parameter file (Irrigation.CropParFile)."
     }
+
+
+CROP_AREA_DATASET = "/wbm/data_init/crops/crop_area_fraction.init"
+EFFICIENCY = "/wbm/data_init/irrigation/irrEfficiency.init"
+
+
+def test_the_crop_datasets_of_irrigation_are_chosen_by_their_subcategory_while_the_module_is_off(v2):
+    """Crop area, efficiency, surface:groundwater ratio and rice percolation are marked with the subcategory of the
+    Crops input's descriptors, so a module being switched on offers those of that label and no other dataset of
+    the same unit (the Glaciers area is a fraction too)."""
+    fields = v2.resolved.fields
+    for path, label in (
+        ("Irrigation.CropAreaFrac", "Total cropland area"), ("Irrigation.CropAreaFracPatch", "Total cropland area"),
+        ("Irrigation.IrrEfficiency", "Irrigation efficiency"),
+        ("Irrigation.SW_GW_ratio", "Surface water:groundwater irrigation ratio"), ("Irrigation.ricePercolation", "Rice percolation rate"),
+    ):
+        node = fields[path]
+        assert node.subcategory == label and tree.chosen_by_label(node), path
+        offered = tree.offered_candidates(node, v2.choices)
+        assert offered and {c.subcategory for c in offered} == {label}, path
+    # no unit on the efficiency: WBM reads percent and the published descriptor says fraction
+    assert fields["Irrigation.IrrEfficiency"].unit is None
+    # a dataset field the tree does not mark is still offered none, and the Glaciers ones keep their unit rule
+    assert tree.offered_candidates(fields["Irrigation.ExtraCoeff"], v2.choices) == []
+    assert not tree.chosen_by_label(fields["Glaciers.glMelt"])
+
+
+def test_irrigation_is_switched_on_by_a_crop_area_dataset_and_a_crop_parameter_file(v2):
+    assert check(v2, {"Irrigation.CropAreaFrac": CROP_AREA_DATASET, "Irrigation.CropParFile": CROP_TABLE}) == {}
+    # a dataset of another subcategory is refused at the field, in a unit that agrees or not
+    for value in (MELT, EFFICIENCY):
+        message = check(v2, {**IRRIGATION_ON, "Irrigation.CropAreaFrac": value})["Irrigation.CropAreaFrac"]
+        assert "is not a dataset of the kind this field takes (Total cropland area)" in message or " is in " in message, value
+    # a number is still a constant crop area; the efficiency takes a dataset or a raster, never a number
+    assert check(v2, {**IRRIGATION_ON, "Irrigation.CropAreaFrac": "0.3"}) == {}
+    assert "Irrigation.IrrEfficiency" in check(v2, {**IRRIGATION_ON, "Irrigation.IrrEfficiency": MELT})
 
 
 def test_a_file_chosen_for_a_module_switched_on_is_written_as_text_and_read_by_the_checks_rule(v2):

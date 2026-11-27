@@ -23,7 +23,7 @@ from typing import Mapping, Sequence, Union
 
 from app.models.job import DatasetFork
 from app.wbm_init import tree
-from app.wbm_init.choices import Choices, same_dataset_path, unit_matches
+from app.wbm_init.choices import Choices, same_dataset_path, unit_fits, unit_matches
 
 ChangeValue = Union[str, int, float]
 
@@ -361,7 +361,8 @@ def _check_dataset(
     takes_number = "number" in node.accepts
     if takes_number and _NUMBER_RE.match(value):
         return _check_number(node, value)
-    if node.fit != "unit":
+    by_label = tree.chosen_by_label(node)
+    if node.fit != "unit" and not by_label:
         return "The tree does not say which dataset fits this field, so none can be chosen" + (
             ": enter a number." if takes_number else "."
         )
@@ -374,7 +375,7 @@ def _check_dataset(
     candidate = next((c for c in choices.every() if same_dataset_path(c.path, value)), None)
     if candidate is None:
         return "This is not a dataset of the model inputs of the repository."
-    if not unit_matches(node.unit, candidate):
+    if not (unit_fits(node.unit, candidate) if by_label else unit_matches(node.unit, candidate)):
         return f"{candidate.name} is in {candidate.unit or 'no unit'}, and this field takes {node.unit}."
     if candidate not in tree.offered_candidates(node, choices):
         return f"{candidate.name} is not a dataset of the kind this field takes ({node.subcategory})."

@@ -33,6 +33,10 @@ logger = logging.getLogger(__name__)
 
 #: How much of a table is read: its header line is in the first of it.
 HEAD_BYTES = 64 * 1024
+#: How much of a crop parameter table is read for its groups (the published one is a few hundred bytes).
+GROUP_BYTES = 256 * 1024
+#: The subcategory of the descriptors of crop parameter tables, whose `Group` column the gateway reads.
+CROP_TABLE_LABEL = "Crop parameter file"
 
 # Perl's `\s` and a space-only left trim, written out (Python's `\s` also holds the separators \x1c-\x1f).
 _BLANK = " \t\n\r\f\v"
@@ -47,6 +51,25 @@ class TableHeader(NamedTuple):
 
 def _trim(text: str) -> str:
     return text.strip(_BLANK)
+
+
+def _cells(line: str, separator: str) -> list[str]:
+    """The cells of one line of a table (`split_csv_line`): a double-quoted text or the text up to the next
+    separator, each trimmed."""
+    pattern = re.compile(r'(?:^|%s)(?:"([^"]*)"|([^%s]*))' % (re.escape(separator), re.escape(separator)))
+    out: list[str] = []
+    for found in pattern.finditer(line):
+        value = found.group(1) if found.group(1) is not None else found.group(2)
+        out.append(_trim(value or ""))
+    return out
+
+
+def _header_cells(first_line: str) -> tuple[list[str], str]:
+    """The cells of the header line and the separator the table is read with: a tab when the line holds one, else
+    a comma."""
+    line = first_line.lstrip(" ").replace("\r", "", 1)
+    separator = "\t" if "\t" in line else ","
+    return _cells(line.rstrip(_BLANK), separator), separator
 
 
 def parse(data: bytes, complete: bool = True) -> TableHeader:
@@ -66,14 +89,7 @@ def parse(data: bytes, complete: bool = True) -> TableHeader:
     # WBM drops the blank lines at the bottom and takes the first line as the header; an empty table has none
     if not any(_trim(line) for line in lines):
         return TableHeader(error="it is empty")
-    line = lines[0].lstrip(" ").replace("\r", "", 1)
-    separator = "\t" if "\t" in line else ","
-    line = line.rstrip(_BLANK)
-    pattern = re.compile(r'(?:^|%s)(?:"([^"]*)"|([^%s]*))' % (re.escape(separator), re.escape(separator)))
-    names: list[str] = []
-    for found in pattern.finditer(line):
-        value = found.group(1) if found.group(1) is not None else found.group(2)
-        names.append(_trim(value or ""))
+    names, _ = _header_cells(lines[0])
     seen: set[str] = set()
     for name in names:
         if name in seen:
@@ -107,5 +123,57 @@ async def header(location: Location) -> TableHeader:
         model_input._fail(failed_key, model_input.Unavailable("its header could not be read right now"))
         return TableHeader(error="its header could not be read right now")
     found = parse(data, complete=size <= len(data))
+    model_input._remember(model_input._headers, key, found)
+    return found
+
+
+class TableGroups(NamedTuple):
+    """The values of a table's `Group` column and how many rows each has, in order of first appearance, or why they
+    cannot be had (`error`). `complete` is false when the file goes on past what was read."""
+
+    groups: dict[str, int] = {}
+    error: str = ""
+    complete: bool = True
+
+
+def parse_groups(data: bytes, complete: bool = True) -> TableGroups:
+    """The groups of a crop parameter table, read the way `read_land_param` does (wbm.pl: `read_table`, then every row
+    with a `Group` cell is kept under that group; a row without one is skipped). The header decides the separator
+    and which cell is `Group`; the table is ASCII throughout, as for `parse`."""
+    head = parse(data, complete)
+    if head.error:
+        return TableGroups(error=head.error)
+    lines = data.decode("ascii").split("\n")
+    names, separator = _header_cells(lines[0])
+    if "Group" not in names:
+        return TableGroups(error="its header has no Group column")
+    index = names.index("Group")
+    groups: dict[str, int] = {}
+    body = lines[1:] if complete else lines[1:-1]  # the last line of a cut-off read may be partial
+    for line in body:
+        if not _trim(line):
+            continue
+        cells = _cells(line.replace("\r", "", 1).rstrip(_BLANK), separator)
+        name = cells[index] if index < len(cells) else ""
+        if name:
+            groups[name] = groups.get(name, 0) + 1
+    return TableGroups(groups, "", complete)
+
+
+async def read_groups(location: Location) -> TableGroups:
+    """`parse_groups` of the table at `location`, read in one ranged `GET` of at most `GROUP_BYTES`. Never raises."""
+    key = (location.kind, location.artifact_id, location.path + "\0groups")
+    cached = model_input._headers.get(key)
+    if cached is not None:
+        model_input._headers.move_to_end(key)
+        return cached  # type: ignore[return-value]
+    try:
+        data, size = await tree_browse.read_range(location.kind, location.artifact_id, location.path, 0, GROUP_BYTES)
+    except tree_browse.PathNotFound:
+        return TableGroups(error="it is not published")
+    except tree_browse.PreviewUnavailable as exc:
+        logger.warning("Could not read the groups of %s: %s", location.path, exc)
+        return TableGroups(error="it could not be read right now")
+    found = parse_groups(data, complete=size <= len(data))
     model_input._remember(model_input._headers, key, found)
     return found
