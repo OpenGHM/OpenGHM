@@ -515,6 +515,22 @@ categories have no label for yet": that is a spec change (a label in `schemas/mo
 | `Aquifers` | `Aquifers.Type` has no WBM default and each type reads data with no label (a parameter file; DEM, network DEM and thickness grids) | not offerable |
 | `USGS` | a gauge table; the tree does not let the wizard switch it | not offerable |
 
+**Modules with no category are hidden.** The category list is UNH's (`schemas/model-input-spec/categories/1.0.0.json`); the
+gateway does not add labels to it. A module whose data has no label there carries `no_category: true` in the tree: it is
+never offered (`switch_on` false, the reason says what it reads), it is served with `switch_on_hidden: true` while the snapshot has
+it off, and the Model step does not draw its row while the draft has it off (a module the snapshot has on, or the draft
+switched on, is drawn as any module). Today these are `MT_LAI` (leaf area index), `openWaterEvap` (open-water evaporation),
+`openWater`, `LandCover` (a land-cover table), `Springs` (a springs table), `Aquifers` (parameter table, ID map, DEM, thickness
+grids; `Aquifers.Type` also has no WBM default) and `USGS` (a gauge table; the tree does not let the wizard switch it). `openWater` is
+partly labelled: WBM needs `MaskDataset` or `fracOpenWater` (wbm.pl:838-839), and `fracOpenWater` already fits "Open water
+areas"; only `MaskDataset`, the land-cover index map the tree requires, has no label. A module leaves the list when UNH adds a
+label for what it reads: the label goes in the category list, the module's children get `subcategory` marks and the module
+loses `no_category`, and it is then data-driven like the next group. Modules whose labels exist but whose data the catalogue lacks
+stay visible and refused with the plain-words reason: `ConnectivityNetwork` (Inter-basin transfers), `WaterDemand` (Population
+density, Per capita domestic and industrial water demand, Livestock water use), `lapseDownscale` (Elevation of climate input
+data, Digital river network elevation) and `snowBands` (Digital river network sub-grid scale elevation distribution). What UNH
+is asked for each is in `scratch/2026-11-28-unh-requests/modules.json`.
+
 **A module with several forms of its block** (`Runoff_mask`: the polygon form or the sub-pixel form) has its required
 children in groups with a `show_if`, which `module_requirements` leaves out, since they belong to a form. The wizard
 switches such a module on in one form only, which the tree names with `switch_on_form` (`polygon`): the required

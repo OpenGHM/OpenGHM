@@ -532,6 +532,9 @@ function ModuleRow({ mod, ctx, depth, listed = false }: { mod: ParamModule; ctx:
   const compact = listed && !on;
   const reason = compact && !toggleable ? (mod.switch_on_reason ?? "Can't be switched on here.") : null;
 
+  // a module with no category in the list is not shown while it is off: nothing can be chosen for it
+  if (mod.switch_on_hidden === true && !on) return null;
+
   const toggle = (next: boolean) => {
     if (next) {
       if (switchedOff) ctx.update(resetPath(ctx.custom, mod.path));

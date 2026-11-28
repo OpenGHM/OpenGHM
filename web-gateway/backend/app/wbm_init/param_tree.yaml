@@ -42,6 +42,9 @@
 #             raster the tree marks `subcategory`, a column the tree gives `column_of`. A required
 #             list, a column with no `column_of`, a file or raster the tree does not mark, or a flag that
 #             needs files beside the network, cannot be given, so the module is not offered
+#   no_category   a module that reads data the category list (schemas/model-input-spec/categories) has no label for:
+#             it is not offered and the wizard does not show it while it is off (`switch_on_hidden`). Remove the mark
+#             when the list has a label for what it reads, and mark the children with it
 #   switch_on_form   a module whose required children are in groups with a `show_if` (one group a form of the
 #             block): the `group` key of the form the wizard switches the module on in. The required
 #             children of that group count as the module's own when it is switched on
@@ -616,10 +619,11 @@ tree:
               doc: "Folder of observed dam discharge files (*.csv with the columns DateTime and Q_out_m3d)." }
           - { key: lock_year, wbm: Reservoirs.Lock_Year, label: "Dam lock year", type: int, tier: advanced, editable: true,
               doc: "Use the dams that are active in this year for every date of the run: a dam counts as active when its start year is before this year and its end year after it (no end year counts as after). Other dams are dropped. Without it, each dam is used from its start year to its end year." }
-      - { module: open_water_evaporation, wbm: openWaterEvap, name: "Evaporation from Open Water", type: dataset, tier: advanced, editable: switch_off, unit: mm/day, accepts: [init], on_if: key_present,
+      - { module: open_water_evaporation, wbm: openWaterEvap, no_category: true, name: "Evaporation from Open Water", type: dataset, tier: advanced, editable: switch_off, unit: mm/day, accepts: [init], on_if: key_present,
           doc: "Absent: open-water evaporation is the open-water coefficient times PET. A data .init supplies a dataset. 'Calculate' needs the cloud, wind and humidity drivers and is not offered; a number is read as a Magic-Table ID and aborts. On WBM 22.1.1 a present openWaterEvap makes Muskingum fall back to LRR." }
       - module: open_water_flush_routing
         wbm: openWater
+        no_category: true
         name: "Open Water flush routing"
         tier: advanced
         editable: switch_off
@@ -655,6 +659,7 @@ tree:
               doc: "The date, YYYY-MM-DD, on which the two glacier volumes are compared. Needed with the volume to match. Omitted when empty, never ''. WBM 26.10.0 only." }
       - module: groundwater_3d
         wbm: Aquifers
+        no_category: true
         name: "3D Groundwater Modeling"
         tier: advanced
         editable: switch_off
@@ -718,7 +723,7 @@ tree:
                   doc: "Factor that slows the flux out of a cell that is drying out; 0 stops it. Must be between 0 and 0.9. Read only for ModFlow. WBM 26.10.0 only." }
               - { key: mf_steps, wbm: Aquifers.MF_steps, label: "Solver steps per time step", type: int, editable: true, default: 1,
                   doc: "Raise it when the log reports a stability criterion above 0.5. More steps make the solver more stable and the run slower." }
-      - { module: springs, wbm: Springs, name: Springs, type: file, tier: advanced, editable: switch_off, versions: ["23.9.0", "26.10.0"], accepts: [file], requires: [modules.groundwater_3d@enabled], on_if: key_present,
+      - { module: springs, wbm: Springs, no_category: true, name: Springs, type: file, tier: advanced, editable: switch_off, versions: ["23.9.0", "26.10.0"], accepts: [file], requires: [modules.groundwater_3d@enabled], on_if: key_present,
           doc: "CSV with the headers ID, Lon, Lat, Discharge and Elevation. Not on WBM 22.1.1, which ignores it." }
       - { module: snow_elevation_lapse, wbm: snowBands, subcategory: "Digital river network sub-grid scale elevation distribution", name: "Sub-grid scale temperature lapse for snow by elevation gradient", type: flag, editable: switch_off, on_if: key_present,
           doc: "Elevation bands for the snowpack, for coarse network grids. Needs the band files made by elevation_bands.pl next to the Network file. Uses the lapse rate of the temperature downscaling." }
@@ -822,7 +827,7 @@ tree:
               doc: "Include the mask outputs in post-processing." }
       - { module: impervious_surface_runoff, wbm: Impervious, subcategory: "Impervious surfaces", name: "Impervious Surface Runoff", type: dataset, tier: advanced, editable: switch_off, unit: fraction, fit: unit, accepts: [init, number, raster], on_if: key_present,
           doc: "Static or time series. A static value is a number, raster or data .init; a time series only a data .init. 0 counts as off." }
-      - { module: canopy_interception, wbm: MT_LAI, name: "Canopy Interception of Precipitation", type: dataset, tier: advanced, editable: switch_off, unit: m2/m2, accepts: [init], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt", on_if: key_present, rule: "must be a time series",
+      - { module: canopy_interception, wbm: MT_LAI, no_category: true, name: "Canopy Interception of Precipitation", type: dataset, tier: advanced, editable: switch_off, unit: m2/m2, accepts: [init], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt", on_if: key_present, rule: "must be a time series",
           doc: "Leaf area index, a time series. Turns on leaf water interception. Also required by Penman-Monteith PET and by the water-temperature model." }
       - module: water_demand
         wbm: WaterDemand
@@ -871,7 +876,7 @@ tree:
                   doc: "Omitted when empty." }
               - { key: ref_year, wbm: WaterDemand.StkRefYear, label: "Livestock reference year", type: int, editable: true, default: 2005, empty_is_value: true,
                   doc: "Omitted when empty." }
-      - { module: land_cover_et, wbm: LandCover, name: "Land Cover-based ET", type: file, tier: advanced, editable: switch_off, accepts: [file], on_if: key_present,
+      - { module: land_cover_et, wbm: LandCover, no_category: true, name: "Land Cover-based ET", type: file, tier: advanced, editable: switch_off, accepts: [file], on_if: key_present,
           doc: "CSV file with a column named Description. Turns on land covers for the processes that use them. Only the spelling LandCover is read." }
       - module: irrigated_crops
         wbm: Irrigation
@@ -985,7 +990,7 @@ tree:
           - { key: donor_res_mapping, wbm: WaterRights.donorResMapping, inert: true }
           - { key: dom_ex_thd, wbm: WaterRights.domExThd, type: number, default: 0, inert: true }
           - { key: cattle_ex_fr, wbm: WaterRights.cattleExFr, type: number, default: 0, inert: true }
-      - { module: usgs, wbm: USGS, name: "USGS gauge metadata", type: file, tier: advanced, versions: ["23.9.0", "26.10.0"], accepts: [file],
+      - { module: usgs, wbm: USGS, no_category: true, name: "USGS gauge metadata", type: file, tier: advanced, versions: ["23.9.0", "26.10.0"], accepts: [file],
           doc: "USGS gauge metadata CSV. Not on WBM 22.1.1, which ignores the key." }
 
   - group: outputs

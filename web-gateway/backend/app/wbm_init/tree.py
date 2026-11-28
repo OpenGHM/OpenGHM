@@ -110,6 +110,9 @@ class Node:
     reads_first_file: bool | str = False
     #: A module: the init paths of its dataset fields that this version needs on one grid.
     same_grid: tuple[str, ...] = ()
+    #: A module that reads data the category list (`schemas/model-input-spec/categories`) has no label for: it is not
+    #: offered, and the wizard does not show it while it is off. Remove the mark when the list has a label for what it reads.
+    no_category: bool = False
     #: A dataset field, or a module that is itself a dataset: the label of the category list whose datasets
     #: (and those of any label under it) it is offered while its module is on, from every model input of the
     #: catalogue (ADR 0046). None: no choice is offered. Independent of `fit`.
@@ -357,6 +360,7 @@ def resolve(version: str) -> Resolved:
                         accepts=tuple(raw.get("accepts") or ()),
                         unit=raw.get("unit"), fit=raw.get("fit"), subcategory=raw.get("subcategory"),
                         same_grid=tuple(_pick(raw.get("same_grid"), version) or ()),
+                        no_category=raw.get("no_category") is True,
                     )
                     fields[path] = node
                 elif children:
@@ -402,6 +406,7 @@ def resolve(version: str) -> Resolved:
                 unit_contains=_pick(raw.get("unit_contains"), version),
                 fit=raw.get("fit"),
                 subcategory=raw.get("subcategory"),
+                no_category=raw.get("no_category") is True,
                 pair=raw.get("pair"),
                 groups_set=raw.get("groups_set"),
                 column_of=raw.get("column_of"),
@@ -937,11 +942,17 @@ def switch_on_decisions(
     then refused for. A `required_if` child is not judged: it holds only for a form the wizard
     does not offer."""
     needs = switch_on_requirements(resolved.version)
-    return {
+    found = {
         path: _decide(node, needs.get(path, ()), resolved, choices)
         for path, node in resolved.fields.items()
         if node.kind == "module" and node.editable and module_state(path, values) == "off"
     }
+    for path, decision in found.items():
+        if resolved.fields[path].no_category and decision.offered:
+            found[path] = SwitchOn(
+                False, f"{resolved.fields[path].label} reads data the category list has no label for, so it is not offered."
+            )
+    return found
 
 
 def offered(decisions: dict[str, SwitchOn]) -> frozenset[str]:
@@ -1138,6 +1149,8 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
                 "switch_off": node.editable and state == "on",
                 "switch_on": decision.offered if decision else False,
                 "switch_on_reason": decision.reason if decision else None,
+                # the module reads data the category list has no label for: the wizard does not show it while it is off
+                "switch_on_hidden": node.no_category and state == "off",
                 "unlocks_outputs": list(node.unlocks_outputs),
                 "edit_as": "number" if node.type == "dataset" and "number" in node.accepts else None,
                 "forkable": forkable(node),

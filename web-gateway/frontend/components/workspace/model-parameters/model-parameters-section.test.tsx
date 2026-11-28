@@ -695,6 +695,41 @@ describe("the Model parameters section: module cards are collapsed", () => {
   });
 });
 
+describe("the Model parameters section: modules with no category", () => {
+  /** The switch-on tree with two modules the category list has no label for: one off (hidden) and one the snapshot has on. */
+  function treeWithUnlabelled() {
+    const tree = fakeSwitchOnTree();
+    const group = tree.groups[0];
+    if (group.kind !== "group") throw new Error("the fixture starts with a group");
+    const module = (path: string, name: string, state: "on" | "off", hidden: boolean) => ({
+      kind: "module" as const, key: path.toLowerCase(), name, doc: null, tier: "basic" as const, path, state,
+      switch_off: state === "on", switch_on: false,
+      switch_on_reason: "It reads data the repository's dataset categories have no label for yet.",
+      switch_on_hidden: hidden, candidates: null, children: [],
+    });
+    group.children.push(module("MT_LAI", "Canopy interception", "off", true), module("Springs", "Springs of the snapshot", "on", false));
+    return tree;
+  }
+
+  it("does not show a module that has no category while it is off", () => {
+    section({ state: { status: "ready", tree: treeWithUnlabelled() } });
+    open();
+    openGroup(/^Modules/);
+    expect(document.querySelector('[data-param-path="MT_LAI"]')).toBeNull();
+    expect(screen.queryByText("Canopy interception")).toBeNull();
+    // a module the repository only lacks data for stays, with its reason
+    expect(document.querySelector('[data-param-path="Glaciers"]')).not.toBeNull();
+  });
+
+  it("shows one that the snapshot has on", () => {
+    section({ state: { status: "ready", tree: treeWithUnlabelled() } });
+    open();
+    openGroup(/^Modules/);
+    expect(document.querySelector('[data-param-path="Springs"]')).not.toBeNull();
+    expect(screen.getByText("Springs of the snapshot")).toBeTruthy();
+  });
+});
+
 describe("the Model parameters section: what the backend refused", () => {
   it("stays open, shows each message at its field, and opens the group and disclosures that hold it", () => {
     section({

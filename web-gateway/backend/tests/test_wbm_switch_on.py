@@ -898,3 +898,38 @@ def test_glaciers_cannot_be_switched_on_when_no_melt_dataset_has_its_first_file(
     assert decision.reason.startswith("The repository has no usable 'Glacier runoff' dataset yet. What it has cannot be used:")
     errors = check(v2, {**GLACIERS_ON, "Glaciers.glVolume": VOLUME})
     assert set(errors) == {"Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume"}
+
+
+# ---- modules that read data the category list has no label for --------------------------------------------------
+
+NO_CATEGORY = {"MT_LAI", "openWaterEvap", "openWater", "LandCover", "Springs", "Aquifers", "USGS"}
+DATA_DRIVEN = {"ConnectivityNetwork", "WaterDemand", "lapseDownscale", "snowBands"}
+
+
+def test_the_tree_marks_exactly_the_modules_with_no_category_and_the_others_are_not_marked():
+    for version in ("22.1.1", "23.9.0", "26.10.0"):
+        fields = tree.resolve(version).fields
+        marked = {p for p, n in fields.items() if n.kind == "module" and n.no_category}
+        assert marked <= NO_CATEGORY and marked, version
+        assert not (marked & DATA_DRIVEN) and not any(fields[p].no_category for p in ("Glaciers", "Irrigation", "Reservoirs"))
+
+
+def test_a_module_with_no_category_is_served_hidden_while_it_is_off_and_never_a_data_driven_one(api, snapshots):
+    by_path = {n["path"]: n for n in walk(served(api, snapshots, "v2")["groups"]) if "path" in n}
+    for path in NO_CATEGORY & by_path.keys():
+        module = by_path[path]
+        assert module["switch_on_hidden"] is (module["state"] == "off"), path
+        assert module["switch_on"] is False, path
+    for path in DATA_DRIVEN & by_path.keys():
+        assert by_path[path]["switch_on_hidden"] is False and by_path[path]["switch_on_reason"], path
+    # a module the snapshot has on is not hidden: v2 has open-water evaporation on
+    assert by_path["openWaterEvap"]["state"] == "on" and by_path["openWaterEvap"]["switch_on_hidden"] is False
+    assert by_path["MT_LAI"]["switch_on_hidden"] is True
+    assert by_path["Glaciers"]["switch_on_hidden"] is False and by_path["Irrigation"]["switch_on_hidden"] is False
+
+
+def test_a_module_with_no_category_is_refused_even_when_a_dataset_of_its_unit_exists(v2):
+    message = check(v2, {"MT_LAI": AREA})["MT_LAI"]
+    assert message.startswith("This module is off in this snapshot and cannot be switched on here.")
+    decision = tree.switch_on_decisions(v2.resolved, v2.values, v2.choices)["MT_LAI"]
+    assert decision.offered is False

@@ -149,6 +149,9 @@ export interface ParamModule {
   switch_on?: boolean;
   /** Why not, as a sentence, when it is off and `switch_on` is false. */
   switch_on_reason?: string | null;
+  /** The module reads data the category list has no label for and the snapshot has it off: the Model step does not
+   *  show it (it shows once the draft has it on). */
+  switch_on_hidden?: boolean;
   /** A module that is itself a dataset can have its dataset copied (`ParamField.forkable`). */
   forkable?: boolean;
   /** A module that is itself a dataset (`Impervious`) is switched on by choosing one of these
