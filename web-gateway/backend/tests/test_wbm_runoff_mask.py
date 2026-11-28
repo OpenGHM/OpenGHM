@@ -143,7 +143,7 @@ def test_without_a_polygon_set_in_the_catalogue_the_module_is_not_offered_and_th
     loaded = new_draft(entries=without_masks())
     decision = tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"]
     assert decision.offered is False
-    assert "no usable 'Masks' raster" in decision.reason and "no usable 'Masks' table" in decision.reason
+    assert "no usable 'Masks' raster" in decision.reason and "no usable 'Masks' file" in decision.reason
     assert "no table whose header could be read for ID column (Runoff_mask.colID)" in decision.reason
 
 

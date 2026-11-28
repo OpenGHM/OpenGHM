@@ -283,6 +283,36 @@ def test_a_parent_subcategory_is_valid_at_any_depth():
     assert spec.validate_document(doc, spec="model-input-spec").ok
 
 
+@pytest.mark.parametrize("category, subcategory", [
+    ("Climate", "Open water evaporation"),
+    ("Land cover", "Land cover index"),
+    ("Land cover", "Land cover table"),
+    ("Groundwater", "Aquifer parameter table"),
+    ("Groundwater", "Aquifer ID map"),
+    ("Groundwater", "Aquifer land surface elevation"),
+    ("Groundwater", "Aquifer thickness"),
+    ("Groundwater", "Springs table"),
+    ("Leaf area index", None),
+])
+def test_the_labels_the_wbm_modules_read_are_in_the_list(category, subcategory):
+    """MT_LAI, openWaterEvap, openWater, LandCover, Aquifers and Springs each read one of these labels (the
+    parameter tree marks them); a descriptor that carries one validates, one under another category does not."""
+    doc = copy.deepcopy(MODEL_INPUT_EXAMPLE)
+    doc["category"] = category
+    for dataset in doc["datasets"]:
+        dataset["category"] = category
+        dataset.pop("subcategory", None)
+        if subcategory:
+            dataset["subcategory"] = subcategory
+    result = spec.validate_document(doc, spec="model-input-spec")
+    assert not [e for e in result.errors if "category" in e], result.errors
+    if subcategory:
+        doc["category"] = "Soil"
+        for dataset in doc["datasets"]:
+            dataset["category"] = "Soil"
+        assert any("subcategory" in e for e in spec.validate_document(doc, spec="model-input-spec").errors)
+
+
 def test_category_labels_are_unique_across_the_file():
     labels = []
 

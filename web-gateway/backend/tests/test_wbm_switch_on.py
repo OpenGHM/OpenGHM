@@ -286,7 +286,7 @@ def test_a_required_file_with_no_usable_candidate_keeps_its_module_off_and_says_
     _, _, loaded = loaded_with_choices(bucket, "v2")
     none = dataclasses.replace(loaded.choices, files=())
     found = tree.switch_on_decisions(loaded.resolved, loaded.values, none)["Irrigation"]
-    assert found == tree.SwitchOn(False, "The repository has no usable 'Crop parameter file' table yet.")
+    assert found == tree.SwitchOn(False, "The repository has no usable 'Crop parameter file' file yet.")
     # a candidate that has a reason is not usable
     blocked = dataclasses.replace(
         loaded.choices, files=tuple(dataclasses.replace(c, reason="Its file is not there.") for c in loaded.choices.files)
@@ -299,7 +299,7 @@ def test_a_required_file_with_no_usable_candidate_keeps_its_module_off_and_says_
     # a required column is chosen from the header of a table the model inputs describe: this snapshot links no Masks
     # input and the catalogue is not read, so there is no polygon set to offer
     reason = tree.switch_on_decisions(loaded.resolved, loaded.values, loaded.choices)["Runoff_mask"].reason
-    assert "no usable 'Masks' raster" in reason and "no usable 'Masks' table" in reason
+    assert "no usable 'Masks' raster" in reason and "no usable 'Masks' file" in reason
     assert "no table whose header could be read for ID column (Runoff_mask.colID)" in reason
 
 
@@ -313,8 +313,8 @@ def test_the_reason_says_what_cannot_be_given(bucket):
     assert found["lapseDownscale"].reason == (
         "The repository has no 'Elevation of climate input data' dataset and no 'Digital river network elevation' dataset yet."
     )
-    assert found["MT_LAI"].reason.startswith("It reads Canopy Interception of Precipitation (MT_LAI), which the repository's dataset categories have no label for yet")
-    assert found["openWater"].reason.startswith("It reads Land-cover index data (openWater.MaskDataset), which the repository's dataset categories have no label for yet")
+    assert found["MT_LAI"].reason == "The repository has no 'Leaf area index' dataset yet."
+    assert found["openWater"].reason == "The repository has no 'Land cover index' dataset yet."
 
 
 def test_without_the_model_input_a_module_that_needs_a_dataset_is_not_offered(bucket):
@@ -598,9 +598,9 @@ def test_a_module_that_is_a_dataset_is_switched_on_by_a_dataset_of_its_unit_or_a
 
 def test_a_module_the_tree_gives_no_dataset_for_is_not_switched_on_by_one(v2):
     # the tree states no fit for MT_LAI, though it has a unit; nor for openWater's field
-    assert "which the repository's dataset categories have no label for yet" in check(v2, {"MT_LAI": AREA})["MT_LAI"]
+    assert "The repository has no 'Leaf area index' dataset yet." in check(v2, {"MT_LAI": AREA})["MT_LAI"]
     message = check(v2, {"openWater.MaskDataset": AREA})["openWater.MaskDataset"]
-    assert message.startswith("Its module is off in this snapshot and cannot be switched on here. It reads Land-cover index data")
+    assert message.startswith("Its module is off in this snapshot and cannot be switched on here. The repository has no 'Land cover index' dataset yet.")
 
 
 def test_a_field_with_no_unit_takes_a_constant_and_no_dataset(v2):

@@ -239,7 +239,7 @@ def _check(
             refusal = _cannot_switch_on(decisions.get(path))
             if refusal:
                 return refusal
-            if tree.file_kind(node) == "block":
+            if tree.file_kind(node) is not None:  # a module whose own key is a file or a descriptor (Reservoirs, LandCover)
                 return _check_chosen(node, value, values, choices, copies, resolved)
             if node.type != "dataset":
                 return "Switch this module on by setting its parameters: it has no value of its own."
