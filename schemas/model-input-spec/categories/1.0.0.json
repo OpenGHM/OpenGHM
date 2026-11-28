@@ -71,17 +71,11 @@
         },
         {
           "label": "Elevation of climate input data"
-        },
-        {
-          "label": "Open water evaporation"
         }
       ]
     },
     {
       "label": "Canopy height"
-    },
-    {
-      "label": "Leaf area index"
     },
     {
       "label": "Soil",
@@ -108,12 +102,6 @@
         },
         {
           "label": "Impervious surfaces"
-        },
-        {
-          "label": "Land cover index"
-        },
-        {
-          "label": "Land cover table"
         }
       ]
     },
@@ -193,26 +181,6 @@
     },
     {
       "label": "Livestock water use"
-    },
-    {
-      "label": "Groundwater",
-      "subcategories": [
-        {
-          "label": "Aquifer parameter table"
-        },
-        {
-          "label": "Aquifer ID map"
-        },
-        {
-          "label": "Aquifer land surface elevation"
-        },
-        {
-          "label": "Aquifer thickness"
-        },
-        {
-          "label": "Springs table"
-        }
-      ]
     },
     {
       "label": "Masks"

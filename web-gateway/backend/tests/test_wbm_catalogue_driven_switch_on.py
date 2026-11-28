@@ -63,7 +63,7 @@ def test_the_repository_without_the_data_of_a_module_says_what_it_lacks(api, buc
     fields = served(api, version="26.10.0", ids=LINKED)
     assert fields["WaterDemand"]["switch_on_reason"] == (
         "The repository has no 'Population density' dataset, no 'Per capita domestic water demand' dataset, "
-        "no 'Per capita industrial water demand' dataset and no usable 'Livestock water use' file yet."
+        "no 'Per capita industrial water demand' dataset and no usable 'Livestock water use' table yet."
     )
     assert fields["lapseDownscale"]["switch_on_reason"] == (
         "The repository has no 'Elevation of climate input data' dataset and no 'Digital river network elevation' dataset yet."
@@ -108,56 +108,8 @@ def test_a_block_module_is_refused_then_offered_when_a_descriptor_of_its_label_i
     assert again["switch_on"] is False and "no column for FromLon (FromLon)" in again["switch_on_reason"]
 
 
-def relabelled(db, bucket, extra: dict[str, str] | None = None, units: dict[str, str] | None = None) -> None:
-    """The Crops input of the catalogue with some of its descriptors given other subcategories (`extra`: the init's file name ->
-    label), and for some a Units line (`units`), as a model input that published such descriptors would be."""
-    bucket.add_model_input("fbf1305f")
-    meta = copy.deepcopy(published("fbf1305f"))
-    for entry in meta["datasets"]:
-        name = entry["init"].rsplit("/", 1)[-1]
-        if name in (extra or {}):
-            entry["subcategory"] = extra[name]
-        if name in (units or {}):
-            key = f"model-inputs/{CROPS}/{entry['init']}"
-            bucket.put(key, bucket.objects[key].decode().replace("'fraction'", f"'{units[name]}'"))
-            entry["unit"] = units[name]
-    db.model_inputs.docs[CROPS] = build_envelope(meta)
-
-
-@pytest.mark.parametrize(
-    "path, label, descriptor, units, reason",
-    [
-        ("MT_LAI", "Leaf area index", "crop_area_fraction.init", {"crop_area_fraction.init": "m2/m2"}, "The repository has no 'Leaf area index' dataset yet."),
-        ("openWaterEvap", "Open water evaporation", "rice_percolationRate.init", {"rice_percolationRate.init": "mm/day"}, "The repository has no 'Open water evaporation' dataset yet."),
-        ("openWater", "Land cover index", "crop_area_fraction.init", None, "The repository has no 'Land cover index' dataset yet."),
-        ("LandCover", "Land cover table", "MIRCA2000_average_landCoverParameters.init", None, "The repository has no usable 'Land cover table' file yet."),
-        ("Springs", "Springs table", "MIRCA2000_average_landCoverParameters.init", None, "The repository has no usable 'Springs table' file yet."),
-    ],
-)
-def test_a_module_the_category_list_now_names_is_offered_when_a_descriptor_of_its_label_is_published(
-    api, bucket, db, catalogue, path, label, descriptor, units, reason
-):
-    """MT_LAI, openWaterEvap, openWater, LandCover and Springs each read one label of the category list; none of the
-    published descriptors carries it, so each is refused in plain words, and a descriptor that does turns it on."""
-    refused = served(api, version="26.10.0", ids=LINKED)[path]
-    assert refused["switch_on"] is False and refused["switch_on_reason"] == reason
-    relabelled(db, bucket, {descriptor: label}, units)
+def test_a_module_that_reads_data_the_categories_have_no_label_for_says_so(api, bucket, catalogue):
     fields = served(api, version="26.10.0", ids=LINKED)
-    offered = fields[path]
-    assert offered["switch_on"] is True, offered["switch_on_reason"]
-    holder = fields["openWater.MaskDataset"] if path == "openWater" else offered  # the candidates sit on the child here
-    assert holder["candidates"] and all(c["model_input"]["id"] == CROPS and c["linked"] is False for c in holder["candidates"])
-
-
-def test_aquifers_says_what_data_and_what_value_it_lacks(api, bucket, db, catalogue):
-    """The type has no WBM default, so the module stays refused whatever the data; the data reason comes first, and is
-    gone once a parameter table of the label is published."""
-    reason = served(api, version="26.10.0", ids=LINKED)["Aquifers"]["switch_on_reason"]
-    assert reason == (
-        "The repository has no usable 'Aquifer parameter table' file yet. "
-        "Aquifer type (Aquifers.Type) has no default value in WBM, so the wizard cannot start it."
-    )
-    relabelled(db, bucket, {"MIRCA2000_average_landCoverParameters.init": "Aquifer parameter table"})
-    module = served(api, version="26.10.0", ids=LINKED)["Aquifers"]
-    assert module["switch_on"] is False
-    assert module["switch_on_reason"] == "Aquifer type (Aquifers.Type) has no default value in WBM, so the wizard cannot start it."
+    for path in ("MT_LAI", "openWaterEvap", "openWater", "Springs", "LandCover"):
+        reason = fields[path]["switch_on_reason"]
+        assert fields[path]["switch_on"] is False and "dataset categories have no label for yet" in reason, path

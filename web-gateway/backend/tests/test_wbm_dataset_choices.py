@@ -108,9 +108,6 @@ MARKED = {
     "WaterDemand.DomDemandPP": "Per capita domestic water demand", "WaterDemand.IndDemandPP": "Per capita industrial water demand",
     "WaterDemand.stkUseGrossDrink": "Livestock water use", "WaterDemand.stkUseGrossService": "Livestock water use",  # rasters, 26.10.0
     "snowBands": "Digital river network sub-grid scale elevation distribution",
-    "MT_LAI": "Leaf area index", "openWaterEvap": "Open water evaporation", "openWater.MaskDataset": "Land cover index",
-    "Aquifers.DEM": "Aquifer land surface elevation", "Aquifers.Net_DEM": "Digital river network elevation",
-    "Aquifers.Aqf_Thick": "Aquifer thickness", "Aquifers.Aqf_ID_File": "Aquifer ID map",
     "Irrigation.CropAreaFrac": "Total cropland area", "Irrigation.CropAreaFracPatch": "Total cropland area",
     "Irrigation.IrrEfficiency": "Irrigation efficiency",
     "Irrigation.SW_GW_ratio": "Surface water:groundwater irrigation ratio",
@@ -126,8 +123,6 @@ FILE_MARKED = {
     "Irrigation.CropParFile": "Crop parameter file",
     "Reservoirs": "Reservoirs",  # the module's key holds the path of a descriptor that holds its block
     "ConnectivityNetwork": "Inter-basin transfers",
-    "LandCover": "Land cover table", "Springs": "Springs table",
-    "Aquifers.Aqf_Par_File": "Aquifer parameter table",
     "WaterDemand.LivestockParam": "Livestock water use",
 }
 

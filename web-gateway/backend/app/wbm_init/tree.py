@@ -857,7 +857,7 @@ def _lacking_phrase(node: Node, lacks: str, choices: Choices | None, resolved: R
     sub = node.subcategory or ""
     if lacks == _NEEDS_FILE_LABEL:
         _, why = _labelled_found(node, choices, resolved) if choices else (False, [])
-        kind = {"raster": "raster", "table": "file", "block": "descriptor"}.get(file_kind(node) or "", "file")
+        kind = {"raster": "raster", "table": "table", "block": "descriptor"}.get(file_kind(node) or "", "file")
         return (f"no usable '{sub}' {kind}", " ".join(why))
     if lacks == _NEEDS_DATASET:
         _, why = _labelled_found(node, choices, resolved) if choices and sub else (False, [])
@@ -868,7 +868,7 @@ def _lacking_phrase(node: Node, lacks: str, choices: Choices | None, resolved: R
         unread = [c for c in column_tables(node, choices, resolved, readable=False)[1] if not c.columns] if choices else []
         return (f"no table whose header could be read for {label}", f"{unread[0].name}: {unread[0].columns_note}." if unread else "")
     if lacks == _NEEDS_DEFAULT:
-        return (f"{label} has no default value in WBM, so the wizard cannot start it", "")
+        return (f"{label} has no default value in WBM, so the wizard cannot start it; and the data it leads to has no dataset category here", "")
     # nothing in the repository's categories says where this is read from
     return (f"a category for what {label} reads", "")
 
@@ -955,8 +955,8 @@ def needs_choices(custom_params: Any, resolved: Resolved, values: dict) -> bool:
     which only the model inputs can say is allowed."""
     for path in custom_params:
         node = resolved.fields.get(path)
-        if node is None or (isinstance(custom_params, dict) and custom_params[path] == "" and node.kind == "module"):
-            continue  # a module switched off needs no dataset
+        if node is None:
+            continue
         modules = (*node.modules, node.path) if node.kind == "module" else node.modules
         if any(module_state(m, values) == "off" for m in modules) or chooses(node, values) or node.column_of:
             return True

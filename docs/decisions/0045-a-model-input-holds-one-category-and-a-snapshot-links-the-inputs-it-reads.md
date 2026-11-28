@@ -61,17 +61,15 @@ the same day for the state masks the Wyoming run reads:
 | Category | Subcategories |
 |---|---|
 | Digital river network | Digital river network flow direction; Digital river network basin ID; Digital river network elevation; Digital river network sub-grid scale elevation distribution |
-| Climate | Precipitation; Air temperature (Mean daily, Maximum daily, Minimum daily air temperature); Wind speed (U-direction, V-direction wind speed); Cloud fraction; Humidity (Relative humidity, Specific humidity, Dewpoint temperature); Albedo; Elevation of climate input data; Open water evaporation |
+| Climate | Precipitation; Air temperature (Mean daily, Maximum daily, Minimum daily air temperature); Wind speed (U-direction, V-direction wind speed); Cloud fraction; Humidity (Relative humidity, Specific humidity, Dewpoint temperature); Albedo; Elevation of climate input data |
 | Canopy height | — |
-| Leaf area index | — |
 | Soil | Soil field capacity; Soil available water capacity; Soil wilting point; Root depth |
-| Land cover | Open water areas; Impervious surfaces; Land cover index; Land cover table |
+| Land cover | Open water areas; Impervious surfaces |
 | Crops | Total cropland area; Crop parameter file; Crop-specific area time series (LandFracTS); Surface water:groundwater irrigation ratio; Irrigation efficiency; Crop coefficients (Kc); Crop depletion factor (CDF); Rice paddy water; Rice percolation rate |
 | Glaciers | Glacier area; Glacier mass; Glacier runoff |
 | Hydroinfrastructure | Reservoirs; Inter-basin transfers; Irrigation frequency |
 | Domestic & Industrial water use | Population density; Per capita domestic water demand; Per capita industrial water demand |
 | Livestock water use | — |
-| Groundwater | Aquifer parameter table; Aquifer ID map; Aquifer land surface elevation; Aquifer thickness; Springs table |
 | Masks | — |
 
 ### 2. Every dataset is a `.init`, and every file belongs to one

@@ -616,7 +616,7 @@ tree:
               doc: "Folder of observed dam discharge files (*.csv with the columns DateTime and Q_out_m3d)." }
           - { key: lock_year, wbm: Reservoirs.Lock_Year, label: "Dam lock year", type: int, tier: advanced, editable: true,
               doc: "Use the dams that are active in this year for every date of the run: a dam counts as active when its start year is before this year and its end year after it (no end year counts as after). Other dams are dropped. Without it, each dam is used from its start year to its end year." }
-      - { module: open_water_evaporation, wbm: openWaterEvap, subcategory: "Open water evaporation", name: "Evaporation from Open Water", type: dataset, tier: advanced, editable: switch_off, unit: mm/day, accepts: [init], on_if: key_present,
+      - { module: open_water_evaporation, wbm: openWaterEvap, name: "Evaporation from Open Water", type: dataset, tier: advanced, editable: switch_off, unit: mm/day, accepts: [init], on_if: key_present,
           doc: "Absent: open-water evaporation is the open-water coefficient times PET. A data .init supplies a dataset. 'Calculate' needs the cloud, wind and humidity drivers and is not offered; a number is read as a Magic-Table ID and aborts. On WBM 22.1.1 a present openWaterEvap makes Muskingum fall back to LRR." }
       - module: open_water_flush_routing
         wbm: openWater
@@ -627,7 +627,7 @@ tree:
         on_if: key_present
         doc: "Static or time series. MaskDataset is required whenever the block is on."
         children:
-          - { key: mask, wbm: openWater.MaskDataset, subcategory: "Land cover index", label: "Land-cover index data", type: dataset, accepts: [init, raster], required: true,
+          - { key: mask, wbm: openWater.MaskDataset, label: "Land-cover index data", type: dataset, accepts: [init, raster], required: true,
               doc: "Land-cover index data. A time series is read as a dataset, a static layer as a layer." }
           - { key: mask_value, wbm: openWater.openWaterMaskValue, label: "Open-water index value", type: number, editable: true, default: 0,
               doc: "Open-water index value in the land-cover data." }
@@ -660,7 +660,6 @@ tree:
         editable: switch_off
         versions: ["23.9.0", "26.10.0"]
         form: block_or_file
-        switch_on_form: virtual_lumped
         on_if: key_present
         doc: "Not on WBM 22.1.1, which ignores the block. Aquifers need a long spin-up to equilibrate."
         children:
@@ -673,18 +672,18 @@ tree:
             label: "Virtual and lumped aquifers"
             show_if: "type in [Virtual, Lumped]"
             children:
-              - { key: par_file, wbm: Aquifers.Aqf_Par_File, subcategory: "Aquifer parameter table", label: "Aquifer parameter file", type: file, accepts: [file], required: true,
+              - { key: par_file, wbm: Aquifers.Aqf_Par_File, label: "Aquifer parameter file", type: file, accepts: [file], required: true,
                   doc: "CSV with the headers ID, Capacity (m3, optional), Sy, InfiltFrac, and Thickness and BaseElev (Lumped). Without Aqf_ID_File all cells are aquifer 1 and the file must contain ID 1." }
-              - { key: id_file, wbm: Aquifers.Aqf_ID_File, subcategory: "Aquifer ID map", label: "Aquifer ID map", type: dataset, accepts: [init, raster],
+              - { key: id_file, wbm: Aquifers.Aqf_ID_File, label: "Aquifer ID map", type: dataset, accepts: [init, raster],
                   doc: "Optional; a plain path (no NETCDF: form). Ignored for ModFlow when Aqf_Clump is on." }
           - group: modflow
             label: "ModFlow inputs"
             show_if: "type == ModFlow"
             doc: "DEM, Net_DEM and Aqf_Thick are required and cannot be constants. DEFAULT datasets are not offered."
             children:
-              - { key: dem, wbm: Aquifers.DEM, subcategory: "Aquifer land surface elevation", label: "Land surface elevation", type: dataset, unit: m, accepts: [init, raster], required: true }
-              - { key: net_dem, wbm: Aquifers.Net_DEM, subcategory: "Digital river network elevation", label: "Stream network elevation", type: dataset, unit: m, accepts: [init, raster], required: true }
-              - { key: thickness, wbm: Aquifers.Aqf_Thick, subcategory: "Aquifer thickness", label: "Aquifer thickness", type: dataset, unit: m, accepts: [init, raster], required: true }
+              - { key: dem, wbm: Aquifers.DEM, label: "Land surface elevation", type: dataset, unit: m, accepts: [init, raster], required: true }
+              - { key: net_dem, wbm: Aquifers.Net_DEM, label: "Stream network elevation", type: dataset, unit: m, accepts: [init, raster], required: true }
+              - { key: thickness, wbm: Aquifers.Aqf_Thick, label: "Aquifer thickness", type: dataset, unit: m, accepts: [init, raster], required: true }
               - { key: conf_thick, wbm: Aquifers.Conf_Thick, label: "Confining layer thickness", type: dataset, default: 0, unit: m, accepts: [init, number, raster], empty_is_value: true,
                   doc: "Thickness of the confining (top) layer; 0 means no confining layer." }
               - { key: head_top, wbm: Aquifers.H_DEM_T, label: "Top-layer head elevation", type: dataset, accepts: [init, raster], rule: "mutually exclusive with head_depth_top (both for the same layer is fatal); no constant",
@@ -719,7 +718,7 @@ tree:
                   doc: "Factor that slows the flux out of a cell that is drying out; 0 stops it. Must be between 0 and 0.9. Read only for ModFlow. WBM 26.10.0 only." }
               - { key: mf_steps, wbm: Aquifers.MF_steps, label: "Solver steps per time step", type: int, editable: true, default: 1,
                   doc: "Raise it when the log reports a stability criterion above 0.5. More steps make the solver more stable and the run slower." }
-      - { module: springs, wbm: Springs, subcategory: "Springs table", name: Springs, type: file, tier: advanced, editable: switch_off, versions: ["23.9.0", "26.10.0"], accepts: [file], requires: [modules.groundwater_3d@enabled], on_if: key_present,
+      - { module: springs, wbm: Springs, name: Springs, type: file, tier: advanced, editable: switch_off, versions: ["23.9.0", "26.10.0"], accepts: [file], requires: [modules.groundwater_3d@enabled], on_if: key_present,
           doc: "CSV with the headers ID, Lon, Lat, Discharge and Elevation. Not on WBM 22.1.1, which ignores it." }
       - { module: snow_elevation_lapse, wbm: snowBands, subcategory: "Digital river network sub-grid scale elevation distribution", name: "Sub-grid scale temperature lapse for snow by elevation gradient", type: flag, editable: switch_off, on_if: key_present,
           doc: "Elevation bands for the snowpack, for coarse network grids. Needs the band files made by elevation_bands.pl next to the Network file. Uses the lapse rate of the temperature downscaling." }
@@ -823,7 +822,7 @@ tree:
               doc: "Include the mask outputs in post-processing." }
       - { module: impervious_surface_runoff, wbm: Impervious, subcategory: "Impervious surfaces", name: "Impervious Surface Runoff", type: dataset, tier: advanced, editable: switch_off, unit: fraction, fit: unit, accepts: [init, number, raster], on_if: key_present,
           doc: "Static or time series. A static value is a number, raster or data .init; a time series only a data .init. 0 counts as off." }
-      - { module: canopy_interception, wbm: MT_LAI, subcategory: "Leaf area index", name: "Canopy Interception of Precipitation", type: dataset, tier: advanced, editable: switch_off, unit: m2/m2, accepts: [init], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt", on_if: key_present, rule: "must be a time series",
+      - { module: canopy_interception, wbm: MT_LAI, name: "Canopy Interception of Precipitation", type: dataset, tier: advanced, editable: switch_off, unit: m2/m2, accepts: [init], required_if: "climate.pet_method == Penman-Monteith or any output name ends with _twt", on_if: key_present, rule: "must be a time series",
           doc: "Leaf area index, a time series. Turns on leaf water interception. Also required by Penman-Monteith PET and by the water-temperature model." }
       - module: water_demand
         wbm: WaterDemand
@@ -872,7 +871,7 @@ tree:
                   doc: "Omitted when empty." }
               - { key: ref_year, wbm: WaterDemand.StkRefYear, label: "Livestock reference year", type: int, editable: true, default: 2005, empty_is_value: true,
                   doc: "Omitted when empty." }
-      - { module: land_cover_et, wbm: LandCover, subcategory: "Land cover table", name: "Land Cover-based ET", type: file, tier: advanced, editable: switch_off, accepts: [file], on_if: key_present,
+      - { module: land_cover_et, wbm: LandCover, name: "Land Cover-based ET", type: file, tier: advanced, editable: switch_off, accepts: [file], on_if: key_present,
           doc: "CSV file with a column named Description. Turns on land covers for the processes that use them. Only the spelling LandCover is read." }
       - module: irrigated_crops
         wbm: Irrigation

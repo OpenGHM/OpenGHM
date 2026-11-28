@@ -498,9 +498,9 @@ catalogue it is offered with no change to the tree or the code (`tests/test_wbm_
 that takes a number and carries no `fit: unit` mark is satisfied by a constant only while it has no label; `Impervious`
 (`fit: unit`) and DIN's two fractions keep their constants. What the repository lacks is said in plain words from the
 labels: "The repository has no 'Population density' dataset, no 'Per capita domestic water demand' dataset ... and no
-usable 'Livestock water use' file yet.", with "What it has cannot be used: ..." and the reasons of the descriptors it does have.
+usable 'Livestock water use' table yet.", with "What it has cannot be used: ..." and the reasons of the descriptors it does have.
 A child with no label (the tree cannot say where it is read from) is said as "It reads <label>, which the repository's dataset
-categories have no label for yet": that is a spec change (a label in `schemas/model-input-spec/categories/1.0.0.json`), not data. Today every module the tree lets the wizard switch has its labels; `USGS` is the one the tree does not offer.
+categories have no label for yet": that is a spec change (a label in `schemas/model-input-spec/categories/1.0.0.json`), not data.
 
 | Module (init key) | Reads, by subcategory | In the repository on 2026-11-28 |
 |---|---|---|
@@ -511,13 +511,9 @@ categories have no label for yet": that is a spec change (a label in `schemas/mo
 | `snowBands` (a flag) | "Digital river network sub-grid scale elevation distribution"; even with data the wizard cannot arrange the band files beside the network, and says so | none |
 | `Glaciers`, `Irrigation`, `Runoff_mask` | as above | yes |
 | `Impervious` | "Impervious surfaces" datasets in fraction, or a constant | constant only |
-| `MT_LAI` (the module's own key) | "Leaf area index" | none published |
-| `openWaterEvap` (own key, mm/day) | "Open water evaporation"; the Climate input's `merra2_evwater_dc.init` (Units mm/day, at `climate/evwater/`, not under `data_init/`) carries no `subcategory`, so it is not offered until a `subcategory => 'Open water evaporation'` line is published | none under the label |
-| `openWater` (`MaskDataset`) | "Land cover index" (`fraction` stays "Open water areas") | none |
-| `LandCover` (own key, a table with a `Description` column) | "Land cover table" | none |
-| `Springs` (own key, a table with ID, Lon, Lat, Discharge, Elevation) | "Springs table"; the module is not on 22.1.1 | none |
-| `Aquifers` | switched on in the virtual and lumped form (`switch_on_form: virtual_lumped`): "Aquifer parameter table" (required) and "Aquifer ID map"; the ModFlow form reads "Aquifer land surface elevation", "Digital river network elevation" (`Net_DEM`) and "Aquifer thickness"; the module is not on 22.1.1. `Aquifers.Type` has no WBM default, so the module stays refused after the data is there and says so after the data reason | none; refused for the type whatever the data |
-| `USGS` | the tree does not let the wizard switch it | not offerable |
+| `MT_LAI`, `openWaterEvap`, `openWater` (`MaskDataset`), `LandCover` (a table with a `Description` column), `Springs` | what the category list has no label for: leaf area index; open-water evaporation (`merra2_evwater_dc`, published with no subcategory, in mm/day like precipitation, at `climate/evwater/`, not under `data_init/`); a land-cover index; a land-cover table; a springs table | not offerable |
+| `Aquifers` | `Aquifers.Type` has no WBM default and each type reads data with no label (a parameter file; DEM, network DEM and thickness grids) | not offerable |
+| `USGS` | a gauge table; the tree does not let the wizard switch it | not offerable |
 
 **A module with several forms of its block** (`Runoff_mask`: the polygon form or the sub-pixel form) has its required
 children in groups with a `show_if`, which `module_requirements` leaves out, since they belong to a form. The wizard
