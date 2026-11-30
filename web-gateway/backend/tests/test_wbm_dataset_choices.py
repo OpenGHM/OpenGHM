@@ -142,7 +142,9 @@ def test_the_tree_marks_the_fields_of_the_missions_table_and_the_file_fields(ver
     assert fields["Runoff_mask.attFile"].pair == "Runoff_mask.maskFile"
     assert tree.file_kind(fields["MT_Precip.Primary"]) is None
     # the data fields' labels do not include the file labels
-    assert not (tree.marked_subcategories(version) & tree.marked_file_labels(version))
+    data = {l for n in fields.values() if n.subcategory and not tree.file_kind(n) for l in categories.matching(n.subcategory)}
+    files = {l for n in fields.values() if n.subcategory and tree.file_kind(n) for l in categories.matching(n.subcategory)}
+    assert not (data & files)
     # a Glaciers field keeps its switch-on fit and carries the mark besides
     assert fields["Glaciers.glMelt"].fit == "unit" and fields["Glaciers.glMelt"].subcategory == "Glacier runoff"
     assert fields["Impervious"].fit == "unit" and fields["Impervious"].subcategory == "Impervious surfaces"

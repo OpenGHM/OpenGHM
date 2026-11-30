@@ -255,10 +255,13 @@ def repoint(
             if entry is None:
                 continue
             label = entry.get("subcategory")
+            # a dataset with no subcategory is of its category (the category list leaves the subcategory optional)
+            kind = (label, "" if label else entry.get("category") or "")
             matches = [
                 e
                 for e in catalogue.datasets(new)
-                if label and e.get("subcategory") == label and choices_mod.units_agree(entry.get("unit"), e.get("unit"))
+                if any(kind) and (e.get("subcategory"), "" if e.get("subcategory") else e.get("category") or "") == kind
+                and choices_mod.units_agree(entry.get("unit"), e.get("unit"))
             ]
             target = container_path_of(new, matches[0]) if len(matches) == 1 else None
             if target is None:

@@ -84,24 +84,25 @@ def test_a_save_that_switches_glaciers_on_for_23_9_0_is_accepted(v2_links_the_gl
 
 
 @pytest.mark.parametrize("name", ["wyoming", "global"])
-def test_openwaterevap_is_not_offered_because_the_tree_does_not_say_which_dataset_fits(bucket, name):
-    found = decisions(bucket, name)["openWaterEvap"]
-    assert not found.offered and "Evaporation from Open Water (openWaterEvap)" in found.reason
-    assert "dataset categories have no label for yet" in found.reason
+def test_openwaterevap_is_offered_because_the_repository_holds_a_climate_dataset_with_no_subcategory_in_mm_day(bucket, name):
+    assert decisions(bucket, name)["openWaterEvap"].offered
     resolved = tree.resolve("22.1.1")
-    assert resolved.fields["openWaterEvap"].fit is None and resolved.fields["openWaterEvap"].unit == "mm/day"
+    node = resolved.fields["openWaterEvap"]
+    assert node.fit is None and node.unit == "mm/day" and node.category == "Climate" and node.subcategory is None
 
 
-def test_a_save_that_gives_openwaterevap_a_dataset_is_refused(bucket):
+def test_a_save_that_gives_openwaterevap_precipitation_is_refused_and_evaporation_is_accepted(bucket):
     found = loaded(bucket, "wyoming")
-    precip = "/wbm/data_init/climate/merra2_prectotcorr_d.init"  # mm/day, which is no evaporation
+    precip = "/wbm/data_init/climate/merra2_prectotcorr_d.init"  # mm/day, which is no evaporation: it has a subcategory
     errors = validate.validate({"openWaterEvap": precip}, found.resolved, found.values, (), found.choices)
-    assert "dataset categories have no label for yet" in errors["openWaterEvap"]
+    assert "not a dataset of the kind this field takes (Climate)" in errors["openWaterEvap"]
+    evaporation = "/wbm/data/climate/evwater/merra2_evwater_dc.init"
+    assert validate.validate({"openWaterEvap": evaporation}, found.resolved, found.values, (), found.choices) == {}
 
 
 @pytest.mark.parametrize(
     "name, offered",
-    [("v2", ["DIN", "Impervious"]), ("wyoming", ["DIN", "Impervious"]), ("global", ["DIN", "Impervious"])],
+    [("v2", ["DIN", "Impervious"]), ("wyoming", ["DIN", "Impervious", "openWaterEvap"]), ("global", ["DIN", "Impervious", "openWaterEvap"])],
 )
 def test_the_modules_offered_on_each_snapshot_on_the_published_tree(bucket, name, offered):
     assert sorted(p for p, d in decisions(bucket, name).items() if d.offered) == offered

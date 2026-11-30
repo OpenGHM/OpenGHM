@@ -17,6 +17,7 @@ unit is offered none.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -82,6 +83,9 @@ class Candidate:
     #: A table candidate of a field the tree gives `groups_set`: the values of its `Group` column, in order; empty
     #: when they could not be had.
     groups: tuple[str, ...] = ()
+    #: The dataset's `category` label (`metadata.json`, required there): a dataset with no `subcategory` is of the field's kind
+    #: when this is the category the field is marked with (`categories.fits`).
+    category: str = ""
 
 
 @dataclass(frozen=True)
@@ -105,14 +109,14 @@ class Choices:
         """The linked inputs' datasets, then the catalogue's."""
         return self.candidates + self.catalogue
 
-    def for_unit(self, unit: str | None, labels: frozenset[str] | None = None) -> list[Candidate]:
+    def for_unit(self, unit: str | None, fits: Callable[[Candidate], bool] | None = None) -> list[Candidate]:
         """The datasets a module being switched on offers a field of the tree's `unit`: those of the linked
         inputs in that unit, in the model input's order, then the catalogue's other inputs' in that unit
         (choosing one of those adds its input to the draft, ADR 0046), the ones of a subcategory in `labels`
-        only when it is given (the field's subcategory and the labels under it). A field with no unit is
+        only when it is given (`fits`: the dataset is of the kind the field is marked with). A field with no unit is
         offered none."""
         linked = [c for c in self.candidates if unit_matches(unit, c)]
-        added = [c for c in self.catalogue if unit_matches(unit, c) and (labels is None or c.subcategory in labels)]
+        added = [c for c in self.catalogue if unit_matches(unit, c) and (fits is None or fits(c))]
         return linked + added
 
 

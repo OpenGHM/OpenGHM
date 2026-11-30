@@ -36,7 +36,7 @@ from typing import Any, Sequence
 import yaml
 
 from app.wbm_init import categories
-from app.wbm_init.choices import Candidate, Choices, field_reason, same_dataset_path, unit_fits
+from app.wbm_init.choices import Candidate, Choices, field_reason, same_dataset_path, unit_fits, unit_matches
 from app.wbm_init.reader import lookup
 
 TREE_FILE = Path(__file__).with_name("param_tree.yaml")
@@ -117,6 +117,9 @@ class Node:
     #: (and those of any label under it) it is offered while its module is on, from every model input of the
     #: catalogue (ADR 0046). None: no choice is offered. Independent of `fit`.
     subcategory: str | None = None
+    #: A dataset field or module the category list has no label for: the top-level category (`Climate`) whose datasets
+    #: that have no subcategory it is offered, in place of `subcategory`. None for every other node.
+    category: str | None = None
     #: A file field marked `subcategory`: the init path of the field that is chosen together with it from one
     #: descriptor (the mask's raster and its table, ADR 0047). None for every other field.
     pair: str | None = None
@@ -150,6 +153,25 @@ class Resolved:
     #: The derived modules of this version (no init key; on when an output name matches their trigger):
     #: `{key, name, doc, on_if}` in the tree's order. `derived_modules` serves them.
     derived: tuple[dict, ...] = ()
+
+
+def is_marked(node: "Node") -> bool:
+    """Whether the tree marks the node with a label of the category list (`subcategory`) or a category (`category`)."""
+    return bool(node.subcategory or node.category)
+
+
+def fits(node: "Node", candidate: Candidate) -> bool:
+    """Whether `candidate` is a dataset of the kind the node is marked with (`categories.fits`). A dataset with no
+    subcategory says only its category, which holds many quantities (evaporation and wind speed are both `Climate`), so
+    it fits only a field that states a unit and the dataset has that unit (`unit_matches`)."""
+    if not categories.fits(node.subcategory, node.category, candidate.subcategory, candidate.category):
+        return False
+    return bool(candidate.subcategory) or unit_matches(node.unit, candidate)
+
+
+def mark_of(node: "Node") -> str:
+    """The label or category the node is marked with, empty for none."""
+    return node.subcategory or node.category or ""
 
 
 def _marks(nodes: list[dict]):
@@ -205,6 +227,16 @@ def check_marks(doc: dict) -> None:
             )
         if raw.get("pair") and kind_of_file(raw.get("type"), accepts) is None:
             raise ValueError(f"The parameter tree gives {where} a pair, but it is not a file field.")
+    for raw in _all_raw(doc["tree"]):
+        if "category" not in raw:
+            continue
+        where = raw.get("wbm") or raw.get("key") or raw.get("module") or "?"
+        if raw["category"] not in categories.tops():
+            raise ValueError(f"The parameter tree marks {where} with category {raw['category']!r}, which is not a top-level label of the category list.")
+        if raw.get("subcategory"):
+            raise ValueError(f"The parameter tree marks {where} with both a subcategory and a category.")
+        if not (raw.get("type") == "dataset" and "init" in (raw.get("accepts") or ())):
+            raise ValueError(f"The parameter tree marks {where} with a category, but it does not take a data .init.")
     tables = {
         raw["wbm"]: raw for raw in _all_raw(doc["tree"])
         if raw.get("wbm") and raw.get("subcategory") and kind_of_file(raw.get("type"), raw.get("accepts") or ()) == "table"
@@ -358,7 +390,7 @@ def resolve(version: str) -> Resolved:
                         raw.get("type"), editable=raw.get("editable") == "switch_off",
                         modules=modules, unlocks_outputs=tuple(raw.get("unlocks_outputs") or ()),
                         accepts=tuple(raw.get("accepts") or ()),
-                        unit=raw.get("unit"), fit=raw.get("fit"), subcategory=raw.get("subcategory"),
+                        unit=raw.get("unit"), fit=raw.get("fit"), subcategory=raw.get("subcategory"), category=raw.get("category"),
                         same_grid=tuple(_pick(raw.get("same_grid"), version) or ()),
                         no_category=raw.get("no_category") is True,
                     )
@@ -406,6 +438,7 @@ def resolve(version: str) -> Resolved:
                 unit_contains=_pick(raw.get("unit_contains"), version),
                 fit=raw.get("fit"),
                 subcategory=raw.get("subcategory"),
+                category=raw.get("category"),
                 no_category=raw.get("no_category") is True,
                 pair=raw.get("pair"),
                 groups_set=raw.get("groups_set"),
@@ -624,16 +657,16 @@ def offered_candidates(node: Node, choices: Choices | None) -> list[Candidate]:
     if choices is None or "init" not in node.accepts:
         return []
     if chosen_by_label(node):
-        return [c for c in choices.every() if c.subcategory in categories.matching(node.subcategory or "") and unit_fits(node.unit, c)]
+        return [c for c in choices.every() if fits(node, c) and unit_fits(node.unit, c)]
     if node.fit != "unit":
         return []
-    return choices.for_unit(node.unit, categories.matching(node.subcategory) if node.subcategory else None)
+    return choices.for_unit(node.unit, (lambda c: fits(node, c)) if is_marked(node) else None)
 
 
 def chosen_by_label(node: Node) -> bool:
     """Whether a dataset field is offered by its `subcategory` alone, even while its module is off: it takes a data
     `.init`, the tree marks it, and it has no `fit: unit` (which offers the linked inputs' datasets of its unit)."""
-    return bool(node.subcategory) and node.type == "dataset" and "init" in node.accepts and node.fit != "unit"
+    return is_marked(node) and node.type == "dataset" and "init" in node.accepts and node.fit != "unit"
 
 
 def candidate_reason(candidate: Candidate, node: Node) -> str | None:
@@ -653,42 +686,45 @@ def usable_candidates(node: Node, choices: Choices | None) -> list[Candidate]:
 # ---------------------------------------------------------------------------
 
 
-def marked_subcategories(version: str) -> frozenset[str]:
-    """Every subcategory label a data field of the tree for `version` is offered datasets of: its `subcategory`
-    and the labels under it."""
-    found: set[str] = set()
+def _marked_nodes(version: str, kind: str) -> tuple["Node", ...]:
+    """The nodes of the tree for `version` that are offered datasets (`kind` `dataset`), files (`file`) or whose key holds
+    a descriptor's path (`block`)."""
+    out = []
     for node in resolve(version).fields.values():
-        if node.subcategory and file_kind(node) is None:
-            found |= categories.matching(node.subcategory)
-    return frozenset(found)
+        fk = file_kind(node)
+        if kind == "dataset" and is_marked(node) and fk is None:
+            out.append(node)
+        elif kind == "file" and node.subcategory and fk is not None:
+            out.append(node)
+        elif kind == "block" and node.subcategory and fk == "block":
+            out.append(node)
+    return tuple(out)
 
 
-def marked_file_labels(version: str) -> frozenset[str]:
-    """Every label a file field of the tree for `version` is offered the files of (ADR 0047): its `subcategory`
-    and the labels under it. A dataset is matched by its subcategory, else its category."""
-    found: set[str] = set()
-    for node in resolve(version).fields.values():
-        if node.subcategory and file_kind(node) is not None:
-            found |= categories.matching(node.subcategory)
-    return frozenset(found)
+def wants_dataset(version: str, subcategory: str, category: str) -> bool:
+    """Whether a data field of the tree for `version` is offered a dataset with this `subcategory` (empty for none) and
+    `category` (`categories.fits`)."""
+    return any(categories.fits(n.subcategory, n.category, subcategory, category) for n in _marked_nodes(version, "dataset"))
 
 
-def marked_block_labels(version: str) -> frozenset[str]:
-    """The labels of the modules whose key holds a descriptor's path (`accepts: [block]`) and the labels under them:
-    a descriptor of such a label is offered as that one block, not as a data file."""
-    found: set[str] = set()
-    for node in resolve(version).fields.values():
-        if node.subcategory and file_kind(node) == "block":
-            found |= categories.matching(node.subcategory)
-    return frozenset(found)
+def wants_file(version: str, subcategory: str, category: str) -> bool:
+    """Whether a file field of the tree for `version` is offered the files of a descriptor of this kind (ADR 0047;
+    `categories.fits_file`)."""
+    return any(categories.fits_file(n.subcategory, subcategory, category) for n in _marked_nodes(version, "file"))
 
 
-def block_columns(version: str, label: str) -> tuple[str, ...]:
-    """The keys of the block of the module whose descriptor label is `label` (or above it) that name columns of its table:
+def is_block_descriptor(version: str, subcategory: str, category: str) -> bool:
+    """Whether a module of the tree for `version` whose key holds a descriptor's path (`accepts: [block]`) is offered a
+    descriptor of this kind: it is offered as that one block, not as a data file."""
+    return any(categories.fits_file(n.subcategory, subcategory, category) for n in _marked_nodes(version, "block"))
+
+
+def block_columns(version: str, subcategory: str, category: str) -> tuple[str, ...]:
+    """The keys of the block of the module that a descriptor of this kind is offered to that name columns of its table:
     the module's `type: column` children, by the last part of their init path (`ID`, `Lon`, `Lat`, ... for Reservoirs)."""
     found: list[str] = []
-    for module in resolve(version).fields.values():
-        if module.kind != "module" or file_kind(module) != "block" or label not in categories.matching(module.subcategory or ""):
+    for module in _marked_nodes(version, "block"):
+        if module.kind != "module" or not categories.fits_file(module.subcategory, subcategory, category):
             continue
         found += [
             n.path.rsplit(".", 1)[-1] for n in resolve(version).fields.values()
@@ -702,7 +738,7 @@ def chooses(node: Node, values: dict) -> bool:
     subcategory: the tree marks it, it takes a data `.init`, every module it is in is on, and no block above it
     is a file. A field of a module the snapshot has off is given its dataset by switching the module on
     (`offered_candidates`) and not by this."""
-    if not node.subcategory or not (
+    if not is_marked(node) or not (
         (node.type == "dataset" and "init" in node.accepts) or file_kind(node) is not None
     ):
         return False
@@ -725,9 +761,8 @@ def file_choices(node: Node, choices: Choices, resolved: "Resolved | None" = Non
     """The files a file field is offered (ADR 0047): those of the descriptors whose label is the field's or under
     it, of the field's kind, the linked inputs' first. With `resolved`, a paired field is offered the files of the
     descriptors that name the partner's file too."""
-    labels = categories.matching(node.subcategory or "")
     kind = file_kind(node)
-    found = [c for c in choices.files if c.file_kind == kind and c.label in labels]
+    found = [c for c in choices.files if c.file_kind == kind and categories.fits_file(node.subcategory, c.subcategory, c.category)]
     if resolved is not None and node.pair:
         found = [c for c in found if partner_of(node, c, choices, resolved) is not None]
     return sorted(found, key=lambda c: not c.linked)
@@ -751,11 +786,10 @@ def field_choices(
     catalogue's other inputs (`Choices.every`) whose subcategory is the field's or under it, in the unit of the
     dataset the field reads now (else the field's `unit`; a dataset that declares none fits any,
     `unit_fits`). Linked inputs' datasets come first. Some may be disabled (`candidate_reason`)."""
-    if choices is None or not node.subcategory:
+    if choices is None or not is_marked(node):
         return []
     if file_kind(node) is not None:
         return file_choices(node, choices, resolved)
-    labels = categories.matching(node.subcategory)
     every = choices.every()
     unit = node.unit
     current = current_text(node, values)
@@ -763,7 +797,7 @@ def field_choices(
         reading = next((c for c in every if same_dataset_path(c.path, current)), None)
         if reading is not None and reading.unit.strip():
             unit = reading.unit
-    return [c for c in every if c.subcategory in labels and unit_fits(unit, c)]
+    return [c for c in every if fits(node, c) and unit_fits(unit, c)]
 
 
 def is_current(candidate: Candidate, node: Node, values: dict) -> bool:
@@ -800,12 +834,14 @@ def table_candidate(table: Node, value: str | None, choices: Choices | None) -> 
 def _labelled_found(node: Node, choices: Choices, resolved: Resolved | None) -> tuple[bool, list[str]]:
     """For a node marked `subcategory`: whether a usable candidate of its label is in the repository (the linked inputs'
     and the catalogue's datasets, and for a file the files of the descriptors), and the reasons the unusable ones give."""
-    labels = categories.matching(node.subcategory or "")
     if file_kind(node) is not None:
         found = [c for c in file_choices(node, choices, resolved)]
         reasons = [file_reason(node, c, choices, resolved) for c in found]
     elif node.type == "flag":
-        found = [c for c in (*choices.every(), *choices.files) if c.subcategory in labels or c.label in labels]
+        found = [
+            c for c in (*choices.every(), *choices.files)
+            if categories.fits_file(node.subcategory, c.subcategory, c.category)
+        ]
         reasons = [c.reason for c in found]
     else:
         found = offered_candidates(node, choices)
@@ -823,7 +859,7 @@ def _lacks(node: Node, choices: Choices | None, resolved: Resolved | None = None
     `unreadable` when the model input is needed and could not be read."""
     if node.type in SCALAR_TYPES:
         return None if node.default is not None else _NEEDS_DEFAULT
-    marked = bool(node.subcategory)
+    marked = is_marked(node)
     if node.type == "dataset" and "number" in node.accepts and (not marked or node.fit == "unit"):
         return None  # a constant is a value of its own (a module that states `fit: unit` is offered the unit's datasets besides)
     by_unit = node.fit == "unit" and file_kind(node) is None and node.type == "dataset"
@@ -860,6 +896,10 @@ def _lacking_phrase(node: Node, lacks: str, choices: Choices | None, resolved: R
     cannot be given, in plain words from the node's label and subcategory."""
     label = f"{node.label} ({node.path})"
     sub = node.subcategory or ""
+    if lacks == _NEEDS_DATASET and not sub and node.category:
+        _, why = _labelled_found(node, choices, resolved) if choices else (False, [])
+        what = f"'{node.category}' dataset without a subcategory in {node.unit}" if node.unit else f"'{node.category}' dataset without a subcategory"
+        return (f"no usable {what}" if why else f"no {what}", " ".join(why))
     if lacks == _NEEDS_FILE_LABEL:
         _, why = _labelled_found(node, choices, resolved) if choices else (False, [])
         kind = {"raster": "raster", "table": "table", "block": "descriptor"}.get(file_kind(node) or "", "file")

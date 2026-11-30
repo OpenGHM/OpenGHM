@@ -42,6 +42,10 @@
 #             raster the tree marks `subcategory`, a column the tree gives `column_of`. A required
 #             list, a column with no `column_of`, a file or raster the tree does not mark, or a flag that
 #             needs files beside the network, cannot be given, so the module is not offered
+#   category  a dataset field or module the category list has no label for: the top-level category (`Climate`) whose
+#             datasets with no subcategory it is offered, in place of `subcategory` (only a data .init, with a `unit`).
+#             A dataset fits a mark when its subcategory is the label or under it, or when it has none and its category
+#             is the label's top-level one (UNH makes the subcategory optional); one with another subcategory never does
 #   no_category   a module that reads data the category list (schemas/model-input-spec/categories) has no label for:
 #             it is not offered and the wizard does not show it while it is off (`switch_on_hidden`). Remove the mark
 #             when the list has a label for what it reads, and mark the children with it
@@ -619,7 +623,7 @@ tree:
               doc: "Folder of observed dam discharge files (*.csv with the columns DateTime and Q_out_m3d)." }
           - { key: lock_year, wbm: Reservoirs.Lock_Year, label: "Dam lock year", type: int, tier: advanced, editable: true,
               doc: "Use the dams that are active in this year for every date of the run: a dam counts as active when its start year is before this year and its end year after it (no end year counts as after). Other dams are dropped. Without it, each dam is used from its start year to its end year." }
-      - { module: open_water_evaporation, wbm: openWaterEvap, no_category: true, name: "Evaporation from Open Water", type: dataset, tier: advanced, editable: switch_off, unit: mm/day, accepts: [init], on_if: key_present,
+      - { module: open_water_evaporation, wbm: openWaterEvap, category: Climate, name: "Evaporation from Open Water", type: dataset, tier: advanced, editable: switch_off, unit: mm/day, accepts: [init], on_if: key_present,
           doc: "Absent: open-water evaporation is the open-water coefficient times PET. A data .init supplies a dataset. 'Calculate' needs the cloud, wind and humidity drivers and is not offered; a number is read as a Magic-Table ID and aborts. On WBM 22.1.1 a present openWaterEvap makes Muskingum fall back to LRR." }
       - module: open_water_flush_routing
         wbm: openWater

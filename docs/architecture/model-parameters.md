@@ -328,7 +328,15 @@ whole model input unread (`choices` is none), as an unreadable descriptor does.
 **A field of a module that is on** is offered datasets when the tree marks it with the subcategory that fits it
 (`subcategory: "<label>"`, [ADR 0046](../decisions/0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md);
 the label is checked against the model-input category list, which `just codegen` copies to
-`web-gateway/backend/app/models/generated/categories.json`, and a label with labels under it matches them all). The marked fields are the
+`web-gateway/backend/app/models/generated/categories.json`, and a label with labels under it matches them all). **The matching rule**
+(`categories.fits`, `tree.fits`): in UNH's scheme a dataset's category is required and its subcategory optional, so a dataset
+fits a marked field when its subcategory is the field's label or under it, **or** when it has no subcategory and its category is the
+label's top-level one. A dataset with another subcategory never fits, and the unit still decides. A dataset with no subcategory
+says only its category, which holds many quantities (evaporation and wind speed are both `Climate`), so it fits only a field that
+states a `unit` and the dataset has that unit. A node the list has no label for takes `category: <Top>` in place of
+`subcategory` (a data `.init` only, with a `unit`): `openWaterEvap` is `category: Climate`, `unit: mm/day`. File fields (below) are
+narrower: a descriptor with no subcategory fits only a field marked with its own category label (`categories.fits_file`; the
+`Masks`), so the Crops input's `*_awCap_av` tables, which have no subcategory and which no field reads, are offered nowhere. The marked fields are the
 forcing (`MT_Precip`, `MT_airT` and its min and max, wind, humidity, cloud fraction, albedo, the two elevations of
 `lapseDownscale`), the soil (`soilAWCapacity`, `FieldCap`, `WiltingPoint`, `rootingDepth`), `canopyHt`,
 `openWater.fracOpenWater`, `Impervious`, the three Glaciers datasets and `WaterDemand.PopDensity`. The candidates are the datasets of that subcategory in every model input the
@@ -511,7 +519,8 @@ categories have no label for yet": that is a spec change (a label in `schemas/mo
 | `snowBands` (a flag) | "Digital river network sub-grid scale elevation distribution"; even with data the wizard cannot arrange the band files beside the network, and says so | none |
 | `Glaciers`, `Irrigation`, `Runoff_mask` | as above | yes |
 | `Impervious` | "Impervious surfaces" datasets in fraction, or a constant | constant only |
-| `MT_LAI`, `openWaterEvap`, `openWater` (`MaskDataset`), `LandCover` (a table with a `Description` column), `Springs` | what the category list has no label for: leaf area index; open-water evaporation (`merra2_evwater_dc`, published with no subcategory, in mm/day like precipitation, at `climate/evwater/`, not under `data_init/`); a land-cover index; a land-cover table; a springs table | not offerable |
+| `openWaterEvap` | a Climate dataset with no subcategory in mm/day (`category: Climate`; `merra2_evwater_dc`, at `climate/evwater/`, not under `data_init/`) | yes: Climate `merra2_evwater_dc` |
+| `MT_LAI`, `openWater` (`MaskDataset`), `LandCover` (a table with a `Description` column), `Springs` | what the category list has no label for: leaf area index; a land-cover index; a land-cover table; a springs table | not offerable |
 | `Aquifers` | `Aquifers.Type` has no WBM default and each type reads data with no label (a parameter file; DEM, network DEM and thickness grids) | not offerable |
 | `USGS` | a gauge table; the tree does not let the wizard switch it | not offerable |
 
@@ -519,8 +528,7 @@ categories have no label for yet": that is a spec change (a label in `schemas/mo
 gateway does not add labels to it. A module whose data has no label there carries `no_category: true` in the tree: it is
 never offered (`switch_on` false, the reason says what it reads), it is served with `switch_on_hidden: true` while the snapshot has
 it off, and the Model step does not draw its row while the draft has it off (a module the snapshot has on, or the draft
-switched on, is drawn as any module). Today these are `MT_LAI` (leaf area index), `openWaterEvap` (open-water evaporation),
-`openWater`, `LandCover` (a land-cover table), `Springs` (a springs table), `Aquifers` (parameter table, ID map, DEM, thickness
+switched on, is drawn as any module). Today these are `MT_LAI` (leaf area index), `openWater`, `LandCover` (a land-cover table), `Springs` (a springs table), `Aquifers` (parameter table, ID map, DEM, thickness
 grids; `Aquifers.Type` also has no WBM default) and `USGS` (a gauge table; the tree does not let the wizard switch it). `openWater` is
 partly labelled: WBM needs `MaskDataset` or `fracOpenWater` (wbm.pl:838-839), and `fracOpenWater` already fits "Open water
 areas"; only `MaskDataset`, the land-cover index map the tree requires, has no label. A module leaves the list when UNH adds a
@@ -623,7 +631,7 @@ datasets (above): Glaciers is offered on every snapshot and code-basis draft whi
 input, and choosing its datasets adds that input. Checked 2026-11-28 through the running backend on a fresh draft
 from 26.10.0 (no linked input) with the local database catalogue, which holds the published Glaciers input:
 `Glaciers.switch_on` is true, `glMelt` is offered the two melt datasets and `glArea` the four area datasets
-(the 1 km one and the 6-minute one among them), each `linked: false` and adding "WBM Ancillary Data: Glaciers". openWaterEvap (mm/day would offer precipitation), openWater, MT_LAI and lapseDownscale have no `fit`;
+(the 1 km one and the 6-minute one among them), each `linked: false` and adding "WBM Ancillary Data: Glaciers". openWater, MT_LAI and lapseDownscale have no `fit`;
 the rest need a column that names no table, a list, or a file the tree does not mark. Not computed: the same answer through the running
 backend with its database catalogue; the local catalogue may hold other inputs.
 

@@ -184,12 +184,18 @@ async def _candidate(
     return choices_mod.Candidate(
         path, code, name, series, unit, reason, repair, first_missing,
         mi_id, info[0], info[1], str(entry.get("subcategory") or ""), coverage, linked,
+        category=str(entry.get("category") or ""),
     )
 
 
 def _label_of(entry: dict) -> str:
     """A dataset's label: its subcategory, else its category (what a file field is matched by)."""
     return str(entry.get("subcategory") or entry.get("category") or "")
+
+
+def _kind_of(entry: dict) -> tuple[str, str]:
+    """`(subcategory, category)` of a dataset entry of a `metadata.json`, empty for one it lacks."""
+    return str(entry.get("subcategory") or ""), str(entry.get("category") or "")
 
 
 def _network_facts(path: str, networks: object) -> choices_mod.NetworkFacts | None:
@@ -250,7 +256,7 @@ async def _block_candidate(
                     if head.error:
                         reason = f"Its table cannot be read: {head.error}."
                     else:
-                        lacking = [f"{k} ({init.get(k)})" for k in tree.block_columns(version, _label_of(entry)) if init.get(k) and init.get(k) not in head.columns]
+                        lacking = [f"{k} ({init.get(k)})" for k in tree.block_columns(version, *_kind_of(entry)) if init.get(k) and init.get(k) not in head.columns]
                         if lacking:
                             reason = (
                                 "Its table has no column for " + ", ".join(lacking)
@@ -259,6 +265,7 @@ async def _block_candidate(
     return choices_mod.Candidate(
         path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
         str(entry.get("subcategory") or ""), None, linked, "block", _label_of(entry), f"{mi_id}/{relative}",
+        category=str(entry.get("category") or ""),
     )
 
 
@@ -274,7 +281,7 @@ async def _file_candidates(
     if not isinstance(relative, str) or not relative:
         return []
     own = model_input.Source(snapshot_id, (mi_id,))
-    if version and _label_of(entry) in tree.marked_block_labels(version):
+    if version and tree.is_block_descriptor(version, *_kind_of(entry)):
         block = await _block_candidate(version, own, mi_id, relative, entry, info, linked)
         return [block] if block is not None else []
     try:
@@ -308,7 +315,7 @@ async def _file_candidates(
                 path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
                 str(entry.get("subcategory") or ""), None, linked, kind, _label_of(entry), f"{mi_id}/{relative}",
                 _network_facts(location.path, networks) if kind == "raster" else None,
-                columns, note, groups,
+                columns, note, groups, str(entry.get("category") or ""),
             )
         )
     return out
@@ -358,11 +365,10 @@ async def read_choices(
             logger.warning("Could not read the datasets of the model inputs of %s: %s", snapshot_id, exc)
             return None
         linked = tuple(c for c in found_linked if c is not None)
-        labels = tree.marked_file_labels(version)
         try:
             found_files = await model_input.gather(
                 _file_candidates(snapshot_id, i, e, info[i], True, docs[i].get("networks"), version)
-                for i, e in entries if _label_of(e) in labels
+                for i, e in entries if tree.wants_file(version, *_kind_of(e))
             )
         except model_input.ModelInputError as exc:
             logger.warning("Could not read the files of the model inputs of %s: %s", snapshot_id, exc)
@@ -379,14 +385,13 @@ async def _read_catalogue_datasets(
 ) -> tuple[choices_mod.Candidate, ...]:
     """The datasets of the catalogue's inputs the snapshot does not link, of the subcategories the tree
     marks for `version`. Each input is read on its own (its own files), so one that fails is skipped."""
-    wanted = tree.marked_subcategories(version)
     out: list[choices_mod.Candidate] = []
     for mi_id, doc in catalogue:
         if mi_id in linked:
             continue
         entries = [
             e for e in (doc.get("datasets") or [])
-            if isinstance(e, dict) and e.get("subcategory") in wanted
+            if isinstance(e, dict) and tree.wants_dataset(version, *_kind_of(e))
         ]
         if not entries:
             continue
@@ -407,12 +412,11 @@ async def _read_catalogue_files(
 ) -> tuple[choices_mod.Candidate, ...]:
     """The file candidates of the catalogue's inputs the snapshot does not link, for the labels the file fields of
     the tree for `version` are marked with. An input that cannot be read is skipped, as for its datasets."""
-    wanted = tree.marked_file_labels(version)
     out: list[choices_mod.Candidate] = []
     for mi_id, doc in catalogue:
         if mi_id in linked:
             continue
-        entries = [e for e in (doc.get("datasets") or []) if isinstance(e, dict) and _label_of(e) in wanted]
+        entries = [e for e in (doc.get("datasets") or []) if isinstance(e, dict) and tree.wants_file(version, *_kind_of(e))]
         if not entries:
             continue
         try:

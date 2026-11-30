@@ -348,13 +348,13 @@ def offered_names(bucket, name: str) -> list[str]:
 def test_the_modules_offered_on_each_snapshot(bucket):
     # Glaciers is offered on 23.9.0 with one dataset of each of its three units (its grids are checked before a
     # submit, `same_grid_datasets`); Impervious (`fit: unit`, fraction) has the fraction ones and a constant, DIN
-    # takes constants alone; openWater, MT_LAI, lapseDownscale and openWaterEvap are given no dataset
+    # takes constants alone; openWaterEvap has the Climate dataset in mm/day that has no subcategory; openWater, MT_LAI and lapseDownscale are given no dataset
     # because the tree states no fit for them
     # Irrigation: its crop parameter file is chosen from the Crops input's (ADR 0047)
     # Reservoirs: its dam descriptor is chosen from the Hydroinfrastructure input's (a block file, the key set to its path)
     assert offered_names(bucket, "v2") == ["DIN", "Glaciers", "Impervious", "Irrigation", "Reservoirs"]
-    assert offered_names(bucket, "wyoming") == ["DIN", "Impervious"]
-    assert offered_names(bucket, "global") == ["DIN", "Impervious"]
+    assert offered_names(bucket, "wyoming") == ["DIN", "Impervious", "openWaterEvap"]
+    assert offered_names(bucket, "global") == ["DIN", "Impervious", "openWaterEvap"]
 
 
 # ---- what the endpoint serves ------------------------------------------------------------------
@@ -459,9 +459,11 @@ def test_a_module_that_is_itself_a_dataset_carries_the_candidates_on_the_module(
     # published), and the Crops input's crop_area_fraction became a dataset when its init was completed
     assert {c["unit"] for c in impervious["candidates"]} == {"fraction"} and len(impervious["candidates"]) == 9
     assert AREA in {c["value"] for c in impervious["candidates"]}
-    # no dataset in m2/m2: not offered and nothing to choose; openWaterEvap is on in v2
+    # no dataset in m2/m2: not offered and nothing to choose; openWaterEvap is on in v2 and is chosen among the Climate
+    # datasets in mm/day that have no subcategory
     assert by_path["MT_LAI"]["switch_on"] is False and by_path["MT_LAI"]["candidates"] is None
-    assert by_path["openWaterEvap"]["switch_on"] is False and by_path["openWaterEvap"]["candidates"] is None
+    assert by_path["openWaterEvap"]["switch_on"] is False
+    assert [c["code"] for c in by_path["openWaterEvap"]["candidates"]] == ["merra2_evwater_dc"]
     assert by_path["Glaciers"]["edit_as"] is None
 
 
@@ -750,7 +752,7 @@ def test_a_module_switched_on_is_not_switched_off_in_the_same_save_and_off_modul
 def test_needs_choices_only_when_a_module_the_snapshot_has_off_is_named(v2):
     needs = lambda custom: tree.needs_choices(custom, v2.resolved, v2.values)  # noqa: E731
     assert needs(GLACIERS_ON) and needs({"Impervious": MELT})
-    assert not needs({"wbmParam.alpha": "3"}) and not needs({"openWaterEvap": ""}) and not needs({})
+    assert not needs({"wbmParam.alpha": "3"}) and not needs({})
     assert not needs({"nope": "1"})
 
 

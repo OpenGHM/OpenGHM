@@ -334,10 +334,10 @@ def _check_chosen(
         )
     found = [c for c in tree.field_choices(node, values, choices, resolved) if same_dataset_path(c.path, value)]
     if not found and tree.file_kind(node) is not None:
-        return f"This is not a file this field is offered ({node.subcategory})."
+        return f"This is not a file this field is offered ({tree.mark_of(node)})."
     if not found:
         return (
-            f"This is not a dataset this field is offered ({node.subcategory}"
+            f"This is not a dataset this field is offered ({tree.mark_of(node)}"
             + (f", in {node.unit}" if node.unit else "")
             + ")."
         )
@@ -390,7 +390,7 @@ def _check_dataset(
     if not (unit_fits(node.unit, candidate) if by_label else unit_matches(node.unit, candidate)):
         return f"{candidate.name} is in {candidate.unit or 'no unit'}, and this field takes {node.unit}."
     if candidate not in tree.offered_candidates(node, choices):
-        return f"{candidate.name} is not a dataset of the kind this field takes ({node.subcategory})."
+        return f"{candidate.name} is not a dataset of the kind this field takes ({tree.mark_of(node)})."
     reason = tree.candidate_reason(candidate, node)
     if reason:
         return f"{candidate.name} cannot be used here. {reason}"

@@ -110,6 +110,6 @@ def test_a_block_module_is_refused_then_offered_when_a_descriptor_of_its_label_i
 
 def test_a_module_that_reads_data_the_categories_have_no_label_for_says_so(api, bucket, catalogue):
     fields = served(api, version="26.10.0", ids=LINKED)
-    for path in ("MT_LAI", "openWaterEvap", "openWater", "Springs", "LandCover"):
+    for path in ("MT_LAI", "openWater", "Springs", "LandCover"):
         reason = fields[path]["switch_on_reason"]
         assert fields[path]["switch_on"] is False and "dataset categories have no label for yet" in reason, path
