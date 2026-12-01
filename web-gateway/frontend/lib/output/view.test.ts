@@ -175,6 +175,18 @@ describe("the NetCDF download's periods", () => {
     const daily = downloadOptions("daily", "2001-02-03", [2001]);
     expect(daily.map((o) => [o.scope, o.steps])).toEqual([["step", 28], ["year", 365]]);
   });
+
+  it("counts the steps the run holds, not the calendar's, when the axis is given", () => {
+    // a run of 15 days: January and the year hold 15 steps, so the year is not "over 1 GB"
+    const axis = { first: "2000-01-01", last: "2000-01-15" };
+    const daily = downloadOptions("daily", "2000-01-15", [2000], axis);
+    expect(daily.map((o) => [o.scope, o.steps])).toEqual([["step", 15], ["year", 15]]);
+    // a run that starts mid-month and ends mid-year, over two years
+    const two = downloadOptions("daily", "2000-12-10", [2000, 2001], { first: "2000-12-05", last: "2001-01-20" });
+    expect(two.map((o) => [o.scope, o.steps])).toEqual([["step", 27], ["year", 27], ["all", 47]]);
+    const monthly = downloadOptions("monthly", "2001-05", [2001], { first: "2001-03-16", last: "2001-06-16" });
+    expect(monthly.map((o) => [o.scope, o.steps])).toEqual([["step", 1], ["year", 4]]);
+  });
 });
 
 describe("the words for a refusal", () => {

@@ -50,7 +50,7 @@ export function DownloadNetcdf({
   const { start, busy } = useDownload();
 
   const years = resolved.variable.resolutions[resolved.resolution]?.years ?? [];
-  const options = downloadOptions(resolved.resolution, resolved.date, years);
+  const options = downloadOptions(resolved.resolution, resolved.date, years, inventory.resolutions[resolved.resolution]);
   const option = options.find((o) => o.scope === scope) ?? options[0];
   const bytes = maxSubsetBytes(option.steps, inventory.grid.bounds, inventory.grid.cellSize);
   const tooBig = bytes > SUBSET_LIMIT_BYTES;

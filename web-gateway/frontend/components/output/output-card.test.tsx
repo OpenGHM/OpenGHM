@@ -200,4 +200,21 @@ describe("the Output card", () => {
     expect(job.filename).toMatch(/^runoff_yearly.*\.nc$/);
     expect(job.expectedBytes).toBeGreaterThan(0);
   });
+  it("counts a 15-day run's steps as 15 for its month and its year, and does not refuse the year as too big", async () => {
+    // a daily run of 2000-01-01..2000-01-15 on a global grid: the calendar's 366 days would be over 1 GB
+    const daily = {
+      grid: { bounds: { west: -180, south: -60, east: 180, north: 85 }, cellSize: 0.08333333333333333 },
+      resolutions: { daily: { years: [2000], first: "2000-01-01", last: "2000-01-15" } },
+      variables: [{ name: "runoff", longName: "Runoff", units: "mm", resolutions: { daily: { years: [2000] } } }],
+      ramps: ["DarkBlue"],
+    };
+    stub({ "/": () => Response.json(daily) });
+    render(<OutputCard source={source} />);
+    await waitFor(() => expect(screen.getByTestId("image").textContent).toBe("image"));
+    expect(screen.getByText(/runoff, daily, whole grid · 15 time steps · up to/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Download as NetCDF"), { target: { value: "year" } });
+    expect(screen.getByText(/runoff, daily, whole grid · 15 time steps · up to/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByRole("button", { name: "Download NetCDF" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

@@ -7,7 +7,6 @@
 
 import {
   OUTPUT_RESOLUTIONS,
-  periodSteps,
   type OutputBounds,
   type OutputInventory,
   type OutputPeriod,
@@ -378,11 +377,31 @@ export interface DownloadOption {
 }
 
 /**
+ * How many time steps the run holds inside a period: the period's years and months, clipped to the
+ * first and last stamp of the resolution's time axis (`stepsFor`). A run of 15 days holds 15 steps in
+ * "Jan 2000" and in "All of 2000", not the 31 and 366 the calendar has. Without the axis, the calendar's.
+ */
+function stepsInPeriod(resolution: OutputResolution, period: OutputPeriod, axis?: { first: string; last: string }): number {
+  const years = Array.from({ length: period.to - period.from + 1 }, (_, i) => period.from + i);
+  const held = stepsFor(resolution, years, axis?.first, axis?.last);
+  if (resolution === "yearly") return held.length;
+  const lo = `${period.from}-${pad(period.monthFrom)}`;
+  const hi = `${period.to}-${pad(period.monthTo)}`;
+  return held.filter((step) => step.slice(0, 7) >= lo && step.slice(0, 7) <= hi).length;
+}
+
+/**
  * The periods "Download NetCDF" offers for a date: the step shown, its year,
  * and every year the variable has. Yearly data has no step smaller than its
- * year, so it offers two.
+ * year, so it offers two. `axis` is the resolution's first and last time step
+ * (`OutputInventory.resolutions`), which the step counts are clipped to.
  */
-export function downloadOptions(resolution: OutputResolution, date: string, years: number[]): DownloadOption[] {
+export function downloadOptions(
+  resolution: OutputResolution,
+  date: string,
+  years: number[],
+  axis?: { first: string; last: string }
+): DownloadOption[] {
   const [y, m = "1", d] = date.split("-");
   const year = Number(y);
   const month = Number(m);
@@ -392,7 +411,7 @@ export function downloadOptions(resolution: OutputResolution, date: string, year
     scope,
     label,
     period,
-    steps: periodSteps(resolution, period),
+    steps: stepsInPeriod(resolution, period, axis),
   });
   const options: DownloadOption[] = [];
   if (resolution === "yearly") options.push(make("step", `${year}`, { from: year, to: year, monthFrom: 1, monthTo: 12 }));
