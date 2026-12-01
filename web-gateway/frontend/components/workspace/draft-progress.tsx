@@ -20,7 +20,7 @@ const AHEAD = `${DISC} border-[1.5px] border-white/30 text-hero-foreground-muted
 
 // A step of the strip. The current one is the white pill; the rest are plain
 // text on the band, joined by a connector.
-const STEP = "flex min-h-10 items-center gap-2.5 rounded-full px-1 text-sm";
+const STEP = "flex min-h-10 items-center gap-2.5 rounded-full px-0 text-sm sm:px-1";
 const STEP_CURRENT = `${STEP} bg-white py-1.5 pr-3.5 pl-1.5 font-semibold text-foreground`;
 const STEP_IDLE = `${STEP} text-hero-foreground-muted`;
 
@@ -29,7 +29,7 @@ function Connector({ done = false }: { done?: boolean }) {
   return (
     <li
       aria-hidden="true"
-      className={cn("mx-1.5 h-0.5 w-4 shrink-0 sm:mx-2.5 sm:w-9", done ? "bg-success" : "bg-white/20")}
+      className={cn("mx-0 h-0.5 w-2 shrink-0 sm:mx-2.5 sm:w-9", done ? "bg-success" : "bg-white/20")}
     />
   );
 }
@@ -121,7 +121,7 @@ export function DraftProgress({
                     />
                   )}
                 </span>
-                <span className={isCurrent ? undefined : "sr-only sm:not-sr-only"}>{STEP_LABELS[step]}</span>
+                <span className={isCurrent ? "whitespace-nowrap" : "sr-only sm:not-sr-only"}>{STEP_LABELS[step]}</span>
                 {problem && <span className="sr-only">(needs attention)</span>}
               </Link>
             </li>

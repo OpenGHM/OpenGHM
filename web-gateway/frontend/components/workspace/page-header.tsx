@@ -28,6 +28,7 @@ export function PageHeader({
   badge,
   meta,
   actions,
+  compact = false,
   children,
 }: {
   eyebrow?: ReactNode;
@@ -36,6 +37,8 @@ export function PageHeader({
   badge?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
+  /** The short band of the wizard: a one-line title that ends in an ellipsis (the whole title on hover). */
+  compact?: boolean;
   children?: ReactNode;
 }) {
   const subtitle =
@@ -49,7 +52,16 @@ export function PageHeader({
     <PageHero
       eyebrow={eyebrow}
       breadcrumb={breadcrumb}
-      title={<span className="[overflow-wrap:anywhere]">{title}</span>}
+      compact={compact}
+      title={
+        compact ? (
+          <span title={typeof title === "string" ? title : undefined} className="block truncate">
+            {title}
+          </span>
+        ) : (
+          <span className="[overflow-wrap:anywhere]">{title}</span>
+        )
+      }
       subtitle={subtitle}
       actions={actions}
     >

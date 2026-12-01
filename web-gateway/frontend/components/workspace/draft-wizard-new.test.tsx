@@ -188,30 +188,30 @@ describe("a new snapshot draft: what the page says", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("offers Save as draft in the header and under Period & spin-up, and only in the header after it", () => {
+  it("offers Save as draft once on every step, in the bar, which says Not saved yet", () => {
     wizard({ step: "period" });
-    expect(saveButtons()).toHaveLength(2);
+    const bar = () => within(screen.getByRole("region", { name: "Steps and saving" }));
+    expect(saveButtons()).toHaveLength(1);
+    expect(bar().getByText("Not saved yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(saveButtons()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(saveButtons()).toHaveLength(1);
   });
 
-  it("draws Not saved as a dashed amber pill in the band, and offers Next: Review there on Output only", () => {
+  it("draws Not saved as a dashed amber pill in the band, and has Next, not a second button, from Output to Review", () => {
     wizard({ step: "period" });
     const pill = screen.getByText("Not saved");
     expect(pill.className).toContain("border-dashed");
     expect(pill.className).toContain("border-hero-attention");
     for (const title of ["Data", "Model", "Output"]) {
-      expect(screen.queryByRole("button", { name: "Next: Review" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
       expect(heading()).toBe(title);
     }
-    const next = screen.getByRole("button", { name: "Next: Review" });
-    expect(next.closest("nav")).toBeNull();
-    fireEvent.click(next);
-    expect(heading()).toBe("Review & submit");
     expect(screen.queryByRole("button", { name: "Next: Review" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(heading()).toBe("Review & submit");
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
   it("addresses its steps under /workspace/new/<snapshot>, and changes step without leaving", () => {

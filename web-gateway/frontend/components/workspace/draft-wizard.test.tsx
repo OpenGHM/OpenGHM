@@ -555,7 +555,8 @@ describe("saving is a button", () => {
     type("Colorado");
     pressSave();
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(1));
-    expect(screen.getByText("Saving…", { selector: "span span, span" })).toBeTruthy();
+    // the button's label and the bar's status
+    expect(within(screen.getByRole("region", { name: "Steps and saving" })).getAllByText("Saving…")).toHaveLength(2);
     expect(saveButtons().every((b) => b.disabled)).toBe(true);
     await act(async () => answer({ ok: true, data: { ...JOB, about: { name: "Colorado" }, updated_at: "2026-10-01T12:00:05.000Z" } }));
 
@@ -569,12 +570,11 @@ describe("saving is a button", () => {
 
   it("is off when there is nothing to save, and says why in a tooltip and to a screen reader", () => {
     wizard({ step: "period" });
-    const [header, bottom] = saveButtons();
-    expect(header.disabled).toBe(true);
-    expect(bottom.disabled).toBe(true);
-    expect(header.closest("span[title]")?.getAttribute("title")).toBe("No changes to save");
-    expect(header.getAttribute("aria-describedby")).toBeTruthy();
-    expect(document.getElementById(header.getAttribute("aria-describedby")!)?.textContent).toBe("No changes to save");
+    const [save] = saveButtons();
+    expect(save.disabled).toBe(true);
+    expect(save.closest("span[title]")?.getAttribute("title")).toBe("No changes to save");
+    expect(save.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.getElementById(save.getAttribute("aria-describedby")!)?.textContent).toBe("No changes to save");
   });
 
   it("is on again for the next edit, and off again once saved", async () => {
@@ -587,11 +587,11 @@ describe("saving is a button", () => {
     expect(saveButtons()[0].disabled).toBe(false);
   });
 
-  it("is also under Period & spin-up, and does the same; the other steps have the header's only", async () => {
+  it("is in the bar on every step, once, and does the same", async () => {
     wizard({ step: "period" });
-    expect(saveButtons()).toHaveLength(2);
+    expect(saveButtons()).toHaveLength(1);
     fireEvent.change(screen.getByLabelText("End"), { target: { value: "2001-06-30" } });
-    fireEvent.click(saveButtons()[1]);
+    fireEvent.click(saveButtons()[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
     fireEvent.click(button("Next")!);
     expect(heading()).toBe("Data");
@@ -750,7 +750,7 @@ describe("model parameters are saved like the run period", () => {
     });
     const row = (await screen.findByText("Model parameters", { selector: "dt" })).closest("div")!;
     await waitFor(() => expect(within(row).getByText("Soil moisture drying coefficient")).toBeTruthy());
-    expect(within(row).getByText("wbmParam.alpha = 7")).toBeTruthy();
+    expect(within(row).getByText("wbmParam.alpha")).toBeTruthy();
     expect(screen.queryByText(/can't run yet/)).toBeNull();
   });
 

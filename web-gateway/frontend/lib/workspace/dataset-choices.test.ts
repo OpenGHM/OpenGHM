@@ -240,6 +240,7 @@ describe("the change a choice makes, as Review lists it", () => {
     const [entry] = describeChanges(chosen.custom, tree);
     expect(entry).toMatchObject({ path: "MT_Precip.Primary", label: "Precipitation", value: PRECIP_B });
     expect(entry.shown).toBe("A precipitation → B precipitation (Climate B)");
+    expect(entry.choice).toEqual({ was: "A precipitation", now: "B precipitation", input: "Climate B" });
   });
 
   it("names two descriptors of one dataset by their dates", () => {

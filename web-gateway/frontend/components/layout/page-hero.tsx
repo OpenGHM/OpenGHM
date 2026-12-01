@@ -37,6 +37,12 @@ export interface PageHeroProps {
   overlap?: boolean;
   /** Extra classes for the inner column (e.g. `pt-24` for a taller Home band). */
   contentClassName?: string;
+  /**
+   * A short band for a screen that is worked in rather than read (the draft
+   * wizard): the title is one smaller line, the spacing is tighter and the band
+   * leaves room for a body pulled up 72 px with 20 px to spare. Default false.
+   */
+  compact?: boolean;
   className?: string;
 }
 
@@ -79,13 +85,14 @@ export function PageHero({
   glow = true,
   overlap = true,
   contentClassName,
+  compact = false,
   className,
 }: PageHeroProps) {
   return (
     <div
       className={cn(
         "relative overflow-clip bg-hero text-hero-foreground",
-        overlap ? "pb-[120px]" : "pb-14",
+        overlap ? (compact ? "pb-[92px]" : "pb-[120px]") : "pb-14",
         className,
       )}
     >
@@ -118,7 +125,7 @@ export function PageHero({
       <div
         className={cn(
           "relative mx-auto flex w-full max-w-[1360px] flex-col px-4 sm:px-7",
-          "gap-[22px] pt-6 lg:pt-10",
+          compact ? "gap-3 pt-3" : "gap-[22px] pt-6 lg:pt-10",
           contentClassName,
         )}
       >
@@ -136,7 +143,9 @@ export function PageHero({
         <h1
           className={cn(
             "font-bold text-white",
-            "max-w-[1040px] text-[clamp(28px,3.4vw,40px)] leading-[1.12] tracking-[-0.035em] text-pretty",
+            compact
+              ? "max-w-[1040px] text-[clamp(20px,2.2vw,26px)] leading-[1.2] tracking-[-0.025em]"
+              : "max-w-[1040px] text-[clamp(28px,3.4vw,40px)] leading-[1.12] tracking-[-0.035em] text-pretty",
           )}
         >
           {title}
@@ -144,7 +153,8 @@ export function PageHero({
         {subtitle && (
           <p
             className={cn(
-              "max-w-[640px] text-base leading-[1.55] text-hero-foreground-muted text-pretty sm:text-[17px]",
+              "max-w-[640px] leading-[1.55] text-hero-foreground-muted text-pretty",
+              compact ? "text-sm" : "text-base sm:text-[17px]",
             )}
           >
             {subtitle}

@@ -314,15 +314,15 @@ describe("DraftReviewStep: the summary", () => {
         },
       });
 
-    it("lists each path = value, with the parameter's name and a readable value, once the tree is known", () => {
+    it("lists each parameter by its name and a readable value, with the key under it, once the tree is known", () => {
       withChanges({ status: "ready", tree: fakeModelParameters() });
       const list = row("Model parameters");
       expect(within(list).getByText("3 changed")).toBeTruthy();
       const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
       expect(items).toEqual([
-        "Runoff from Glaciated AreasGlaciers = '' · switched off",
-        "Infiltration methodwbmParam.Infiltration = HBV",
-        "Runoff storage limitwbmParam.maxRffStorage = 500 · 500 mm",
+        "Runoff from Glaciated Areas· switched offGlaciers",
+        "Infiltration method· HBVwbmParam.Infiltration",
+        "Runoff storage limit· 500 mmwbmParam.maxRffStorage",
       ]);
     });
 
@@ -344,9 +344,9 @@ describe("DraftReviewStep: the summary", () => {
       expect(within(list).getByText("3 changed")).toBeTruthy();
       const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
       expect(items).toEqual([
-        "Runoff from Glaciated AreasGlaciers · switched on",
-        "Glacier area fractionGlaciers.glArea = /wbm/data_init/glaciers/area_1km.init · Glacier area fraction, 1 km",
-        "Glacier melt dischargeGlaciers.glMelt = /wbm/data_init/glaciers/discharge_m.init · Glacier discharge, monthly",
+        "Runoff from Glaciated Areas· switched onGlaciers",
+        "Glacier area fraction· Glacier area fraction, 1 kmGlaciers.glArea= /wbm/data_init/glaciers/area_1km.init",
+        "Glacier melt discharge· Glacier discharge, monthlyGlaciers.glMelt= /wbm/data_init/glaciers/discharge_m.init",
       ]);
     });
 
@@ -368,9 +368,9 @@ describe("DraftReviewStep: the summary", () => {
       const list = row("Model parameters");
       expect(within(list).getByText("3 changed")).toBeTruthy();
       expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-        "Glacier area fractionGlaciers.glArea · copy of irrEfficiency.init (repaired)",
-        "Primary datasetMT_Precip.Primary · copy of merra2_prectotcorr_d.init, Var_Scale 95040, Units mm/day",
-        "Precipitation scale factorMT_Precip.Scale = 1.2",
+        "Glacier area fraction· copy of irrEfficiency.init (repaired)Glaciers.glArea= /wbm/data_init/irrigation/irrEfficiency.init",
+        "Primary dataset· copy of merra2_prectotcorr_d.init, Var_Scale 95040, Units mm/dayMT_Precip.Primary= /wbm/data/climate/precip/merra2_prectotcorr_d.init",
+        "Precipitation scale factor· 1.2MT_Precip.Scale",
       ]);
     });
 

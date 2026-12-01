@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, ArrowRight } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { JobStatusBadge } from "@/components/jobs/job-status-badge";
 import { Button } from "@/components/ui/button";
 import { ActionError } from "@/components/workspace/action-error";
@@ -27,6 +27,7 @@ import { NewDraftStatus, SaveDraftButton } from "@/components/workspace/new-draf
 import { PageBody } from "@/components/layout/page-hero";
 import { PageHeader, draftBreadcrumb } from "@/components/workspace/page-header";
 import { SaveStatus } from "@/components/workspace/save-status";
+import { WizardBar } from "@/components/workspace/wizard-bar";
 import { WizardLayout } from "@/components/workspace/wizard-layout";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { describeSubmitFailure } from "@/components/workspace/submit-summary";
@@ -48,6 +49,7 @@ import {
   FIELD_LABELS,
   FIELD_STEP,
   REPRODUCE_STEP,
+  STEP_LABELS,
   firstStepOf,
   isRetiredStep,
   neighbours,
@@ -553,7 +555,6 @@ function WizardBody({
           ? "Fix the run period marked above to go on."
           : null
       : null;
-  const dataBlocksNext = nextBlock !== null;
 
   const recommended = recommendedComputeFor(ctx.dataset);
   const source = draftSource(isCode ? initialJob : { dataset_id: datasetId, dataset_title: initialJob.dataset_title });
@@ -650,6 +651,15 @@ function WizardBody({
   const saveDisabled = isNew ? departing || submitting : !storedCanSave || submitting;
   const saveReason = isNew ? undefined : whyNotSaveable(savedKind);
   const saveLabel = isNew ? "Save as draft" : "Save draft";
+  const newStatus = newDraft.saving ? "saving" : newDraft.saved && !dirty ? "saved" : "unsaved";
+  const storedStatus = (tone: "on-dark" | "on-light") => (
+    <SaveStatus
+      tone={tone}
+      state={state}
+      onRetry={saver.retry}
+      onGoToField={(field) => goTo(field === "custom" ? stepOfCustom : FIELD_STEP[field], field)}
+    />
+  );
   const saveNow = () => {
     if (saveDisabled || saving) return;
     if (isNew) void saveAndGo(null);
@@ -821,6 +831,7 @@ function WizardBody({
   return (
     <>
       <PageHeader
+        compact
         breadcrumb={draftBreadcrumb(name)}
         title={name}
         badge={isNew ? undefined : <JobStatusBadge status="DRAFT" />}
@@ -868,9 +879,7 @@ function WizardBody({
           <div className="flex flex-wrap items-center gap-2">
             {isNew ? (
               <>
-                <NewDraftStatus
-                  state={newDraft.saving ? "saving" : newDraft.saved && !dirty ? "saved" : "unsaved"}
-                />
+                {step === REPRODUCE_STEP && <NewDraftStatus state={newStatus} />}
                 <Button
                   asChild
                   variant="on-dark"
@@ -878,23 +887,23 @@ function WizardBody({
                 >
                   <Link href="/workspace">Cancel</Link>
                 </Button>
-                <SaveDraftButton variant="on-dark" saving={saving} disabled={saveDisabled} onClick={saveNow} />
+                {step === REPRODUCE_STEP && (
+                  <SaveDraftButton variant="on-dark" saving={saving} disabled={saveDisabled} onClick={saveNow} />
+                )}
               </>
             ) : (
               <>
-                <SaveStatus
-                  state={state}
-                  onRetry={saver.retry}
-                  onGoToField={(field) => goTo(field === "custom" ? stepOfCustom : FIELD_STEP[field], field)}
-                />
-                <SaveDraftButton
-                  variant="on-dark"
-                  saving={saving}
-                  disabled={saveDisabled}
-                  reason={saveReason}
-                  label={saveLabel}
-                  onClick={saveNow}
-                />
+                {step === REPRODUCE_STEP && storedStatus("on-dark")}
+                {step === REPRODUCE_STEP && (
+                  <SaveDraftButton
+                    variant="on-dark"
+                    saving={saving}
+                    disabled={saveDisabled}
+                    reason={saveReason}
+                    label={saveLabel}
+                    onClick={saveNow}
+                  />
+                )}
                 <JobDeleteButton
                   jobId={jobId}
                   isDraft
@@ -920,16 +929,6 @@ function WizardBody({
                   onSessionExpired={() => setDeleteExpired(true)}
                 />
               </>
-            )}
-            {step === "output" && (
-              <Button
-                type="button"
-                onClick={() => goTo("review")}
-                className="min-h-10 rounded-xl px-[18px] text-[13.5px] font-semibold"
-              >
-                Next: Review
-                <ArrowRight aria-hidden="true" />
-              </Button>
             )}
           </div>
         </div>
@@ -1105,55 +1104,32 @@ function WizardBody({
               />
             )}
           </>
-
-          {/* Never blocked: a step with problems says so on the strip. The first
-              step has no Back (the browser's goes to Start from), Review no
-              Next. */}
-          {step !== REPRODUCE_STEP && (
-          <div className="mt-8 flex items-center justify-between gap-3">
-            {step === firstStep ? (
-              <SaveDraftButton
-                saving={saving}
-                disabled={saveDisabled}
-                reason={saveReason}
-                label={saveLabel}
-                onClick={saveNow}
-              />
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={submitting}
-                onClick={() => around.back && goTo(around.back)}
-                className="min-h-10"
-              >
-                <ArrowLeft aria-hidden="true" />
-                Back
-              </Button>
-            )}
-            {around.next && (
-              <div className="flex flex-col items-end gap-1.5">
-                <Button
-                  type="button"
-                  disabled={dataBlocksNext}
-                  aria-describedby={dataBlocksNext ? "draft-next-blocked" : undefined}
-                  onClick={() => around.next && goTo(around.next)}
-                  className="min-h-10"
-                >
-                  Next
-                  <ArrowRight aria-hidden="true" />
-                </Button>
-                {dataBlocksNext && (
-                  <p id="draft-next-blocked" className="text-xs text-destructive">
-                    {nextBlock}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-          )}
         </WizardLayout>
       </PageBody>
+
+      {step !== REPRODUCE_STEP && (
+        // Never blocked: a step with problems says so on the strip. The first step
+        // has no Back (the browser's goes to Start from), Review no Next.
+        <WizardBar
+          label={STEP_LABELS[step]}
+          position={`step ${steps.indexOf(step) + 2} of ${steps.length + 1}`}
+          status={isNew ? <NewDraftStatus tone="on-light" state={newStatus} /> : storedStatus("on-light")}
+          save={
+            <SaveDraftButton
+              compact
+              saving={saving}
+              disabled={saveDisabled}
+              reason={saveReason}
+              label={saveLabel}
+              onClick={saveNow}
+            />
+          }
+          onBack={around.back ? () => around.back && goTo(around.back) : undefined}
+          onNext={around.next ? () => around.next && goTo(around.next) : undefined}
+          disabled={submitting}
+          nextBlock={nextBlock}
+        />
+      )}
 
       <LeaveDraftDialog
         stored={!isNew}

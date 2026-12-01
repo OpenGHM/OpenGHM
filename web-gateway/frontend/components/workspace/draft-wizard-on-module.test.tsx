@@ -143,7 +143,8 @@ describe("a snapshot draft that gives a module the snapshot has on another datas
       [EVAP_INPUT.id, EVAP_OTHER_INPUT.id],
       8,
     ]);
-    expect(await screen.findByText(/MERRA-2 open-water evaporation → Other open-water evaporation \(Evaporation F\)/)).toBeTruthy();
+    expect(await screen.findByText(/Other open-water evaporation \(Evaporation F\)/)).toBeTruthy();
+    expect(screen.getByText("was: MERRA-2 open-water evaporation")).toBeTruthy();
     const dt = screen.getByText("Model inputs", { selector: "dt" });
     await waitFor(() => expect((dt.parentElement as HTMLElement).textContent).toContain("added by this draft"));
   });

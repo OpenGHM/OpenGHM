@@ -672,9 +672,9 @@ describe("DraftSubmitCard: the changed model parameters", () => {
     const row = within(dialog()).getByText("Model parameters").closest("div") as HTMLElement;
     expect(within(row).getByText("3 changed")).toBeTruthy();
     expect(within(row).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Runoff from Glaciated AreasGlaciers = '' · switched off",
-      "Infiltration methodwbmParam.Infiltration = HBV",
-      "Runoff storage limitwbmParam.maxRffStorage = 500 · 500 mm",
+      "Runoff from Glaciated Areas· switched offGlaciers",
+      "Infiltration method· HBVwbmParam.Infiltration",
+      "Runoff storage limit· 500 mmwbmParam.maxRffStorage",
     ]);
   });
 
@@ -688,9 +688,9 @@ describe("DraftSubmitCard: the changed model parameters", () => {
     await openDialog();
     const row = within(dialog()).getByText("Model parameters").closest("div") as HTMLElement;
     expect(within(row).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Runoff from Glaciated AreasGlaciers · switched on",
-      "Glacier area fractionGlaciers.glArea = /wbm/data_init/glaciers/area_1km.init · Glacier area fraction, 1 km",
-      "Glacier melt dischargeGlaciers.glMelt = /wbm/data_init/glaciers/discharge_m.init · Glacier discharge, monthly",
+      "Runoff from Glaciated Areas· switched onGlaciers",
+      "Glacier area fraction· Glacier area fraction, 1 kmGlaciers.glArea= /wbm/data_init/glaciers/area_1km.init",
+      "Glacier melt discharge· Glacier discharge, monthlyGlaciers.glMelt= /wbm/data_init/glaciers/discharge_m.init",
     ]);
   });
 
@@ -709,7 +709,7 @@ describe("DraftSubmitCard: the changed model parameters", () => {
     const row = within(dialog()).getByText("Model parameters").closest("div") as HTMLElement;
     expect(within(row).getByText("1 changed")).toBeTruthy();
     expect(within(row).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Primary datasetMT_Precip.Primary · copy of merra2_prectotcorr_d.init, Var_Scale 95040",
+      "Primary dataset· copy of merra2_prectotcorr_d.init, Var_Scale 95040MT_Precip.Primary= /wbm/data/climate/precip/merra2_prectotcorr_d.init",
     ]);
   });
 

@@ -177,7 +177,8 @@ describe("the wizard with the datasets of the Data step", () => {
     open();
     await choosePrecipB();
     fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
-    expect(await screen.findByText(/A precipitation → B precipitation \(Climate B\)/)).toBeTruthy();
+    expect(await screen.findByText(/B precipitation \(Climate B\)/)).toBeTruthy();
+    expect(screen.getByText("was: A precipitation")).toBeTruthy();
     const dt = screen.getByText("Model inputs", { selector: "dt" });
     await waitFor(() => expect(within(dt.parentElement as HTMLElement).getByText(/Climate B/)).toBeTruthy());
     expect((dt.parentElement as HTMLElement).textContent).toContain("added by this draft");

@@ -18,6 +18,7 @@ export function SaveDraftButton({
   reason,
   label = "Save as draft",
   variant = "outline",
+  compact = false,
   onClick,
   className,
 }: {
@@ -30,6 +31,8 @@ export function SaveDraftButton({
   label?: string;
   /** `on-dark` where the button sits on the navy band. */
   variant?: "outline" | "on-dark";
+  /** On a phone only the icon shows (the label stays for a screen reader). */
+  compact?: boolean;
   onClick: () => void;
   className?: string;
 }) {
@@ -43,17 +46,17 @@ export function SaveDraftButton({
         disabled={saving || disabled}
         aria-describedby={explained ? reasonId : undefined}
         onClick={onClick}
-        className={cn("min-h-10 rounded-xl px-4 text-[13.5px] font-semibold sm:min-h-10", className)}
+        className={cn("min-h-10 rounded-xl px-4 text-[13.5px] font-semibold sm:min-h-10", compact && "max-sm:px-2.5", className)}
       >
         {saving ? (
           <>
             <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />
-            Saving…
+            <span className={cn(compact && "sr-only sm:not-sr-only")}>Saving…</span>
           </>
         ) : (
           <>
             <Save aria-hidden="true" />
-            {label}
+            <span className={cn(compact && "sr-only sm:not-sr-only")}>{label}</span>
           </>
         )}
       </Button>
@@ -72,9 +75,16 @@ export function SaveDraftButton({
  * unless the person asks, so "Saved" is never shown for the edits on screen:
  * only once a draft exists (a submit that asked for one) and holds all of them.
  */
-export function NewDraftStatus({ state }: { state: "unsaved" | "saving" | "saved" }) {
+export function NewDraftStatus({
+  state,
+  tone = "on-dark",
+}: {
+  state: "unsaved" | "saving" | "saved";
+  /** `on-light` where it sits on a white surface (the wizard's bar). */
+  tone?: "on-dark" | "on-light";
+}) {
   return (
-    <div className="text-[12.5px] text-hero-faint">
+    <div className={cn("text-[12.5px]", tone === "on-dark" ? "text-hero-faint" : "text-muted-foreground")}>
       {state === "saving" ? (
         <span className="inline-flex items-center gap-1.5">
           <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />

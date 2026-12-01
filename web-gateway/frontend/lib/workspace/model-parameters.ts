@@ -595,8 +595,18 @@ export interface ChangedEntry {
   label: string | null;
   /** The value as stored. */
   value: string;
-  /** What a person reads: "switched off", an option's label, "2.5 mm". */
+  /** What a person reads: "switched off", an option's label, "2.5 mm". For a chosen dataset the whole
+   *  sentence, "<was> → <now> (<its model input>)"; `choice` has it in parts. */
   shown: string;
+  /** A dataset chosen among the model inputs, in the parts the list leads with. */
+  choice?: DatasetChoice;
+}
+
+/** A chosen dataset: its name and model input, and what the snapshot had instead (null when it had none). */
+export interface DatasetChoice {
+  was: string | null;
+  now: string;
+  input: string | null;
 }
 
 /** What a choice among the datasets of every model input changes, as the Review step says it:
@@ -605,9 +615,9 @@ function describeDatasetChange(
   field: Pick<ParamField, "candidates" | "current">,
   chosen: DatasetCandidate,
   fromCode = false
-): string {
+): { shown: string; choice: DatasetChoice } {
   const own = field.candidates?.find((c) => c.current === true && c.model_input !== undefined);
-  let was = own?.name ?? (field.current ? field.current.slice(field.current.lastIndexOf("/") + 1) : "not set");
+  let was: string | null = own?.name ?? (field.current ? field.current.slice(field.current.lastIndexOf("/") + 1) : null);
   let now = chosen.name;
   // Two descriptors of one dataset differ in their dates alone: say them.
   const years = (c: DatasetCandidate | undefined) =>
@@ -617,9 +627,10 @@ function describeDatasetChange(
     now += years(chosen);
   }
   const input = chosen.model_input ? ` (${chosen.model_input.name})` : "";
+  const choice: DatasetChoice = { was, now, input: chosen.model_input?.name ?? null };
   // A draft that starts from a WBM code version has nothing before it: the dataset is just the choice.
-  if (fromCode && !own && !field.current) return `${now}${input}`;
-  return `${was} → ${now}${input}`;
+  if (fromCode && was === null) return { shown: `${now}${input}`, choice };
+  return { shown: `${was ?? "not set"} → ${now}${input}`, choice };
 }
 
 /** What the draft changes, one entry per key, in key order. With the tree, a
@@ -653,7 +664,7 @@ export function describeChanges(
       if (value !== "" && dataset?.model_input !== undefined && node.state === "on") {
         return {
           kind: "change", path, label: node.name, value,
-          shown: describeDatasetChange({ candidates: node.candidates, current: node.current ?? null }, dataset, fromCode),
+          ...describeDatasetChange({ candidates: node.candidates, current: node.current ?? null }, dataset, fromCode),
         };
       }
       return { kind: "change", path, label: node.name, value, shown: value === "" ? "switched off" : (dataset?.name ?? value) };
@@ -661,7 +672,7 @@ export function describeChanges(
     const chosen = node.candidates?.find((c) => c.value === value && c.model_input !== undefined);
     if (chosen) {
       // named by what the dataset is ("Precipitation"), as the Datasets card does, not by the tree's "Primary dataset"
-      return { kind: "change", path, label: isFileField(node) ? node.label : chosen.subcategory || node.label, value, shown: describeDatasetChange(node, chosen, fromCode) };
+      return { kind: "change", path, label: isFileField(node) ? node.label : chosen.subcategory || node.label, value, ...describeDatasetChange(node, chosen, fromCode) };
     }
     return { kind: "change", path, label: node.label, value, shown: displayValue(node, value) };
   });

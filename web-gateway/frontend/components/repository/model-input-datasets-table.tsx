@@ -35,11 +35,13 @@ export function ModelInputDatasetsTable({
             {visible.map((d) => (
               <TableRow key={d.init}>
                 <TableCell className="py-3 font-mono text-[13px] font-medium">{d.code}</TableCell>
-                <TableCell className="whitespace-normal text-foreground/90">{d.subcategory ?? "—"}</TableCell>
+                <TableCell className="whitespace-normal text-foreground/90">
+                  {d.subcategory ?? <span className="text-muted-foreground">No subcategory</span>}
+                </TableCell>
                 <TableCell className="whitespace-normal text-foreground/90">{d.name ?? "—"}</TableCell>
                 <TableCell className="font-mono text-[13px] text-foreground/75">{d.unit || "—"}</TableCell>
                 <TableCell className="text-foreground/90">{d.timeSeries ?? "—"}</TableCell>
-                <TableCell className="max-w-64 truncate font-mono text-xs text-muted-foreground" title={d.init}>
+                <TableCell className="min-w-56 max-w-72 whitespace-normal font-mono text-xs break-all text-muted-foreground" title={d.init}>
                   {d.init}
                 </TableCell>
               </TableRow>

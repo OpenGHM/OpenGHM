@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { TimeStamp } from "@/components/common/time-stamp";
 import { FIELD_LABELS, type DraftField } from "@/lib/workspace/draft-wizard";
 import type { SaveState } from "@/lib/workspace/use-draft-saver";
@@ -52,11 +53,15 @@ export function SaveStatus({
   state,
   onRetry,
   onGoToField,
+  tone = "on-dark",
 }: {
+  /** `on-light` where it sits on a white surface (the wizard's bar). */
+  tone?: "on-dark" | "on-light";
   state: SaveState;
   onRetry: () => void;
   onGoToField: (field: DraftField) => void;
 }) {
+  const dark = tone === "on-dark";
   const failing = FAILING.has(state.kind);
   const [wasFailing, setWasFailing] = useState(failing);
   const [announcement, setAnnouncement] = useState("");
@@ -76,14 +81,14 @@ export function SaveStatus({
         <span className="inline-flex items-center gap-1.5">
           <Check className="size-3.5" aria-hidden="true" />
           Saved
-          {state.at && <TimeStamp value={state.at} format="relative" className="text-hero-faint" />}
+          {state.at && <TimeStamp value={state.at} format="relative" className={dark ? "text-hero-faint" : "text-muted-foreground"} />}
         </span>
       );
       break;
     case "unsaved":
       visible = (
-        <span className="inline-flex items-center gap-1.5 font-medium text-white">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-hero-attention" />
+        <span className={cn("inline-flex items-center gap-1.5 font-medium", dark ? "text-white" : "text-foreground")}>
+          <span aria-hidden="true" className={cn("size-1.5 rounded-full", dark ? "bg-hero-attention" : "bg-warning")} />
           Unsaved changes
         </span>
       );
@@ -101,7 +106,12 @@ export function SaveStatus({
       break;
     default:
       visible = (
-        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-white p-1.5 pl-2.5 text-xs text-status-failed">
+        <span
+          className={cn(
+            "inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg p-1.5 pl-2.5 text-xs text-status-failed",
+            dark ? "bg-white" : "border border-status-failed/30"
+          )}
+        >
           <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
           <FailureText state={state} onRetry={onRetry} onGoToField={onGoToField} />
         </span>
@@ -109,7 +119,7 @@ export function SaveStatus({
   }
 
   return (
-    <div className="text-[12.5px] text-hero-faint">
+    <div className={cn("text-[12.5px]", dark ? "text-hero-faint" : "text-muted-foreground")}>
       <span>{visible}</span>
       <span role="status" className="sr-only">
         {announcement}
