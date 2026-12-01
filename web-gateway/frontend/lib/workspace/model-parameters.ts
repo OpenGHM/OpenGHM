@@ -158,6 +158,9 @@ export interface ParamModule {
    *  (datasets in its unit), or by a constant where `edit_as` is `"number"`. */
   candidates?: DatasetCandidate[] | null;
   edit_as?: "number" | null;
+  /** A module that is itself a dataset and that the snapshot has on: what its key holds now (the snapshot's
+   *  dataset path, which need not be one of `candidates`, or its constant). Null or absent otherwise. */
+  current?: string | null;
   /** The output variables that need this module: switching it off is refused while the draft lists one. */
   unlocks_outputs?: string[];
   children: ParamNode[];
@@ -598,7 +601,11 @@ export interface ChangedEntry {
 
 /** What a choice among the datasets of every model input changes, as the Review step says it:
  *  "<snapshot's dataset> → <chosen dataset> (<its model input>)". */
-function describeDatasetChange(field: ParamField, chosen: DatasetCandidate, fromCode = false): string {
+function describeDatasetChange(
+  field: Pick<ParamField, "candidates" | "current">,
+  chosen: DatasetCandidate,
+  fromCode = false
+): string {
   const own = field.candidates?.find((c) => c.current === true && c.model_input !== undefined);
   let was = own?.name ?? (field.current ? field.current.slice(field.current.lastIndexOf("/") + 1) : "not set");
   let now = chosen.name;
@@ -642,6 +649,13 @@ export function describeChanges(
     if (!node) return { kind: "change", path, label: null, value, shown: value };
     if (node.kind === "module") {
       const dataset = node.candidates?.find((c) => c.value === value);
+      // a module that is on and given another dataset: "<snapshot's dataset> → <chosen> (<its model input>)", as a field's
+      if (value !== "" && dataset?.model_input !== undefined && node.state === "on") {
+        return {
+          kind: "change", path, label: node.name, value,
+          shown: describeDatasetChange({ candidates: node.candidates, current: node.current ?? null }, dataset, fromCode),
+        };
+      }
       return { kind: "change", path, label: node.name, value, shown: value === "" ? "switched off" : (dataset?.name ?? value) };
     }
     const chosen = node.candidates?.find((c) => c.value === value && c.model_input !== undefined);

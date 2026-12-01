@@ -1137,6 +1137,94 @@ export function fakeSwitchOnTree(): ModelParameters {
   };
 }
 
+// ─── A module the snapshot has on, given another dataset ─────────────────────
+
+export const EVAP_INPUT = { id: "e".repeat(64), name: "Climate E", category: "Climate" };
+export const EVAP_OTHER_INPUT = { id: "f".repeat(64), name: "Evaporation F", category: "Climate" };
+/** The dataset `openWaterEvap` reads in the snapshot, one of the draft's own model inputs. */
+export const EVAP_OWN = "/wbm/data/climate/evwater/merra2_evwater_dc.init";
+/** Another evaporation dataset, of an input the draft does not list: choosing it adds the input. */
+export const EVAP_ALT = "/wbm/data/climate/evwater/other_evwater_d.init";
+
+/**
+ * A snapshot that has open-water evaporation and impervious runoff on (each is itself a dataset), and Reservoirs, a
+ * module whose key holds a block: the backend serves the dataset the module reads now (`current`) and the datasets
+ * it can read instead (`candidates`) for the first two, and none for the block module.
+ */
+export function fakeOnModuleDatasetTree(): ModelParameters {
+  const own = fakeChoice(EVAP_OWN, EVAP_INPUT, "", {
+    name: "MERRA-2 open-water evaporation", unit: "mm/day", current: true, linked: true,
+  });
+  const other = fakeChoice(EVAP_ALT, EVAP_OTHER_INPUT, "", {
+    name: "Other open-water evaporation", unit: "mm/day", current: false, linked: false,
+  });
+  return {
+    code_version: "23.9.0",
+    groups: [
+      {
+        kind: "group",
+        key: "modules",
+        label: "Modules",
+        doc: null,
+        tier: "basic",
+        children: [
+          {
+            kind: "module",
+            key: "open_water_evaporation",
+            name: "Evaporation from Open Water",
+            doc: null,
+            tier: "basic",
+            path: "openWaterEvap",
+            state: "on",
+            switch_off: true,
+            switch_on: false,
+            switch_on_reason: null,
+            edit_as: null,
+            current: EVAP_OWN,
+            candidates: [own, other],
+            children: [],
+          },
+          {
+            kind: "module",
+            key: "impervious_surface_runoff",
+            name: "Impervious Surface Runoff",
+            doc: null,
+            tier: "basic",
+            path: "Impervious",
+            state: "on",
+            switch_off: true,
+            switch_on: false,
+            switch_on_reason: null,
+            edit_as: "number",
+            current: "0.25",
+            candidates: [
+              fakeChoice("/wbm/data_init/landcover/impervious_a.init", EVAP_INPUT, "Impervious surfaces", {
+                name: "Impervious A", unit: "fraction", linked: false,
+              }),
+            ],
+            children: [],
+          },
+          {
+            kind: "module",
+            key: "reservoirs",
+            name: "Reservoirs",
+            doc: null,
+            tier: "basic",
+            path: "Reservoirs",
+            state: "on",
+            switch_off: true,
+            switch_on: false,
+            switch_on_reason: null,
+            candidates: null,
+            current: null,
+            children: [],
+          },
+        ],
+      },
+    ],
+  };
+}
+
 // ─── Dataset choices (ADR 0046) ──────────────────────────────────────────────
 
 export const CLIMATE_A = { id: "a".repeat(64), name: "Climate A", category: "Climate" };

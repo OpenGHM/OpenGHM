@@ -11,9 +11,12 @@ import {
   CROP_CSV_OTHER,
   FORK_PRECIP_INIT,
   FORK_REPAIRED_INIT,
+  EVAP_ALT,
+  EVAP_OWN,
   fakeFileChoice,
   fakeForkTree,
   fakeModelParameters,
+  fakeOnModuleDatasetTree,
   fakeParamField,
   fakeSwitchOnTree,
 } from "@/lib/workspace/fixtures";
@@ -1243,5 +1246,96 @@ describe("the Model parameters section: dataset forks", () => {
     expect(screen.getByText("MT_Precip.Primary: copy of merra2_prectotcorr_d.init, Var_Scale 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove MT_Precip.Primary" }));
     expect(calls.at(-1)).toEqual([null, null]);
+  });
+});
+
+describe("the Model parameters section: a module the snapshot has on, given another dataset", () => {
+  const ON: ModelParametersState = { status: "ready", tree: fakeOnModuleDatasetTree() };
+  const card = (path: string) => document.querySelector(`[data-param-path="${path}"]`) as HTMLElement;
+  const reach = () => {
+    open();
+    openGroup(/^Modules/);
+  };
+  const showSettings = (path: string, name: string) =>
+    fireEvent.click(within(card(path)).getByRole("button", { name: `Show settings of ${name}` }));
+
+  it("draws the dataset select under the module with the snapshot's dataset selected and the others listed", () => {
+    section({ state: ON });
+    reach();
+    expect(within(card("openWaterEvap")).getByText("On")).toBeTruthy();
+    showSettings("openWaterEvap", "Evaporation from Open Water");
+    const select = screen.getByLabelText("Dataset") as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    expect(select.value).toBe(EVAP_OWN);
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Choose a dataset…",
+      "MERRA-2 open-water evaporation · daily · mm/day",
+      "Other open-water evaporation · daily · mm/day · adds Evaporation F",
+    ]);
+    // the switch is as it was: on, and it switches the module off
+    expect((within(card("openWaterEvap")).getByRole("switch") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("writes the new path on the module's key, counts one change, and says which input it adds", () => {
+    const { onChange } = section({ state: ON });
+    reach();
+    showSettings("openWaterEvap", "Evaporation from Open Water");
+    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
+    expect(last(onChange)).toEqual({ openWaterEvap: EVAP_ALT });
+    expect(within(card("openWaterEvap")).getByText("1 setting · 1 changed")).toBeTruthy();
+    expect(within(card("openWaterEvap")).getAllByText("Changed").length).toBeGreaterThan(0);
+    expect(within(card("openWaterEvap")).getByText("adds Evaporation F (Climate) to this run's model inputs")).toBeTruthy();
+    expect(within(card("openWaterEvap")).getByText("Snapshot: MERRA-2 open-water evaporation")).toBeTruthy();
+    // still On, and the module is not marked as switched on
+    expect(within(card("openWaterEvap")).getByText("On")).toBeTruthy();
+  });
+
+  it("goes back to the snapshot's dataset with Reset, and choosing the snapshot's own is no change", () => {
+    const { onChange } = section({ state: ON, initial: { openWaterEvap: EVAP_ALT } });
+    reach();
+    fireEvent.click(screen.getByRole("button", { name: "Reset Dataset" }));
+    expect(last(onChange)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
+    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_OWN } });
+    expect(last(onChange)).toBeNull();
+  });
+
+  it("still switches the module off with an empty value, over a dataset the draft chose", () => {
+    const { onChange } = section({ state: ON, initial: { openWaterEvap: EVAP_ALT } });
+    reach();
+    fireEvent.click(within(card("openWaterEvap")).getByRole("switch", { name: "Evaporation from Open Water" }));
+    expect(last(onChange)).toEqual({ openWaterEvap: "" });
+    expect(within(card("openWaterEvap")).getByText("Switched off")).toBeTruthy();
+    expect(screen.queryByLabelText("Dataset")).toBeNull();
+  });
+
+  it("lists the snapshot's own dataset when the repository does not offer it, labelled as the snapshot's", () => {
+    const tree = fakeOnModuleDatasetTree();
+    const group = tree.groups[0];
+    if (group.kind !== "group") throw new Error("the fixture starts with a group");
+    const evap = group.children.find((n) => n.kind === "module" && n.path === "openWaterEvap");
+    if (evap?.kind !== "module") throw new Error("the fixture has openWaterEvap");
+    const own = "/wbm/data/evap/freeWaterEvap/merra_evwater_d.init";
+    evap.current = own;
+    evap.candidates = (evap.candidates ?? []).map((c) => ({ ...c, current: false }));
+    section({ state: { status: "ready", tree } });
+    reach();
+    showSettings("openWaterEvap", "Evaporation from Open Water");
+    const select = screen.getByLabelText("Dataset") as HTMLSelectElement;
+    expect(select.value).toBe(own);
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)[1]).toBe("merra_evwater_d.init · the snapshot's own");
+  });
+
+  it("takes a constant for a module that takes one, and has no select for a module that holds a block", () => {
+    const { onChange } = section({ state: ON });
+    reach();
+    showSettings("Impervious", "Impervious Surface Runoff");
+    const box = screen.getByLabelText("Dataset, a constant") as HTMLInputElement;
+    expect(box.value).toBe("0.25");
+    fireEvent.change(box, { target: { value: "0.4" } });
+    expect(last(onChange)).toEqual({ Impervious: "0.4" });
+    // Reservoirs: a switch and nothing else to open
+    expect(within(card("Reservoirs")).queryByRole("button", { name: /Show settings/ })).toBeNull();
+    expect(within(card("Reservoirs")).getByRole("switch")).toBeTruthy();
   });
 });

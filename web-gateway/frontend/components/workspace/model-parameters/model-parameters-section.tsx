@@ -452,7 +452,8 @@ function ownDatasetField(mod: ParamModule): ParamField | null {
     forkable: mod.forkable === true,
     edit_as: mod.edit_as ?? null,
     candidates,
-    current: null,
+    // a module the snapshot has on reads this now; one the draft switches on reads nothing yet
+    current: mod.state === "on" ? (mod.current ?? null) : null,
     default: null,
     unit: null,
     options: null,
@@ -501,8 +502,8 @@ function ClampedText({ text }: { text: string }) {
  * module the draft switched on is a Reset: everything set of it goes, and the copies of its
  * datasets. The switch is disabled where none applies.
  *
- * While it is on, the module's own dataset (`Impervious`) and its settings are drawn under it,
- * in place.
+ * While it is on, the module's own dataset (`Impervious`, `openWaterEvap`) and its settings are drawn
+ * under it, in place; the dataset of a module the snapshot has on is the snapshot's, to be changed to another.
  */
 function ModuleRow({ mod, ctx, depth, listed = false }: { mod: ParamModule; ctx: Ctx; depth: number; listed?: boolean }) {
   const on = moduleIsOn(mod, ctx.custom, ctx.opened);
@@ -511,7 +512,10 @@ function ModuleRow({ mod, ctx, depth, listed = false }: { mod: ParamModule; ctx:
   const error = ctx.errors[mod.path];
   const changed = switchedOff || switchedOn || changedBelow(mod, ctx.custom, ctx.forks).length > 0;
   const status = on ? (switchedOn ? "Switched on" : "On") : switchedOff ? "Switched off" : "Off";
-  const own = switchedOn ? ownDatasetField(mod) : null;
+  // The dataset of a module that is itself one: chosen while the draft switches the module on, and, for a module
+  // the snapshot has on, changed to another (its key keeps the module on; a block module is only switched off)
+  const own =
+    switchedOn || (on && mod.state === "on" && mod.candidates?.[0]?.kind !== "block") ? ownDatasetField(mod) : null;
   const hasSettings = on && mod.children.some((child) => ctx.info.get(child)?.visible);
   const toggleable = canToggleModule(mod, ctx.custom, ctx.opened);
   const panelId = useId();

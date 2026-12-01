@@ -245,7 +245,14 @@ def _check(
                 return "Switch this module on by setting its parameters: it has no value of its own."
             return _check_dataset(node, value, choices, copies)
         if value != "":
-            if tree.chooses(node, values) and not _is_constant(node, value):
+            # A module that is itself a dataset (`openWaterEvap`, `Impervious`) and is on may be given another
+            # dataset, or a constant where it takes one: its own key only, never its other settings. A module
+            # whose key holds a descriptor's block (`Reservoirs`) is only switched off.
+            if tree.module_dataset_choice(node, values):
+                if _is_constant(node, value):
+                    if float(value) == 0:
+                        return "0 switches this module off: use its switch."
+                    return _check_number(node, value)
                 return _check_chosen(node, value, values, choices, copies, resolved)
             return "A module can only be switched off here: leave the value empty."
         return None

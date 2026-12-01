@@ -170,7 +170,10 @@ function CandidateControl({ field, id, value, describedBy, invalid, onChange }: 
         <option value="" disabled={field.required === true && !takesNumber}>
           {field.required ? (isFileField(field) ? "Choose a file…" : "Choose a dataset…") : "Not set"}
         </option>
-        {value !== "" && !listed && !constant && <option value={value}>{value}</option>}
+        {value !== "" && !listed && !constant && (
+          // the value is not a candidate: the snapshot's own dataset (the repository does not offer it), else as it is
+          <option value={value}>{value === field.current ? `${initName(value)} · the snapshot's own` : value}</option>
+        )}
         {candidates.map((c) => (
           <option key={c.value} value={c.value} disabled={c.disabled !== null} title={c.disabled ?? undefined}>
             {candidateLabel(c, shared.has(c.name))}

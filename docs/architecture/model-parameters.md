@@ -10,7 +10,7 @@ forks", and the checks before a submit): the tree file and the generated output 
 resolution for a WBM version with the snapshot's current values, the endpoint, the validation of
 `custom_params` on save and on submit, their merge into the changes file, the wizard's Model
 parameters section, switching a module on with datasets of the linked model inputs, choosing another published
-dataset for a marked field of a module that is on (ADR 0046) and a published file for a marked file field, the
+dataset for a marked field of a module that is on, or for the key of a module that is itself a dataset (ADR 0046) and a published file for a marked file field, the
 river network included (ADR 0047), editing a dataset as the
 run's own copy (a fork), and the checks of the tree's `cross_rules` before a submit. Target (section 6
 otherwise): a raster or a constant chosen from the inputs for a data field, forks of files named
@@ -154,7 +154,9 @@ wizard field ──▶ draft: parameters.custom_params  { init key path: value }
   - a field with `edit_as: "number"` given anything but a number in WBM's form, which replaces
     its dataset with that constant in every grid cell;
   - a module that cannot be switched off, is already off, or is given a value, unless it is one
-    the snapshot has off that the save switches on (section 6, "Switching a module on");
+    the snapshot has off that the save switches on (section 6, "Switching a module on"), or a module
+    that is on and is itself a dataset, given another dataset (section 6, "A module that is on, given
+    another dataset");
   - a module switched off while the draft's output variables still need it: any variable in its
     `unlocks_outputs`, and for Glaciers any variable ending in `_pg`. The message is at the
     module's path. A PATCH checks the variables it sends, else the stored ones, and the submit
@@ -284,7 +286,7 @@ The component is chosen by `type` in one registry:
 | a `dataset` with `candidates` | a select of the linked model inputs' datasets in the field's unit, and a constant box beside it where the field takes a number | only in a module being switched on; one WBM cannot read, or whose data is not in the model input, is listed and disabled, its reason under the field |
 | a `dataset` that is `forkable` and reads a data `.init` | the current value, read-only, with an **Edit dataset** button | opens the three values a copy may set, each with the original's value beside it, and a box that sets `Var_Scale` as the original's times a factor; section 6, "Data `.init` forks" |
 | a `column` with `table_columns` | a select of the column names in the header of the table the draft chose for the field its `column_of` names, disabled with "Choose the polygons first" until it chose one; the snapshot's column of a table the draft left is listed as it is | only for a module that is on or being switched on (section 6, "Switching a module on") |
-| any other `dataset`, `file`, `column`, `list`, `block`, `flag` | the current value, read-only | choosing another dataset for a module that is on is later work (section 6) |
+| any other `dataset`, `file`, `column`, `list`, `block`, `flag` | the current value, read-only | a module that is on is given another dataset on its own key (section 6, "A module that is on, given another dataset") |
 
 A field the tree allows but that cannot be set now (its module is off, or a file sets the block
 it is in) arrives with `editable: false` and is shown read-only. `forkable` is separate from
@@ -324,6 +326,20 @@ field with that reason. For any other field a run reads the files of its own dat
 Review judges them, with the draft's dates. The save refuses a disabled candidate with the same reason, and a
 module none of whose required fields has a usable dataset is not offered. A folder that cannot be listed makes the
 whole model input unread (`choices` is none), as an unreadable descriptor does.
+
+**A module that is on, given another dataset.** A module whose own key holds a dataset (`type: dataset`, marked
+`subcategory` or `category`: `openWaterEvap`, `Impervious`) and that the snapshot has on can read another one. The
+wizard draws the module's dataset select under it with the snapshot's value selected (`current` of the module, served
+for a module that is on; a snapshot's own value the repository does not offer is listed as "the snapshot's own"), and
+the candidates are those of a field of a module that is on, below. Choosing one writes
+`custom_params[<module key>] = <container path>`: it counts as one change, Review says "snapshot's dataset → chosen
+(input)", a dataset of an input the draft lacks adds that input (`adds <input> to this run's model inputs`), and Reset
+returns to the snapshot's value and drops an input nothing else reads. The module's switch still writes `""`. Only the
+module's own key opens: its other settings keep the tree's `editable`, a module that holds a block (`Reservoirs`,
+`ConnectivityNetwork`) or whose key is not marked (`MT_LAI`, `LandCover`) is only switched off (no candidates are
+served for it), and a module that takes a constant (`Impervious`) accepts a number other than 0, which means off.
+`validate._check` runs `_check_chosen` for it, the checks across fields run on the run's init, and the key goes into
+the changes file's `set` as the path, which the toolkit's editor writes as it writes any key.
 
 **A field of a module that is on** is offered datasets when the tree marks it with the subcategory that fits it
 (`subcategory: "<label>"`, [ADR 0046](../decisions/0046-a-draft-chooses-its-datasets-and-its-model-inputs-follow.md);
@@ -698,8 +714,7 @@ backend with its database catalogue; the local catalogue may hold other inputs.
   listed, as for a module the snapshot has on. The wizard's variable list is the snapshot's own
   `outputVariables`, so a variable the snapshot does not describe is not offered, whatever module
   is on: choosing one the module unlocks, and publishing a run that has one, is later work.
-- **Not done.** Choosing another dataset for a field of a module that is on, and
-  judging that two datasets of one module share a resolution (WBM 23.9.0 stops when the `glMelt` and
+- **Not done.** Judging that two datasets of one module share a resolution (WBM 23.9.0 stops when the `glMelt` and
   `glArea` cell sizes differ; [wbm-init.md](../reference/wbm-init.md#open-not-established) says what the published data does).
 
 ### The availability rule

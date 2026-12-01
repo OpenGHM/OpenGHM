@@ -598,7 +598,8 @@ that cannot be read refuses nothing). A save that sends only `forks` is checked 
   (`on` or `off`, from the snapshot's init), `switch_off` (the tree allows switching it off and
   it is on), `switch_on` and `switch_on_reason` (the snapshot has it off and everything it requires
   can be given from the linked model inputs; the reason when not), `forkable`, `candidates` (a module that is itself a
-  dataset: the linked model inputs' datasets it can be given) and `children`. A `field` has `path`, `type`,
+  dataset: the datasets it can be given; for one that is on, the datasets it can read instead, with the one it reads now marked `current`), `current` (a module that is itself a
+  dataset and is on: what its key holds in the snapshot, text; null otherwise) and `children`. A `field` has `path`, `type`,
   `editable`, `edit_as`, `forkable` (it takes a data `.init`, its modules are on or can be switched on, no file
   sets its block: the draft can edit the dataset it reads as a copy), `required`, `candidates` (the linked model
   inputs' datasets in the field's unit, with each one's `disabled` reason and `repair`, what a copy fixes in a file WBM

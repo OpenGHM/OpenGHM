@@ -746,6 +746,13 @@ def chooses(node: Node, values: dict) -> bool:
     return all(module_state(m, values) == "on" for m in modules) and not block_is_file(node.path, values)
 
 
+def module_dataset_choice(node: Node, values: dict) -> bool:
+    """Whether `node` is a module that is on, whose own key holds a dataset (`openWaterEvap`, `Impervious`: a
+    `type: dataset` module, not a block descriptor like `Reservoirs`) and that is offered a choice among the datasets
+    of its mark (`chooses`): the draft may give it another one, keeping it on."""
+    return node.kind == "module" and node.type == "dataset" and chooses(node, values)
+
+
 def partner_of(node: Node, candidate: Candidate, choices: Choices, resolved: "Resolved") -> Candidate | None:
     """The candidate of the field `node` is paired with (`pair`) that comes from the same descriptor, or None when
     the descriptor names no file of its kind. For a field with no pair, None."""
@@ -1168,6 +1175,9 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
     def module_candidates(node: Node) -> list[dict] | None:
         if choices is None or (node.type != "dataset" and file_kind(node) is None):
             return None
+        # a block module that is on keeps its block: it is switched off, not given another descriptor
+        if node.kind == "module" and module_state(node.path, values) == "on" and not module_dataset_choice(node, values):
+            return None
         if picks(node):
             return _candidates_json(node, choices)
         if picks_file(node):
@@ -1197,6 +1207,9 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
                 # a module whose own key is the dataset (`openWaterEvap`) is switched on by choosing one;
                 # one that is on and marked `subcategory` (`Impervious`) is offered the datasets of it
                 "candidates": module_candidates(node),
+                # a module that is itself a dataset and is on: the dataset it reads now (the snapshot's own value,
+                # which need not be one of the candidates), as text; a constant is its number
+                "current": current_text(node, values) if state == "on" and node.type == "dataset" else None,
                 "children": [one(c) for c in node.children],
             }
         options = available_options(node, values)
