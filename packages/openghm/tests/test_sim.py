@@ -421,7 +421,7 @@ def test_sbatch_script_has_slurm_directives(tmp_path):
     assert "#SBATCH --cpus-per-task=32" in sb          # CLI override wins over metadata
     assert "#SBATCH --time=2:00:00" in sb
     assert "#SBATCH --account=abc123456" in sb
-    assert "singularity exec --env GDAL_CACHEMAX=256 -B " in sb
+    assert "singularity exec --env GDAL_CACHEMAX=256 --env CC=cc -B " in sb
     assert "wbm-v2-lite-2.0.0.sif /wbm/model/wbm.pl -t 8 -spoolDir /wbm/spool/ /wbm/wbm_init/wbm_test.init" in sb
 
 
@@ -1658,3 +1658,17 @@ def test_post_processing_and_init_evaluator_get_no_inline_env(tmp_path, _restore
     from openghm.runtime import RuntimeContext
     argv = _wbm_exec_argv(RuntimeContext(runtime="singularity", image="x.sif"), [], ["perl", "-v"])
     assert "PERL_INLINE_DIRECTORY" not in " ".join(argv)
+    assert ["--env", "CC=cc"] == argv[argv.index("--env"):argv.index("--env") + 2]
+
+
+def test_container_gets_cc_so_an_anvil_login_cc_does_not_leak_in(tmp_path):
+    """singularity/apptainer pass the host's environment on; an Anvil login has CC=mpicc, which the image
+    does not have, and dpkg-architecture warned about it in every run's messages."""
+    from openghm.sim import CONTAINER_CC, _wbm_exec_argv
+    from openghm.runtime import RuntimeContext
+    assert CONTAINER_CC == "cc"
+    for runtime in ("singularity", "apptainer"):
+        argv = _wbm_exec_argv(RuntimeContext(runtime=runtime, image="x.sif"), [], ["perl", "-v"])
+        assert "CC=cc" in argv and argv[argv.index("CC=cc") - 1] == "--env"
+    docker = _wbm_exec_argv(RuntimeContext(runtime="docker", image="x"), [], ["perl", "-v"])
+    assert not any(a.startswith("CC=") for a in docker)

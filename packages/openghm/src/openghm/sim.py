@@ -630,6 +630,12 @@ GDAL_CACHEMAX_MB = 256
 INLINE_BIND = "/wbm/_Inline"
 INLINE_DIR_NAME = "_Inline"
 
+#: ``CC`` inside the container under singularity/apptainer. These runtimes hand the host's environment
+#: to the container, and an Anvil login has ``CC=mpicc``; the image has no ``mpicc``, so every
+#: ``dpkg-architecture`` call by the toolchain printed "cannot determine CC system type" into the run's
+#: messages (checked in the v3 image: with ``CC=cc`` it is silent and answers x86_64-linux-gnu).
+CONTAINER_CC = "cc"
+
 
 def _inline_copy(code_root: str, workdir: str) -> Optional[DirCopy]:
     """The per-run writable copy of ``<code_root>/model/_Inline`` at ``<workdir>/_Inline``, or ``None``
@@ -660,6 +666,8 @@ def _wbm_exec_argv(
         env += [flag_env, f"GDAL_CACHEMAX={GDAL_CACHEMAX_MB}"]
     if inline:
         env += [flag_env, f"PERL_INLINE_DIRECTORY={INLINE_BIND}"]
+    if not is_docker:
+        env += [flag_env, f"CC={CONTAINER_CC}"]
     if is_docker:
         return ["docker", "run", "--rm", *env, *binds, ctx.image, *inner_cmd]
     return [ctx.runtime, "exec", *env, *binds, ctx.image, *inner_cmd]
