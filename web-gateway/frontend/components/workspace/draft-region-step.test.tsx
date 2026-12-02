@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { JobParameters } from "@/lib/jobs/types";
 
-import { DraftPeriodStep } from "@/components/workspace/draft-period-step";
+import { DraftRegionStep } from "@/components/workspace/draft-region-step";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-import { fakeDataset, fakeModelParameters, fakeStepTree } from "@/lib/workspace/fixtures";
+import { fakeDataset, fakeParamField } from "@/lib/workspace/fixtures";
+import type { ModelParameters, ParamGroup } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 // The Edit dataset panel reads the original dataset through a server action, which needs no network here.
@@ -16,7 +17,66 @@ afterEach(cleanup);
 const dataset = fakeDataset({ runStartAlignment: "year" });
 const FOUND: DraftContext = { dataset, snapshotState: "found" };
 const NO_SNAPSHOT: DraftContext = { dataset: null, snapshotState: "unavailable" };
-const TREE: ModelParametersState = { status: "ready", tree: fakeStepTree() };
+
+/** The `region_period` group as the backend serves it: the run period's group (its calendar; the dates are drawn
+ *  above it) and the spin-up group (loops, start, end, and Save_Vars, which a 23.9.0 snapshot has). */
+function regionTree(saveVars = true): ModelParameters {
+  const spinup: ParamGroup = {
+    kind: "group",
+    key: "spinup",
+    label: "Spin-up",
+    doc: null,
+    tier: "basic",
+    children: [
+      fakeParamField("Spinup.Loops", { key: "loops", label: "Spin-up loops", type: "int", current: "0", default: 0, min: 0 }),
+      fakeParamField("Spinup.Start", { key: "start", label: "Spin-up start", type: "date", current: "2001-01-01", show_if: "loops > 0" }),
+      fakeParamField("Spinup.End", { key: "end", label: "Spin-up end", type: "date", current: null, show_if: "loops > 0" }),
+      ...(saveVars
+        ? [
+            fakeParamField("Spinup.Save_Vars", {
+              key: "save_vars",
+              label: "Save spin-up aggregates",
+              type: "enum",
+              tier: "advanced",
+              current: null,
+              default: 0,
+              options: [
+                { value: "0", label: "0" },
+                { value: "1", label: "1" },
+                { value: "2", label: "2" },
+              ],
+            }),
+          ]
+        : []),
+    ],
+  };
+  return {
+    code_version: "23.9.0",
+    groups: [
+      {
+        kind: "group",
+        key: "region_period",
+        label: "Region and period",
+        doc: null,
+        tier: "basic",
+        children: [
+          {
+            kind: "group",
+            key: "period",
+            label: "Run period",
+            doc: null,
+            tier: "basic",
+            children: [
+              fakeParamField("MT_Code_Name.Calendar", { key: "calendar", label: "Calendar", type: "enum", tier: "advanced", current: "standard" }),
+            ],
+          },
+          spinup,
+        ],
+      },
+    ],
+  };
+}
+const TREE: ModelParametersState = { status: "ready", tree: regionTree() };
 
 const PARAMETERS: JobParameters = {
   temporal_range_start: "2001-01-01",
@@ -26,12 +86,13 @@ const PARAMETERS: JobParameters = {
   custom_params: null,
 };
 
-function step(props: Partial<React.ComponentProps<typeof DraftPeriodStep>> = {}) {
+function step(props: Partial<React.ComponentProps<typeof DraftRegionStep>> = {}) {
   const onParametersChange = vi.fn();
   const view = render(
-    <DraftPeriodStep
+    <DraftRegionStep
       datasetId="snap-1"
       datasetTitle="Kept title"
+      modelInputIds={null}
       ctx={FOUND}
       parameters={PARAMETERS}
       serverErrors={{}}
@@ -46,11 +107,11 @@ function step(props: Partial<React.ComponentProps<typeof DraftPeriodStep>> = {})
 const start = () => screen.getByLabelText("Start") as HTMLInputElement;
 const end = () => screen.getByLabelText("End") as HTMLInputElement;
 
-describe("the draft period step: dates", () => {
+describe("the draft region step: dates", () => {
   it("has a focusable heading for the wizard to move focus to", () => {
     step();
-    const heading = screen.getByRole("heading", { level: 2, name: "Period & spin-up" });
-    expect(heading.id).toBe("draft-step-period-heading");
+    const heading = screen.getByRole("heading", { level: 2, name: "Region and period" });
+    expect(heading.id).toBe("draft-step-region_period-heading");
     expect(heading.getAttribute("tabindex")).toBe("-1");
   });
 
@@ -215,7 +276,7 @@ describe("the draft period step: dates", () => {
 });
 
 
-describe("the draft period step: what the draft is based on", () => {
+describe("the draft region step: what the draft is based on", () => {
   it("is one small card: map, the snapshot's title, one line of facts, and a link", () => {
     step();
     // The title is the headline, whole in the page, cut to two lines by CSS, and on hover.
@@ -229,7 +290,7 @@ describe("the draft period step: what the draft is based on", () => {
     expect(screen.getByRole("link", { name: /View in repository/ }).getAttribute("href")).toBe("/repository/snap-1");
   });
 
-  it("does not list the model inputs: that is for the Data step", () => {
+  it("does not list the model inputs: that is for Review", () => {
     step();
     expect(screen.queryByText(/Model inputs?: /)).toBeNull();
     expect(screen.queryByText(/checking/)).toBeNull();
@@ -250,7 +311,7 @@ describe("the draft period step: what the draft is based on", () => {
 });
 
 
-describe("the draft period step: without a snapshot", () => {
+describe("the draft region step: without a snapshot", () => {
   it("sets no min or max, and says why", () => {
     step({ ctx: NO_SNAPSHOT });
     expect(start().min).toBe("");
@@ -261,12 +322,15 @@ describe("the draft period step: without a snapshot", () => {
 });
 
 
-describe("the draft period step: the parts, in order", () => {
+describe("the draft region step: the parts, in order", () => {
   it("opens with the basis card, then the run period and the spin-up", () => {
     step({ modelParameters: TREE });
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Run period", "Spin-up"]);
+    // the dates are the lead of the tree's period group, so they sit in that card
+    const period = screen.getByRole("heading", { level: 3, name: "Run period" }).closest("section")!;
+    expect(within(period).getByLabelText("Start")).toBeTruthy();
     // The basis card is the step's first thing, and carries the Help button; the step's own title stays for a screen reader.
-    const heading = screen.getByRole("heading", { level: 2, name: "Period & spin-up" });
+    const heading = screen.getByRole("heading", { level: 2, name: "Region and period" });
     expect(heading.closest("div")?.className).toContain("sr-only");
     expect(screen.getByText("Fake Snapshot")).toBeTruthy();
   });
@@ -279,7 +343,7 @@ describe("the draft period step: the parts, in order", () => {
   });
 });
 
-describe("the draft period step: the spin-up", () => {
+describe("the draft region step: the spin-up", () => {
   const loops = () => screen.getByLabelText("Spin-up loops") as HTMLInputElement;
 
   it("shows the tree's own spin-up fields, with the snapshot's values", () => {
@@ -287,20 +351,22 @@ describe("the draft period step: the spin-up", () => {
     const section = screen.getByRole("heading", { level: 3, name: "Spin-up" }).closest("section")!;
     expect(within(section).getByLabelText("Spin-up loops")).toBeTruthy();
     expect(loops().value).toBe("0");
-    expect((screen.getByLabelText("Spin-up start") as HTMLInputElement).value).toBe("2001-01-01");
-    expect(screen.getByLabelText("Spin-up end")).toBeTruthy();
-    // Save_Vars is offered because this tree has it.
+    // the dates apply only while there are loops (the tree's `show_if: loops > 0`): not laid out for none
+    expect(screen.queryByLabelText("Spin-up start")).toBeNull();
+    expect(screen.queryByLabelText("Spin-up end")).toBeNull();
+    // Save_Vars is advanced: it shows with Show advanced, because this tree has it.
+    fireEvent.click(screen.getByRole("switch"));
     expect(screen.getByLabelText("Save spin-up aggregates")).toBeTruthy();
   });
 
+  it("lays out the spin-up dates once the draft has loops, with the snapshot's start", () => {
+    step({ modelParameters: TREE, parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } } });
+    expect((screen.getByLabelText("Spin-up start") as HTMLInputElement).value).toBe("2001-01-01");
+    expect(screen.getByLabelText("Spin-up end")).toBeTruthy();
+  });
+
   it("offers Save_Vars only where the tree has it", () => {
-    const tree = fakeStepTree();
-    const run = tree.groups[0];
-    if (run.kind !== "group") throw new Error("run group");
-    const spinup = run.children.find((n) => n.kind === "group")!;
-    if (spinup.kind !== "group") throw new Error("spin-up group");
-    spinup.children = spinup.children.filter((n) => n.kind !== "field" || n.path !== "Spinup.Save_Vars");
-    step({ modelParameters: { status: "ready", tree } });
+    step({ modelParameters: { status: "ready", tree: regionTree(false) } });
     expect(screen.queryByLabelText("Save spin-up aggregates")).toBeNull();
     expect(loops()).toBeTruthy();
   });
@@ -309,12 +375,19 @@ describe("the draft period step: the spin-up", () => {
     const { onParametersChange } = step({ modelParameters: TREE });
     fireEvent.change(loops(), { target: { value: "2" } });
     expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } });
+    cleanup();
+    const withLoops = { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } };
+    const again = step({ modelParameters: TREE, parameters: withLoops });
     fireEvent.change(screen.getByLabelText("Spin-up start"), { target: { value: "1990-01-01" } });
-    expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Start": "1990-01-01" } });
+    expect(again.onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Loops": "2", "Spinup.Start": "1990-01-01" } });
     fireEvent.change(screen.getByLabelText("Spin-up end"), { target: { value: "1995-12-31" } });
-    expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.End": "1995-12-31" } });
+    expect(again.onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Loops": "2", "Spinup.End": "1995-12-31" } });
+    fireEvent.click(screen.getByRole("switch")); // Show advanced
     fireEvent.change(screen.getByLabelText("Save spin-up aggregates"), { target: { value: "1" } });
-    expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Save_Vars": "1" } });
+    expect(again.onParametersChange).toHaveBeenLastCalledWith({
+      ...PARAMETERS,
+      custom_params: { "Spinup.Loops": "2", "Spinup.Save_Vars": "1" },
+    });
   });
 
   it("drops a key whose value is the snapshot's, and resets one the draft changed", () => {
@@ -353,7 +426,7 @@ describe("the draft period step: the spin-up", () => {
 
   it("is a skeleton while the tree loads, with the dates already there", () => {
     step({ modelParameters: { status: "loading" } });
-    expect(screen.getByText("Loading the spin-up settings…")).toBeTruthy();
+    expect(screen.getByText("Loading the parameters…")).toBeTruthy();
     expect(start()).toBeTruthy();
   });
 
@@ -372,7 +445,8 @@ describe("the draft period step: the spin-up", () => {
 
   it("says a snapshot whose init could not be read has no spin-up to show", () => {
     step({ modelParameters: { status: "unavailable" } });
-    expect(screen.getByText(/spin-up settings can't be shown right now/)).toBeTruthy();
+    expect(screen.getByText(/parameters can't be shown right now/)).toBeTruthy();
+    expect(start()).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
@@ -380,9 +454,10 @@ describe("the draft period step: the spin-up", () => {
     step();
     expect(screen.queryByRole("heading", { name: "Spin-up" })).toBeNull();
     cleanup();
-    step({ modelParameters: { status: "ready", tree: fakeModelParameters() } });
-    // The fixture's old shape has the spin-up fields loose in Run: no spin-up group, no section.
+    step({ modelParameters: { status: "ready", tree: { code_version: "23.9.0", groups: [] } } });
+    // A tree with no region_period group: no spin-up section, and the dates still stand alone.
     expect(screen.queryByRole("heading", { name: "Spin-up" })).toBeNull();
+    expect(start()).toBeTruthy();
   });
 
   it("switches its controls off while a submit is under way", () => {
@@ -390,5 +465,34 @@ describe("the draft period step: the spin-up", () => {
     expect(loops().matches(":disabled")).toBe(true);
     expect(start().matches(":disabled")).toBe(true);
     expect(end().matches(":disabled")).toBe(true);
+  });
+});
+
+describe("the draft region step: what a submit refuses", () => {
+  const subset = { north: 5, south: -5, east: 5, west: -5 };
+
+  it("shows nothing about a spatial subset a draft does not have", () => {
+    step({ modelParameters: TREE });
+    expect(screen.queryByText(/spatial subset/i)).toBeNull();
+    expect(screen.queryByText(/Settings that can't run yet/)).toBeNull();
+  });
+
+  it("removes a stored spatial subset", () => {
+    const { onParametersChange } = step({ modelParameters: TREE, parameters: { ...PARAMETERS, spatial_domain: subset } });
+    expect(screen.getByText(/remove it to submit/)).toBeTruthy();
+    expect(screen.getByText("N5 S-5 E5 W-5")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, spatial_domain: null });
+  });
+
+  it("comes after the tree's cards, and shows what the server said about the subset", () => {
+    step({
+      modelParameters: TREE,
+      parameters: { ...PARAMETERS, spatial_domain: subset },
+      serverErrors: { spatial: "Not supported." },
+    });
+    const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(titles.at(-1)).toBe("Settings that can't run yet");
+    expect(screen.getByText("Not supported.")).toBeTruthy();
   });
 });

@@ -13,11 +13,9 @@ import { DraftProgress, ReproduceProgress } from "@/components/workspace/draft-p
 import { DraftReviewStep } from "@/components/workspace/draft-review-step";
 import { DraftReproduceStep } from "@/components/workspace/draft-reproduce-step";
 import { basisTitle } from "@/components/workspace/draft-basis";
-import { DraftCodeDataStep } from "@/components/workspace/draft-code-data-step";
-import { DraftDataStep } from "@/components/workspace/draft-data-step";
-import { DraftModelStep } from "@/components/workspace/draft-model-step";
 import { DraftOutputStep } from "@/components/workspace/draft-output-step";
-import { DraftPeriodStep } from "@/components/workspace/draft-period-step";
+import { DraftRegionStep } from "@/components/workspace/draft-region-step";
+import { DraftTreeStep } from "@/components/workspace/draft-tree-step";
 import { stepHeadingId } from "@/components/workspace/draft-step-heading";
 import { snapshotOutput } from "@/components/workspace/output-choice-field";
 import { DraftSubmitCard } from "@/components/workspace/draft-submit-card";
@@ -35,7 +33,7 @@ import { fetchJob, submitDraft } from "@/lib/jobs/actions";
 import { displayName } from "@/lib/jobs/display-name";
 import { draftSource } from "@/lib/jobs/draft-source";
 import { clampClass } from "@/components/common/clamped-name";
-import type { ActionFailure, ActionResult, CheckFinding, Job, SubmitError } from "@/lib/jobs/types";
+import type { ActionFailure, ActionResult, Job, SubmitError } from "@/lib/jobs/types";
 import { newerJob, writeDraftCache } from "@/lib/workspace/draft-cache";
 import {
   fromJob,
@@ -46,12 +44,13 @@ import {
   type DraftLocal,
 } from "@/lib/workspace/draft-state";
 import {
+  DRAFT_STEPS,
   FIELD_LABELS,
   FIELD_STEP,
+  FIRST_STEP,
   REPRODUCE_STEP,
   STEP_LABELS,
-  firstStepOf,
-  isRetiredStep,
+  isLegacyStep,
   neighbours,
   newCodeStepHref,
   newCodeWizardPath,
@@ -59,7 +58,6 @@ import {
   newWizardPath,
   parseNewStep,
   parseStep,
-  stepsOf,
   recommendedComputeFor,
   reproduceName,
   stepHref,
@@ -70,7 +68,7 @@ import { useLeaveGuard, type LeaveTarget } from "@/lib/workspace/leave-guard";
 import { describeNotSaved } from "@/lib/workspace/save-new-draft";
 import { checkProblems, customStep, dateMessages } from "@/lib/workspace/draft-checks";
 import { basisOf, basisRef, parseBasisRef } from "@/lib/jobs/basis";
-import { dataIncomplete, periodIncomplete, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
+import { dataIncomplete, missingByPath, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
 import { changedPaths } from "@/lib/workspace/model-parameters";
 import {
   categoryOfInputs,
@@ -102,7 +100,6 @@ const noop = () => {};
 const NO_ERRORS: Partial<Record<DraftField, string>> = {};
 const NO_FIELDS: DraftField[] = [];
 const NO_KEYS: Record<string, string> = {};
-const NO_FINDINGS: CheckFinding[] = [];
 
 /** After a submit went through, how long Next gets to show the job's page by
  *  itself before the wizard checks the server and steps in. */
@@ -139,7 +136,7 @@ function wizardPath(isNew: boolean, datasetId: string, jobId: string): string {
 function newHrefFor(ref: string, step: WizardStep): string {
   const basis = parseBasisRef(ref);
   if (basis.kind === "snapshot") return newStepHref(ref, step);
-  return newCodeStepHref(basis.name, basis.version, step === REPRODUCE_STEP ? firstStepOf(true) : step);
+  return newCodeStepHref(basis.name, basis.version, step === REPRODUCE_STEP ? FIRST_STEP : step);
 }
 
 /** Why a stored draft's Save button is off, for its tooltip, by what the save
@@ -168,10 +165,10 @@ function stepFromLocation(fallback?: DraftStep): DraftStep {
 }
 
 /** The same for a new snapshot draft, which also has Reproduce (and opens at it); a new draft that starts
- *  from a code version has no Reproduce and opens at Data. */
+ *  from a code version has no Reproduce and opens at the first step. */
 function newStepFromLocation(code: boolean): WizardStep {
   const raw = new URLSearchParams(window.location.search).get("step");
-  return code ? parseStep(raw, firstStepOf(true)) : parseNewStep(raw);
+  return code ? parseStep(raw, FIRST_STEP) : parseNewStep(raw);
 }
 
 /** A new snapshot draft that opens at Reproduce starts with a name, "Reproduce <snapshot title>",
@@ -196,14 +193,14 @@ function withReproduceName(job: Job, ctx: DraftContext, initialStep: WizardStep)
  *   different job later (after Reload), or the tab comes back into view with
  *   nothing unsaved and the server's copy has moved on, the wizard starts over
  *   from it.
- * - **Steps.** The URL says which one (Period & spin-up, Data, Model, Output or Review; a new
+ * - **Steps.** The URL says which one (the tree's groups, Region and period to Outputs, then Review; a new
  *   snapshot draft also Reproduce, its default: one screen that runs the snapshot as it is, outside
- *   the five steps and the strip. A stored draft has no Reproduce: `?step=reproduce` opens Review); Next, Back and
+ *   the steps and the strip. A stored draft has no Reproduce: `?step=reproduce` opens Review); Next, Back and
  *   the progress strip change it with `history.pushState`, so there is no server
  *   round trip. Each change moves focus to the step's heading and saves
  *   nothing. Nothing blocks a step: what stands in the way of a submit is flagged
- *   on the strip and listed beside the Submit button. An address that still says
- *   `?step=run` (the step this replaced) is rewritten to `?step=model`.
+ *   on the strip and listed beside the Submit button. An address that still says a retired step
+ *   (`?step=period|data|model|output|run`) is rewritten to the step that took over (`parseStep`).
  *
  * `mode` `new` is a snapshot draft nobody has saved: `job` is the draft the server
  * would create (it has no id), everything stays in the browser, and "Save as
@@ -288,12 +285,12 @@ function WizardBody({
   const searchParams = useSearchParams();
   const newDatasetId = mode.kind === "new" ? mode.datasetId : null;
   const isNew = newDatasetId !== null;
-  // A draft that starts from a WBM code version (ADR 0050): Data before Period, no Reproduce, the
-  // checks always on (they say what is still missing), and nothing of a snapshot to read.
+  // A draft that starts from a WBM code version (ADR 0050): no Reproduce, the checks always on (they say what
+  // is still missing), and nothing of a snapshot to read.
   const code = ctx.code ?? null;
   const isCode = code !== null;
-  const steps = stepsOf(isCode);
-  const firstStep = steps[0];
+  const steps = DRAFT_STEPS;
+  const firstStep = FIRST_STEP;
   // A new snapshot draft has no job id (the preview's is meaningless): its steps
   // are addressed by its basis, and it opens on the first step.
   const jobId = isNew ? "" : initialJob.id;
@@ -348,7 +345,7 @@ function WizardBody({
     const stands = standingReplacements(baseInputIds, local.modelInputIds, catalogueCategory);
     return stands.size === 0 ? null : baseInputIds.map((b) => stands.get(b) ?? b);
   }, [local.modelInputIds, baseInputIds, catalogueCategory]);
-  // The snapshot's parameter tree: the Model parameters section renders it, and
+  // The snapshot's parameter tree: the steps render it, and
   // Review names the changed parameters with it. Nothing else waits for it.
   const { state: modelParameters, retry: retryModelParameters } = useModelParameters(datasetId, treeInputIds);
   const tree = modelParameters.status === "ready" ? modelParameters.tree : null;
@@ -406,7 +403,7 @@ function WizardBody({
 
   // What the rules of the parameter tree say about the draft on screen (a dataset that ends
   // before the run does, an output that needs a block). Asked once Review shows, and kept for
-  // the same parameters so Period & spin-up can show a date error beside its input.
+  // the same parameters so Region and period can show a date error beside its input.
   const checks = useDraftChecks({
     datasetId,
     parameters: local.parameters,
@@ -479,11 +476,11 @@ function WizardBody({
     focusDraftField(field, step);
   }, [step, focusTick]);
 
-  // The retired "run" step opens Model; say so in the address bar.
+  // A retired step name opens the step that took over; say so in the address bar.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (!isRetiredStep(params.get("step"))) return;
-    window.history.replaceState(null, "", hrefFor("model"));
+    const raw = new URLSearchParams(window.location.search).get("step");
+    if (!isLegacyStep(raw)) return;
+    window.history.replaceState(null, "", hrefFor(parseStep(raw)));
   }, [hrefFor]);
 
   // ── Back in view ──────────────────────────────────────────────────────────
@@ -525,7 +522,7 @@ function WizardBody({
         checks.status === "ready" ? (checks.compute ?? null) : null
       ).map((problem) =>
         // A model parameter the server refused: the step of the key it refused (a spin-up key is on
-        // Period, a dataset on Data), else Model.
+        // Region and period, a dataset in Climate), else Land surface and soil.
         problem.field === "custom" ? { ...problem, step: stepOfCustom } : problem
       ),
     [local, ctx, blockedReason, isNew, saver.withheld, checks, stepOfCustom]
@@ -544,22 +541,33 @@ function WizardBody({
   // there they follow what a submit would refuse (a snapshot's init is complete, a code basis's is not).
   const flagged = isCode ? submitBlockers : problems;
   const problemSteps = useMemo(() => steps.filter((s) => flagged.some((p) => p.step === s)), [steps, flagged]);
-  // Next leaves Data only once the checklist has every required input (the checks must have said so:
-  // a check that could not run holds nothing back, the submit asks the same questions).
-  // The same on Period: no period yet, a start that is not the first day of a file, or dates outside the forcing.
+  // Next leaves a step of a code-basis draft only once the checklist has the required inputs of that step (the
+  // checks must have said so: a check that could not run holds nothing back, the submit asks the same
+  // questions). The run period is not held back here: it depends on the forcing, chosen on a later step, and the
+  // strip and the submit card say what is wrong with it.
   const nextBlock =
-    isCode && checks.status === "ready"
-      ? step === "data" && dataIncomplete(checks.errors)
+    isCode && checks.status === "ready" && step !== REPRODUCE_STEP
+      ? dataIncomplete(checks.errors.filter((e) => customStep(e.paths, tree) === step))
         ? "Choose the inputs marked above to go on."
-        : step === "period" && periodIncomplete(checks.errors)
-          ? "Fix the run period marked above to go on."
-          : null
+        : null
       : null;
+  // What the code basis's checklist says is missing is under the empty rows, with what the server refused.
+  const rowErrors = useMemo(
+    () =>
+      isCode && checks.status === "ready"
+        ? { ...missingByPath(checks.errors), ...saver.customErrors }
+        : isNew
+          ? undefined
+          : saver.customErrors,
+    [isCode, isNew, checks, saver.customErrors]
+  );
+  // The server's message for the whole set of parameters goes to the step of the first key it refused.
+  const wholeSetError = (target: DraftStep) => (!isNew && target === stepOfCustom ? (saver.serverErrors.custom ?? null) : null);
 
   const recommended = recommendedComputeFor(ctx.dataset);
   const source = draftSource(isCode ? initialJob : { dataset_id: datasetId, dataset_title: initialJob.dataset_title });
   const name = isNew ? local.name.trim() || "New snapshot" : liveName(local.name, initialJob);
-  const around = step === REPRODUCE_STEP ? { back: null, next: null } : neighbours(isCode, step);
+  const around = step === REPRODUCE_STEP ? { back: null, next: null } : neighbours(step);
 
   // ── Saving, and leaving ───────────────────────────────────────────────────
   // Saving is always a button: nothing is sent by itself. A new snapshot draft is
@@ -883,7 +891,7 @@ function WizardBody({
                 <Button
                   asChild
                   variant="on-dark"
-                  className="min-h-10 rounded-xl bg-transparent px-4 text-[13.5px] font-semibold hover:bg-white/10"
+                  className="min-h-10 rounded-xl bg-transparent px-4 text-[13px] font-semibold hover:bg-white/10"
                 >
                   <Link href="/workspace">Cancel</Link>
                 </Button>
@@ -981,75 +989,54 @@ function WizardBody({
           )}
 
           <>
-            {step === "period" && (
-              <DraftPeriodStep
+            {step === "region_period" && (
+              <DraftRegionStep
                 datasetId={datasetId}
                 datasetTitle={initialJob.dataset_title}
                 ctx={ctx}
                 parameters={local.parameters}
+                modelInputIds={local.modelInputIds}
                 serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                customErrors={isNew ? undefined : saver.customErrors}
+                customErrors={rowErrors}
+                customError={wholeSetError(step)}
                 startRefusal={isNew ? null : saver.startRefusal}
                 checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
-                modelParameters={modelParameters}
-                onRetryModelParameters={retryModelParameters}
-                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                disabled={submitting}
-                onBackToReproduce={isNew ? goToReproduce : undefined}
-              />
-            )}
-            {step === "data" && isCode && (
-              <DraftCodeDataStep
-                ctx={ctx}
-                parameters={local.parameters}
-                modelInputIds={local.modelInputIds}
-                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                customErrors={isNew ? undefined : saver.customErrors}
-                checkErrors={checks.status === "ready" ? checks.errors : NO_FINDINGS}
-                modelParameters={modelParameters}
-                onRetryModelParameters={retryModelParameters}
-                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                disabled={submitting}
-              />
-            )}
-            {step === "data" && !isCode && (
-              <DraftDataStep
-                ctx={ctx}
-                parameters={local.parameters}
-                modelInputIds={local.modelInputIds}
-                inputCatalogue={inputCatalogue}
-                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                customErrors={isNew ? undefined : saver.customErrors}
-                modelParameters={modelParameters}
-                onRetryModelParameters={retryModelParameters}
                 estimate={checks.status === "ready" ? checks.compute : null}
+                modelParameters={modelParameters}
+                onRetryModelParameters={retryModelParameters}
                 onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                onSwapModelInput={(parameters, list) =>
-                  setLocal((l) => withParameters(l, parameters, storedList(baseInputIds, list)))
-                }
                 disabled={submitting}
+                onBackToReproduce={isNew && !isCode ? goToReproduce : undefined}
               />
             )}
-            {step === "model" && (
-              <DraftModelStep
+            {(step === "climate" || step === "land" || step === "rivers_groundwater" || step === "water_use") && (
+              <DraftTreeStep
+                key={step}
+                step={step}
+                ctx={ctx}
                 datasetId={datasetId}
                 parameters={local.parameters}
-                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                customErrors={isNew ? undefined : saver.customErrors}
+                modelInputIds={local.modelInputIds}
+                customErrors={rowErrors}
+                customError={wholeSetError(step)}
                 modelParameters={modelParameters}
                 onRetryModelParameters={retryModelParameters}
                 onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
+                estimate={checks.status === "ready" ? checks.compute : null}
                 disabled={submitting}
               />
             )}
-            {step === "output" && (
+            {step === "outputs" && (
               <DraftOutputStep
                 ctx={ctx}
+                datasetId={datasetId}
                 parameters={local.parameters}
                 modelInputIds={local.modelInputIds}
                 serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                customErrors={isNew ? undefined : saver.customErrors}
+                customErrors={rowErrors}
+                customError={wholeSetError(step)}
                 modelParameters={modelParameters}
+                onRetryModelParameters={retryModelParameters}
                 onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
                 disabled={submitting}
               />
@@ -1094,6 +1081,12 @@ function WizardBody({
                 onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
                 onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
                 onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
+                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
+                onSwapModelInput={(parameters, list) =>
+                  setLocal((l) => withParameters(l, parameters, storedList(baseInputIds, list)))
+                }
+                inputCatalogue={inputCatalogue}
+                customErrors={rowErrors}
                 serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
                 disabled={submitting}
                 publishedAnswer={publishedState}

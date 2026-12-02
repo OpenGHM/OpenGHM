@@ -102,10 +102,8 @@ afterEach(() => {
 
 describe("a new snapshot draft that switches Reservoirs on with the dam descriptor of an input it does not list", () => {
   it("chooses the descriptor, writes the key as its path and adds the input once", async () => {
-    window.history.replaceState(null, "", "/workspace/job-1?step=model");
-    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="model" />);
-    const modules = await screen.findByRole("button", { name: /^Modules/ });
-    if (modules.getAttribute("aria-expanded") === "false") fireEvent.click(modules);
+    window.history.replaceState(null, "", "/workspace/job-1?step=water_use");
+    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="water_use" />);
     fireEvent.click(await screen.findByRole("switch", { name: "Reservoirs" }));
     const select = screen.getByLabelText("Reservoirs data") as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => o.value)).toContain(DAMS_INIT);
@@ -118,7 +116,7 @@ describe("a new snapshot draft that switches Reservoirs on with the dam descript
     // exactly the key the UNH init uses: the module's key holds the descriptor's path; no setting is written beside it
     expect(patch.parameters.custom_params).toEqual({ Reservoirs: DAMS_INIT });
 
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([HYDRO_H.id]);
   });

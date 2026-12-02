@@ -159,9 +159,9 @@ function click(el: Element): boolean {
 }
 
 describe("a new snapshot draft: what the page says", () => {
-  it("opens on Period & spin-up, titled New snapshot, badged Not saved, with no id anywhere", () => {
-    wizard({ step: "period" });
-    expect(heading()).toBe("Period & spin-up");
+  it("opens on Region and period, titled New snapshot, badged Not saved, with no id anywhere", () => {
+    wizard({ step: "region_period" });
+    expect(heading()).toBe("Region and period");
     expect(h1()).toBe("New snapshot");
     expect(screen.getByText("Not saved")).toBeTruthy();
     expect(screen.queryByText("Draft")).toBeNull();
@@ -184,12 +184,12 @@ describe("a new snapshot draft: what the page says", () => {
   });
 
   it("does not move focus to the Name on open: the Name is on Review", () => {
-    wizard({ step: "period" });
+    wizard({ step: "region_period" });
     expect(document.activeElement).toBe(document.body);
   });
 
   it("offers Save as draft once on every step, in the bar, which says Not saved yet", () => {
-    wizard({ step: "period" });
+    wizard({ step: "region_period" });
     const bar = () => within(screen.getByRole("region", { name: "Steps and saving" }));
     expect(saveButtons()).toHaveLength(1);
     expect(bar().getByText("Not saved yet")).toBeTruthy();
@@ -199,43 +199,43 @@ describe("a new snapshot draft: what the page says", () => {
     expect(saveButtons()).toHaveLength(1);
   });
 
-  it("draws Not saved as a dashed amber pill in the band, and has Next, not a second button, from Output to Review", () => {
-    wizard({ step: "period" });
+  it("draws Not saved as a dashed amber pill in the band, and has Next, not a second button, from Outputs to Review", () => {
+    wizard({ step: "region_period" });
     const pill = screen.getByText("Not saved");
     expect(pill.className).toContain("border-dashed");
     expect(pill.className).toContain("border-hero-attention");
-    for (const title of ["Data", "Model", "Output"]) {
+    for (const title of ["Climate", "Land surface and soil", "Rivers, lakes and groundwater", "Water use", "Outputs"]) {
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
       expect(heading()).toBe(title);
     }
     expect(screen.queryByRole("button", { name: "Next: Review" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(heading()).toBe("Review & submit");
+    expect(heading()).toBe("Review");
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
   it("addresses its steps under /workspace/new/<snapshot>, and changes step without leaving", () => {
-    wizard({ step: "period" });
+    wizard({ step: "region_period" });
     const at = () => window.location.pathname + window.location.search;
-    expect(screen.getByRole("link", { name: /Review & submit/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=review`);
-    expect(screen.getByRole("link", { name: /Model/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=model`);
-    expect(screen.getByRole("link", { name: /Output/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=output`);
+    expect(screen.getByRole("link", { name: /Review/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=review`);
+    expect(screen.getByRole("link", { name: /Land/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=land`);
+    expect(screen.getByRole("link", { name: /Outputs/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=outputs`);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(at()).toBe(`${BASE_PATH}?step=data`);
+    expect(at()).toBe(`${BASE_PATH}?step=climate`);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(at()).toBe(`${BASE_PATH}?step=model`);
-    expect(heading()).toBe("Model");
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    expect(at()).toBe(`${BASE_PATH}?step=land`);
+    expect(heading()).toBe("Land surface and soil");
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     expect(at()).toBe(`${BASE_PATH}?step=review`);
-    expect(heading()).toBe("Review & submit");
+    expect(heading()).toBe("Review");
     expect(document.activeElement?.id).toContain("review");
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(window.location.search).toBe("?step=period");
-    expect(heading()).toBe("Period & spin-up");
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(window.location.search).toBe("?step=region_period");
+    expect(heading()).toBe("Region and period");
   });
 
   it("goes back to Reproduce, not Review, when the browser goes back to an address with no step", async () => {
-    wizard({ step: "period" });
+    wizard({ step: "region_period" });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     window.history.replaceState(null, "", BASE_PATH);
     fireEvent(window, new PopStateEvent("popstate"));
@@ -248,7 +248,7 @@ describe("a new snapshot draft: nothing is saved by itself", () => {
     wizard();
     type("Colorado");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     nameInput().focus();
     nameInput().blur();
     await pause(1_500);
@@ -413,9 +413,9 @@ describe("leaving a new snapshot draft", () => {
     wizard();
     type("Colorado");
     // The strip handles it itself (and prevents the page load), without a dialog.
-    click(screen.getByRole("link", { name: /Review & submit/ }));
+    click(screen.getByRole("link", { name: /Review/ }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(heading()).toBe("Review & submit");
+    expect(heading()).toBe("Review");
   });
 
   it("Keep editing closes the dialog, keeps everything, and goes nowhere", async () => {
@@ -485,7 +485,7 @@ describe("leaving a new snapshot draft", () => {
 
 describe("leaving a new snapshot draft with the browser's Back and Forward", () => {
   const RUN = `${BASE_PATH}?step=review`;
-  const MODEL = `${BASE_PATH}?step=output`;
+  const MODEL = `${BASE_PATH}?step=outputs`;
   const REVIEW = `${BASE_PATH}?step=review`;
   const at = () => window.location.pathname + window.location.search;
   let nav: FakeNavigation;
@@ -531,7 +531,7 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(at()).toBe(RUN);
-    expect(heading()).toBe("Review & submit");
+    expect(heading()).toBe("Review");
     expect(nameInput().value).toBe("Colorado");
     expect(deriveDraft).not.toHaveBeenCalled();
 
@@ -589,21 +589,21 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     history();
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("link", { name: /Output/ }));
-    expect(heading()).toBe("Output");
+    fireEvent.click(screen.getByRole("link", { name: /Outputs/ }));
+    expect(heading()).toBe("Outputs");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(heading()).toBe("Review & submit");
+    expect(heading()).toBe("Review");
     expect(nav.urls().map((u) => new URL(u).pathname + new URL(u).search)).toEqual(["/workspace", RUN, MODEL, REVIEW]);
 
     await press(-1);
     await press(-1);
-    await waitFor(() => expect(heading()).toBe("Review & submit"));
+    await waitFor(() => expect(heading()).toBe("Review"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(nameInput().value).toBe("Colorado");
 
     await press(1);
     await press(1);
-    await waitFor(() => expect(heading()).toBe("Review & submit"));
+    await waitFor(() => expect(heading()).toBe("Review"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
     // And the way out from here still asks, and Back from the first entry is the way out.
@@ -641,7 +641,7 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     fireEvent.click(saveButtons()[0]);
     await waitFor(() => expect(replace).toHaveBeenCalled());
     // Next swaps the address for the draft's; the guard is off by then.
-    act(() => window.history.replaceState(null, "", `/workspace/new-1?step=data`));
+    act(() => window.history.replaceState(null, "", `/workspace/new-1?step=climate`));
     await press(-1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(at()).toBe("/workspace");
@@ -668,7 +668,7 @@ describe("Submit from Review", () => {
   it("creates the draft before the confirmation, which shows what it holds, and Cancel submits nothing", async () => {
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     const dialog = await openSubmitDialog();
     expect(deriveDraft).toHaveBeenCalledTimes(1);
     expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
@@ -730,7 +730,7 @@ describe("Submit from Review", () => {
       .mockImplementation(updateImpl());
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     fireEvent.click(screen.getByRole("button", { name: "Submit to Anvil" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -757,7 +757,7 @@ describe("Reproduce, the screen a new snapshot draft opens at", () => {
     const strip = screen.getByRole("navigation", { name: "Steps" });
     expect(within(strip).queryByRole("link")).toBeNull();
     expect(strip.textContent).toContain("Reproduce");
-    expect(strip.textContent).not.toContain("Period & spin-up");
+    expect(strip.textContent).not.toContain("Region and period");
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Submit to Anvil" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Change settings and run" })).toBeTruthy();
@@ -781,13 +781,13 @@ describe("Reproduce, the screen a new snapshot draft opens at", () => {
     expect(nameInput().value.endsWith("…")).toBe(true);
   });
 
-  it("goes on to Period & spin-up with Change settings and run, keeping the name and description typed, and back with Back to reproduce", () => {
+  it("goes on to Region and period with Change settings and run, keeping the name and description typed, and back with Back to reproduce", () => {
     wizard({ step: "reproduce" });
     type("Colorado baseline");
     fireEvent.change(screen.getByLabelText(/Description/), { target: { value: "for the paper" } });
     fireEvent.click(screen.getByRole("button", { name: "Change settings and run" }));
-    expect(window.location.search).toBe("?step=period");
-    expect(heading()).toBe("Period & spin-up");
+    expect(window.location.search).toBe("?step=region_period");
+    expect(heading()).toBe("Region and period");
     expect(h1()).toBe("Colorado baseline");
     fireEvent.click(screen.getByRole("button", { name: "Back to reproduce" }));
     expect(window.location.search).toBe("?step=reproduce");
@@ -797,7 +797,7 @@ describe("Reproduce, the screen a new snapshot draft opens at", () => {
   });
 
   it("has no Back to reproduce on the other steps", () => {
-    wizard({ step: "period" });
+    wizard({ step: "region_period" });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.queryByRole("button", { name: "Back to reproduce" })).toBeNull();
   });

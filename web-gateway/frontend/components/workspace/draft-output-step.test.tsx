@@ -7,11 +7,13 @@ import { DraftOutputStep } from "@/components/workspace/draft-output-step";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 import {
   MASK_OTHER,
+  MASK_STATE,
   TABLE_OTHER,
   fakeDataTree,
   fakeDataset,
   fakeModelParameters,
 } from "@/lib/workspace/fixtures";
+import type { ParamField, ParamModule } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 // The Edit dataset panel reads the original dataset through a server action, which needs no network here.
@@ -77,6 +79,7 @@ function step(props: Partial<React.ComponentProps<typeof DraftOutputStep>> = {})
   const view = render(
     <DraftOutputStep
       ctx={FOUND}
+      datasetId="snap-1"
       parameters={PARAMETERS}
       modelInputIds={null}
       serverErrors={{}}
@@ -695,13 +698,52 @@ describe("the draft output step: the Post-processing choice", () => {
   });
 });
 
-describe("the draft output step: the aggregation polygons, and what moved", () => {
-  const DATA_TREE: ModelParametersState = { status: "ready", tree: fakeDataTree() };
+describe("the draft output step: the tracking group of the tree, and what moved", () => {
+  /** The outputs group as the backend serves it: the source-water process (on) holding the polygon pair. */
+  function outputsTree(): ModelParametersState {
+    const data = fakeDataTree();
+    const fields = data.groups
+      .flatMap((g) => (g.kind === "group" ? g.children : []))
+      .filter((n): n is ParamField => n.kind === "field" && n.path.startsWith("Runoff_mask.") && n.path !== "Runoff_mask.basinIDFile");
+    const mod: ParamModule = {
+      kind: "module",
+      key: "source_water_by_land_area",
+      name: "Source water tracking by land area",
+      doc: null,
+      tier: "basic",
+      path: "Runoff_mask",
+      state: "on",
+      switch_off: true,
+      switch_on: false,
+      switch_on_reason: null,
+      candidates: null,
+      children: fields,
+    };
+    return {
+      status: "ready",
+      tree: {
+        code_version: "23.9.0",
+        groups: [
+          {
+            kind: "group",
+            key: "outputs",
+            label: "Outputs",
+            doc: null,
+            tier: "basic",
+            children: [{ kind: "group", key: "tracking", label: "Tracking", doc: null, tier: "basic", children: [mod] }],
+          },
+        ],
+      },
+    };
+  }
+  const TREE = outputsTree();
+  const select = (path: string) =>
+    within(document.querySelector<HTMLElement>(`[data-param-path="${path}"]`)!).getByRole("combobox") as HTMLSelectElement;
 
   it("has a heading of its own and a Help button, and no name, period or datasets", () => {
-    step({ modelParameters: DATA_TREE });
-    const heading = screen.getByRole("heading", { level: 2, name: "Output" });
-    expect(heading.id).toBe("draft-step-output-heading");
+    step({ modelParameters: TREE });
+    const heading = screen.getByRole("heading", { level: 2, name: "Outputs" });
+    expect(heading.id).toBe("draft-step-outputs-heading");
     expect(heading.getAttribute("tabindex")).toBe("-1");
     expect(screen.queryByRole("heading", { name: "Datasets" })).toBeNull();
     expect(screen.queryByText("Climate forcing")).toBeNull();
@@ -709,20 +751,18 @@ describe("the draft output step: the aggregation polygons, and what moved", () =
     expect(screen.queryByText("Wyoming 5 arc-minute")).toBeNull();
   });
 
-  it("puts the polygons next to post-processing, and nothing of the Model or Review steps", () => {
-    step({ modelParameters: DATA_TREE });
+  it("puts the tracking group after post-processing, and nothing of the other steps", () => {
+    step({ modelParameters: TREE });
     const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(titles).toEqual(["Output variables", "Post-processing", "Aggregation polygons"]);
+    expect(titles).toEqual(["Output variables", "Post-processing", "Tracking"]);
   });
 
-  it("shows the polygon pair as one row, changes both files with it, and takes both back", () => {
-    const { onParametersChange } = step({ modelParameters: DATA_TREE });
-    const row = document.querySelector<HTMLElement>('[data-dataset-path="Runoff_mask.maskFile"]')!;
-    expect(within(row).getByText("State mask")).toBeTruthy();
+  it("shows the polygon pair on the process's card, and choosing one file chooses its partner too", () => {
+    const { onParametersChange } = step({ modelParameters: TREE });
+    fireEvent.click(screen.getByRole("button", { name: "Show settings of Source water tracking by land area" }));
+    expect(select("Runoff_mask.maskFile").value).toBe(MASK_STATE);
     expect(document.querySelector('[data-dataset-path="Runoff_mask.attFile"]')).toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "Change Aggregation polygons" }));
-    expect(within(screen.getByRole("dialog")).getByText("Choose aggregation polygons")).toBeTruthy();
-    fireEvent.click(screen.getByText("Other mask").closest("button")!);
+    fireEvent.change(select("Runoff_mask.maskFile"), { target: { value: MASK_OTHER } });
     expect(onParametersChange).toHaveBeenCalledWith({
       ...PARAMETERS,
       custom_params: { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER },
@@ -731,26 +771,43 @@ describe("the draft output step: the aggregation polygons, and what moved", () =
 
   it("calls the pair changed when only its table is, and resets both", () => {
     const { onParametersChange } = step({
-      modelParameters: DATA_TREE,
+      modelParameters: TREE,
       parameters: { ...PARAMETERS, custom_params: { "Runoff_mask.attFile": TABLE_OTHER } },
     });
-    const row = document.querySelector<HTMLElement>('[data-dataset-path="Runoff_mask.maskFile"]')!;
+    const row = document.querySelector<HTMLElement>('[data-param-path="Runoff_mask.attFile"]')!;
     expect(within(row).getByText("Changed")).toBeTruthy();
-    fireEvent.click(within(row).getByRole("button", { name: "Reset Aggregation polygons" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Reset Polygon attribute file" }));
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: null });
   });
 
-  it("draws nothing for the polygons when the tree has none, or was not given", () => {
+  it("draws nothing of the tree when it has no outputs group, or was not given", () => {
     step({ modelParameters: PARAMETER_TREE });
-    expect(screen.queryByRole("heading", { name: "Aggregation polygons" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tracking" })).toBeNull();
     cleanup();
     step();
-    expect(screen.queryByRole("heading", { name: "Aggregation polygons" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tracking" })).toBeNull();
   });
 
   it("shows what the server said about the polygons", () => {
-    step({ modelParameters: DATA_TREE, customErrors: { "Runoff_mask.attFile": "The table does not match the raster." } });
-    const row = document.querySelector<HTMLElement>('[data-dataset-path="Runoff_mask.maskFile"]')!;
+    step({ modelParameters: TREE, customErrors: { "Runoff_mask.attFile": "The table does not match the raster." } });
+    const row = document.querySelector<HTMLElement>('[data-param-path="Runoff_mask.attFile"]')!;
     expect(within(row).getByText("The table does not match the raster.")).toBeTruthy();
+  });
+
+  it("lists the processes the output variables turn on, On or Off, with no switch", () => {
+    const tree = outputsTree();
+    if (tree.status !== "ready") throw new Error("ready");
+    tree.tree.derived_modules = [
+      { key: "water_age", name: "Water age", doc: null, on_if: { output_match: "^streamAge$" } },
+      { key: "primary_source_tracking", name: "Primary water source tracking", doc: null, on_if: { output_suffix: ["_ps"] } },
+    ];
+    step({ modelParameters: tree });
+    const derived = document.querySelector("[data-derived-modules]") as HTMLElement;
+    expect(within(derived).getByText("Turned on by output variables")).toBeTruthy();
+    expect(within(derived).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Water ageOn",
+      "Primary water source trackingOff",
+    ]);
+    expect(within(derived).queryByRole("switch")).toBeNull();
   });
 });

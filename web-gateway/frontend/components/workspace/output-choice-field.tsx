@@ -90,8 +90,8 @@ function SettingRow({
   return (
     <div className="grid items-center gap-x-3 gap-y-1.5 border-t border-border/60 px-4 py-[11px] first:border-t-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
       <dt className="min-w-0">
-        <span className="text-[13.5px] text-foreground">{label}</span>
-        <code className="block font-mono text-[11.5px] break-words text-muted-foreground">{initKey}</code>
+        <span className="text-[13px] text-foreground">{label}</span>
+        <code className="block font-mono text-[12px] break-words text-muted-foreground">{initKey}</code>
       </dt>
       <dd className="min-w-0 break-words">
         <ValuePill on={on}>{children}</ValuePill>
@@ -172,7 +172,7 @@ function InitSettingsList({ settings }: { settings: PostProcessingSettings }) {
 }
 
 /**
- * The "Post-processing" part of the Output step: whether WBM's post-processing runs
+ * The "Post-processing" part of the Outputs step: whether WBM's post-processing runs
  * after the simulation, as one checkbox ("Run post-processing after the
  * simulation"). WBM writes daily, monthly and yearly output whenever the init has a
  * post-processing block; the checkbox is the init's `PostProcessing => { Run }`,
@@ -255,14 +255,14 @@ export function OutputChoiceSection({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <label
                 htmlFor={inputId}
-                className={cn("text-[14.5px] font-semibold text-foreground", !disabled && "cursor-pointer")}
+                className={cn("text-[14px] font-semibold text-foreground", !disabled && "cursor-pointer")}
               >
                 Run post-processing after the simulation
               </label>
               {climatologyOff && (
                 <span
                   id={badgeId}
-                  className="rounded-full bg-warning/10 px-2 py-0.5 text-[11.5px] font-semibold text-warning"
+                  className="rounded-full bg-warning/10 px-2 py-0.5 text-[12px] font-semibold text-warning"
                 >
                   Not available yet
                 </span>

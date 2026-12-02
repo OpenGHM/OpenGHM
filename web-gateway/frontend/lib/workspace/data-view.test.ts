@@ -6,12 +6,12 @@ import {
   coversPeriod,
   coveringFirst,
   describeMeta,
-  groupSummary,
   regionName,
   rowCategory,
   rowFile,
   rowName,
   rowTitle,
+  presentedAsRow,
   viewRows,
 } from "@/lib/workspace/data-view";
 import {
@@ -179,12 +179,9 @@ describe("describeMeta", () => {
 });
 
 describe("viewRows: where each row goes", () => {
-  it("makes the network the region, the basin IDs its detail, and one row of the polygon pair", () => {
+  it("makes the network the region", () => {
     const view = viewRows(rowsOf());
     expect(view.region?.field.path).toBe("Network");
-    expect(view.basin?.field.path).toBe("Runoff_mask.basinIDFile");
-    expect(view.polygons?.row.field.path).toBe("Runoff_mask.maskFile");
-    expect(view.polygons?.changed).toBe(false);
   });
 
   it("puts precipitation and air temperature in the climate forcing, in the tree's order", () => {
@@ -194,7 +191,9 @@ describe("viewRows: where each row goes", () => {
   it("groups the rest by the category of their model input, crops included though a crop file is a file", () => {
     const { others } = viewRows(rowsOf());
     expect(others.map((g) => [g.category, g.rows.map((r) => r.field.path)])).toEqual([
-      // the files come first (`datasetRows`), so the crop file's group is the first to appear
+      // the files come first (`datasetRows`), the polygon pair and the basin IDs among them
+      ["Masks", ["Runoff_mask.maskFile", "Runoff_mask.attFile"]],
+      ["Digital river network", ["Runoff_mask.basinIDFile"]],
       ["Crops", ["Irrigation.CropParFile"]],
       ["Soil", ["soilAWCapacity"]],
     ]);
@@ -203,30 +202,14 @@ describe("viewRows: where each row goes", () => {
   it("puts every row in exactly one place", () => {
     const rows = rowsOf();
     const view = viewRows(rows);
-    const placed = [
-      view.region,
-      view.basin,
-      view.polygons?.row,
-      ...view.climate,
-      ...view.others.flatMap((g) => g.rows),
-    ].filter(Boolean);
-    // the polygon table is folded into the raster's row
-    expect(placed).toHaveLength(rows.length - 1);
+    const placed = [view.region, ...view.climate, ...view.others.flatMap((g) => g.rows)].filter(Boolean);
+    expect(placed).toHaveLength(rows.length);
     expect(new Set(placed.map((r) => r!.field.path)).size).toBe(placed.length);
   });
 
-  it("calls the pair changed when either half is, and stands the table in for a raster that is not there", () => {
-    const view = viewRows(rowsOf({ "Runoff_mask.attFile": TABLE_OTHER }));
-    expect(view.polygons?.changed).toBe(true);
-    const rows = rowsOf().filter((r) => r.field.path !== "Runoff_mask.maskFile");
-    expect(viewRows(rows).polygons?.row.field.path).toBe("Runoff_mask.attFile");
-  });
-
-  it("has no region, polygons or groups for a tree without them", () => {
+  it("has no region or groups for a tree without them", () => {
     const view = viewRows(datasetRows(fakeChoiceTree(), null, LISTED).filter((r) => r.field.path === "MT_airT.Primary"));
     expect(view.region).toBeNull();
-    expect(view.basin).toBeNull();
-    expect(view.polygons).toBeNull();
     expect(view.others).toEqual([]);
     expect(view.climate).toHaveLength(1);
   });
@@ -238,10 +221,29 @@ describe("viewRows: where each row goes", () => {
   });
 });
 
+describe("presentedAsRow: which fields are rows of their own", () => {
+  it("is the river network and the climate datasets, with or without a value", () => {
+    const rows = rowsOf();
+    const of = (path: string) => rows.find((r) => r.field.path === path)!;
+    expect(presentedAsRow(of("Network").field, of("Network"))).toBe(true);
+    expect(presentedAsRow(of("MT_Precip.Primary").field, of("MT_Precip.Primary"))).toBe(true);
+    // a field that reads nothing yet is told by the input its candidates come from
+    expect(presentedAsRow(of("MT_airT.Primary").field)).toBe(true);
+  });
+
+  it("is not a soil dataset, a file, or the polygon pair", () => {
+    const rows = rowsOf();
+    const of = (path: string) => rows.find((r) => r.field.path === path)!;
+    expect(presentedAsRow(of("soilAWCapacity").field, of("soilAWCapacity"))).toBe(false);
+    expect(presentedAsRow(of("Irrigation.CropParFile").field, of("Irrigation.CropParFile"))).toBe(false);
+    expect(presentedAsRow(of("Runoff_mask.maskFile").field)).toBe(false);
+  });
+});
+
 describe("what a row is called", () => {
-  it("names the region, the basin IDs and the polygons, and the rest by their subcategory", () => {
+  it("names the region and the polygons, and the rest by their subcategory", () => {
     expect(rowTitle(field("Network"))).toBe("Region");
-    expect(rowTitle(field("Runoff_mask.basinIDFile"))).toBe("Basin IDs");
+    expect(rowTitle(field("Runoff_mask.basinIDFile"))).toBe("Basin ID raster");
     expect(rowTitle(field("Runoff_mask.maskFile"))).toBe("Aggregation polygons");
     expect(rowTitle(field("Runoff_mask.attFile"))).toBe("Aggregation polygons");
     expect(rowTitle(field("MT_Precip.Primary"))).toBe("Precipitation");
@@ -260,13 +262,6 @@ describe("what a row is called", () => {
     expect(rowFile(rows.find((r) => r.field.path === "MT_Precip.Primary")!)).toMatch(/\.init$/);
     // a file the catalogue does not list is already named by its file
     expect(rowFile(rows.find((r) => r.field.path === "soilAWCapacity")!)).toBeNull();
-  });
-
-  it("summarises a group: the datasets in use and how many are changed", () => {
-    const rows = rowsOf({ "MT_Precip.Primary": PRECIP_B, "MT_airT.Primary": "/wbm/data/climate/airTemp/b_temp.init" });
-    const { climate } = viewRows(rows);
-    expect(groupSummary(climate)).toEqual({ names: "B precipitation, B air temperature", changed: 2 });
-    expect(groupSummary(viewRows(rowsOf()).climate).changed).toBe(0);
   });
 });
 

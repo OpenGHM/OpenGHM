@@ -402,3 +402,32 @@ def test_the_label_test_sees_a_label_taken_away(monkeypatch):
     assert any(m.endswith("module reservoirs") for m in missing), missing
     assert any(m.endswith("group stream_geometry") for m in missing), missing
     assert not _served_without_label(monkeypatch)
+
+
+# The wizard's steps are the tree's top-level groups (ADR 0052); the frontend names them in
+# `lib/workspace/draft-wizard.ts` (DRAFT_STEPS, STEP_LABELS), which this list must match.
+STEPS = [
+    ("region_period", "Region and period"),
+    ("climate", "Climate"),
+    ("land", "Land surface and soil"),
+    ("rivers_groundwater", "Rivers, lakes and groundwater"),
+    ("water_use", "Water use"),
+    ("outputs", "Outputs"),
+    ("review", "Review"),
+]
+
+
+def test_the_top_level_groups_are_the_wizards_steps_in_order(doc):
+    assert [(n["group"], n["label"]) for n in doc["tree"]] == STEPS
+
+
+def test_every_module_and_field_sits_in_a_step_group(doc):
+    # no loose node at the top: a step is a group, and nothing is a step of its own
+    assert all("group" in n for n in doc["tree"])
+
+
+@pytest.mark.parametrize("version", CODE_VERSIONS)
+def test_the_served_tree_has_the_steps_as_its_groups(version):
+    from app.wbm_init import tree
+
+    assert [g.key for g in tree.resolve(version).groups] == [key for key, _ in STEPS]

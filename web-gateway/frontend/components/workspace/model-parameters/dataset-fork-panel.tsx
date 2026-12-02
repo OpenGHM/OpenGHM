@@ -188,10 +188,10 @@ export function DatasetForkPanel({
           return (
             <div key={key} className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
               <div className="min-w-0">
-                <Label htmlFor={boxId} className="font-mono text-[12.5px] font-semibold text-foreground">
+                <Label htmlFor={boxId} className="font-mono text-[12px] font-semibold text-foreground">
                   {key}
                 </Label>
-                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{HUMAN[key]}</p>
+                <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{HUMAN[key]}</p>
               </div>
               <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -207,7 +207,7 @@ export function DatasetForkPanel({
                     className="h-10 min-w-40 flex-1 rounded-lg font-mono md:text-sm"
                     onChange={(e) => write(key, e.target.value)}
                   />
-                  <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11px] leading-none text-muted-foreground sm:w-36">
+                  <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] leading-none text-muted-foreground sm:w-36">
                     Original
                     <span className="min-w-0 font-mono font-medium break-all text-foreground">
                       {originalValue(key, init)}

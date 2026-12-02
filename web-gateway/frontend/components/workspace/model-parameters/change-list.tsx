@@ -3,10 +3,10 @@ import type { ChangedEntry } from "@/lib/workspace/model-parameters";
 /** The key, small and quiet under the line; where the stored value is a container path it opens to show it. */
 function Key({ change }: { change: ChangedEntry }) {
   const raw = change.kind !== "switched_on" && change.value.includes("/") ? change.value : null;
-  const key = <code className="font-mono text-[11px] break-all text-muted-foreground">{change.path}</code>;
+  const key = <code className="font-mono text-[12px] break-all text-muted-foreground">{change.path}</code>;
   if (raw === null) return <p>{key}</p>;
   return (
-    <details className="text-[11px] text-muted-foreground">
+    <details className="text-[12px] text-muted-foreground">
       <summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">{key}</summary>
       <code className="mt-0.5 block font-mono break-all">= {raw}</code>
     </details>

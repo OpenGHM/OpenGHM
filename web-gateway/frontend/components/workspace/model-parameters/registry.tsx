@@ -17,7 +17,6 @@ import {
   columnChoice,
   hasCandidates,
   isColumnField,
-  isFileChosenOnRow,
   isFileField,
   isChanged,
   isConstantForDataset,
@@ -80,7 +79,7 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange }: Fie
 }
 
 const SELECT =
-  "h-10 w-full appearance-none rounded-lg border border-input bg-card pr-9 pl-3 text-base outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30";
+  "h-10 w-full appearance-none rounded-lg border border-input bg-card pr-9 pl-3 text-sm outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30";
 
 /** A native `<select>` in the style of the inputs, with its own chevron (the browser's is hidden). */
 function SelectBox({
@@ -308,14 +307,14 @@ function ReadOnlyControl({ field, id, describedBy }: FieldControlProps) {
       className="min-w-0 flex-1 rounded-lg bg-muted/50 px-2.5 py-1.5"
     >
       {text === null ? (
-        <code className="block font-mono text-[12.5px] text-muted-foreground">Not set</code>
+        <code className="block font-mono text-[12px] text-muted-foreground">Not set</code>
       ) : path ? (
         <>
-          <code className="block truncate font-mono text-[12.5px] text-foreground">{path.name}</code>
-          <span className="block truncate font-mono text-[11px] text-muted-foreground">{path.dir}</span>
+          <code className="block truncate font-mono text-[12px] text-foreground">{path.name}</code>
+          <span className="block truncate font-mono text-[12px] text-muted-foreground">{path.dir}</span>
         </>
       ) : (
-        <code className="block font-mono text-[12.5px] break-all text-foreground">{text}</code>
+        <code className="block font-mono text-[12px] break-all text-foreground">{text}</code>
       )}
     </div>
   );
@@ -346,9 +345,9 @@ export const FIELD_CONTROLS: Record<FieldType, ComponentType<FieldControlProps>>
 export function FieldControl(props: FieldControlProps) {
   const { field } = props;
   if (isColumnField(field) && isEditableField(field)) return <ColumnControl {...props} />;
-  // A file field that has a file is chosen in the Datasets card, where a paired field is set together with its
-  // partner; one that has none (the required file of a module being switched on) is chosen here.
-  const Control = !isEditableField(field) || (isFileField(field) && !isFileChosenOnRow(field))
+  // Every dataset and file the tree offers a choice for is chosen on its own row (a paired file sets its
+  // partner with it, `chooseFile`).
+  const Control = !isEditableField(field)
     ? ReadOnlyControl
     : hasCandidates(field)
       ? CandidateControl
@@ -357,7 +356,7 @@ export function FieldControl(props: FieldControlProps) {
 }
 
 const MUTED = "text-xs leading-normal text-muted-foreground";
-const PILL = "rounded-full px-2 py-0.5 text-[11px] leading-none font-semibold";
+const PILL = "rounded-full px-2 py-0.5 text-[12px] leading-none font-semibold";
 
 function Range({ lo, hi, unit }: { lo: number | null; hi: number | null; unit: string | null }) {
   const u = unit ? ` ${unit}` : "";
@@ -393,7 +392,7 @@ function Doc({ id, text }: { id: string; text: string }) {
   const long = text.length > 140;
   return (
     <div className="mt-1">
-      <p id={id} className={cn("text-[12.5px] leading-normal text-muted-foreground", long && !expanded && "line-clamp-2")}>
+      <p id={id} className={cn("text-[12px] leading-normal text-muted-foreground", long && !expanded && "line-clamp-2")}>
         {text}
       </p>
       {long && (
@@ -480,8 +479,11 @@ export function ParamFieldRow({
   fork = null,
   datasetId,
   error,
+  warning,
   advanced = false,
   highlight,
+  showKeys = true,
+  when,
   onChange,
   onReset,
   onForkChange,
@@ -492,6 +494,14 @@ export function ParamFieldRow({
   datasetId?: string;
   /** The backend's message for this path. */
   error?: string | null;
+  /** A line in the warning colour under the control: what the draft must still do for this field (a dataset of a
+   *  model input the run no longer uses needs another). */
+  warning?: string | null;
+  /** The init key under the label: shown with Show advanced on. */
+  showKeys?: boolean;
+  /** When the field applies, as the step wants it said: in words, or the tree's expression with the init keys shown;
+   *  null says nothing, and unset is the tree's expression. */
+  when?: string | null;
   advanced?: boolean;
   highlight?: string;
   onChange: (value: string) => void;
@@ -506,7 +516,7 @@ export function ParamFieldRow({
   const fromCode = datasetId !== undefined && isCodeRef(datasetId);
   const changed = valueChanged || fork !== null;
   const constant = isConstantForDataset(field);
-  const pickable = editable && hasCandidates(field) && (!isFileField(field) || isFileChosenOnRow(field));
+  const pickable = editable && hasCandidates(field);
   // a column is chosen from the header of the table the draft chose for the field `column_of` names
   const columns = editable ? columnChoice(field, custom) : null;
   const unusable = (field.candidates ?? []).filter((c) => c.disabled !== null);
@@ -524,6 +534,7 @@ export function ParamFieldRow({
   // The control shows the snapshot's value itself, unless the draft changed it or the box cannot hold it.
   const snapshotShown = !fromCode && (valueChanged || value !== (field.current ?? ""));
   const snapshot = displayValue(field, field.current);
+  const whenText = when === undefined ? (field.show_if ? `Applies when ${field.show_if}` : null) : when;
   const ids = {
     facts: `${id}-facts`,
     doc: `${id}-doc`,
@@ -531,7 +542,7 @@ export function ParamFieldRow({
     error: `${id}-error`,
   };
   const describedBy =
-    [ids.facts, field.doc ? ids.doc : null, field.show_if ? ids.when : null, error ? ids.error : null]
+    [ids.facts, field.doc ? ids.doc : null, whenText ? ids.when : null, error ? ids.error : null]
       .filter(Boolean)
       .join(" ") || undefined;
 
@@ -561,6 +572,7 @@ export function ParamFieldRow({
     });
   }
   if (outside) facts.push({ key: "outside", node: <>Outside the suggested range</>, tone: "warning" });
+  if (warning) facts.push({ key: "warning", node: <>{warning}</>, tone: "warning" });
   const adds = pickable ? field.candidates?.find((c) => c.value === own && c.linked === false && c.model_input) : undefined;
   if (adds?.model_input) facts.push({ key: "adds", node: <>{addsNote(adds.model_input)}</> });
   if (constant) facts.push({ key: "constant", node: <>A number replaces the dataset with a constant everywhere.</> });
@@ -583,13 +595,13 @@ export function ParamFieldRow({
         <div className={cn("min-w-0", forkable && "sm:row-span-2")}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {editable ? (
-              <Label htmlFor={id} className="text-[13.5px] leading-snug font-semibold text-foreground">
+              <Label htmlFor={id} className="text-[13px] leading-snug font-semibold text-foreground">
                 <span>
                   <Highlighted text={field.label} query={highlight} />
                 </span>
               </Label>
             ) : (
-              <span className="text-[13.5px] leading-snug font-semibold text-foreground">
+              <span className="text-[13px] leading-snug font-semibold text-foreground">
                 <Highlighted text={field.label} query={highlight} />
               </span>
             )}
@@ -607,7 +619,9 @@ export function ParamFieldRow({
               <span className={cn(PILL, "border border-border font-medium text-muted-foreground")}>Advanced</span>
             )}
           </div>
-          <code className="mt-0.5 block font-mono text-[11px] leading-snug break-all text-muted-foreground">{field.path}</code>
+          {showKeys && (
+            <code className="mt-0.5 block font-mono text-[12px] leading-snug break-all text-muted-foreground">{field.path}</code>
+          )}
           {field.doc && <Doc id={ids.doc} text={field.doc} />}
         </div>
 
@@ -684,9 +698,9 @@ export function ParamFieldRow({
             </ul>
           </details>
         )}
-        {field.show_if && (
+        {whenText && (
           <p id={ids.when} className={MUTED}>
-            Applies when {field.show_if}
+            {whenText}
           </p>
         )}
         {error && (

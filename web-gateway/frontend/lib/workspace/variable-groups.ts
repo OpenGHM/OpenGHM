@@ -1,5 +1,5 @@
 /**
- * Output variables, searched and grouped for the Output step list.
+ * Output variables, searched and grouped for the Outputs step list.
  *
  * Grouping is mechanical, not a classification: a variable's base is its name
  * up to the first underscore (`runoff_ps`, `runoff_pu` and `runoff` share the

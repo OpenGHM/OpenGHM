@@ -1,16 +1,15 @@
 "use client";
 
 import { useId } from "react";
-import { AggregationPolygons } from "@/components/workspace/aggregation-polygons";
 import { DraftPanel } from "@/components/workspace/draft-section";
 import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
+import { ModelParametersSection } from "@/components/workspace/model-parameters/model-parameters-section";
 import { OutputChoiceSection } from "@/components/workspace/output-choice-field";
 import {
   OutputVariablesSection,
   type VariableOption,
 } from "@/components/workspace/output-variables-field";
 import type { JobParameters } from "@/lib/jobs/types";
-import type { DatasetsChange } from "@/lib/workspace/dataset-choices";
 import {
   orderVariables,
   snapshotVariableOrder,
@@ -20,10 +19,10 @@ import {
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 /**
- * Step 4 of the draft, "Output": what the simulation writes. The output variables, whether
- * post-processing runs after the simulation, and the polygons the output is summed over
- * (`AggregationPolygons`, a file pair that needs the snapshot's parameter tree: without it the section
- * is not drawn).
+ * The "Outputs" step of the draft: what the simulation writes. The output variables, whether
+ * post-processing runs after the simulation, then the tree's `outputs` group (ADR 0052): the tracking of
+ * water sources by land area (the polygons the output is summed over are chosen on that process's card),
+ * nitrogen tracking, and the output files. Without the snapshot's parameter tree the tree's part is not drawn.
  *
  * A draft that starts from a WBM code version (`ctx.code`, ADR 0050) lists every name WBM accepts for that
  * version (`ctx.code.variables`, with the words of those a published snapshot describes), starts at the tree's default (`runoff`,
@@ -37,15 +36,19 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
  */
 export function DraftOutputStep({
   ctx,
+  datasetId,
   parameters,
   modelInputIds,
   serverErrors,
   customErrors,
+  customError,
   modelParameters,
+  onRetryModelParameters,
   onParametersChange,
   disabled = false,
 }: {
   ctx: DraftContext;
+  datasetId: string;
   parameters: JobParameters;
   /** The run's list of model inputs as the wizard previews it (ADR 0046); null is the snapshot's. */
   modelInputIds: string[] | null;
@@ -53,7 +56,10 @@ export function DraftOutputStep({
   serverErrors: Partial<Record<DraftField, string>>;
   /** What the server said about each custom parameter it refused, by init key path. */
   customErrors?: Record<string, string>;
+  /** What it said about the set as a whole, when its keys are in this step. */
+  customError?: string | null;
   modelParameters?: ModelParametersState;
+  onRetryModelParameters?: () => void;
   onParametersChange: (parameters: JobParameters) => void;
   /** Everything off, while a submit is under way. */
   disabled?: boolean;
@@ -77,13 +83,10 @@ export function DraftOutputStep({
       .map((name) => ({ name, title: null, listed: false })),
   ];
 
-  // The polygons are a file pair: a choice changes `custom_params` and nothing else.
-  const onPolygonsChange = ({ custom }: DatasetsChange) => onParametersChange({ ...parameters, custom_params: custom });
-
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-4 border-0 p-0">
-      <DraftStepHeading step="output">
-        The variables the simulation writes, post-processing, and the polygons the output is summed over.
+      <DraftStepHeading step="outputs">
+        The variables the simulation writes, post-processing, tracking, and how the output files are made.
       </DraftStepHeading>
 
       <DraftPanel>
@@ -107,14 +110,23 @@ export function DraftOutputStep({
           />
         )}
 
-        <AggregationPolygons
-          tree={modelParameters?.status === "ready" ? modelParameters.tree : null}
-          listed={modelInputIds ?? dataset?.uses.modelInputs.map((m) => m.id) ?? []}
-          custom={parameters.custom_params}
-          forks={parameters.forks ?? null}
-          errors={customErrors}
-          onChange={onPolygonsChange}
-        />
+        {modelParameters && (
+          <ModelParametersSection
+            state={modelParameters}
+            step="outputs"
+            datasetId={datasetId}
+            custom={parameters.custom_params}
+            forks={parameters.forks ?? null}
+            errors={customErrors}
+            error={customError}
+            variables={parameters.variables}
+            listed={modelInputIds ?? dataset?.uses.modelInputs.map((m) => m.id) ?? []}
+            onChange={(custom_params, forks) =>
+              set(forks === undefined ? { custom_params } : { custom_params, forks })
+            }
+            onRetry={onRetryModelParameters}
+          />
+        )}
       </DraftPanel>
     </fieldset>
   );

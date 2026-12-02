@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { DraftDataStep } from "@/components/workspace/draft-data-step";
-import { DraftModelStep } from "@/components/workspace/draft-model-step";
 import { DraftOutputStep } from "@/components/workspace/draft-output-step";
-import { DraftPeriodStep } from "@/components/workspace/draft-period-step";
+import { DraftRegionStep } from "@/components/workspace/draft-region-step";
+import { DraftTreeStep } from "@/components/workspace/draft-tree-step";
 import { DraftReviewStep } from "@/components/workspace/draft-review-step";
 import { DraftSection } from "@/components/workspace/draft-section";
 import { WizardHelpProvider } from "@/components/workspace/wizard-help-context";
 import { WizardHelpButton, WizardHelpPanel } from "@/components/workspace/wizard-help-panel";
 import type { JobParameters } from "@/lib/jobs/types";
+import type { ModelParameters } from "@/lib/workspace/model-parameters";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-import { fakeDataTree, fakeDataset, fakeDraft, fakeStepTree } from "@/lib/workspace/fixtures";
+import { fakeDataTree, fakeDataset, fakeDraft, fakeRunoffMaskTree, fakeStepTree } from "@/lib/workspace/fixtures";
 import { fromJob } from "@/lib/workspace/draft-state";
 import type { HelpStep } from "@/lib/workspace/wizard-help";
 
@@ -24,7 +24,7 @@ afterEach(() => {
 /** The heading the panel shows now. */
 const shown = () => within(screen.getByRole("complementary", { name: "Help" })).getByRole("heading", { level: 3 }).textContent;
 
-function Sections({ step = "period", facts = {} }: { step?: HelpStep; facts?: { climatologyAvailable?: boolean } }) {
+function Sections({ step = "region_period", facts = {} }: { step?: HelpStep; facts?: { climatologyAvailable?: boolean } }) {
   return (
     <WizardHelpProvider step={step} facts={facts}>
       <aside aria-label="Help">
@@ -46,7 +46,7 @@ function Sections({ step = "period", facts = {} }: { step?: HelpStep; facts?: { 
 describe("WizardHelpPanel", () => {
   it("opens on the step's overview, in a polite live region", () => {
     render(<Sections />);
-    expect(shown()).toBe("Period & spin-up");
+    expect(shown()).toBe("Region and period");
     const live = document.querySelector("[aria-live]");
     expect(live?.getAttribute("aria-live")).toBe("polite");
     expect(live?.contains(within(screen.getByRole("complementary", { name: "Help" })).getByRole("heading", { level: 3 }))).toBe(
@@ -123,7 +123,7 @@ describe("WizardHelpPanel", () => {
     render(<Sections />);
     const section = screen.getByRole("heading", { name: "Spin-up" }).closest("section")!;
     fireEvent.pointerEnter(section, { pointerType: "touch" });
-    expect(shown()).toBe("Period & spin-up");
+    expect(shown()).toBe("Region and period");
   });
 
   it("starts over when the step changes", () => {
@@ -131,16 +131,16 @@ describe("WizardHelpPanel", () => {
     fireEvent.focus(screen.getByLabelText("Loops"));
     rerender(<Sections step="review" />);
     expect(shown()).toBe("Review and submit");
-    rerender(<Sections step="period" />);
-    expect(shown()).toBe("Period & spin-up");
-    rerender(<Sections step="model" />);
-    expect(shown()).toBe("Model");
+    rerender(<Sections step="region_period" />);
+    expect(shown()).toBe("Region and period");
+    rerender(<Sections step="land" />);
+    expect(shown()).toBe("Land surface and soil");
   });
 
   it("tells the truth about climatology from what the snapshot offers", () => {
     function Output({ available }: { available: boolean }) {
       return (
-        <WizardHelpProvider step="output" facts={{ climatologyAvailable: available }}>
+        <WizardHelpProvider step="outputs" facts={{ climatologyAvailable: available }}>
           <aside aria-label="Help">
             <WizardHelpPanel />
           </aside>
@@ -169,7 +169,7 @@ describe("WizardHelpPanel", () => {
       </>
     );
     fireEvent.focus(screen.getByLabelText("Start"));
-    expect(screen.queryByRole("heading", { level: 3, name: "Period & spin-up" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 3, name: "Region and period" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Help" })).toBeNull();
     expect(container.querySelector("section")).not.toBeNull();
   });
@@ -187,13 +187,17 @@ describe("the help topics index", () => {
   it("lists the topics of each step, in order, and none on Start", () => {
     const { rerender } = render(<Sections />);
     const titles = () => within(nav()).getAllByRole("button").map((b) => b.textContent);
-    expect(titles()).toEqual(["Period & spin-up", "Run period", "Spin-up"]);
-    rerender(<Sections step="data" />);
-    expect(titles()).toEqual(["Data", "Region", "Climate forcing", "Other data and model inputs"]);
-    rerender(<Sections step="model" />);
-    expect(titles()).toEqual(["Model", "Modules", "Model parameters"]);
-    rerender(<Sections step="output" />);
-    expect(titles()).toEqual(["Output", "Output variables", "Post-processing", "Aggregation polygons"]);
+    expect(titles()).toEqual(["Region and period", "Region", "Run period", "Spin-up"]);
+    rerender(<Sections step="climate" />);
+    expect(titles()).toEqual(["Climate", "Forcing, evaporation and snow"]);
+    rerender(<Sections step="land" />);
+    expect(titles()).toEqual(["Land surface and soil", "Soil, vegetation and glaciers"]);
+    rerender(<Sections step="rivers_groundwater" />);
+    expect(titles()).toEqual(["Rivers, lakes and groundwater", "Routing, open water and groundwater"]);
+    rerender(<Sections step="water_use" />);
+    expect(titles()).toEqual(["Water use", "Human water use"]);
+    rerender(<Sections step="outputs" />);
+    expect(titles()).toEqual(["Outputs", "Output variables", "Post-processing", "Tracking and polygons"]);
     rerender(<Sections step="review" />);
     expect(titles()).toEqual(["Review and submit", "Name and description", "Compute"]);
     rerender(<Sections step="start" />);
@@ -202,7 +206,7 @@ describe("the help topics index", () => {
 
   it("marks the topic shown, and follows hover and focus", () => {
     render(<Sections />);
-    expect(current()).toEqual(["Period & spin-up"]);
+    expect(current()).toEqual(["Region and period"]);
     fireEvent.focus(screen.getByLabelText("Start"));
     expect(current()).toEqual(["Run period"]);
     const climate = screen.getByRole("heading", { name: "Spin-up" }).closest("section")!;
@@ -224,9 +228,9 @@ describe("the help topics index", () => {
   it("returns to the overview from its entry", () => {
     render(<Sections />);
     fireEvent.click(entry("Spin-up"));
-    fireEvent.click(entry("Period & spin-up"));
-    expect(shown()).toBe("Period & spin-up");
-    expect(current()).toEqual(["Period & spin-up"]);
+    fireEvent.click(entry("Region and period"));
+    expect(shown()).toBe("Region and period");
+    expect(current()).toEqual(["Region and period"]);
   });
 
   it("has no Back to overview button", () => {
@@ -310,65 +314,66 @@ describe("the sections of the editing steps", () => {
     </aside>
   );
 
-  function periodStep() {
+  /** The tree with the children of its `step` group inside a group of the real tree's name (`region`, `tracking`),
+   *  which is what gives a card its own help. */
+  function nested(tree: ModelParameters, step: string, key: string): ModelParameters {
+    return {
+      ...tree,
+      groups: tree.groups.map((g) =>
+        g.kind === "group" && g.key === step
+          ? { ...g, children: [{ kind: "group" as const, key, label: key, doc: null, tier: "basic" as const, children: g.children }] }
+          : g
+      ),
+    };
+  }
+
+  function periodStep(tree = fakeStepTree()) {
     return render(
-      <WizardHelpProvider step="period" facts={facts}>
+      <WizardHelpProvider step="region_period" facts={facts}>
         {aside}
-        <DraftPeriodStep
+        <DraftRegionStep
           datasetId="snap-1"
           datasetTitle="Kept title"
           ctx={ctx}
           parameters={parameters}
-          serverErrors={{}}
-          startRefusal={null}
-          modelParameters={{ status: "ready", tree: fakeStepTree() }}
-          onParametersChange={vi.fn()}
-        />
-      </WizardHelpProvider>
-    );
-  }
-
-  function dataStep() {
-    return render(
-      <WizardHelpProvider step="data" facts={facts}>
-        {aside}
-        <DraftDataStep
-          ctx={ctx}
-          parameters={parameters}
           modelInputIds={null}
           serverErrors={{}}
-          modelParameters={{ status: "ready", tree: fakeDataTree() }}
+          startRefusal={null}
+          modelParameters={{ status: "ready", tree }}
           onParametersChange={vi.fn()}
         />
       </WizardHelpProvider>
     );
   }
 
-  function modelStep() {
+  function treeStep(step: "climate" | "land" | "water_use", tree = fakeDataTree()) {
     return render(
-      <WizardHelpProvider step="model" facts={facts}>
+      <WizardHelpProvider step={step} facts={facts}>
         {aside}
-        <DraftModelStep
+        <DraftTreeStep
+          step={step}
+          ctx={ctx}
           datasetId="snap-1"
           parameters={parameters}
-          serverErrors={{}}
-          modelParameters={{ status: "ready", tree: fakeStepTree() }}
+          modelInputIds={null}
+          modelParameters={{ status: "ready", tree }}
           onParametersChange={vi.fn()}
         />
       </WizardHelpProvider>
     );
   }
 
-  function outputStep() {
+  function outputStep(tree = nested(fakeRunoffMaskTree(), "outputs", "tracking")) {
     return render(
-      <WizardHelpProvider step="output" facts={facts}>
+      <WizardHelpProvider step="outputs" facts={facts}>
         {aside}
         <DraftOutputStep
           ctx={ctx}
+          datasetId="snap-1"
           parameters={parameters}
           modelInputIds={null}
           serverErrors={{}}
-          modelParameters={{ status: "ready", tree: fakeDataTree() }}
+          modelParameters={{ status: "ready", tree }}
           onParametersChange={vi.fn()}
         />
       </WizardHelpProvider>
@@ -390,15 +395,17 @@ describe("the sections of the editing steps", () => {
           onNameChange={vi.fn()}
           onDescriptionChange={vi.fn()}
           onSlurmChange={vi.fn()}
+          onParametersChange={vi.fn()}
+          onSwapModelInput={vi.fn()}
           submitArea={null}
         />
       </WizardHelpProvider>
     );
   }
 
-  it("each section of Period & spin-up brings up its help", () => {
+  it("each section of Region and period brings up its help", () => {
     periodStep();
-    expect(shown()).toBe("Period & spin-up");
+    expect(shown()).toBe("Region and period");
     fireEvent.focus(screen.getByLabelText("Start"));
     expect(shown()).toBe("Run period");
     fireEvent.focus(screen.getByLabelText("End"));
@@ -407,34 +414,27 @@ describe("the sections of the editing steps", () => {
     expect(shown()).toBe("Spin-up");
   });
 
-  it("each section of Data brings up its help", () => {
-    dataStep();
-    expect(shown()).toBe("Data");
-
-    fireEvent.focus(screen.getByRole("button", { name: "Change Region" }));
+  it("each section of Region and period brings up its own help, the region's included", () => {
+    periodStep(nested(fakeDataTree(), "region_period", "region"));
+    fireEvent.focus(screen.getByRole("button", { name: /^Change Region/ }));
     expect(shown()).toBe("Region");
-
-    fireEvent.focus(screen.getByRole("button", { name: "Change Precipitation" }));
-    expect(shown()).toBe("Climate forcing");
-
-    fireEvent.focus(screen.getByRole("button", { name: "Show and change soil" }));
-    expect(shown()).toBe("Other data and model inputs");
-    fireEvent.focus(screen.getByRole("button", { name: /^Model inputs \(/ }));
-    expect(shown()).toBe("Other data and model inputs");
   });
 
-  it("each section of Model brings up its help", () => {
-    modelStep();
-    expect(shown()).toBe("Model");
-    fireEvent.focus(screen.getByRole("switch", { name: "Runoff from Glaciated Areas" }));
-    expect(shown()).toBe("Modules");
-    fireEvent.focus(screen.getByRole("button", { name: "Edit model parameters" }));
-    expect(shown()).toBe("Model parameters");
+  it("Climate brings up its help from its rows", () => {
+    treeStep("climate");
+    expect(shown()).toBe("Climate");
+    fireEvent.focus(screen.getByRole("button", { name: "Change Precipitation" }));
+    expect(shown()).toBe("Forcing, evaporation and snow");
+  });
+
+  it("Land surface and soil brings up its help", () => {
+    treeStep("land");
+    expect(shown()).toBe("Land surface and soil");
   });
 
   it("each section of Output brings up its help", () => {
     outputStep();
-    expect(shown()).toBe("Output");
+    expect(shown()).toBe("Outputs");
 
     fireEvent.focus(screen.getByRole("button", { name: "Choose output variables" }));
     expect(shown()).toBe("Output variables");
@@ -443,8 +443,9 @@ describe("the sections of the editing steps", () => {
     expect(shown()).toBe("Post-processing");
     expect(screen.getByText(/Post-processing is not available yet/)).toBeTruthy();
 
-    fireEvent.focus(screen.getByRole("button", { name: "Change Aggregation polygons" }));
-    expect(shown()).toBe("Aggregation polygons");
+    // the polygons are chosen on the source-water process's card, under Tracking
+    fireEvent.focus(screen.getByRole("switch", { name: "Source water tracking by land area" }));
+    expect(shown()).toBe("Tracking and polygons");
   });
 
   it("each section of Review brings up its help", () => {

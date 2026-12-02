@@ -121,7 +121,7 @@ describe("the header", () => {
     duplicateDraft.mockResolvedValue({ ok: true, data: fakeDraft("DRAFT", { id: "copy-1" }) });
     renderHeader("completed");
     fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace/copy-1?step=period"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace/copy-1?step=region_period"));
     expect(duplicateDraft).toHaveBeenCalledWith(previewDraftJob("completed").id);
   });
 
@@ -300,7 +300,7 @@ describe("the actions on a phone", () => {
     expect(items.map((i) => i.textContent)).toEqual(["Duplicate", "New from this model snapshot", "Delete snapshot draft"]);
     expect(items[2].getAttribute("data-variant")).toBe("destructive");
     expect(items[1].getAttribute("href")).toBe(
-      `/workspace/new/${previewDraftJob("completed").dataset_id}?step=period`
+      `/workspace/new/${previewDraftJob("completed").dataset_id}?step=region_period`
     );
   });
 
@@ -318,7 +318,7 @@ describe("the actions on a phone", () => {
     renderHeader("completed");
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace/copy-2?step=period"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace/copy-2?step=region_period"));
     expect(duplicateDraft).toHaveBeenCalledWith(previewDraftJob("completed").id);
   });
 

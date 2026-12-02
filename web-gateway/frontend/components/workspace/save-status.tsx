@@ -119,7 +119,7 @@ export function SaveStatus({
   }
 
   return (
-    <div className={cn("text-[12.5px]", dark ? "text-hero-faint" : "text-muted-foreground")}>
+    <div className={cn("text-[12px]", dark ? "text-hero-faint" : "text-muted-foreground")}>
       <span>{visible}</span>
       <span role="status" className="sr-only">
         {announcement}

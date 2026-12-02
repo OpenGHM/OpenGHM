@@ -16,7 +16,7 @@ import type { DatasetFork } from "@/lib/jobs/types";
 /**
  * The choice of a dataset for the rows of a step: which field is being chosen for, the picker that
  * lists its datasets (`picker`, to be rendered once), and what a choice or a reset sends up
- * (`onChange`). A choice writes `custom_params[field path]` exactly as the Model parameters section
+ * (`onChange`). A choice writes `custom_params[field path]` exactly as the parameter rows
  * does, so the two show one value; going back to the snapshot's dataset removes the key. Both steps
  * that show dataset rows (Data, Output) use it.
  *

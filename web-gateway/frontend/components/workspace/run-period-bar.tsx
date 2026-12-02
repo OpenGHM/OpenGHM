@@ -101,7 +101,7 @@ export function RunPeriodBar({
           />
         )}
       </div>
-      <div className="relative h-4 font-mono text-[11.5px] leading-4 text-muted-foreground">
+      <div className="relative h-4 font-mono text-[12px] leading-4 text-muted-foreground">
         {layout.ticks.map(({ year, at }) => (
           <span
             key={year}

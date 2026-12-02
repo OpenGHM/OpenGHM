@@ -32,7 +32,7 @@ export const AIR_MAX_PATH = "MT_airT.airTmax";
 export const SOIL_PATH = "soilAWCapacity";
 export const ROOTING_PATH = "rootingDepth";
 
-/** A slot of the Data step: what it is called, and the init keys that fill it. */
+/** An input a draft from a WBM code version must choose: what it is called, and the init keys that fill it. */
 export interface Slot {
   id: "precipitation" | "air-temperature" | "soil" | "rooting-depth";
   title: string;
@@ -44,7 +44,7 @@ export interface Slot {
 
 export type AirTemperatureForm = "mean" | "min-max";
 
-/** The slots of the Data step after the river network, in the order WBM's own checklist asks for
+/** The inputs after the river network, in the order WBM's own checklist asks for
  *  them. Air temperature is shown for the form that is in use (`airTemperatureForm`). Soil is the
  *  available water capacity only: no dataset of the second form (field capacity and wilting point)
  *  is published. */
@@ -63,6 +63,17 @@ export function slotsFor(form: AirTemperatureForm): Slot[] {
     { id: "rooting-depth", title: "Rooting depth", hint: "In mm.", paths: [ROOTING_PATH] },
   ];
 }
+
+/** What an input a code-basis draft must choose is, one line under it while nothing is chosen. */
+export const SLOT_HINTS: Readonly<Record<string, string>> = {
+  [NETWORK_PATH]: "The river network: it fixes the grid, the extent and the resolution.",
+  [PRECIP_PATH]: "Daily or monthly, in mm.",
+  [AIR_MEAN_PATH]: "Mean daily temperature.",
+  [AIR_MIN_PATH]: "Minimum daily temperature.",
+  [AIR_MAX_PATH]: "Maximum daily temperature.",
+  [SOIL_PATH]: "In mm per metre of soil.",
+  [ROOTING_PATH]: "In mm.",
+};
 
 /** Which form of air temperature the draft gives: the minimum and maximum when either is set and no
  *  mean is, else the mean (also while nothing is set). */
@@ -95,7 +106,7 @@ export function slotField(tree: ModelParameters | null, path: string): ParamFiel
   return node?.kind === "field" ? node : null;
 }
 
-/** Every init key a slot of the Data step stands for, river network included. */
+/** Every init key such an input stands for, river network included. */
 export const REQUIRED_PATHS: readonly string[] = [
   NETWORK_PATH,
   PRECIP_PATH,
@@ -125,7 +136,7 @@ export function missingByPath(errors: readonly CheckFinding[]): Record<string, s
   return found;
 }
 
-/** Whether the checklist says the Data step is still short of an input. */
+/** Whether the checklist says an input is still missing. */
 export const dataIncomplete = (errors: readonly CheckFinding[]): boolean =>
   errors.some((e) => e.rule === REQUIRED_INPUT);
 

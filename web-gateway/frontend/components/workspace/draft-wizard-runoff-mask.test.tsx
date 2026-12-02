@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ActionResult, Job } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 
@@ -113,10 +113,8 @@ const POLYGON_ID = "Polygon ID raster";
 const POLYGON_TABLE = "Polygon attribute file";
 
 async function openRunoffMask() {
-  window.history.replaceState(null, "", "/workspace/job-1?step=model");
-  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="model" />);
-  const modules = await screen.findByRole("button", { name: /^Modules/ });
-  if (modules.getAttribute("aria-expanded") === "false") fireEvent.click(modules);
+  window.history.replaceState(null, "", "/workspace/job-1?step=outputs");
+  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="outputs" />);
   fireEvent.click(await screen.findByRole("switch", { name: "Source water tracking by land area" }));
 }
 
@@ -177,15 +175,19 @@ describe("a new snapshot draft that switches on source water tracking by land ar
     });
   });
 
-  it("shows the polygons chosen on the Model step in the Aggregation polygons row of the Output step", async () => {
+  it("keeps the polygons chosen on the process's card through the other steps, and Review lists them under Outputs", async () => {
     await openRunoffMask();
-    expect(screen.getByRole("link", { name: /Output/ })).toBeTruthy();
     fireEvent.change(screen.getByLabelText(POLYGON_ID), { target: { value: MASK_OTHER } });
-    fireEvent.click(screen.getByRole("link", { name: /Output/ }));
-    const heading = await screen.findByRole("heading", { name: "Aggregation polygons" });
-    const section = heading.closest("section") as HTMLElement;
-    // the same pair, as the row of the Output step names it (the polygon set's name)
-    expect(section.textContent).toContain("Other mask");
-    expect(within(section).getByRole("button", { name: "Change Aggregation polygons" })).toBeTruthy();
+    // away to another step and back: the one choice of the pair is still there
+    fireEvent.click(screen.getByRole("link", { name: /Climate/ }));
+    await screen.findByRole("heading", { level: 2, name: "Climate" });
+    fireEvent.click(screen.getByRole("link", { name: /Outputs/ }));
+    await screen.findByRole("heading", { level: 2, name: "Outputs" });
+    // the card opens by itself: it holds a change
+    expect((screen.getByLabelText(POLYGON_ID) as HTMLSelectElement).value).toBe(MASK_OTHER);
+    expect((screen.getByLabelText(POLYGON_TABLE) as HTMLSelectElement).value).toBe(TABLE_OTHER);
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
+    const dt = await screen.findByText("Outputs", { selector: "dt" });
+    expect((dt.parentElement as HTMLElement).textContent).toContain("Other mask");
   });
 });

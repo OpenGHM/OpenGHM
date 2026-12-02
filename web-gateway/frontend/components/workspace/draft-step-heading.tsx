@@ -6,7 +6,7 @@ import { stepLabel, type WizardStep } from "@/lib/workspace/draft-wizard";
 export const stepHeadingId = (step: WizardStep) => `draft-step-${step}-heading`;
 
 /** The title of a step: 19 px, the same as the title of a card in the step. */
-export const STEP_TITLE = "text-[19px] font-[650] tracking-[-0.02em] text-foreground outline-none";
+export const STEP_TITLE = "text-[18px] font-[650] tracking-[-0.02em] text-foreground outline-none";
 
 /**
  * The white card a step opens with, the one that overlaps the navy band: its

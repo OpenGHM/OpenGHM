@@ -1,9 +1,8 @@
 /**
- * How the "Data" step presents the dataset rows (`datasetRows`): a researcher thinks of where
- * (a region) and which climate forcing, and leaves the rest as the snapshot has it.
- * Pure rules, no React: which row is the region, which are the climate forcing, which belong to the
- * aggregation polygons of "Output", the rest by category; the region's name; and how a
- * dataset's temporal coverage sits against the draft's run period.
+ * How the wizard presents the dataset rows (`datasetRows`): a researcher thinks of where (a region) and which
+ * climate forcing. Pure rules, no React: which fields are rows of their own (the river network and the climate
+ * datasets), what Review says of the data, the region's name, and how a dataset's temporal coverage sits against
+ * the draft's run period.
  */
 import { resolutionText } from "@/lib/repository/catalogue-format";
 import { isRealDate } from "@/lib/jobs/run-start";
@@ -16,9 +15,7 @@ import {
 } from "@/lib/workspace/dataset-choices";
 import { isFileField, type DatasetCandidate, type ParamField } from "@/lib/workspace/model-parameters";
 
-/** The basin ID raster: shown as a detail of the region. */
-export const BASIN_PATH = "Runoff_mask.basinIDFile";
-/** The polygon raster and its table: one choice, the polygons the outputs are summed over. */
+/** The polygon raster and its table of the source-water process: one choice, the polygons the outputs are summed over. */
 export const MASK_PATH = "Runoff_mask.maskFile";
 export const MASK_TABLE_PATH = "Runoff_mask.attFile";
 
@@ -36,7 +33,6 @@ export function regionName(name: string): string {
  *  names of their own; the rest are called what `fieldTitle` says. */
 export function rowTitle(field: ParamField): string {
   if (field.path === NETWORK_PATH) return "Region";
-  if (field.path === BASIN_PATH) return "Basin IDs";
   if (field.path === MASK_PATH || field.path === MASK_TABLE_PATH) return "Aggregation polygons";
   return fieldTitle(field);
 }
@@ -231,11 +227,6 @@ export function rowCategory(row: DatasetRow): string {
 export interface DataView {
   /** The river network, presented as the region. */
   region: DatasetRow | null;
-  /** The basin ID raster, a detail of the region. */
-  basin: DatasetRow | null;
-  /** The polygon raster and its table, which are chosen together: the raster's row stands for both
-   *  (the table's when the raster has none). `changed` is true when either is. */
-  polygons: { row: DatasetRow; changed: boolean } | null;
   /** The climate forcing: precipitation, air temperature. */
   climate: DatasetRow[];
   /** Everything else, by category in the order they first appear. */
@@ -244,36 +235,36 @@ export interface DataView {
 
 const isClimate = (category: string): boolean => category.trim().toLowerCase() === "climate";
 
-/** Sort the rows of `datasetRows` into what the steps show. Each row is in exactly one place, and
- *  the table of the polygon pair is folded into the raster's row. */
+/** Whether a row is a climate dataset: not a file, and listed under Climate. */
+const isClimateRow = (row: DatasetRow): boolean => !isFileField(row.field) && isClimate(rowCategory(row));
+
+/**
+ * Whether a marked field is drawn as a dataset row of its own (its name, time step, unit and, against the run
+ * period, its coverage) and not as a plain field row: the river network, and a climate dataset (a field the
+ * repository lists under Climate that takes a data `.init`). `row` is what the field reads now; a field that
+ * reads nothing yet is told by the model input its candidates come from.
+ */
+export function presentedAsRow(field: ParamField, row?: DatasetRow): boolean {
+  if (field.path === NETWORK_PATH) return true;
+  if (isFileField(field)) return false;
+  if (row) return isClimateRow(row);
+  return isClimate((field.candidates ?? []).find((c) => c.model_input !== undefined)?.model_input?.category ?? "");
+}
+
+/** Sort the rows of `datasetRows` into what Review and Reproduce say of the data: the region, the climate forcing
+ *  and the rest by category. Each row is in exactly one place. */
 export function viewRows(rows: readonly DatasetRow[]): DataView {
-  const view: DataView = { region: null, basin: null, polygons: null, climate: [], others: [] };
-  const mask = rows.find((r) => r.field.path === MASK_PATH) ?? null;
-  const table = rows.find((r) => r.field.path === MASK_TABLE_PATH) ?? null;
-  const own = mask ?? table;
-  if (own) view.polygons = { row: own, changed: (mask?.changed ?? false) || (table?.changed ?? false) };
+  const view: DataView = { region: null, climate: [], others: [] };
   for (const row of rows) {
     const path = row.field.path;
     if (path === NETWORK_PATH) view.region = row;
-    else if (path === BASIN_PATH) view.basin = row;
-    else if (path === MASK_PATH || path === MASK_TABLE_PATH) continue;
+    else if (isClimateRow(row)) view.climate.push(row);
     else {
       const category = rowCategory(row);
-      if (!isFileField(row.field) && isClimate(category)) view.climate.push(row);
-      else {
-        const group = view.others.find((g) => g.category === category);
-        if (group) group.rows.push(row);
-        else view.others.push({ category, rows: [row] });
-      }
+      const group = view.others.find((g) => g.category === category);
+      if (group) group.rows.push(row);
+      else view.others.push({ category, rows: [row] });
     }
   }
   return view;
-}
-
-/** One line for a collapsed group: the datasets in use, and whether the draft changed any. */
-export function groupSummary(rows: readonly DatasetRow[]): { names: string; changed: number } {
-  return {
-    names: rows.map((r) => rowName(r)).join(", "),
-    changed: rows.filter((r) => r.changed).length,
-  };
 }

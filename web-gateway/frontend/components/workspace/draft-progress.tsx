@@ -7,6 +7,7 @@ import {
   REPRODUCE_LABEL,
   START_STEP_LABEL,
   STEP_LABELS,
+  STEP_SHORT_LABELS,
   stepHref,
   type DraftStep,
 } from "@/lib/workspace/draft-wizard";
@@ -20,9 +21,9 @@ const AHEAD = `${DISC} border-[1.5px] border-white/30 text-hero-foreground-muted
 
 // A step of the strip. The current one is the white pill; the rest are plain
 // text on the band, joined by a connector.
-const STEP = "flex min-h-10 items-center gap-2.5 rounded-full px-0 text-sm sm:px-1";
+const STEP = "flex min-h-10 items-center gap-2.5 rounded-full text-sm";
 const STEP_CURRENT = `${STEP} bg-white py-1.5 pr-3.5 pl-1.5 font-semibold text-foreground`;
-const STEP_IDLE = `${STEP} text-hero-foreground-muted`;
+const STEP_IDLE = `${STEP} px-0 text-hero-foreground-muted sm:px-1`;
 
 /** The line between two steps: green once the step before it is done. */
 function Connector({ done = false }: { done?: boolean }) {
@@ -70,7 +71,7 @@ export function DraftProgress({
   /** The address of a step, for a snapshot draft that has no job id yet
    *  (`newStepHref`). Wins over `jobId`. */
   hrefFor?: (step: DraftStep) => string;
-  /** The steps in the order the draft is edited (`stepsOf`): a code basis has Data first. */
+  /** The steps in the order the draft is edited. */
   steps?: readonly DraftStep[];
   current: DraftStep;
   problemSteps: readonly DraftStep[];
@@ -121,7 +122,7 @@ export function DraftProgress({
                     />
                   )}
                 </span>
-                <span className={isCurrent ? "whitespace-nowrap" : "sr-only sm:not-sr-only"}>{STEP_LABELS[step]}</span>
+                <span className={isCurrent ? "whitespace-nowrap" : "sr-only sm:not-sr-only"}>{STEP_SHORT_LABELS[step]}</span>
                 {problem && <span className="sr-only">(needs attention)</span>}
               </Link>
             </li>
@@ -135,8 +136,7 @@ export function DraftProgress({
 /**
  * The same strip on the Start screen, before there is a draft: "Start from" is
  * the current step, the rest are ahead and are not links (there is nothing to open yet).
- * The editing steps come in another order for a snapshot (Period first) than for a WBM code
- * version (Data first), and nothing is chosen yet, so the strip names them as one: "Settings".
+ * Nothing is chosen yet, so the strip names the editing steps as one: "Settings".
  * On a phone only the current step keeps its label.
  */
 export function StartProgress() {
@@ -165,7 +165,7 @@ export function StartProgress() {
 
 /**
  * The strip on the Reproduce screen of a new snapshot draft: "Start from" is done, "Reproduce" is the
- * current screen. The five editing steps are not in it: Reproduce is not one of them, and
+ * current screen. The editing steps are not in it: Reproduce is not one of them, and
  * "Change settings and run" is what opens the first.
  */
 export function ReproduceProgress() {

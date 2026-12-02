@@ -654,7 +654,7 @@ describe("submitProblems", () => {
       expect(problems(local, aggregated)).toEqual([
         {
           field: "end",
-          step: "period",
+          step: "region_period",
           message:
             "This snapshot's model also aggregates its results over multi-year periods that begin in 2001, so a simulation must end on or after 2001-12-31 (allowed: 2001-12-31 to 2004-12-31).",
         },
@@ -746,7 +746,7 @@ describe("submitProblems", () => {
   it("the snapshot is gone", () => {
     const [problem, ...rest] = problems(fromJob(ok), GONE);
     expect(rest).toEqual([]);
-    expect(problem).toMatchObject({ step: "period" });
+    expect(problem).toMatchObject({ step: "region_period" });
     expect(problem.field).toBeUndefined();
     expect(problem.message).toMatch(/no longer in the repository/);
   });
@@ -766,27 +766,27 @@ describe("submitProblems", () => {
   it("a start after the end, on the end date", () => {
     const local = edited(ok, { params: { temporal_range_start: "2003-01-01", temporal_range_end: "2001-12-31" } });
     expect(problems(local)).toEqual([
-      { field: "end", step: "period", message: "The end date is before the start date." },
+      { field: "end", step: "region_period", message: "The end date is before the start date." },
     ]);
   });
 
   it("no output variable", () => {
     expect(problems(edited(ok, { params: { variables: [] } }))).toEqual([
-      { field: "variables", step: "output", message: "Choose at least one output variable." },
+      { field: "variables", step: "outputs", message: "Choose at least one output variable." },
     ]);
   });
 
   it("a variable the toolkit cannot take", () => {
     const [problem] = problems(edited(ok, { params: { variables: ["discharge", "bad name"] } }));
-    expect(problem).toMatchObject({ field: "variables", step: "output" });
+    expect(problem).toMatchObject({ field: "variables", step: "outputs" });
     expect(problem.message).toMatch(/letters, digits and underscores/);
   });
 
   it("a date that does not exist, or none", () => {
     const out = problems(edited(ok, { params: { temporal_range_start: "2001-02-30", temporal_range_end: "" } }));
     expect(out).toEqual([
-      { field: "start", step: "period", message: "Choose a start date that exists." },
-      { field: "end", step: "period", message: "Choose an end date that exists." },
+      { field: "start", step: "region_period", message: "Choose a start date that exists." },
+      { field: "end", step: "region_period", message: "Choose an end date that exists." },
     ]);
   });
 
@@ -794,7 +794,7 @@ describe("submitProblems", () => {
     const legacy = draft({ parameters: { ...ok.parameters, temporal_range_start: "2001-03-15" } });
     const [problem, ...rest] = problems(fromJob(legacy));
     expect(rest).toEqual([]);
-    expect(problem).toMatchObject({ field: "start", step: "period" });
+    expect(problem).toMatchObject({ field: "start", step: "region_period" });
     expect(problem.message).toMatch(/January 1/);
   });
 
@@ -813,7 +813,7 @@ describe("submitProblems", () => {
   it("a spatial subset, unless it is the snapshot's own domain", () => {
     const subset = edited(ok, { params: { spatial_domain: { north: 5, south: 1, east: 3, west: -3 } } });
     expect(problems(subset)).toEqual([
-      { field: "spatial", step: "model", message: "A spatial subset can't run yet. Switch it off to submit." },
+      { field: "spatial", step: "region_period", message: "A spatial subset can't run yet. Switch it off to submit." },
     ]);
     const whole = edited(ok, { params: { spatial_domain: { north: 10, south: -10, east: 10, west: -10 } } });
     expect(problems(whole)).toEqual([]);
@@ -829,7 +829,7 @@ describe("submitProblems", () => {
   it("a custom parameter the server refused is not saved, so a submit waits for it", () => {
     expect(
       problems(edited(ok, { params: { custom_params: { A: "1" } } }), FOUND, null, { withheld: ["custom"], saving: false })
-    ).toEqual([{ field: "custom", step: "model", message: "Model parameters isn't saved yet. Fix it to continue." }]);
+    ).toEqual([{ field: "custom", step: "land", message: "Model parameters isn't saved yet. Fix it to continue." }]);
   });
 
   it("still saving, last", () => {

@@ -1,21 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { fakeDataset } from "@/lib/workspace/fixtures";
 import {
-  CODE_STEPS,
   DRAFT_FIELDS,
   DRAFT_STEPS,
-  firstStepOf,
+  TREE_STEPS,
   neighbours,
   newCodeStepHref,
   newCodeWizardPath,
   newFromBasis,
-  stepsOf,
   FIELD_LABELS,
   FIRST_STEP,
   FIELD_STEP,
   START_STEP_LABEL,
   STEP_LABELS,
-  isRetiredStep,
+  isLegacyStep,
   newStepHref,
   newWizardPath,
   parseNewStep,
@@ -27,33 +25,49 @@ import {
 } from "@/lib/workspace/draft-wizard";
 
 describe("the steps", () => {
-  it("are period, data, model, output and review, in that order, with the words a person reads", () => {
-    expect(DRAFT_STEPS).toEqual(["period", "data", "model", "output", "review"]);
-    expect(FIRST_STEP).toBe("period");
+  it("are the tree's groups, in that order, then review, with the words a person reads", () => {
+    expect(DRAFT_STEPS).toEqual([
+      "region_period",
+      "climate",
+      "land",
+      "rivers_groundwater",
+      "water_use",
+      "outputs",
+      "review",
+    ]);
+    expect(TREE_STEPS).toEqual(DRAFT_STEPS.filter((s) => s !== "review"));
+    expect(FIRST_STEP).toBe("region_period");
     expect(START_STEP_LABEL).toBe("Start from");
     expect(STEP_LABELS).toEqual({
-      period: "Period & spin-up",
-      data: "Data",
-      model: "Model",
-      output: "Output",
-      review: "Review & submit",
+      region_period: "Region and period",
+      climate: "Climate",
+      land: "Land surface and soil",
+      rivers_groundwater: "Rivers, lakes and groundwater",
+      water_use: "Water use",
+      outputs: "Outputs",
+      review: "Review",
     });
   });
 });
 
 describe("parseStep", () => {
-  it.each(["period", "data", "model", "output", "review"] as const)("reads %s", (step) => {
+  it.each(DRAFT_STEPS)("reads %s", (step) => {
     expect(parseStep(step)).toBe(step);
   });
 
-  it("reads the retired run step as Model, and model and data as the steps they now are", () => {
-    expect(parseStep("run")).toBe("model");
-    expect(parseStep(["run", "review"])).toBe("model");
-    expect(isRetiredStep("run")).toBe(true);
-    expect(isRetiredStep(["run"])).toBe(true);
-    expect(isRetiredStep("model")).toBe(false);
-    expect(isRetiredStep("data")).toBe(false);
-    expect(isRetiredStep(null)).toBe(false);
+  it("reads the retired steps as the steps that took over", () => {
+    expect(parseStep("period")).toBe("region_period");
+    expect(parseStep("data")).toBe("region_period");
+    expect(parseStep("model")).toBe("land");
+    expect(parseStep("run")).toBe("land");
+    expect(parseStep("output")).toBe("outputs");
+    expect(parseStep(["run", "review"])).toBe("land");
+    for (const old of ["period", "data", "model", "output", "run"]) expect(isLegacyStep(old)).toBe(true);
+    expect(isLegacyStep(["run"])).toBe(true);
+    expect(isLegacyStep("land")).toBe(false);
+    expect(isLegacyStep("review")).toBe(false);
+    expect(isLegacyStep("outputs")).toBe(false);
+    expect(isLegacyStep(null)).toBe(false);
   });
 
   it("opens at Review when the step is missing or not one of ours", () => {
@@ -63,8 +77,8 @@ describe("parseStep", () => {
   });
 
   it("reads the first of a repeated key", () => {
-    expect(parseStep(["output", "review"])).toBe("output");
-    expect(parseStep(["data", "model"])).toBe("data");
+    expect(parseStep(["outputs", "review"])).toBe("outputs");
+    expect(parseStep(["data", "model"])).toBe("region_period");
     expect(parseStep(["nope", "model"])).toBe("review");
     expect(parseStep([])).toBe("review");
   });
@@ -72,11 +86,7 @@ describe("parseStep", () => {
 
 describe("stepHref", () => {
   it("names the draft and the step", () => {
-    expect(stepHref("abc-123", "output")).toBe("/workspace/abc-123?step=output");
-  });
-
-  it("points a caller that still says run at Model", () => {
-    expect(stepHref("abc-123", "run")).toBe("/workspace/abc-123?step=model");
+    expect(stepHref("abc-123", "outputs")).toBe("/workspace/abc-123?step=outputs");
   });
 
   it("round-trips through parseStep", () => {
@@ -87,32 +97,32 @@ describe("stepHref", () => {
   });
 
   it("encodes an id that is not a plain path segment", () => {
-    expect(stepHref("a/b?c", "model")).toBe("/workspace/a%2Fb%3Fc?step=model");
+    expect(stepHref("a/b?c", "land")).toBe("/workspace/a%2Fb%3Fc?step=land");
   });
 });
 
 describe("parseStep with a fallback", () => {
-  it("opens a new snapshot draft at Period & spin-up when the step is missing or not one of ours", () => {
+  it("opens a new snapshot draft at Region and period when the step is missing or not one of ours", () => {
     for (const raw of [undefined, null, "", "start", "../x", []]) {
-      expect(parseStep(raw, FIRST_STEP)).toBe("period");
+      expect(parseStep(raw, FIRST_STEP)).toBe("region_period");
     }
   });
 
   it("still reads a step that is named", () => {
-    expect(parseStep("review", "period")).toBe("review");
-    expect(parseStep("output", "review")).toBe("output");
-    expect(parseStep("run", "review")).toBe("model");
+    expect(parseStep("review", "region_period")).toBe("review");
+    expect(parseStep("outputs", "review")).toBe("outputs");
+    expect(parseStep("run", "review")).toBe("land");
   });
 });
 
 describe("newStepHref", () => {
   it("names the snapshot and the step, under /workspace/new", () => {
-    expect(newStepHref("snap-1", "model")).toBe("/workspace/new/snap-1?step=model");
+    expect(newStepHref("snap-1", "land")).toBe("/workspace/new/snap-1?step=land");
     expect(newStepHref("snap-1", "review")).toBe("/workspace/new/snap-1?step=review");
   });
 
   it("encodes an id that is not a plain path segment, as the page's own path does", () => {
-    expect(newStepHref("a/b?c", "output")).toBe("/workspace/new/a%2Fb%3Fc?step=output");
+    expect(newStepHref("a/b?c", "outputs")).toBe("/workspace/new/a%2Fb%3Fc?step=outputs");
     expect(newWizardPath("a/b?c")).toBe("/workspace/new/a%2Fb%3Fc");
   });
 
@@ -144,13 +154,13 @@ describe("the fields", () => {
 
   it("are edited where the wizard puts them", () => {
     expect(FIELD_STEP).toEqual({
-      start: "period",
-      end: "period",
-      modelInput: "data",
-      custom: "model",
-      spatial: "model",
-      variables: "output",
-      postProcessing: "output",
+      start: "region_period",
+      end: "region_period",
+      modelInput: "review",
+      custom: "land",
+      spatial: "region_period",
+      variables: "outputs",
+      postProcessing: "outputs",
       cores: "review",
       name: "review",
       description: "review",
@@ -163,8 +173,9 @@ describe("Reproduce", () => {
     expect(parseNewStep(undefined)).toBe("reproduce");
     expect(parseNewStep("bogus")).toBe("reproduce");
     expect(parseNewStep("reproduce")).toBe("reproduce");
-    expect(parseNewStep("output")).toBe("output");
-    expect(parseNewStep("run")).toBe("model");
+    expect(parseNewStep("outputs")).toBe("outputs");
+    expect(parseNewStep("output")).toBe("outputs");
+    expect(parseNewStep("run")).toBe("land");
     expect(newStepHref("snap-1", "reproduce")).toBe("/workspace/new/snap-1?step=reproduce");
   });
 
@@ -181,33 +192,28 @@ describe("Reproduce", () => {
   });
 });
 
-describe("the order of the steps by basis", () => {
-  it("is Period first for a snapshot basis and Data first for a code basis, Review last in both", () => {
-    expect(stepsOf(false)).toEqual(["period", "data", "model", "output", "review"]);
-    expect(stepsOf(true)).toEqual(["data", "period", "model", "output", "review"]);
-    expect(firstStepOf(false)).toBe("period");
-    expect(firstStepOf(true)).toBe("data");
+describe("the order of the steps", () => {
+  it("is the same for a snapshot basis and a code basis: Region and period first, Review last", () => {
+    expect(DRAFT_STEPS[0]).toBe("region_period");
+    expect(DRAFT_STEPS.at(-1)).toBe("review");
   });
 
-  it("gives each step's neighbours in its basis's order", () => {
-    expect(neighbours(true, "data")).toEqual({ back: null, next: "period" });
-    expect(neighbours(true, "period")).toEqual({ back: "data", next: "model" });
-    expect(neighbours(false, "period")).toEqual({ back: null, next: "data" });
-    expect(neighbours(false, "data")).toEqual({ back: "period", next: "model" });
-    expect(neighbours(true, "review")).toEqual({ back: "output", next: null });
-  });
-
-  it("has the same five steps, so ?step= reads the same words", () => {
-    expect([...CODE_STEPS].sort()).toEqual([...DRAFT_STEPS].sort());
+  it("gives each step's neighbours", () => {
+    expect(neighbours("region_period")).toEqual({ back: null, next: "climate" });
+    expect(neighbours("climate")).toEqual({ back: "region_period", next: "land" });
+    expect(neighbours("outputs")).toEqual({ back: "water_use", next: "review" });
+    expect(neighbours("review")).toEqual({ back: "outputs", next: null });
   });
 
   it("addresses an unsaved code draft by its version", () => {
-    expect(newCodeStepHref("wbm", "23.9.0", "data")).toBe("/workspace/new/code/wbm/23.9.0?step=data");
+    expect(newCodeStepHref("wbm", "23.9.0", "region_period")).toBe("/workspace/new/code/wbm/23.9.0?step=region_period");
     expect(newCodeWizardPath("wbm", "23.9.0")).toBe("/workspace/new/code/wbm/23.9.0");
   });
 
   it("starts a new draft from what a job started from", () => {
-    expect(newFromBasis({ kind: "code", name: "wbm", version: "23.9.0" }).href).toBe("/workspace/new/code/wbm/23.9.0?step=data");
-    expect(newFromBasis({ kind: "snapshot", id: "abc" }).href).toBe("/workspace/new/abc?step=period");
+    expect(newFromBasis({ kind: "code", name: "wbm", version: "23.9.0" }).href).toBe(
+      "/workspace/new/code/wbm/23.9.0?step=region_period"
+    );
+    expect(newFromBasis({ kind: "snapshot", id: "abc" }).href).toBe("/workspace/new/abc?step=region_period");
   });
 });

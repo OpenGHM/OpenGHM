@@ -68,9 +68,9 @@ describe("matching the search text", () => {
     const mod = moduleOf(fakeModelParameters(), "glaciated_area_runoff");
     for (const text of ["glaciated", "glaciers", "rasterized"]) expect(moduleMatches(mod, text)).toBe(true);
     expect(moduleMatches(mod, "glaciated_area_runoff")).toBe(false);
-    const group = find(fakeModelParameters().groups, "run") as ParamGroup;
-    expect(groupMatches(group, "RUN")).toBe(true);
-    expect(groupMatches(group, "Comment")).toBe(false);
+    const group = find(fakeModelParameters().groups, "land") as ParamGroup;
+    expect(groupMatches(group, "LAND SURFACE")).toBe(true);
+    expect(groupMatches(group, "Soil moisture")).toBe(false);
   });
 });
 
@@ -140,11 +140,11 @@ describe("analyzing the tree", () => {
     const hidden = info();
     expect(hidden.at("max_rff_storage")).toMatchObject({ visible: false, advanced: true, hiddenAdvanced: 1 });
     expect(hidden.at("alpha")).toMatchObject({ visible: true, advanced: false });
-    expect(hidden.at("hydrology_params")).toMatchObject({ visible: true, hiddenAdvanced: 2, advancedTotal: 2 });
+    expect(hidden.at("soil_runoff")).toMatchObject({ visible: true, hiddenAdvanced: 2, advancedTotal: 2 });
     expect(hidden.totals.advancedTotal).toBe(2);
     const shown = info({ showAdvanced: true });
     expect(shown.at("max_rff_storage")).toMatchObject({ visible: true, hiddenAdvanced: 0 });
-    expect(shown.at("hydrology_params").hiddenAdvanced).toBe(0);
+    expect(shown.at("soil_runoff").hiddenAdvanced).toBe(0);
   });
 
   it("shows an advanced field that holds a change, a copy or a message, and while a search is on", () => {
@@ -185,21 +185,27 @@ describe("analyzing the tree", () => {
   });
 
   it("counts the parameters, modules and editable things of a group", () => {
-    const run = info().at("run");
-    expect(run).toMatchObject({ fields: 3, modules: 0, editable: 3 });
-    // 5 fields and the 2 of the module (it is on), the module, and the advanced ones not counted
-    expect(info().at("hydrology_params")).toMatchObject({ fields: 7, modules: 1, editable: 6 });
-    expect(info({ showAdvanced: true }).at("hydrology_params")).toMatchObject({ fields: 9, editable: 8 });
+    expect(info().at("spinup")).toMatchObject({ fields: 2, modules: 0, editable: 2 });
+    // 5 fields, the advanced ones not counted, and the read-only one not editable
+    expect(info().at("soil_runoff")).toMatchObject({ fields: 5, modules: 0, editable: 4 });
+    expect(info({ showAdvanced: true }).at("soil_runoff")).toMatchObject({ fields: 7, editable: 6 });
+    // the 2 settings of the process (it is on), the process, and what of them can be changed
+    expect(info().at("glaciers")).toMatchObject({ fields: 2, modules: 1, editable: 2 });
+    // a step counts what is in all its groups
+    expect(info().at("land")).toMatchObject({ fields: 7, modules: 1, editable: 6 });
   });
 
   it("shows a whole group when its label matches, and only what matches otherwise", () => {
-    expect(info({ query: "run" }).at("title").visible).toBe(true);
-    expect(info({ query: "run" }).at("start").visible).toBe(true);
+    expect(info({ query: "spin-up" }).at("loops").visible).toBe(true);
+    // the label "Spin-up" matches: everything below it is shown, whatever its own label says
+    expect(info({ query: "spin-up" }).at("start").visible).toBe(true);
     const spin = info({ query: "spin" });
     expect(spin.at("loops").visible).toBe(true);
     expect(spin.at("title").visible).toBe(false);
-    expect(spin.at("run").visible).toBe(true);
-    expect(spin.at("hydrology_params").visible).toBe(false);
+    expect(spin.at("region_period").visible).toBe(true);
+    expect(spin.at("soil_runoff").visible).toBe(false);
+    // a group whose label matches shows its fields without a match of their own
+    expect(info({ query: "soil moisture and" }).at("infiltration").visible).toBe(true);
     expect(info({ query: "zzz" }).totals).toMatchObject({ fields: 0, modules: 0 });
   });
 
@@ -224,7 +230,7 @@ describe("analyzing the tree", () => {
     expect(changed.at("alpha").visible).toBe(true);
     expect(changed.at("infiltration").visible).toBe(false);
     expect(changed.at("glaciated_area_runoff").visible).toBe(false);
-    expect(changed.at("run").visible).toBe(false);
+    expect(changed.at("spinup").visible).toBe(false);
     // a module switched off is a change; so is a change inside it
     expect(info({ filter: "changed", custom: { Glaciers: "" } }).at("glaciated_area_runoff").visible).toBe(true);
     const inside = info({ filter: "changed", custom: { "Glaciers.glRatio": "2" } });

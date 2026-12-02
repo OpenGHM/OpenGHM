@@ -25,7 +25,7 @@ export function CodeNotStartable({ message }: { message: string }) {
             >
               <CircleAlert />
             </span>
-            <h2 id="code-not-startable-title" className="text-xl font-[650] tracking-[-0.01em] text-foreground">
+            <h2 id="code-not-startable-title" className="text-lg font-[650] tracking-[-0.01em] text-foreground">
               A new snapshot cannot start from this WBM version
             </h2>
             <p role="alert" className="max-w-md text-sm text-muted-foreground text-pretty">

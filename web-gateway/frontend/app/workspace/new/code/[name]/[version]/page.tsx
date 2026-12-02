@@ -11,7 +11,7 @@ import { previewCodeDraft } from "@/lib/jobs/actions";
 import { basisRef } from "@/lib/jobs/basis";
 import { submitBlockedReason } from "@/lib/jobs/compute";
 import { codeContext } from "@/lib/workspace/code-context";
-import { firstStepOf, newCodeWizardPath, parseStep } from "@/lib/workspace/draft-wizard";
+import { FIRST_STEP, newCodeWizardPath, parseStep } from "@/lib/workspace/draft-wizard";
 
 export const metadata: Metadata = { title: "New snapshot | OpenGHM" };
 
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "New snapshot | OpenGHM" };
  * (ADR 0050): the draft wizard on an empty draft, Data first, with nothing stored. The server
  * reads the draft the version would give (`previewCodeDraft`); from there everything the person
  * chooses stays in the browser until "Save as draft" (or Submit) creates the stored draft and
- * opens it at `/workspace/<id>`. `?step=data|period|model|output|review`, Data when absent. A
+ * opens it at `/workspace/<id>`. `?step=<step>`, the first step when absent (a retired step name opens the one that took over). A
  * version a draft cannot start from (not current, no container image pinned, not listed) is
  * refused by the backend with a sentence, shown here with the way back.
  */
@@ -57,7 +57,7 @@ export default async function NewDraftFromCodePage({
         mode={{ kind: "new", datasetId: basisRef({ kind: "code", name, version }) }}
         ctx={ctx}
         blockedReason={submitBlockedReason(me)}
-        initialStep={parseStep(query.step, firstStepOf(true))}
+        initialStep={parseStep(query.step, FIRST_STEP)}
       />
       <Footer />
     </div>

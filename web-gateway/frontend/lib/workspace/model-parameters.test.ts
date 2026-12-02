@@ -25,7 +25,9 @@ import {
   resetPath,
   sameValue,
   setFieldValue,
-  splitTree,
+  modulesOn,
+  stepGroup,
+  stepsByPath,
   switchOffModule,
   switchOnModule,
   type ParamField,
@@ -407,43 +409,45 @@ describe("calibrationBar", () => {
   });
 });
 
-describe("splitTree", () => {
+describe("stepGroup and stepsByPath", () => {
   const tree = fakeStepTree();
   const paths = (nodes: Parameters<typeof allFields>[0]) => [...allFields(nodes).map((f) => f.path), ...allModules(nodes).map((m) => m.path)];
 
-  it("lifts the spin-up group out of Run and the modules group out of the tree", () => {
-    const { spinup, modules, rest } = splitTree(tree.groups);
-    expect(spinup?.key).toBe("spinup");
-    expect(allFields(spinup!.children).map((f) => f.path)).toEqual([
+  it("finds the top-level group of a step by its key, and no other", () => {
+    expect(stepGroup(tree.groups, "region_period")?.key).toBe("region_period");
+    expect(stepGroup(tree.groups, "land")?.label).toBe("Land surface and soil");
+    expect(stepGroup(tree.groups, "water_use")).toBeNull();
+    // a group inside a step is not a step
+    expect(stepGroup(tree.groups, "spinup")).toBeNull();
+  });
+
+  it("gives the spin-up its place in the first step and the process its place in the land step", () => {
+    const region = stepGroup(tree.groups, "region_period")!;
+    expect(allFields(region.children).map((f) => f.path)).toEqual([
       "Spinup.Loops",
       "Spinup.Start",
       "Spinup.End",
       "Spinup.Save_Vars",
     ]);
-    expect(modules?.key).toBe("modules");
-    expect(allModules(modules!.children).map((m) => m.path)).toEqual(["Glaciers"]);
-    expect(paths(rest)).not.toContain("Spinup.Loops");
-    expect(paths(rest)).not.toContain("Glaciers");
-    expect(paths(rest)).toContain("Comment");
-    expect(paths(rest)).toContain("wbmParam.alpha");
+    expect(allModules(stepGroup(tree.groups, "land")!.children).map((m) => m.path)).toEqual(["Glaciers"]);
   });
 
-  it("puts every key in exactly one of the three", () => {
-    const { spinup, modules, rest } = splitTree(tree.groups);
-    const all = [...paths(spinup!.children), ...paths(modules!.children), ...paths(rest)].sort();
-    expect(all).toEqual(paths(tree.groups).sort());
+  it("names the step of every field and module by its init key path, each in exactly one", () => {
+    const steps = stepsByPath(tree.groups);
+    expect(steps.get("Spinup.Loops")).toBe("region_period");
+    expect(steps.get("wbmParam.alpha")).toBe("land");
+    expect(steps.get("Glaciers")).toBe("land");
+    expect(steps.get("Glaciers.glRatio")).toBe("land");
+    expect(steps.get("Comment")).toBe("review");
+    expect([...steps.keys()].sort()).toEqual(paths(tree.groups).sort());
   });
+});
 
-  it("changes nothing in a tree that has neither group, and drops a group it empties", () => {
-    const plain = { ...tree, groups: tree.groups.filter((g) => g.kind === "group" && g.key === "hydrology_params") };
-    const split = splitTree(plain.groups);
-    expect(split.spinup).toBeNull();
-    expect(split.modules).toBeNull();
-    expect(split.rest).toEqual(plain.groups);
-    const onlySpinup = splitTree(
-      [{ kind: "group", key: "run", label: "Run", doc: null, tier: "basic", children: [tree.groups[0].kind === "group" ? tree.groups[0].children.find((n) => n.kind === "group")! : tree.groups[0]] }]
-    );
-    expect(onlySpinup.rest).toEqual([]);
+describe("modulesOn", () => {
+  it("names every process of the tree that is on, in the tree's order, and follows a switch off", () => {
+    const tree = fakeStepTree();
+    expect(modulesOn(tree, null)).toEqual(["Runoff from Glaciated Areas"]);
+    expect(modulesOn(tree, { Glaciers: "" })).toEqual([]);
   });
 });
 

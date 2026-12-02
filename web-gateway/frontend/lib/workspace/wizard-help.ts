@@ -16,16 +16,18 @@ import { MAX_RUN_SECONDS, MAX_WALLTIME_SECONDS } from "@/lib/jobs/types";
 import type { WizardStep } from "@/lib/workspace/draft-wizard";
 import { RETENTION_DAYS } from "@/lib/workspace/format";
 
-/** The screens the panel helps with: the Start screen, then the wizard's own screens (the five
- *  steps and Reproduce). */
+/** The screens the panel helps with: the Start screen, then the wizard's own screens (the steps and
+ *  Reproduce). */
 export type HelpStep = "start" | WizardStep;
 
 /** The parts of the steps that have help of their own, in the order the panel lists them. */
 export const HELP_SECTIONS_BY_STEP = {
-  period: ["period", "spinup"],
-  data: ["region", "climate", "data"],
-  model: ["modules", "parameters"],
-  output: ["variables", "output", "polygons"],
+  region_period: ["region", "period", "spinup"],
+  climate: ["climate"],
+  land: ["land"],
+  rivers_groundwater: ["rivers"],
+  water_use: ["water_use"],
+  outputs: ["variables", "output", "tracking"],
   review: ["about", "compute"],
   reproduce: ["about", "compute"],
 } as const;
@@ -75,12 +77,19 @@ const START: HelpTopic = {
   ],
 };
 
-const PERIOD: HelpTopic = {
-  id: "period",
-  title: "Period & spin-up",
+/** What every step that draws the init's parameters says of how they work. */
+const PARAMETER_ROWS = list(
+  "Each parameter starts at the snapshot's value: change only what your simulation needs. A changed one is marked, shows the snapshot's value under it, and has a button that puts that value back.",
+  "A process is a part of the model that is on or off. Switching it off removes it from the simulation; one that is on shows its own settings. A process the snapshot has off can be switched on where everything it needs can be chosen from the snapshot's model inputs.",
+  "Search finds a parameter by its name, its key in the init or its description. Advanced parameters stay hidden until you turn on Show advanced, and one you have changed is always shown."
+);
+
+const REGION_PERIOD: HelpTopic = {
+  id: "region_period",
+  title: "Region and period",
   blocks: [
     text(
-      "Start with when the simulation runs and whether the model is spun up first. Everything starts from the snapshot's own choices: change only what your question needs."
+      "Start with where and when the simulation runs, and whether the model is spun up first. Everything starts from the snapshot's own choices: change only what your question needs."
     ),
     list(
       "Nothing is saved automatically. Use Save as draft (Save draft once it is stored) or press Ctrl/Cmd+S. If you leave with unsaved changes, you are asked first.",
@@ -91,34 +100,60 @@ const PERIOD: HelpTopic = {
   ],
 };
 
-const DATA: HelpTopic = {
-  id: "data",
-  title: "Data",
+const CLIMATE: HelpTopic = {
+  id: "climate",
+  title: "Climate",
   blocks: [
     text(
-      "Choose where the simulation runs and which data it reads: the river network, the climate forcing, and the soil, crop and other datasets. Each starts from the snapshot's own choice."
+      "The weather the model is driven by, and how evaporation and snow are worked out from it: precipitation and air temperature, the potential evaporation method and the drivers it needs, snow, and the corrections applied to the forcing."
     ),
+    PARAMETER_ROWS,
     text("Point at a section, or click into one, to see help for it here."),
   ],
 };
 
-const MODEL: HelpTopic = {
-  id: "model",
-  title: "Model",
+const LAND: HelpTopic = {
+  id: "land",
+  title: "Land surface and soil",
   blocks: [
     text(
-      "Choose which parts of the model are on, then the parameters WBM reads from the snapshot's init. Modules come first because they decide which parameters apply. Everything starts at the snapshot's value."
+      "What the water meets on the ground: the soil and its drainage, vegetation and canopy, land cover and impervious surfaces, and glaciers."
     ),
+    PARAMETER_ROWS,
+    text("Point at a section, or click into one, to see help for it here."),
+  ],
+};
+
+const RIVERS_GROUNDWATER: HelpTopic = {
+  id: "rivers_groundwater",
+  title: "Rivers, lakes and groundwater",
+  blocks: [
+    text(
+      "How water moves once it reaches a channel or the ground water: river routing, open water such as lakes, closed (endorheic) basins, and aquifers and springs."
+    ),
+    PARAMETER_ROWS,
+    text("Point at a section, or click into one, to see help for it here."),
+  ],
+};
+
+const WATER_USE: HelpTopic = {
+  id: "water_use",
+  title: "Water use",
+  blocks: [
+    text(
+      "How people take, use and store water: irrigation, domestic, industrial and livestock demand, reservoirs and inter-basin transfers."
+    ),
+    PARAMETER_ROWS,
     text("Point at a section, or click into one, to see help for it here."),
   ],
 };
 
 const OUTPUT: HelpTopic = {
-  id: "output",
-  title: "Output",
+  id: "outputs",
+  title: "Outputs",
   blocks: [
     text(
-      "Choose what the simulation writes: which variables, whether post-processing runs after it, and the polygons the output is summed over."
+      "Choose what the simulation writes: which variables, whether post-processing runs after it, the tracking of water sources and nitrogen, and how the output files are made."
     ),
     text("Point at a section, or click into one, to see help for it here."),
   ],
@@ -141,7 +176,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   spinup: {
-    id: "period.spinup",
+    id: "region_period.spinup",
     title: "Spin-up",
     blocks: [
       text(
@@ -150,27 +185,13 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
       list(
         "Loops is how many times the spin-up period is run. 0 means no spin-up, and then its dates are not used.",
         "Spin-up start is moved to the first day of its month and spin-up end to the last day of its month. The end must be after the start.",
-        "The climate datasets must cover the spin-up as well as the run: Review checks this, and the Climate forcing rows on the Data step show where a dataset starts or ends.",
+        "The climate datasets must cover the spin-up as well as the run: Review checks this, and the Climate step shows, for each forcing dataset, where it starts or ends.",
         "Save spin-up aggregates is offered only for snapshots whose WBM version supports it. It writes monthly and yearly aggregates during the spin-up."
       ),
     ],
   },
-  modules: {
-    id: "model.modules",
-    title: "Modules",
-    blocks: [
-      text(
-        "A module is a part of the model that is on or off. Each card says which it is and whether this draft changes it, and a module that is on shows its own settings under it."
-      ),
-      list(
-        "Every module is listed, those that are on first. Switching one off removes it from the simulation; the switch, or its Reset, puts it back. A module the snapshot has off can be switched on where everything it requires can be chosen from the snapshot's model inputs; one that cannot has no switch and says why. Show advanced adds the advanced settings of the modules that are on.",
-        "Switch off human water use (shown while Irrigation, Reservoirs, Inter-basin transfers or Water demand is on) switches off whichever of them are on, to compare against a natural-flow baseline. It uses each module's own switch; output variables that need one of them are listed first and removed with it. Undo puts everything back.",
-        "Modules turned on by output variables (water age, the tracking families) have no switch: they are On while an output variable you chose needs them."
-      ),
-    ],
-  },
   region: {
-    id: "data.region",
+    id: "region_period.region",
     title: "Region",
     blocks: [
       text(
@@ -178,12 +199,12 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
       ),
       list(
         "The time and memory a run needs depend on the network. Until the gateway has measured a network, the run keeps the snapshot's compute request, and the first run on a network builds its spool.",
-        "Basin IDs, under the region, is an optional raster that reduces the output to the basins it numbers. It starts as the snapshot's own."
+        "The grid elevation, under Advanced, is used by the evaporation methods that need an elevation."
       ),
     ],
   },
   period: {
-    id: "period.period",
+    id: "region_period.period",
     title: "Run period",
     blocks: [
       text(
@@ -197,35 +218,62 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   climate: {
-    id: "data.climate",
-    title: "Climate forcing",
+    id: "climate.climate",
+    title: "Forcing, evaporation and snow",
     blocks: [
       text(
-        "The precipitation and the mean daily air temperature the model is driven by. Each row says the dataset, its time step and unit, and the years it covers; the bar shows those years with your run period over them."
+        "The precipitation and the mean daily air temperature the model is driven by come first. Each row says the dataset, its time step and unit, and the years it covers; the bar shows those years with your run period over them."
       ),
       list(
         "A dataset that does not cover your whole run says where it starts or ends, as a warning. Choose another dataset, or change the run period.",
-        "Change lists every published dataset of that kind, those that cover your run period first.",
-        "Two datasets can have one name and differ in the years they cover; the picker then shows the path of each to tell them apart.",
-        "A run usually takes precipitation and air temperature from the same climate product. The note at the bottom of the step says when they differ."
+        "Change lists every published dataset of that kind, those that cover your run period first. Two datasets can have one name and differ in the years they cover; the picker then shows the path of each.",
+        "A run usually takes precipitation and air temperature from the same climate product. A note says when they differ.",
+        "The evaporation method decides which other drivers the model reads: wind, humidity, cloud cover and albedo appear when the method needs them."
       ),
     ],
   },
-  data: {
-    id: "data.data",
-    title: "Other data and model inputs",
+  land: {
+    id: "land.land",
+    title: "Soil, vegetation and glaciers",
     blocks: [
       text(
-        "The soil, crop, glacier and infrastructure data the model reads, grouped by kind. A group says the datasets in use and whether you changed any; Show and change opens its rows. Details on a row shows the init key and the path of its file."
+        "The soil's water capacity and rooting depth come first, then the soil and runoff parameters, vegetation and canopy, land cover, impervious surfaces and glaciers."
       ),
       list(
-        "Model inputs lists the published model inputs this run reads: the snapshot's, plus any that a dataset you chose needs. Where another published model input of the same kind exists, a button swaps to it; fields that read the old one move to the matching dataset when there is exactly one.",
-        "A run that reads other model inputs than the snapshot builds its own spool, so it takes longer."
+        "A dataset is chosen on its own row, from every published dataset of that kind.",
+        "Switching on a process that reads data (glaciers, canopy interception, land-cover evaporation) asks for its datasets on its card.",
+        "Edit dataset gives the simulation its own copy of a dataset with a new scale, offset or units. The original is not changed. The scale is the whole factor the file's values are multiplied by, so for 10 % more, multiply the original by 1.1."
+      ),
+    ],
+  },
+  rivers: {
+    id: "rivers_groundwater.rivers",
+    title: "Routing, open water and groundwater",
+    blocks: [
+      text(
+        "River routing sets how discharge travels along the network, and its other settings (stream geometry, velocity) are Advanced. Open water, closed basins and groundwater follow."
+      ),
+      list(
+        "Groundwater (aquifers) needs a long spin-up to settle, and springs need aquifers.",
+        "Closed (endorheic) basin settings are Advanced and rarely need changing."
+      ),
+    ],
+  },
+  water_use: {
+    id: "water_use.water_use",
+    title: "Human water use",
+    blocks: [
+      text(
+        "Each kind of human water use is a process with a switch, its datasets and its settings. Switch off human water use, at the top, switches off whichever of irrigation, reservoirs, inter-basin transfers and water demand are on, to compare against a natural-flow baseline."
+      ),
+      list(
+        "It uses each process's own switch; output variables that need one of them are listed first and removed with it. Undo puts everything back.",
+        "A process the snapshot has off can be switched on where everything it needs can be chosen from the snapshot's model inputs; one that cannot says why."
       ),
     ],
   },
   variables: {
-    id: "output.variables",
+    id: "outputs.variables",
     title: "Output variables",
     blocks: [
       text(
@@ -239,7 +287,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     ],
   },
   output: {
-    id: "output.output",
+    id: "outputs.output",
     title: "Post-processing",
     blocks: [
       text(
@@ -253,31 +301,16 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
       ),
     ],
   },
-  polygons: {
-    id: "output.polygons",
-    title: "Aggregation polygons",
+  tracking: {
+    id: "outputs.tracking",
+    title: "Tracking and polygons",
     blocks: [
       text(
-        "The polygons the output is summed over: a raster of polygon IDs and the table that describes them. They are one choice, so changing one changes both."
-      ),
-      text("It starts as the snapshot's own polygons."),
-    ],
-  },
-  parameters: {
-    id: "model.parameters",
-    title: "Model parameters",
-    blocks: [
-      text(
-        "The parameters and inputs WBM reads from the snapshot's init, grouped as the model uses them. Each starts at the snapshot's value: change only what your simulation needs. Spin-up is on Period and the modules are above, so they are not repeated here."
+        "Source-water tracking by land area sums the output over polygons: a raster of polygon IDs and the table that describes them. They are one choice, so changing one changes both. Nitrogen tracking and the other settings of the output files are below it."
       ),
       list(
-        "Search finds a parameter by its name, its key in the init or its description. All, Editable and Changed narrow the list; Changed shows only what this snapshot draft changes.",
-        "Advanced parameters stay hidden until you turn on Show advanced. One you have changed is always shown.",
-        "A changed parameter is marked, shows the snapshot's value under it, and has a button that puts that value back. Reset all takes every change back, after asking.",
-        "Where the WBM paper suggests a range for a parameter, a bar shows that range and where your value lies, and a note says when it is outside."
-      ),
-      text(
-        "Edit dataset gives the simulation its own copy of a dataset with a new scale, offset or units. The original in the snapshot's model inputs is not changed. The scale is the whole factor the file's values are multiplied by, so for 10 % more, multiply the original by 1.1."
+        "Some output variables turn on a process by themselves (water age, the tracking families): they have no switch and are On while a variable you chose needs them.",
+        "Output files are Advanced: the time step, the period one file holds, and the title written into the output."
       ),
     ],
   },
@@ -323,7 +356,7 @@ const REPRODUCE: HelpTopic = {
     list(
       "If the snapshot already publishes results for these settings, a Published results card lists the files to download. Submitting then repeats a published result, to check that it reproduces, and asks you to confirm. It spends compute time.",
       "Name it so you can find the simulation later. The name starts as Reproduce and the snapshot's title and can be changed.",
-      "Change settings and run opens Period & spin-up on the same snapshot draft, keeping the name and description you typed. From there you can edit any setting, and Back to reproduce returns here.",
+      "Change settings and run opens Region and period on the same snapshot draft, keeping the name and description you typed. From there you can edit any setting, and Back to reproduce returns here.",
       "Nothing is saved automatically. Use Save as draft to keep it without running, or Submit, which saves it first and asks you to confirm."
     ),
     text("Point at a section, or click into one, to see help for it here."),
@@ -348,10 +381,12 @@ const sectionsOf = (step: HelpStep): readonly HelpSection[] =>
 
 const OVERVIEWS: Record<Exclude<HelpStep, "start">, HelpTopic> = {
   reproduce: REPRODUCE,
-  period: PERIOD,
-  data: DATA,
-  model: MODEL,
-  output: OUTPUT,
+  region_period: REGION_PERIOD,
+  climate: CLIMATE,
+  land: LAND,
+  rivers_groundwater: RIVERS_GROUNDWATER,
+  water_use: WATER_USE,
+  outputs: OUTPUT,
   review: REVIEW,
 };
 

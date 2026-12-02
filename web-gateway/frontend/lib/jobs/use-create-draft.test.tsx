@@ -39,7 +39,7 @@ describe("useCreateDraft", () => {
     const { result } = renderHook(() => useCreateDraft());
     await act(async () => result.current.duplicateFrom("job-1"));
     expect(duplicate).toHaveBeenCalledWith("job-1");
-    expect(push).toHaveBeenCalledWith("/workspace/new-draft?step=period");
+    expect(push).toHaveBeenCalledWith("/workspace/new-draft?step=region_period");
   });
 
   it("is pending while the request is out, and stays so after a success so a second click cannot make a second draft", async () => {

@@ -23,16 +23,16 @@ describe("WizardLayout", () => {
 
   it("gives a step's heading a Help button for the sizes without the aside", () => {
     render(
-      <WizardLayout step="model" facts={{}}>
-        <DraftStepHeading step="model">What it is for.</DraftStepHeading>
+      <WizardLayout step="land" facts={{}}>
+        <DraftStepHeading step="land">What it is for.</DraftStepHeading>
       </WizardLayout>
     );
-    expect(screen.getByRole("heading", { level: 2, name: "Model" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Land surface and soil" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Help" }).classList.contains("xl:hidden")).toBe(true);
   });
 
   it("leaves a step heading alone when there is no layout around it", () => {
-    render(<DraftStepHeading step="model">What it is for.</DraftStepHeading>);
+    render(<DraftStepHeading step="land">What it is for.</DraftStepHeading>);
     expect(screen.queryByRole("button", { name: "Help" })).toBeNull();
   });
 });

@@ -153,7 +153,7 @@ Coming soon chip with no link in every deployment: it has no pages yet.
 | `/auth/signin`, `register`, `verify-email`, `forgot-password`, `reset-password`, `confirm-link`, `complete-profile` | sign-in and the account flows ([authentication.md](authentication.md)); the sign-in page's dev quick-login buttons exist only under `next dev` | no |
 | `/workspace` | My snapshot drafts: the list, with status tabs, search, sort and paging | yes, in place |
 | `/workspace/new/code/[name]/[version]` | the same wizard for a new snapshot that starts from a WBM code version, unsaved, Data first (§4) | yes, in place |
-| `/workspace/new`, `/workspace/new/[datasetId]` | the draft wizard: choose a snapshot, then Period & spin-up, Data, Model, Output and Review & submit (§4) | yes, in place |
+| `/workspace/new`, `/workspace/new/[datasetId]` | the draft wizard: choose a snapshot, then the steps of the parameter tree's groups, Region and period to Outputs, and Review (§4) | yes, in place |
 | `/workspace/[id]` | a stored draft in the wizard while it is a `DRAFT`, else the job page (§5) | yes, in place |
 | `/workspace/data` | Snapshots & Inputs: what the caller published, from `GET /repository/mine`, narrowed in the browser by `?kind=snapshot\|model-input` | yes, in place |
 | `/dashboard/profile` | the account page: details, sign-in methods, verification notice | redirected |
@@ -339,55 +339,61 @@ page show for one is made in the frontend (`defaultName`): the snapshot's short
 title (version and years left out) and the run period, "WBM CONUS tutorial
 simulation · 2000–2001", with the run id beside it in the list. The wizard says
 "Untitled (<first 8 of the id>)" while the draft is unnamed, and asks for the name
-at the top of Review & submit.
+at the top of Review.
 
-**The wizard's steps** follow the order a hydrologist decides a run in: Start from (the snapshot), then
-**Period & spin-up** (`?step=period`: the run period and the spin-up fields lifted out of the parameter tree,
-under the read-only "Based on" card), **Data** (`?step=data`: the region, the climate forcing, the other data and
-the model inputs, [model-parameters.md](model-parameters.md) section 6), **Model** (`?step=model`: the modules, then
-the rest of the parameter tree, then a stored spatial subset), **Output** (`?step=output`: output variables,
-post-processing, the aggregation polygons) and **Review & submit** (`?step=review`: the name and description, the
-summary, the cores beside the estimated run time, and the submit area). A stored draft opens at Review;
-`?step=run`, the step an earlier version had, opens Model and is rewritten to it. Which
-step edits a field is `FIELD_STEP` in `web-gateway/frontend/lib/workspace/draft-wizard.ts`; a problem with a
-model-parameter key (`custom`) links to the step of its key (`customStep` in `lib/workspace/draft-checks.ts`): a
-`Spinup.` key to Period & spin-up, the aggregation polygons' pair to Output, a dataset or file the Data step offers
-(the tree marks it, or it is the river network) to Data, anything else to Model. A refused save knows the keys
-the server named; a check finding, the paths it names. Without the snapshot's tree a dataset key is told from a
-parameter only if it is the river network.
+**The wizard's steps** are the top-level groups of the parameter tree, the physical processes of a run
+([ADR 0052](../decisions/0052-the-wizards-steps-are-the-init-trees-groups-by-process.md),
+[model-parameters.md](model-parameters.md) section 5): Start from (the snapshot, or a WBM version), then **Region and
+period** (`?step=region_period`: the river network, the run period, spin-up, under the "Based on" card, and a stored
+spatial subset), **Climate** (`climate`), **Land surface and soil** (`land`), **Rivers, lakes and groundwater**
+(`rivers_groundwater`), **Water use** (`water_use`), **Outputs** (`outputs`: output variables, post-processing, then the
+tracking, nitrogen and output-file parts of the tree) and **Review** (`review`: the name and description, the summary
+with one line for each step that holds a change, the run's model inputs, the cores beside the estimated run time, and the
+submit area). A dataset is chosen once, on its row in the step of the process that reads it, and a process (a tree
+module) is a card in its step with its switch, datasets and settings. A snapshot draft and a draft from a WBM code
+version share this order. A stored draft opens at Review; `?step=period|data|model|output|run`, the names of earlier
+versions, open the step that took over (`period` and `data` Region and period, `model` and `run` Land surface and soil,
+`output` Outputs) and the address is rewritten. Which step edits a field is `FIELD_STEP` in
+`web-gateway/frontend/lib/workspace/draft-wizard.ts`; a problem with a model-parameter key (`custom`) links to the step
+of the top-level group that holds the key (`customStep` in `lib/workspace/draft-checks.ts`; without the snapshot's tree
+the spin-up and run-period keys, the river network and the inputs a code basis must choose are told, anything else
+opens Land surface and soil). A refused save knows the keys the server named; a check finding, the paths it names. A
+code-basis draft holds Next of a step only for the required inputs that step holds.
 
 **Reproduce** (`?step=reproduce`) is where a new draft opens, and where Start from and the repository's "Run this
-snapshot" send: one screen to run the snapshot as it is, outside the five steps (`REPRODUCE_STEP`, `WizardStep`
+snapshot" send: one screen to run the snapshot as it is, outside the steps (`REPRODUCE_STEP`, `WizardStep`
 in `lib/workspace/draft-wizard.ts`; `parseNewStep` makes it the default of an address with no step). The strip
 reads "Start from, Reproduce" (`ReproduceProgress`). In order: the "Based on" card, a read-only "What will run"
-(region, run period, climate forcing, modules on, output variables, post-processing; no Edit links; the cores
+(region, run period, climate forcing, processes on, output variables, post-processing; no Edit links; the cores
 and estimated run time are in the Compute section only), the published-results notice and card when the
 snapshot already publishes exactly this configuration (`PublishedAnswerNotice` with `reproduce`; the card is
 `compact`: a line per time step folder, "Daily · 10 files · 37.5 GB", and the file list behind "Show files",
 while Review lists every file at once), the name (prefilled "Reproduce <snapshot title>", cut
 to 100 characters, and the baseline of "unsaved", so leaving untouched asks nothing) and description, then the
 shared `DraftSubmitSection` (cores, heads-up checks, spool-cache note, submit card) that Review uses too, and
-"Save as draft". "Change settings and run" goes to Period & spin-up on the same unsaved state, name and
-description kept; there Period's header has "Back to reproduce". A stored draft has no Reproduce:
+"Save as draft". "Change settings and run" goes to Region and period on the same unsaved state, name and
+description kept; there the "Based on" card has "Back to reproduce". A stored draft has no Reproduce:
 `?step=reproduce` opens Review. A Fix link to the name or the cores stays on Reproduce.
 
 **The wizard for a code basis** (ADR 0050, accepted; **frontend built**; it reads the backend routes above).
 Start from has a "New snapshot from WBM code" card beside the snapshot search: each version of `GET /wbm-code` is a row,
 chosen only when it is in `startable`, the others shown disabled with why (legacy, withdrawn, no image pinned). Choosing
-opens `/workspace/new/code/wbm/<version>?step=data` on the preview (`GET /jobs/derive-code/{name}/{version}`), with
-nothing stored; Save as draft or Submit creates it (`POST /jobs/derive-code`). The steps are Data, Period & spin-up, Model,
-Output, Review & submit (`CODE_STEPS`, `stepsOf` in `lib/workspace/draft-wizard.ts`), no Reproduce; a stored code draft
+opens `/workspace/new/code/wbm/<version>?step=region_period` on the preview (`GET /jobs/derive-code/{name}/{version}`), with
+nothing stored; Save as draft or Submit creates it (`POST /jobs/derive-code`). The steps are the same as a snapshot draft's, in the same order (`DRAFT_STEPS` in `lib/workspace/draft-wizard.ts`), with the
+river network chosen first and no Reproduce; a stored code draft
 reopens at Review like any other. `ctx.code` (not `ctx.dataset`) tells the wizard, and the hooks that took a snapshot id
 take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that picks the sibling route.
-- *Data* (`draft-code-data-step.tsx`): the river network, then precipitation, air temperature (mean; minimum and maximum
-  is offered only where the tree has datasets for both, today it has none), soil available water capacity and rooting
-  depth, each an empty "Required" slot or the chosen dataset, picked with the usual `DatasetPicker`. The checks run on
-  every step for a code basis (after 0.5 s), their `required_input` errors are the text under each empty slot, and Next
-  is off on Data while one remains, and on Period while the checklist's period rules fail (the submit is gated by the
-  same errors on the backend).
-- *Period & spin-up*: no default period. The bar and the date limits are the chosen forcing's common coverage
-  (`forcingCoverage`), a button offers its whole years, and choosing the start writes the default spin-up, ten loops over
-  the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
+- *The required inputs* are rows of the steps that hold them, each an empty "Required" row (`EmptyDatasetRow`) or the
+  chosen dataset, picked with the usual `DatasetPicker`: the river network on Region and period, precipitation and air
+  temperature on Climate (a mean, or a minimum and a maximum, chosen above the fields; the other form's fields are
+  not drawn; the minimum and maximum form is offered only where the tree has datasets for both, today it has none), soil
+  available water capacity and rooting depth on Land surface and soil. The checks run on every step for a code basis
+  (after 0.5 s), their `required_input` errors are the text under each empty row and link to the step of their key, and
+  Next is off on a step while one of that step's inputs remains (the submit is gated by the same errors on the backend).
+- *Region and period*: no default period. The bar and the date limits are the chosen forcing's common coverage
+  (`forcingCoverage`; the forcing is chosen on the next step, so until then the dates are unbounded and the line under
+  them says to choose it), a button offers its whole years, and choosing the start writes the default spin-up, ten loops
+  over the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
 - *Output* lists every name WBM accepts for that version, from `GET /repository/wbm-code/{version}/output-variables`
   (names only, from the generated `output_vars/<version>.txt`; `fetchCodeVariables` adds the words and unit of those a
   published snapshot on the version describes) and has no post-processing choice. *Review* lists every chosen dataset and labels the
@@ -444,7 +450,7 @@ result as `runStartAlignment` (`year`, `month`, `none` for `File_Size 'day'`,
 another value, or no `File_Size` beside a `Time_Series` key, or `null` when the
 init could not be read). The browser holds the same rule in
 `web-gateway/frontend/lib/jobs/run-start.ts` (`checkRunStartFor`). The draft
-wizard's Period & spin-up step says it once, in one line under the two dates
+wizard's Region and period step says it once, in one line under the two dates
 ("Start on January 1 · End on 2001-12-31 · Coverage 2000-01-01 → 2001-12-31",
 `web-gateway/frontend/lib/jobs/run-period.ts`); a start that breaks it is flagged in red under the
 Start field with the nearest valid one as a one-click "Use …"; Save does
@@ -633,11 +639,9 @@ with one input). A folder's names are the union over the inputs, and the wizard'
 the union of the inputs' `datasets[]`, each `init` relative to its own input. An input with no
 `SHA256SUMS`, or one that cannot be read, is `Unavailable` like any unreadable bucket.
 
-The wizard draws that tree in three places, each key in one of them: the spin-up group on Period & spin-up, the
-`modules` group as the **Modules** cards at the top of Model, and the rest as a **Model parameters** section,
-closed until asked for, under them; Review lists the keys the draft changes
-([model-parameters.md](model-parameters.md) section 5). The Model step's "Settings that can't run
-yet" block holds only a stored spatial subset.
+The wizard draws that tree as its steps, one top-level group each, and every key in exactly one of them; Review lists
+the keys the draft changes, a line for each step ([model-parameters.md](model-parameters.md) section 5). The
+"Settings that can't run yet" block, on Region and period, holds only a stored spatial subset.
 
 **Which WBM code a new snapshot draft may use.** A draft runs on its base snapshot's `model/` and
 `utilities/`, so the base decides the code. `wbm-code/manifest.json`
@@ -1409,10 +1413,10 @@ sentence: the backend's own `message` for a `{code, message}` or plain-string
 `detail`, and fixed ones for a backend that cannot be reached, a timeout and a
 5xx with no message (`web-gateway/frontend/lib/action-failure.ts`).
 
-**The wizard's help panel.** Each screen of the draft wizard (Start from, Reproduce and the five steps) has a help panel
-written for a hydrologist: the step's overview, and on each step one block per section (Period & spin-up: run
-period, spin-up; Data: region, climate forcing, other data and model inputs; Model: modules, model parameters;
-Output: output variables, post-processing, aggregation polygons; Review & submit and Reproduce: name and description, compute).
+**The wizard's help panel.** Each screen of the draft wizard (Start from, Reproduce and the steps) has a help panel
+written for a hydrologist: the step's overview, and on each step one block per section (Region and period: region, run
+period, spin-up; Climate, Land surface and soil, Rivers, lakes and groundwater and Water use: one block each;
+Outputs: output variables, post-processing, tracking and polygons; Review and Reproduce: name and description, compute).
 From `xl` (1280 px)
 the wizard is a two-column grid in the page's column (1360 px at most): the steps take what is left and
 the panel is a 20 rem `sticky` aside 20 px from the top of the viewport, scrolling by itself when it is

@@ -116,7 +116,8 @@ def test_an_empty_draft_composes_the_base_with_the_default_outputs(version):
     got = composed_of(params(), version)
     assert got.values == compose.base_init(version)
     assert got.forks == [] and got.refused == {}
-    assert list(got.changes) == ["ID", "MT_Code_Name.Output_dir", "Projection", "Routing.method", "Output_vars"]
+    # the locked values in the tree's order (the steps of the wizard: Region and period, ..., Review), then the rest
+    assert list(got.changes) == ["Projection", "MT_Code_Name.Output_dir", "ID", "Routing.method", "Output_vars"]
 
 
 @pytest.mark.parametrize("version", VERSIONS)

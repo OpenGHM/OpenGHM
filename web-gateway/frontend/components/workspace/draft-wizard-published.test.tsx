@@ -97,7 +97,7 @@ const stored = (props: Partial<React.ComponentProps<typeof DraftWizard>> = {}) =
   window.history.replaceState(null, "", "/workspace/job-1?step=review");
   return render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="review" {...props} />);
 };
-const fresh = (step: "period" | "review" | "reproduce" = "review") => {
+const fresh = (step: "region_period" | "review" | "reproduce" = "review") => {
   window.history.replaceState(null, "", `/workspace/new/${dataset.id}?step=${step}`);
   return render(
     <DraftWizard
@@ -249,13 +249,13 @@ describe("Review, for a stored draft", () => {
     expect(submitButton()).toBeNull();
   });
 
-  it("asks again after the period is edited on Period & spin-up, and not when nothing changed", async () => {
+  it("asks again after the period is edited on Region and period, and not when nothing changed", async () => {
     stored();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    // Out to Period & spin-up and back with nothing changed: no new question.
+    // Out to Region and period and back with nothing changed: no new question.
     fireEvent.click(screen.getByRole("button", { name: "Edit run period" }));
-    await screen.findByRole("heading", { level: 2, name: "Period & spin-up" });
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    await screen.findByRole("heading", { level: 2, name: "Region and period" });
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     await screen.findByRole("heading", { name: "This simulation has already been run" });
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
   });
@@ -304,11 +304,11 @@ describe("Review, for a new snapshot draft that is not saved", () => {
     expect(screen.getByText(/couldn't check whether this is already published/)).toBeTruthy();
   });
 
-  it("asks nothing while Period & spin-up is showing, and when Review opens", async () => {
-    fresh("period");
+  it("asks nothing while Region and period is showing, and when Review opens", async () => {
+    fresh("region_period");
     await Promise.resolve();
     expect(publishedAnswer).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
   });

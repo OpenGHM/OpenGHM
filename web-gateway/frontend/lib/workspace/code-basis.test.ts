@@ -124,9 +124,9 @@ describe("what an empty slot says", () => {
     expect(periodIncomplete([finding("run_period_outside_forcing", ["MT_Code_Name.Run_End"])])).toBe(true);
   });
 
-  it("lists a missing input as a problem on the Data step, a period problem on Period", () => {
+  it("lists a missing input as a problem on the step of its key, a period problem on Region and period", () => {
     const problems = checkProblems(errors, null, emptyTree());
-    expect(problems.map((p) => p.step)).toEqual(["data", "data", "period"]);
+    expect(problems.map((p) => p.step)).toEqual(["region_period", "land", "region_period"]);
     expect(problems[2]).toMatchObject({ field: "start" });
   });
 });

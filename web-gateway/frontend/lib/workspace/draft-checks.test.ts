@@ -1,8 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { CheckFinding } from "@/lib/jobs/types";
 import { checkField, checkProblems, customStep, dateMessages } from "./draft-checks";
-import { fakeChoiceTree, fakeFileTree, fakeModelParameters } from "./fixtures";
-import { changedPaths } from "./model-parameters";
+import { fakeParamField } from "./fixtures";
+import { changedPaths, type ModelParameters } from "./model-parameters";
+
+/** A tree whose top-level groups are steps and whose fields are the given init key paths (ADR 0052). */
+const treeOf = (steps: Record<string, string[]>): ModelParameters => ({
+  code_version: "23.9.0",
+  groups: Object.entries(steps).map(([key, paths]) => ({
+    kind: "group" as const,
+    key,
+    label: key,
+    doc: null,
+    tier: "basic" as const,
+    children: paths.map((path) => fakeParamField(path, { key: path })),
+  })),
+});
+const TREE = treeOf({
+  region_period: ["Network", "Spinup.Start", "Spinup.End"],
+  climate: ["MT_Precip.Primary"],
+  land: ["wbmParam.alpha"],
+  outputs: ["Runoff_mask.attFile", "Runoff_mask.maskFile"],
+});
 
 const finding = (paths: string[], message = "m"): CheckFinding => ({
   rule: "r",
@@ -48,25 +67,35 @@ describe("checkProblems", () => {
         null
       )
     ).toEqual([
-      { field: "end", step: "period", message: "ends late" },
-      { field: "variables", step: "output", message: "needs a block" },
-      { step: "data", message: "no network" },
+      { field: "end", step: "region_period", message: "ends late" },
+      { field: "variables", step: "outputs", message: "needs a block" },
+      { step: "region_period", message: "no network" },
     ]);
   });
 
-  it("sends a model parameter problem to the step that holds the key: spin-up to Period, a dataset to Data", () => {
-    const tree = fakeChoiceTree();
+  it("sends a model parameter problem to the step of the tree group that holds the key", () => {
     expect(
       checkProblems(
         [finding(["Spinup.Start"], "s"), finding(["MT_Precip.Primary"], "p"), finding(["wbmParam.alpha"], "a")],
         { "Spinup.Start": "2000-01-01", "MT_Precip.Primary": "x", "wbmParam.alpha": "1" },
-        tree
+        TREE
       )
     ).toEqual([
-      { field: "custom", step: "period", message: "s" },
-      { field: "custom", step: "data", message: "p" },
-      { field: "custom", step: "model", message: "a" },
+      { field: "custom", step: "region_period", message: "s" },
+      { field: "custom", step: "climate", message: "p" },
+      { field: "custom", step: "land", message: "a" },
     ]);
+  });
+
+  it("links a required input a code basis lacks to the step of its key, with or without the tree", () => {
+    const required = (paths: string[]): CheckFinding => ({ rule: "required_input", level: "error", message: "m", paths });
+    expect(
+      checkProblems(
+        [required(["Network"]), required(["MT_Precip.Primary"]), required(["MT_airT.Primary"]), required(["soilAWCapacity"]), required(["rootingDepth"])],
+        null
+      ).map((p) => p.step)
+    ).toEqual(["region_period", "climate", "climate", "land", "land"]);
+    expect(checkProblems([required(["MT_Precip.Primary"])], null, TREE)[0].step).toBe("climate");
   });
 
   it("makes none from no errors", () => {
@@ -87,29 +116,34 @@ describe("dateMessages", () => {
 });
 
 describe("customStep", () => {
-  it("is Model for a plain parameter, and without a key or a tree", () => {
-    expect(customStep(["wbmParam.alpha"], fakeModelParameters())).toBe("model");
-    expect(customStep([], fakeModelParameters())).toBe("model");
-    expect(customStep(["MT_Precip.Primary"], null)).toBe("model");
+  it("is the first step for a key the tree does not place, and without a key or a tree", () => {
+    expect(customStep(["wbmParam.beta"], TREE)).toBe("land");
+    expect(customStep([], TREE)).toBe("land");
+    expect(customStep(["MT_Windy.Primary"], null)).toBe("land");
   });
 
-  it("is Period for a spin-up key, with or without the tree", () => {
-    expect(customStep(["Spinup.Loops"], null)).toBe("period");
-    expect(customStep(["wbmParam.alpha", "Spinup.End"], fakeModelParameters())).toBe("period");
+  it("is Region and period for a spin-up or run-period key, with or without the tree", () => {
+    expect(customStep(["Spinup.Loops"], null)).toBe("region_period");
+    expect(customStep(["MT_Code_Name.Calendar"], null)).toBe("region_period");
+    expect(customStep(["wbmParam.alpha", "Spinup.End"], TREE)).toBe("land");
+    expect(customStep(["Spinup.End"], TREE)).toBe("region_period");
   });
 
-  it("is Data for a dataset the tree marks, a file field and the river network", () => {
-    expect(customStep(["MT_Precip.Primary"], fakeChoiceTree())).toBe("data");
-    expect(customStep(["Network"], null)).toBe("data");
-    expect(customStep(["Network"], fakeFileTree())).toBe("data");
+  it("is the top-level group of the tree that holds the key", () => {
+    expect(customStep(["MT_Precip.Primary"], TREE)).toBe("climate");
+    expect(customStep(["wbmParam.alpha"], TREE)).toBe("land");
+    expect(customStep(["Network"], TREE)).toBe("region_period");
+    expect(customStep(["Runoff_mask.attFile"], TREE)).toBe("outputs");
+    expect(customStep(["Runoff_mask.maskFile"], TREE)).toBe("outputs");
   });
 
-  it("is Output for the aggregation polygons' pair", () => {
-    expect(customStep(["Runoff_mask.attFile"], fakeFileTree())).toBe("output");
-    expect(customStep(["Runoff_mask.maskFile"], null)).toBe("output");
+  it("knows the river network and the inputs a code basis must choose without the tree", () => {
+    expect(customStep(["Network"], null)).toBe("region_period");
+    expect(customStep(["MT_Precip.Primary"], null)).toBe("climate");
+    expect(customStep(["rootingDepth"], null)).toBe("land");
   });
 
-  it("is decided by the first key that is not a plain parameter", () => {
-    expect(customStep(["wbmParam.alpha", "MT_Precip.Primary", "Spinup.Start"], fakeChoiceTree())).toBe("data");
+  it("is decided by the first key the tree places", () => {
+    expect(customStep(["wbmParam.beta", "MT_Precip.Primary", "Spinup.Start"], TREE)).toBe("climate");
   });
 });

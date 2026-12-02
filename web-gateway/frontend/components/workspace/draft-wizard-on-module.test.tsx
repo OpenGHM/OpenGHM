@@ -114,10 +114,8 @@ afterEach(() => {
 });
 
 async function reach() {
-  window.history.replaceState(null, "", "/workspace/job-1?step=model");
-  render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="model" />);
-  const modules = await screen.findByRole("button", { name: /^Modules/ });
-  if (modules.getAttribute("aria-expanded") === "false") fireEvent.click(modules);
+  window.history.replaceState(null, "", "/workspace/job-1?step=climate");
+  render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="climate" />);
   fireEvent.click(await screen.findByRole("button", { name: "Show settings of Evaporation from Open Water" }));
 }
 
@@ -135,7 +133,7 @@ describe("a snapshot draft that gives a module the snapshot has on another datas
     expect(patch.parameters.custom_params).toEqual({ openWaterEvap: EVAP_ALT });
     expect(patch.model_input_ids).toEqual([EVAP_INPUT.id, EVAP_OTHER_INPUT.id]);
 
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)).toEqual([
       dataset.id,
@@ -157,7 +155,7 @@ describe("a snapshot draft that gives a module the snapshot has on another datas
     expect((screen.getByLabelText("Dataset") as HTMLSelectElement).value).toBe(
       "/wbm/data/climate/evwater/merra2_evwater_dc.init"
     );
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null, 8]);
   });

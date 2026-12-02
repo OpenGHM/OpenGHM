@@ -93,7 +93,7 @@ const IRR = {
 const answer = (over: Partial<DraftChecks> = {}) =>
   draftChecks.mockResolvedValue({ ok: true, data: { errors: [], warnings: [], files_checked: true, ...over } });
 
-const stored = (step: "data" | "review" = "review") => {
+const stored = (step: "climate" | "review" = "review") => {
   window.history.replaceState(null, "", `/workspace/job-1?step=${step}`);
   return render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep={step} />);
 };
@@ -152,7 +152,7 @@ describe("Review, with the checks of the rules", () => {
     expect(screen.getAllByText(MSK.message)).toHaveLength(1);
     // its Fix goes to the output variables
     fireEvent.click(screen.getByRole("button", { name: "Fix output variables" }));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Output" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Outputs" })).toBeTruthy());
   });
 
   it("lists every error, and an error no field mends has no Fix", async () => {
@@ -192,13 +192,13 @@ describe("Review, with the checks of the rules", () => {
   });
 });
 
-describe("Period & spin-up, with the checks of the rules", () => {
+describe("Region and period, with the checks of the rules", () => {
   it("shows the date error beside the date it concerns once Review has asked, and Fix goes there", async () => {
     answer({ errors: [COVERAGE] });
     stored();
     await waitFor(() => expect(submit().disabled).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Fix end date" }));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Period & spin-up" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Region and period" })).toBeTruthy());
     expect(screen.getByLabelText("End").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByText(COVERAGE.message).id).toMatch(/-end-error$/);
     expect(screen.getByLabelText("Start").getAttribute("aria-invalid")).toBeNull();
@@ -213,7 +213,7 @@ describe("Period & spin-up, with the checks of the rules", () => {
     answer();
     fireEvent.change(screen.getByLabelText("End"), { target: { value: "2001-06-30" } });
     expect(screen.queryByText(COVERAGE.message)).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     // nothing was saved: the question is the parameters on screen
     await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(2));
     expect(draftChecks.mock.calls[1][1]).toEqual({ ...PARAMETERS, temporal_range_end: "2001-06-30" });

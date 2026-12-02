@@ -1,5 +1,5 @@
 /**
- * What the Model parameters section shows of the tree under its search, its filter and its
+ * What a step of the wizard shows of the tree under its search, its filter and its
  * "Show advanced" switch: which nodes are visible, which are advanced, how many advanced
  * parameters the current filters hide, and the counts a group card says of itself.
  *

@@ -40,7 +40,7 @@ function Option({
         {option.name}
       </span>{" "}
       {!option.listed && showUnlisted && (
-        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
           not in this snapshot
         </span>
       )}
@@ -175,7 +175,7 @@ function VariablesSummary({
 }
 
 /**
- * The output variables of a draft, as a part of the Output step that most people
+ * The output variables of a draft, as a part of the Outputs step that most people
  * leave alone: a line saying what is chosen (`VariablesSummary`) and a
  * "Choose…" button that opens the list to tick. What is wrong stays in view
  * with the list closed: none chosen, a message from the server. A variable the

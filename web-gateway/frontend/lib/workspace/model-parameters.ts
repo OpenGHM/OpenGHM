@@ -149,7 +149,7 @@ export interface ParamModule {
   switch_on?: boolean;
   /** Why not, as a sentence, when it is off and `switch_on` is false. */
   switch_on_reason?: string | null;
-  /** The module reads data the category list has no label for and the snapshot has it off: the Model step does not
+  /** The module reads data the category list has no label for and the snapshot has it off: the wizard does not
    *  show it (it shows once the draft has it on). */
   switch_on_hidden?: boolean;
   /** A module that is itself a dataset can have its dataset copied (`ParamField.forkable`). */
@@ -209,11 +209,6 @@ export const hasCandidates = (field: ParamField): boolean => field.candidates !=
 /** A field that takes a file and not a data `.init` (ADR 0047: the river network, the mask, the basin IDs,
  *  the crop table): its candidates say what kind of file they are. It has no fork. */
 export const isFileField = (field: ParamField): boolean => (field.candidates ?? []).some((c) => c.kind !== undefined);
-
-/** A file field that has no file in the snapshot, which is chosen on its row: the required file of a module being
- *  switched on (ADR 0047), the crop parameter file of Irrigation. A file field that has one is changed in the
- *  Datasets card, where a paired field is set with its partner. */
-export const isFileChosenOnRow = (field: ParamField): boolean => isFileField(field) && (field.current ?? "") === "";
 
 /** A column of a table the draft chooses (`column_of`), of a module that is on or can be switched on: it is chosen
  *  among the columns in the table's header. */
@@ -291,45 +286,20 @@ export function pathsBelow(node: ParamNode): string[] {
   return [...own, ...node.children.flatMap(pathsBelow)];
 }
 
-/** The tree's spin-up group (a group of `run`) and its modules group, which the wizard lifts out of the
- *  parameter tree: spin-up is a decision of the Period step, the modules are the top of the Model step. */
-export const SPINUP_GROUP = "spinup";
-export const MODULES_GROUP = "modules";
+/** The top-level group of the tree with that key: a step of the wizard (ADR 0052). */
+export function stepGroup(groups: readonly ParamNode[], key: string): ParamGroup | null {
+  return groups.find((node): node is ParamGroup => node.kind === "group" && node.key === key) ?? null;
+}
 
-/** The first group of that key, at any depth. */
-function findGroup(nodes: readonly ParamNode[], key: string): ParamGroup | null {
-  for (const node of nodes) {
+/** The step of every field and module of the tree, by init key path: the key of the top-level group that holds
+ *  it. */
+export function stepsByPath(groups: readonly ParamNode[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const node of groups) {
     if (node.kind !== "group") continue;
-    if (node.key === key) return node;
-    const inner = findGroup(node.children, key);
-    if (inner) return inner;
+    for (const path of pathsBelow(node)) found.set(path, node.key);
   }
-  return null;
-}
-
-/** The nodes without the group of that key; a group that is left empty goes too. */
-function withoutGroup(nodes: readonly ParamNode[], key: string): ParamNode[] {
-  return nodes.flatMap((node): ParamNode[] => {
-    if (node.kind !== "group") return [node];
-    if (node.key === key) return [];
-    const children = withoutGroup(node.children, key);
-    if (children.length === 0 && node.children.length > 0) return [];
-    return [children.length === node.children.length ? node : { ...node, children }];
-  });
-}
-
-/** The tree as the wizard shows it in three places: `spinup` (Period), `modules` (the top of Model) and
- *  `rest`, the parameters, which have neither. Every field is in exactly one of them. */
-export function splitTree(groups: readonly ParamNode[]): {
-  spinup: ParamGroup | null;
-  modules: ParamGroup | null;
-  rest: ParamNode[];
-} {
-  return {
-    spinup: findGroup(groups, SPINUP_GROUP),
-    modules: findGroup(groups, MODULES_GROUP),
-    rest: withoutGroup(withoutGroup(groups, SPINUP_GROUP), MODULES_GROUP),
-  };
+  return found;
 }
 
 /** A field or module of the tree, by init key path. */
@@ -392,10 +362,9 @@ export function moduleIsOn(
   return opened?.has(mod.path) === true || mod.children.flatMap(pathsBelow).some((path) => has(custom, path));
 }
 
-/** The names of the modules of the tree's modules group that are on in this draft, in the tree's order. */
+/** The names of the processes (the tree's modules) that are on in this draft, in the tree's order. */
 export function modulesOn(tree: ModelParameters, custom: CustomParams | null | undefined): string[] {
-  const group = splitTree(tree.groups).modules;
-  return group ? allModules(group.children).filter((mod) => moduleIsOn(mod, custom)).map((mod) => mod.name) : [];
+  return allModules(tree.groups).filter((mod) => moduleIsOn(mod, custom)).map((mod) => mod.name);
 }
 
 /** Whether one of the draft's output variables turns a derived module on. */

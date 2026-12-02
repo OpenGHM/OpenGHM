@@ -93,7 +93,7 @@ describe("DraftSubmitCard: what it says", () => {
   it("is off while something is in the way, lists it, and takes you to the field", () => {
     const problems: SubmitProblem[] = [
       { step: "review", message: "You are not permitted to run simulations yet." },
-      { field: "start", step: "period", message: "Choose a start date that exists." },
+      { field: "start", step: "region_period", message: "Choose a start date that exists." },
     ];
     card({ problems });
     expect(submitButton().disabled).toBe(true);
@@ -109,7 +109,7 @@ describe("DraftSubmitCard: what it says", () => {
     expect(within(items[0]).queryByRole("button")).toBeNull();
     expect(items[1].textContent).toContain("Start date: Choose a start date that exists.");
     fireEvent.click(within(items[1]).getByRole("button", { name: "Fix start date" }));
-    expect(onFix).toHaveBeenCalledWith("period", "start");
+    expect(onFix).toHaveBeenCalledWith("region_period", "start");
   });
 
   it("lists nothing when nothing is in the way", () => {
@@ -608,7 +608,7 @@ describe("DraftSubmitCard: a rerun of published results", () => {
   });
 
   it("is off, with the reason listed, while something stands in the way", () => {
-    card({ rerun: true, problems: [{ step: "output", field: "variables", message: "Pick a variable." }] });
+    card({ rerun: true, problems: [{ step: "outputs", field: "variables", message: "Pick a variable." }] });
     expect(runAnyway().disabled).toBe(true);
     expect(screen.getByText(/Pick a variable/)).toBeTruthy();
   });

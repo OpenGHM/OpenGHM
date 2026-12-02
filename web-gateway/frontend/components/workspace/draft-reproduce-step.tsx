@@ -29,7 +29,7 @@ import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
  * point is that nothing changes), the published results when there are some for exactly this
  * configuration (an unchanged reproduce usually has them, so the notice and the card come before
  * anything that spends compute), the name and description, the cores with the checks, and the submit
- * area. "Change settings and run" (`onChangeSettings`) leaves for Period & spin-up with the name and
+ * area. "Change settings and run" (`onChangeSettings`) leaves for Region and period with the name and
  * description kept. What Review shares with it is `DraftNameSection`, `DraftSubmitSection` and the
  * summary rows; nothing here saves by itself. The cores and the estimated run time are in the Compute
  * section only (`DraftSubmitSection`), not repeated under "What will run"; the published results card is
@@ -121,7 +121,7 @@ export function DraftReproduceStep({
                 ))}
               </Row>
             )}
-            {modules.length > 0 && <Row label="Modules on">{modules.join(", ")}</Row>}
+            {modules.length > 0 && <Row label="Processes on">{modules.join(", ")}</Row>}
             <Row label="Output variables">
               <VariablesValue names={parameters.variables} />
             </Row>

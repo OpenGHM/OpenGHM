@@ -109,10 +109,8 @@ afterEach(() => {
 });
 
 async function openIrrigation() {
-  window.history.replaceState(null, "", "/workspace/job-1?step=model");
-  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="model" />);
-  const modules = await screen.findByRole("button", { name: /^Modules/ });
-  if (modules.getAttribute("aria-expanded") === "false") fireEvent.click(modules);
+  window.history.replaceState(null, "", "/workspace/job-1?step=water_use");
+  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="water_use" />);
   fireEvent.click(await screen.findByRole("switch", { name: "Irrigated Crops" }));
 }
 
@@ -145,7 +143,7 @@ describe("a new snapshot draft that switches Irrigated Crops on with the Crops i
       landCollapse: "average",
     });
 
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([CROPS_C.id]);
   });

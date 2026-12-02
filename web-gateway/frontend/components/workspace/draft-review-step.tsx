@@ -9,25 +9,27 @@ import { basisTitle, snapshotHref } from "@/components/workspace/draft-basis";
 import { describeOutput, snapshotOutput } from "@/components/workspace/output-choice-field";
 import { snapshotFacts } from "@/components/workspace/snapshot-facts";
 import { DraftNameSection } from "@/components/workspace/draft-name-section";
-import { DraftPanel, DraftSection } from "@/components/workspace/draft-section";
+import { DraftCollapsible, DraftPanel, DraftSection } from "@/components/workspace/draft-section";
 import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
 import { DraftSubmitSection } from "@/components/workspace/draft-submit-section";
 import { RunComputeRows, SummaryRow as Row, VariablesValue } from "@/components/workspace/draft-summary";
 import { PublishedAnswerCard, PublishedAnswerNotice } from "@/components/workspace/published-answer-card";
 import type { Recommended } from "@/lib/jobs/compute";
 import type { SlurmConfig } from "@/lib/jobs/types";
-import { dateMessages } from "@/lib/workspace/draft-checks";
+import { customStep, dateMessages } from "@/lib/workspace/draft-checks";
 import { describeChanges } from "@/lib/workspace/model-parameters";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
+import { ModelParametersSection, UnplacedParameters } from "@/components/workspace/model-parameters/model-parameters-section";
+import { ModelInputsSection } from "@/components/workspace/model-inputs-section";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
-import { datasetRows, listDiffers } from "@/lib/workspace/dataset-choices";
+import { datasetRows, listDiffers, type InputInfo } from "@/lib/workspace/dataset-choices";
 import { rowFile, rowName, rowTitle, viewRows } from "@/lib/workspace/data-view";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
 import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer";
 import type { DraftContext, DraftField, DraftLocal } from "@/lib/workspace/draft-state";
-import type { DraftStep } from "@/lib/workspace/draft-wizard";
+import { DRAFT_STEPS, STEP_LABELS, type DraftStep } from "@/lib/workspace/draft-wizard";
 
 export { NAME_NUDGE } from "@/components/workspace/draft-name-section";
 
@@ -57,8 +59,10 @@ function EditLink({
 }
 
 /**
- * Step 5, "Review & submit": the snapshot draft's name and description, then one list that says what
- * will run, each line with a way back to the step that edits it, then the cores (`ComputeSection`)
+ * The last step, "Review": the snapshot draft's name and description, then one list that says what
+ * will run, each line with a way back to the step that edits it (the changed parameters one line for each step
+ * that holds a change), the model inputs the run reads (`ModelInputsSection`, where an input is swapped), the run's
+ * details from the tree's `review` group, then the cores (`ComputeSection`)
  * beside the estimated run time they change, and, last, the submit area (`submitArea`, a
  * `DraftSubmitCard`: it lists what stands in the way, each with a link to fix it, and has the button).
  *
@@ -90,6 +94,10 @@ export function DraftReviewStep({
   onNameChange,
   onDescriptionChange,
   onSlurmChange,
+  onParametersChange,
+  onSwapModelInput,
+  inputCatalogue = [],
+  customErrors,
   serverErrors = {},
   submitArea,
   publishedAnswer = { status: "none" },
@@ -107,6 +115,14 @@ export function DraftReviewStep({
   onNameChange: (name: string) => void;
   onDescriptionChange: (description: string) => void;
   onSlurmChange: (slurm: SlurmConfig) => void;
+  onParametersChange: (parameters: DraftLocal["parameters"]) => void;
+  /** A model input of the snapshot was swapped for another of its category: the new list, with the
+   *  parameters repointed to it. */
+  onSwapModelInput: (parameters: DraftLocal["parameters"], modelInputIds: string[]) => void;
+  /** Every published model input, for the swaps. */
+  inputCatalogue?: InputInfo[];
+  /** What the server said about each custom parameter it refused, by init key path. */
+  customErrors?: Record<string, string>;
   /** What the server said about a field it did not take. */
   serverErrors?: Partial<Record<DraftField, string>>;
   submitArea: ReactNode;
@@ -123,24 +139,23 @@ export function DraftReviewStep({
 }) {
   const { parameters, slurm } = local;
   const spatial = parameters.spatial_domain;
-  const changes = describeChanges(
-    parameters.custom_params,
-    modelParameters?.status === "ready" ? modelParameters.tree : null,
-    parameters.forks,
-    !!ctx.code
-  );
+  const tree = modelParameters?.status === "ready" ? modelParameters.tree : null;
+  const changes = describeChanges(parameters.custom_params, tree, parameters.forks, !!ctx.code);
+  // The changes by the step that holds each key, in the steps' order
+  const changesByStep = DRAFT_STEPS.map((step) => ({
+    step,
+    changes: changes.filter((c) => customStep([c.path], tree) === step),
+  })).filter((entry) => entry.changes.length > 0);
   const found = ctx.snapshotState === "found" ? ctx.dataset : null;
+  const base = found?.uses.modelInputs.map((m) => m.id) ?? [];
+  const listed = local.modelInputIds ?? base;
   const title = basisTitle(ctx, datasetTitle);
   const facts = found ? snapshotFacts(found) : [];
   // The data the draft reads, by name: the region and the climate forcing (the rest is the snapshot's
   // unless the draft changed it, which the model inputs and the changed parameters say).
-  const dataView = viewRows(
-    datasetRows(
-      modelParameters?.status === "ready" ? modelParameters.tree : null,
-      parameters.custom_params,
-      local.modelInputIds ?? found?.uses.modelInputs.map((m) => m.id) ?? []
-    )
-  );
+  const dataView = viewRows(datasetRows(tree, parameters.custom_params, listed));
+  const setParameters = (custom_params: DraftLocal["parameters"]["custom_params"], forks?: DraftLocal["parameters"]["forks"]) =>
+    onParametersChange(forks === undefined ? { ...parameters, custom_params } : { ...parameters, custom_params, forks });
   const dateErrors = dateMessages(checks.status === "ready" ? checks.errors : []);
   // A draft that starts from a WBM code version (ADR 0050): every dataset is the draft's own choice, so
   // all of them are listed, and nothing of a snapshot is linked or has a post-processing to inherit.
@@ -195,7 +210,7 @@ export function DraftReviewStep({
             {dataView.region && (
               <Row
                 label="Region"
-                edit={<EditLink step="data" field="custom" label="region" onEditStep={onEditStep} />}
+                edit={<EditLink step="region_period" field="custom" label="region" onEditStep={onEditStep} />}
               >
                 {rowName(dataView.region)}
               </Row>
@@ -203,7 +218,7 @@ export function DraftReviewStep({
             <Row
               mono
               label="Run period"
-              edit={<EditLink step="period" field="start" label="run period" onEditStep={onEditStep} />}
+              edit={<EditLink step="region_period" field="start" label="run period" onEditStep={onEditStep} />}
             >
               {parameters.temporal_range_start || "No start date"} → {parameters.temporal_range_end || "No end date"}
               {Array.from(new Set([dateErrors.start, dateErrors.end])).map(
@@ -218,7 +233,7 @@ export function DraftReviewStep({
             {dataView.climate.length > 0 && (
               <Row
                 label="Climate forcing"
-                edit={<EditLink step="data" field="custom" label="climate forcing" onEditStep={onEditStep} />}
+                edit={<EditLink step="climate" field="custom" label="climate forcing" onEditStep={onEditStep} />}
               >
                 {dataView.climate.map((row) => (
                   <span key={row.field.path} className="block">
@@ -231,12 +246,12 @@ export function DraftReviewStep({
             )}
             <Row
               label="Output variables"
-              edit={<EditLink step="output" field="variables" label="output variables" onEditStep={onEditStep} />}
+              edit={<EditLink step="outputs" field="variables" label="output variables" onEditStep={onEditStep} />}
             >
               <VariablesValue names={parameters.variables} />
             </Row>
             {isCode && dataView.others.length > 0 && (
-              <Row label="Soil & other data" edit={<EditLink step="data" field="custom" label="soil and other data" onEditStep={onEditStep} />}>
+              <Row label="Soil & other data" edit={<EditLink step="land" field="custom" label="soil and other data" onEditStep={onEditStep} />}>
                 {dataView.others.flatMap((group) => group.rows).map((row) => (
                   <span key={row.field.path} className="block">
                     <span className="text-muted-foreground">{rowTitle(row.field)}: </span>
@@ -249,7 +264,7 @@ export function DraftReviewStep({
             {!isCode && (
               <Row
                 label="Post-processing"
-                edit={<EditLink step="output" field="postProcessing" label="post-processing" onEditStep={onEditStep} />}
+                edit={<EditLink step="outputs" field="postProcessing" label="post-processing" onEditStep={onEditStep} />}
               >
                 {describeOutput(parameters.post_processing ?? snapshotOutput(ctx.dataset))}
               </Row>
@@ -258,7 +273,7 @@ export function DraftReviewStep({
             {spatial && (
               <Row
                 label="Spatial subset"
-                edit={<EditLink step="model" field="spatial" label="spatial subset" onEditStep={onEditStep} />}
+                edit={<EditLink step="region_period" field="spatial" label="spatial subset" onEditStep={onEditStep} />}
               >
                 <span className="font-mono text-xs">
                   N{spatial.north} S{spatial.south} E{spatial.east} W{spatial.west}
@@ -268,32 +283,87 @@ export function DraftReviewStep({
             {isCode && local.modelInputIds && local.modelInputIds.length > 0 && (
               <Row
                 label="Model inputs"
-                edit={<EditLink step="data" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
+                edit={<EditLink step="review" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
               >
                 <ModelInputChanges ids={local.modelInputIds} base={[]} />
               </Row>
             )}
-            {local.modelInputIds && found && listDiffers(found.uses.modelInputs.map((m) => m.id), local.modelInputIds) && (
+            {local.modelInputIds && found && listDiffers(base, local.modelInputIds) && (
               <Row
                 label="Model inputs"
-                edit={<EditLink step="data" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
+                edit={<EditLink step="review" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
               >
-                <ModelInputChanges ids={local.modelInputIds} base={found.uses.modelInputs.map((m) => m.id)} />
+                <ModelInputChanges ids={local.modelInputIds} base={base} />
               </Row>
             )}
-            {changes.length > 0 && (
+            {changesByStep.map(({ step, changes: stepChanges }) => (
               <Row
-                label="Model parameters"
-                edit={<EditLink step="model" field="custom" label="model parameters" onEditStep={onEditStep} />}
+                key={step}
+                label={STEP_LABELS[step]}
+                edit={
+                  <EditLink step={step} field="custom" label={`${STEP_LABELS[step].toLowerCase()} parameters`} onEditStep={onEditStep} />
+                }
               >
                 <span className="font-medium">
-                  {changes.length} {ctx.code ? "set" : "changed"}
+                  {stepChanges.length} {ctx.code ? "set" : "changed"}
                 </span>
-                <ChangeList changes={changes} />
+                <ChangeList changes={stepChanges} />
               </Row>
-            )}
+            ))}
           </dl>
         </DraftSection>
+
+        <ModelInputsSection
+          tree={tree}
+          custom={parameters.custom_params}
+          forks={parameters.forks ?? null}
+          base={base}
+          listed={listed}
+          inputCatalogue={inputCatalogue}
+          error={serverErrors.modelInput}
+          onChange={({ custom: next, forks: nextForks, modelInputIds: swapped }) => {
+            const nextParameters =
+              nextForks === undefined
+                ? { ...parameters, custom_params: next }
+                : { ...parameters, custom_params: next, forks: nextForks };
+            if (swapped) onSwapModelInput(nextParameters, swapped);
+            else onParametersChange(nextParameters);
+          }}
+        />
+
+        {modelParameters?.status === "ready" && (
+          // The init's own description and project name: the gateway does not write the draft's name into them, so
+          // they stay as the snapshot has them, behind a button, and the draft's Name and Description above are the
+          // only name and description a person is asked for.
+          <DraftCollapsible
+            title="Description in the init"
+            summary="The Comment and Project keys of the init keep what the snapshot has unless you change them."
+            fields={["custom"]}
+            openLabel="Show"
+            closeLabel="Hide"
+          >
+            <ModelParametersSection
+              state={modelParameters}
+              step="review"
+              toolbar={false}
+              datasetId={datasetId}
+              custom={parameters.custom_params}
+              forks={parameters.forks ?? null}
+              errors={customErrors}
+              onChange={setParameters}
+            />
+          </DraftCollapsible>
+        )}
+
+        {modelParameters && (
+          <UnplacedParameters
+            state={modelParameters}
+            custom={parameters.custom_params}
+            forks={parameters.forks ?? null}
+            errors={customErrors}
+            onChange={setParameters}
+          />
+        )}
 
         {isCode && (
           <p className="px-1 text-xs text-muted-foreground">

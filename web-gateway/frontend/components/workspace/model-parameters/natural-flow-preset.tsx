@@ -23,7 +23,7 @@ interface Applied {
 }
 
 /**
- * The natural-flow preset at the top of the Modules section: one action that switches off whichever
+ * The natural-flow preset at the top of the Water use step: one action that switches off whichever
  * human water-use modules are on (`mods`), each as its own switch does: the same `custom_params`
  * keys, and the copies of its datasets dropped. A module's `unlocks_outputs` that the draft still
  * lists would make the backend refuse its switch-off, so when there are some the action first says

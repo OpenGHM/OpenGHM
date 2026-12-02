@@ -47,6 +47,8 @@ function review(props: Partial<React.ComponentProps<typeof DraftReviewStep>> = {
     onNameChange: vi.fn(),
     onDescriptionChange: vi.fn(),
     onSlurmChange: vi.fn(),
+    onParametersChange: vi.fn(),
+    onSwapModelInput: vi.fn(),
   };
   render(
     <DraftReviewStep
@@ -72,7 +74,7 @@ describe("DraftReviewStep: name and description", () => {
 
   it("has a focusable heading for the wizard to move focus to", () => {
     review();
-    const heading = screen.getByRole("heading", { level: 2, name: "Review & submit" });
+    const heading = screen.getByRole("heading", { level: 2, name: "Review" });
     expect(heading.id).toBe("draft-step-review-heading");
     expect(heading.getAttribute("tabindex")).toBe("-1");
   });
@@ -247,8 +249,8 @@ describe("DraftReviewStep: the summary", () => {
   it("sends each editable line to its field on the step that has it", () => {
     const { onEditStep } = review();
     const edits = [
-      ["Edit run period", "period", "start"],
-      ["Edit output variables", "output", "variables"],
+      ["Edit run period", "region_period", "start"],
+      ["Edit output variables", "outputs", "variables"],
     ] as const;
     for (const [name, step, field] of edits) {
       fireEvent.click(screen.getByRole("button", { name }));
@@ -263,7 +265,7 @@ describe("DraftReviewStep: the summary", () => {
     expect(within(row("Output variables")).getByText(/discharge, runoff/)).toBeTruthy();
     expect(within(row("Output variables")).queryByRole("button", { name: "show all" })).toBeNull();
     expect(screen.queryByText("Spatial subset")).toBeNull();
-    expect(screen.queryByText("Model parameters")).toBeNull();
+    expect(screen.queryByText("Land surface and soil", { selector: "dt" })).toBeNull();
   });
 
   it("shows only the first few of many variables, and all of them on request", () => {
@@ -291,14 +293,15 @@ describe("DraftReviewStep: the summary", () => {
       },
     });
     expect(within(row("Spatial subset")).getByText("N5 S-5 E5 W-5")).toBeTruthy();
-    expect(within(row("Model parameters")).getByText("2 changed")).toBeTruthy();
-    expect(within(row("Model parameters")).getByText("a = 1")).toBeTruthy();
-    expect(within(row("Model parameters")).getByText("b = 2")).toBeTruthy();
+    // without the tree a key has no step of its own: it is listed under the first step that has parameters
+    expect(within(row("Land surface and soil")).getByText("2 changed")).toBeTruthy();
+    expect(within(row("Land surface and soil")).getByText("a = 1")).toBeTruthy();
+    expect(within(row("Land surface and soil")).getByText("b = 2")).toBeTruthy();
     expect(within(row("Output variables")).getByText("None chosen")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Edit spatial subset" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("model", "spatial");
-    fireEvent.click(screen.getByRole("button", { name: "Edit model parameters" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("model", "custom");
+    expect(onEditStep).toHaveBeenLastCalledWith("region_period", "spatial");
+    fireEvent.click(screen.getByRole("button", { name: "Edit land surface and soil parameters" }));
+    expect(onEditStep).toHaveBeenLastCalledWith("land", "custom");
   });
 
   describe("the changed model parameters", () => {
@@ -316,7 +319,7 @@ describe("DraftReviewStep: the summary", () => {
 
     it("lists each parameter by its name and a readable value, with the key under it, once the tree is known", () => {
       withChanges({ status: "ready", tree: fakeModelParameters() });
-      const list = row("Model parameters");
+      const list = row("Land surface and soil");
       expect(within(list).getByText("3 changed")).toBeTruthy();
       const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
       expect(items).toEqual([
@@ -340,7 +343,7 @@ describe("DraftReviewStep: the summary", () => {
           },
         },
       });
-      const list = row("Model parameters");
+      const list = row("Land surface and soil");
       expect(within(list).getByText("3 changed")).toBeTruthy();
       const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
       expect(items).toEqual([
@@ -365,12 +368,15 @@ describe("DraftReviewStep: the summary", () => {
           },
         },
       });
-      const list = row("Model parameters");
-      expect(within(list).getByText("3 changed")).toBeTruthy();
-      expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-        "Glacier area fraction· copy of irrEfficiency.init (repaired)Glaciers.glArea= /wbm/data_init/irrigation/irrEfficiency.init",
+      // one row for each step that holds a change: the precipitation in Climate, the glacier dataset in Land
+      expect(within(row("Climate")).getByText("2 changed")).toBeTruthy();
+      expect(within(row("Climate")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
         "Primary dataset· copy of merra2_prectotcorr_d.init, Var_Scale 95040, Units mm/dayMT_Precip.Primary= /wbm/data/climate/precip/merra2_prectotcorr_d.init",
         "Precipitation scale factor· 1.2MT_Precip.Scale",
+      ]);
+      expect(within(row("Land surface and soil")).getByText("1 changed")).toBeTruthy();
+      expect(within(row("Land surface and soil")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        "Glacier area fraction· copy of irrEfficiency.init (repaired)Glaciers.glArea= /wbm/data_init/irrigation/irrEfficiency.init",
       ]);
     });
 
@@ -384,14 +390,14 @@ describe("DraftReviewStep: the summary", () => {
           },
         },
       });
-      expect(within(row("Model parameters")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect(within(row("Climate")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
         "MT_Precip.Primary · copy of merra2_prectotcorr_d.init, Var_Scale 2",
       ]);
     });
 
     it("lists the keys alone while the tree is not there", () => {
       withChanges({ status: "loading" });
-      const items = within(row("Model parameters")).getAllByRole("listitem").map((li) => li.textContent);
+      const items = within(row("Land surface and soil")).getAllByRole("listitem").map((li) => li.textContent);
       expect(items).toEqual([
         "Glaciers = ''",
         "wbmParam.Infiltration = HBV",
@@ -401,7 +407,7 @@ describe("DraftReviewStep: the summary", () => {
 
     it("has no row when nothing is changed", () => {
       review({ local: { ...LOCAL, parameters: { ...LOCAL.parameters, custom_params: {} } } });
-      expect(screen.queryByText("Model parameters")).toBeNull();
+      expect(screen.queryByText("Land surface and soil", { selector: "dt" })).toBeNull();
     });
   });
 
@@ -481,7 +487,7 @@ describe("DraftReviewStep: the rest", () => {
     expect(area.textContent).toBe("submit here");
     // After the summary and the cores beside its estimated run time.
     expect(area.previousElementSibling?.textContent).toContain("Compute");
-    expect(area.previousElementSibling?.previousElementSibling?.textContent).toContain("Estimated run time");
+    expect(area.previousElementSibling?.previousElementSibling?.textContent).toContain("Model inputs");
   });
 
   it("switches its Edit buttons off while a submit is under way", () => {
@@ -628,7 +634,7 @@ describe("DraftReviewStep: output", () => {
   it("sends Edit to the Post-processing control on Output", () => {
     const { onEditStep } = review();
     fireEvent.click(screen.getByRole("button", { name: "Edit post-processing" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("output", "postProcessing");
+    expect(onEditStep).toHaveBeenLastCalledWith("outputs", "postProcessing");
   });
 });
 
@@ -829,16 +835,16 @@ describe("DraftReviewStep: the estimate of the snapshot's measured run (ADR 0048
 describe("DraftReviewStep: the region and the climate forcing", () => {
   const READY: ModelParametersState = { status: "ready", tree: fakeDataTree() };
 
-  it("names the region without flow direction, and the climate datasets, each with an Edit to Region & data", () => {
+  it("names the region without flow direction, and the climate datasets, each with an Edit to its step", () => {
     const { onEditStep } = review({ modelParameters: READY });
     expect(within(row("Region")).getByText("Wyoming 5 arc-minute")).toBeTruthy();
     const climate = row("Climate forcing");
     expect(climate.textContent).toContain("Precipitation: A precipitation");
     expect(climate.textContent).toContain("Mean daily air temperature: A air temperature");
     fireEvent.click(screen.getByRole("button", { name: "Edit region" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("data", "custom");
+    expect(onEditStep).toHaveBeenLastCalledWith("region_period", "custom");
     fireEvent.click(screen.getByRole("button", { name: "Edit climate forcing" }));
-    expect(onEditStep).toHaveBeenLastCalledWith("data", "custom");
+    expect(onEditStep).toHaveBeenLastCalledWith("climate", "custom");
   });
 
   it("names the datasets the draft chose", () => {
@@ -864,5 +870,41 @@ describe("DraftReviewStep: the region and the climate forcing", () => {
     review();
     expect(screen.queryByText("Region", { selector: "dt" })).toBeNull();
     expect(screen.queryByText("Climate forcing", { selector: "dt" })).toBeNull();
+  });
+});
+
+describe("DraftReviewStep: the parts that moved here from the Data and Model steps", () => {
+  const READY: ModelParametersState = { status: "ready", tree: fakeModelParameters() };
+
+  it("lists the model inputs the run reads in a closed disclosure after the summary", () => {
+    review({ modelParameters: READY });
+    const disclosure = screen.getByRole("button", { name: /^Model inputs \(/ });
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("shows the run's details from the tree's review group, with no search or filter", () => {
+    review({ modelParameters: READY });
+    // the draft's Name and Description are the only ones asked for; the init's own are behind a button
+    expect(screen.queryByLabelText("Run description")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Show description in the init/i }));
+    expect(screen.getByRole("heading", { level: 3, name: "Run details" })).toBeTruthy();
+    expect(screen.getByLabelText("Run description")).toBeTruthy();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("writes a run detail into custom_params with the rest of the parameters", () => {
+    const { onParametersChange } = review({ modelParameters: READY });
+    fireEvent.click(screen.getByRole("button", { name: /Show description in the init/i }));
+    fireEvent.change(screen.getByLabelText("Run description"), { target: { value: "Dry year" } });
+    expect(onParametersChange).toHaveBeenCalledWith({ ...LOCAL.parameters, custom_params: { Comment: "Dry year" } });
+  });
+
+  it("lists a change the tree has no field for, with a Remove that takes it out", () => {
+    const { onParametersChange } = review({
+      modelParameters: READY,
+      local: { ...LOCAL, parameters: { ...LOCAL.parameters, custom_params: { "Nothing.There": "1" } } },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Nothing.There" }));
+    expect(onParametersChange).toHaveBeenCalledWith({ ...LOCAL.parameters, custom_params: null });
   });
 });

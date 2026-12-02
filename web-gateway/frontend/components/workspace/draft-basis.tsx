@@ -19,7 +19,7 @@ export const snapshotHref = (datasetId: string) => `/repository/${encodeURICompo
 
 /**
  * What the draft is based on, read-only (a draft's starting point cannot
- * change), as a small card at the top of Period & spin-up, the one that overlaps the
+ * change), as a small card at the top of the first step, the one that overlaps the
  * band: the snapshot's map thumbnail, its title (two lines at most, the whole
  * title on hover), one muted line of facts (model and version, years,
  * resolution), and a button to its repository page. Three states, as
@@ -40,7 +40,7 @@ export function DraftBasis({
   datasetId: string;
   /** The draft's `dataset_title`, for when there is no snapshot to read it from. */
   fallbackTitle: string;
-  /** What goes after the repository link: Period & spin-up puts its Help button here. */
+  /** What goes after the repository link: the first step puts its Help button here. */
   action?: React.ReactNode;
 }) {
   // A new snapshot that starts from a WBM code version (ADR 0050): nothing of a snapshot to show.
@@ -50,7 +50,7 @@ export function DraftBasis({
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3.5">
           <div className="min-w-[min(100%,17.5rem)] max-w-full flex-1 space-y-1">
             <p className="font-mono text-xs tracking-[0.06em] text-primary uppercase">Starting from</p>
-            <ClampedName as="p" lines={2} className="text-base leading-snug font-[650] tracking-[-0.01em] text-foreground">
+            <ClampedName as="p" lines={2} className="text-sm leading-snug font-[650] tracking-[-0.01em] text-foreground">
               {basisTitle(ctx, fallbackTitle)}
             </ClampedName>
             <p className="text-sm text-muted-foreground">
@@ -82,7 +82,7 @@ export function DraftBasis({
         )}
         <div className="min-w-[min(100%,17.5rem)] max-w-full flex-1 space-y-1">
           <p className="font-mono text-xs tracking-[0.06em] text-primary uppercase">Based on</p>
-          <ClampedName as="p" lines={2} className="text-base leading-snug font-[650] tracking-[-0.01em] text-foreground">
+          <ClampedName as="p" lines={2} className="text-sm leading-snug font-[650] tracking-[-0.01em] text-foreground">
             {title}
           </ClampedName>
           {facts.length > 0 && (

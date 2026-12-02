@@ -122,10 +122,8 @@ afterEach(() => {
 
 describe("a code-basis draft that switches a module on with datasets of an input it does not list", () => {
   it("adds that input to the list the checks, the save and Review use", async () => {
-    window.history.replaceState(null, "", "/workspace/job-1?step=model");
-    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="model" />);
-    const modules = await screen.findByRole("button", { name: /^Modules/ });
-    if (modules.getAttribute("aria-expanded") === "false") fireEvent.click(modules);
+    window.history.replaceState(null, "", "/workspace/job-1?step=land");
+    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="land" />);
     fireEvent.click(await screen.findByRole("switch", { name: "Runoff from Glaciated Areas" }));
     fireEvent.change(screen.getByLabelText("Glacier melt discharge"), { target: { value: MELT } });
     fireEvent.change(screen.getByLabelText("Glacier area fraction"), { target: { value: AREA } });
@@ -136,7 +134,7 @@ describe("a code-basis draft that switches a module on with datasets of an input
     expect(patch.model_input_ids).toEqual([GLACIERS.id]);
     expect(patch.parameters.custom_params).toEqual({ "Glaciers.glMelt": MELT, "Glaciers.glArea": AREA });
 
-    fireEvent.click(screen.getByRole("link", { name: /Review & submit/ }));
+    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([GLACIERS.id]);
     const dt = await screen.findByText("Model inputs", { selector: "dt" });

@@ -19,14 +19,14 @@ import { helpIndex, helpTopic, type HelpTopic } from "@/lib/workspace/wizard-hel
 function TopicBody({ topic }: { topic: HelpTopic }) {
   return (
     <>
-      <h3 className="text-[15.5px] font-[650] text-foreground">{topic.title}</h3>
+      <h3 className="text-[14px] font-[650] text-foreground">{topic.title}</h3>
       {topic.blocks.map((block, i) =>
         block.kind === "text" ? (
-          <p key={i} className="text-[13.5px] leading-[1.6] text-foreground/85">
+          <p key={i} className="text-[13px] leading-[1.6] text-foreground/85">
             {block.text}
           </p>
         ) : (
-          <ul key={i} className="list-disc space-y-2 pl-4 text-[13.5px] leading-[1.6] text-foreground/85 marker:text-muted-foreground">
+          <ul key={i} className="list-disc space-y-2 pl-4 text-[13px] leading-[1.6] text-foreground/85 marker:text-muted-foreground">
             {block.items.map((item, j) => (
               <li key={j}>{item}</li>
             ))}
@@ -69,7 +69,7 @@ export function WizardHelpPanel({ plain = false, className }: { plain?: boolean;
                     aria-current={current ? "true" : undefined}
                     onClick={() => help.showSection(entry.section)}
                     className={cn(
-                      "flex min-h-10 w-full items-center rounded-[9px] px-3 text-left text-[13.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8",
+                      "flex min-h-10 w-full items-center rounded-[9px] px-3 text-left text-[13px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8",
                       current
                         ? "bg-secondary font-semibold text-secondary-foreground"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -132,7 +132,7 @@ export function WizardHelpButton({ className }: { className?: string }) {
       </SheetTrigger>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle className="flex items-center gap-2 text-base">
+          <SheetTitle className="flex items-center gap-2 text-sm">
             <CircleHelp aria-hidden="true" className="size-4 text-muted-foreground" />
             Help
           </SheetTitle>

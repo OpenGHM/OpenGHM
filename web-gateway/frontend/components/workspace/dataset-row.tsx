@@ -141,3 +141,55 @@ export function DatasetRowItem({
     </li>
   );
 }
+
+/**
+ * A dataset row that has no dataset yet (a draft from a WBM code version, whose inputs start empty): its title,
+ * "Required" when the init cannot do without it, what it is (`hint`), what the checklist said (`message`), and the
+ * one button that opens the picker.
+ */
+export function EmptyDatasetRow({
+  path,
+  title,
+  hint,
+  required,
+  message,
+  onChoose,
+}: {
+  path: string;
+  title: string;
+  hint?: string | null;
+  required: boolean;
+  /** What the backend's checklist said about it, when it did. */
+  message?: string;
+  onChoose: () => void;
+}) {
+  return (
+    <li data-dataset-path={path} data-empty className="rounded-lg px-3 py-3">
+      <div className="grid gap-x-5 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-sm leading-snug font-semibold text-foreground">{title}</span>
+            {required && (
+              <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs leading-none font-semibold text-destructive">
+                Required
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm leading-snug text-muted-foreground">Not chosen</p>
+          {hint && <p className={cn(MUTED, "mt-0.5")}>{hint}</p>}
+          {message && <p className="mt-1.5 text-xs text-destructive">{message}</p>}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={`Choose ${title}`}
+          className="min-h-10 sm:min-h-8"
+          onClick={onChoose}
+        >
+          Choose
+        </Button>
+      </div>
+    </li>
+  );
+}

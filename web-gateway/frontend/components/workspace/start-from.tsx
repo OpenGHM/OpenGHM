@@ -9,7 +9,7 @@ import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
 import { EMPTY_CATALOGUE } from "@/lib/repository/catalogue";
 import type { CatalogueFilterState, CatalogueResponse, Dataset, WbmCodeResponse } from "@/lib/repository/types";
 import { codeOptions } from "@/lib/workspace/code-start";
-import { REPRODUCE_STEP, firstStepOf, newCodeStepHref, newStepHref } from "@/lib/workspace/draft-wizard";
+import { FIRST_STEP, REPRODUCE_STEP, newCodeStepHref, newStepHref } from "@/lib/workspace/draft-wizard";
 
 /** What the server read for the picker: the URL's filters, the answer to them
  *  (`null` when it could not be read), and which model inputs exist. */
@@ -24,7 +24,7 @@ export interface PickerSeed {
  * repository's snapshots under the repository's search and filters
  * (`SnapshotPicker`); choosing one opens Reproduce for a new snapshot draft
  * (`/workspace/new/<snapshot id>?step=reproduce`), which runs it as it is; "Change settings
- * and run" there goes on to Period & spin-up. Nothing is created or saved by
+ * and run" there goes on to Region and period. Nothing is created or saved by
  * choosing: the snapshot draft exists only in the browser until "Save as draft" or
  * Submit. There is no other way in: copying a snapshot draft is done from its own
  * page ("Duplicate", or "Try again with these settings"), where the snapshot draft
@@ -62,7 +62,7 @@ export function StartFrom({
   const startFromCode = (version: string) => {
     if (pending) return;
     setAttempt(`code:${version}`);
-    startTransition(() => router.push(newCodeStepHref("wbm", version, firstStepOf(true))));
+    startTransition(() => router.push(newCodeStepHref("wbm", version, FIRST_STEP)));
   };
 
   return (

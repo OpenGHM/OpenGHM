@@ -743,125 +743,170 @@ export function fakeModelParameters(): ModelParameters {
     groups: [
       {
         kind: "group",
-        key: "run",
-        label: "Run",
+        key: "region_period",
+        label: "Region and period",
         doc: null,
         tier: "basic",
         children: [
-          fakeParamField("Comment", {
-            key: "title",
-            label: "Run description",
-            type: "string",
-            current: "Wyoming baseline",
-            doc: "Free text kept in the init.",
-          }),
-          fakeParamField("Spinup.Loops", {
-            key: "loops",
-            label: "Spin-up loops",
-            type: "int",
-            current: "0",
-            default: 0,
-            min: 0,
-          }),
-          fakeParamField("Spinup.Start", {
-            key: "start",
-            label: "Spin-up start",
-            type: "date",
-            current: "2001-01-01",
-            show_if: "loops > 0",
-          }),
+          {
+            kind: "group",
+            key: "spinup",
+            label: "Spin-up",
+            doc: null,
+            tier: "basic",
+            children: [
+              fakeParamField("Spinup.Loops", {
+                key: "loops",
+                label: "Spin-up loops",
+                type: "int",
+                current: "0",
+                default: 0,
+                min: 0,
+              }),
+              fakeParamField("Spinup.Start", {
+                key: "start",
+                label: "Spin-up start",
+                type: "date",
+                current: "2001-01-01",
+                show_if: "loops > 0",
+              }),
+            ],
+          },
         ],
       },
       {
         kind: "group",
-        key: "hydrology_params",
-        label: "WBM parameters (wbmParam)",
+        key: "land",
+        label: "Land surface and soil",
         doc: null,
         tier: "basic",
         children: [
-          fakeParamField("wbmParam.alpha", {
-            key: "alpha",
-            label: "Soil moisture drying coefficient",
-            current: "5",
-            default: 5,
-            calibration: [1, 20],
-            calibration_source: "Grogan et al. 2022, Table 1",
-            doc: "1 wet, 10 drier, 20 dry. A larger alpha makes AET less water-limited.",
-          }),
-          fakeParamField("wbmParam.Infiltration", {
-            key: "infiltration",
-            label: "Infiltration method",
-            type: "enum",
-            current: "FrAMES",
-            default: "FrAMES",
-            options: [
-              { value: "FrAMES", label: "FrAMES" },
-              { value: "HBV", label: "HBV" },
-            ],
-          }),
-          fakeParamField("wbmParam.endorheicDir", {
-            key: "endorheic_dir",
-            label: "Endorheic directions",
-            type: "bool01",
-            current: "0",
-            default: 0,
-          }),
-          fakeParamField("wbmParam.RhRt2", {
-            key: "rhrt2",
-            label: "Runoff storage release coefficient",
-            type: "dataset",
-            editable: false,
-            current: "0.56",
-            default: 0.56,
-          }),
-          fakeParamField("wbmParam.groundWatBETA", {
-            key: "gw_beta",
-            label: "Groundwater baseflow coefficient",
-            type: "dataset",
-            edit_as: "number",
-            current: "/wbm/data_init/groundwater/beta.init",
-            default: 0.0167,
-            unit: "1/day",
-          }),
-          fakeParamField("wbmParam.HBV_Beta", {
-            key: "hbv_beta",
-            label: "HBV direct infiltration recharge factor",
-            tier: "advanced",
-            current: null,
-            default: 60,
-            show_if: "infiltration == HBV",
-          }),
-          fakeParamField("wbmParam.maxRffStorage", {
-            key: "max_rff_storage",
-            label: "Runoff storage limit",
-            tier: "advanced",
-            current: "1000",
-            default: 1000,
-            unit: "mm",
-            min: 0,
-          }),
           {
-            kind: "module",
-            key: "glaciated_area_runoff",
-            name: "Runoff from Glaciated Areas",
-            doc: "WBM reads rasterized glacier area and glacier runoff.",
+            kind: "group",
+            key: "soil_runoff",
+            label: "Soil moisture and runoff",
+            doc: null,
             tier: "basic",
-            path: "Glaciers",
-            state: "on",
-            switch_off: true,
             children: [
-              fakeParamField("Glaciers.glMelt", {
-                key: "melt",
-                label: "Glacier melt",
+              fakeParamField("wbmParam.alpha", {
+                key: "alpha",
+                label: "Soil moisture drying coefficient",
+                current: "5",
+                default: 5,
+                calibration: [1, 20],
+                calibration_source: "Grogan et al. 2022, Table 1",
+                doc: "1 wet, 10 drier, 20 dry. A larger alpha makes AET less water-limited.",
+              }),
+              fakeParamField("wbmParam.Infiltration", {
+                key: "infiltration",
+                label: "Infiltration method",
+                type: "enum",
+                current: "FrAMES",
+                default: "FrAMES",
+                options: [
+                  { value: "FrAMES", label: "FrAMES" },
+                  { value: "HBV", label: "HBV" },
+                ],
+              }),
+              fakeParamField("wbmParam.endorheicDir", {
+                key: "endorheic_dir",
+                label: "Endorheic directions",
+                type: "bool01",
+                current: "0",
+                default: 0,
+              }),
+              fakeParamField("wbmParam.RhRt2", {
+                key: "rhrt2",
+                label: "Runoff storage release coefficient",
                 type: "dataset",
                 editable: false,
-                current: "/wbm/data_init/glacier_melt.init",
+                current: "0.56",
+                default: 0.56,
               }),
-              fakeParamField("Glaciers.glRatio", {
-                key: "ratio",
-                label: "Glacier melt ratio",
-                current: "1",
-                default: 1,
+              fakeParamField("wbmParam.groundWatBETA", {
+                key: "gw_beta",
+                label: "Groundwater baseflow coefficient",
+                type: "dataset",
+                edit_as: "number",
+                current: "/wbm/data_init/groundwater/beta.init",
+                default: 0.0167,
+                unit: "1/day",
+              }),
+              fakeParamField("wbmParam.HBV_Beta", {
+                key: "hbv_beta",
+                label: "HBV direct infiltration recharge factor",
+                tier: "advanced",
+                current: null,
+                default: 60,
+                show_if: "infiltration == HBV",
+              }),
+              fakeParamField("wbmParam.maxRffStorage", {
+                key: "max_rff_storage",
+                label: "Runoff storage limit",
+                tier: "advanced",
+                current: "1000",
+                default: 1000,
+                unit: "mm",
+                min: 0,
+              }),
+            ],
+          },
+          {
+            kind: "group",
+            key: "glaciers",
+            label: "Glaciers",
+            doc: null,
+            tier: "basic",
+            children: [
+              {
+                kind: "module",
+                key: "glaciated_area_runoff",
+                name: "Runoff from Glaciated Areas",
+                doc: "WBM reads rasterized glacier area and glacier runoff.",
+                tier: "basic",
+                path: "Glaciers",
+                state: "on",
+                switch_off: true,
+                children: [
+                  fakeParamField("Glaciers.glMelt", {
+                    key: "melt",
+                    label: "Glacier melt",
+                    type: "dataset",
+                    editable: false,
+                    current: "/wbm/data_init/glacier_melt.init",
+                  }),
+                  fakeParamField("Glaciers.glRatio", {
+                    key: "ratio",
+                    label: "Glacier melt ratio",
+                    current: "1",
+                    default: 1,
+                  }),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        kind: "group",
+        key: "review",
+        label: "Review",
+        doc: null,
+        tier: "basic",
+        children: [
+          {
+            kind: "group",
+            key: "run_details",
+            label: "Run details",
+            doc: null,
+            tier: "basic",
+            children: [
+              fakeParamField("Comment", {
+                key: "title",
+                label: "Run description",
+                type: "string",
+                current: "Wyoming baseline",
+                doc: "Free text kept in the init.",
               }),
             ],
           },
@@ -872,58 +917,36 @@ export function fakeModelParameters(): ModelParameters {
 }
 
 /**
- * `fakeModelParameters` in the shape the backend really serves: the spin-up fields in a `spinup`
- * group of `run` (loops, start, end, and Save_Vars, which a 23.9.0 snapshot has) and the Glaciers
- * module in the top-level `modules` group, so that the wizard can lift them out of the parameter tree.
+ * `fakeModelParameters` in the shape the backend really serves for a 23.9.0 snapshot: the spin-up group of
+ * `region_period` also has its end and Save_Vars.
  */
 export function fakeStepTree(): ModelParameters {
   const tree = fakeModelParameters();
-  const [run, hydrology] = tree.groups as ParamGroup[];
-  const spinupFields = run.children.filter((n): n is ParamField => n.kind === "field" && n.path.startsWith("Spinup."));
-  const glaciers = hydrology.children.filter((n) => n.kind === "module");
-  return {
-    ...tree,
-    groups: [
-      {
-        ...run,
-        children: [
-          ...run.children.filter((n) => !spinupFields.includes(n as ParamField)),
-          {
-            kind: "group",
-            key: "spinup",
-            label: "Spin-up",
-            doc: null,
-            tier: "basic",
-            children: [
-              ...spinupFields,
-              fakeParamField("Spinup.End", {
-                key: "end",
-                label: "Spin-up end",
-                type: "date",
-                current: null,
-                show_if: "loops > 0",
-              }),
-              fakeParamField("Spinup.Save_Vars", {
-                key: "save_vars",
-                label: "Save spin-up aggregates",
-                type: "enum",
-                tier: "advanced",
-                current: null,
-                default: 0,
-                options: [
-                  { value: "0", label: "0" },
-                  { value: "1", label: "1" },
-                  { value: "2", label: "2" },
-                ],
-              }),
-            ],
-          },
-        ],
-      },
-      { ...hydrology, children: hydrology.children.filter((n) => n.kind !== "module") },
-      { kind: "group", key: "modules", label: "Modules", doc: null, tier: "basic", children: glaciers },
-    ],
-  };
+  const region = tree.groups[0] as ParamGroup;
+  const spinup = region.children[0] as ParamGroup;
+  spinup.children.push(
+    fakeParamField("Spinup.End", {
+      key: "end",
+      label: "Spin-up end",
+      type: "date",
+      current: null,
+      show_if: "loops > 0",
+    }),
+    fakeParamField("Spinup.Save_Vars", {
+      key: "save_vars",
+      label: "Save spin-up aggregates",
+      type: "enum",
+      tier: "advanced",
+      current: null,
+      default: 0,
+      options: [
+        { value: "0", label: "0" },
+        { value: "1", label: "1" },
+        { value: "2", label: "2" },
+      ],
+    })
+  );
+  return tree;
 }
 
 /** An entry of a field's `candidates`: a dataset of the model input, one WBM can read unless
@@ -964,7 +987,7 @@ export function fakeForkTree(): ModelParameters {
       {
         kind: "group",
         key: "climate",
-        label: "Climate forcing",
+        label: "Climate",
         doc: null,
         tier: "basic",
         children: [
@@ -986,8 +1009,8 @@ export function fakeForkTree(): ModelParameters {
       },
       {
         kind: "group",
-        key: "modules",
-        label: "Modules",
+        key: "land",
+        label: "Land surface and soil",
         doc: null,
         tier: "basic",
         children: [
@@ -1049,8 +1072,8 @@ export function fakeSwitchOnTree(): ModelParameters {
     groups: [
       {
         kind: "group",
-        key: "modules",
-        label: "Modules",
+        key: "land",
+        label: "Land surface and soil",
         doc: null,
         tier: "basic",
         children: [
@@ -1163,8 +1186,8 @@ export function fakeOnModuleDatasetTree(): ModelParameters {
     groups: [
       {
         kind: "group",
-        key: "modules",
-        label: "Modules",
+        key: "climate",
+        label: "Climate",
         doc: null,
         tier: "basic",
         children: [
@@ -1368,8 +1391,8 @@ export function fakeFileTree(): ModelParameters {
     groups: [
       {
         kind: "group",
-        key: "domain",
-        label: "Model domain",
+        key: "region_period",
+        label: "Region and period",
         doc: null,
         tier: "basic",
         children: [
@@ -1382,7 +1405,7 @@ export function fakeFileTree(): ModelParameters {
   };
 }
 
-// ─── The data step's rows: region, basin IDs, polygons, crops, climate, soil ──
+// ─── Dataset rows: region, basin IDs, polygons, crops, climate, soil ──
 
 export const CROPS_C = { id: "7".repeat(64), name: "Crops C", category: "Crops" };
 export const NET_GLOBAL = "/wbm/data/network/Global_05min_flwdir.asc";
@@ -1422,8 +1445,8 @@ export function fakeDataTree(): ModelParameters {
     fakeParamField(path, { key: path, label, type: "dataset", editable: true, candidates, current, unit: null });
   tree.groups.push({
     kind: "group",
-    key: "domain",
-    label: "Model domain",
+    key: "region_period",
+    label: "Region and period",
     doc: null,
     tier: "basic",
     children: [
@@ -1477,8 +1500,8 @@ export function fakeRunoffMaskTree(): ModelParameters {
     groups: [
       {
         kind: "group",
-        key: "modules",
-        label: "Modules",
+        key: "outputs",
+        label: "Outputs",
         doc: null,
         tier: "basic",
         children: [
@@ -1551,8 +1574,8 @@ export function fakeIrrigationTree(): ModelParameters {
     groups: [
       {
         kind: "group",
-        key: "modules",
-        label: "Modules",
+        key: "water_use",
+        label: "Water use",
         doc: null,
         tier: "basic",
         children: [
@@ -1593,7 +1616,7 @@ export function fakeIrrigationTree(): ModelParameters {
           fakeParamField("landCollapse", {
             key: "land_collapse", label: "Land cover aggregation", type: "enum", editable: true,
             options: [{ value: "", label: "" }, { value: "average", label: "average" }, { value: "dominant", label: "dominant" }],
-            show_if: "modules.land_cover_et@enabled or modules.irrigated_crops@enabled",
+            show_if: "land.land_cover.land_cover_et@enabled or water_use.use.irrigated_crops@enabled",
           }),
         ],
       },
@@ -1620,8 +1643,8 @@ export function fakeReservoirsTree(): ModelParameters {
     groups: [
       {
         kind: "group",
-        key: "modules",
-        label: "Modules",
+        key: "water_use",
+        label: "Water use",
         doc: null,
         tier: "basic",
         children: [

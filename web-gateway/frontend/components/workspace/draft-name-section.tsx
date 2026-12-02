@@ -71,7 +71,7 @@ export function DraftNameSection({
           aria-describedby={serverErrors.description ? `${id}-description-error` : undefined}
           aria-invalid={serverErrors.description ? true : undefined}
           onChange={(e) => onDescriptionChange(e.target.value)}
-          className="w-full resize-y rounded-lg border-[1.5px] border-input bg-card px-3.5 py-3 text-base outline-none placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/12 aria-invalid:border-destructive md:text-[14.5px]"
+          className="w-full resize-y rounded-lg border-[1.5px] border-input bg-card px-3.5 py-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/12 aria-invalid:border-destructive md:text-[14px]"
         />
         {serverErrors.description && (
           <p id={`${id}-description-error`} className="text-xs text-destructive">

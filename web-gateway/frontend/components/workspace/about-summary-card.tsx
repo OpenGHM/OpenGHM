@@ -13,11 +13,11 @@ export function AboutSummaryCard({ about }: { about: PartialAbout | null }) {
       aria-labelledby="about-heading"
       className="space-y-4 rounded-card border border-border/70 bg-card p-6 shadow-card sm:p-7"
     >
-      <h2 id="about-heading" className="text-xl font-[650] tracking-[-0.02em] text-foreground">
+      <h2 id="about-heading" className="text-lg font-[650] tracking-[-0.02em] text-foreground">
         About
       </h2>
       <div className="space-y-4">
-        {about.name && <p className="text-base font-semibold text-foreground">{about.name}</p>}
+        {about.name && <p className="text-sm font-semibold text-foreground">{about.name}</p>}
         {about.description && (
           <p className="text-sm leading-relaxed text-muted-foreground">{about.description}</p>
         )}

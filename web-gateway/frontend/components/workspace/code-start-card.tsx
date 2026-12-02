@@ -30,7 +30,7 @@ export function CodeStartCard({
   return (
     <section aria-labelledby="code-start-title" className="space-y-3 rounded-card bg-card px-5 py-5 shadow-card sm:px-[30px]">
       <div className="space-y-1">
-        <h3 id="code-start-title" className="text-[17px] font-[650] tracking-[-0.02em] text-foreground">
+        <h3 id="code-start-title" className="text-[18px] font-[650] tracking-[-0.02em] text-foreground">
           New snapshot from WBM code
         </h3>
         <p className="text-sm text-muted-foreground">

@@ -27,7 +27,7 @@ export function CodeNotCurrent({ datasetId, message }: { datasetId: string; mess
             >
               <CircleAlert />
             </span>
-            <h2 id="code-not-current-title" className="text-xl font-[650] tracking-[-0.01em] text-foreground">
+            <h2 id="code-not-current-title" className="text-lg font-[650] tracking-[-0.01em] text-foreground">
               This model snapshot cannot start a new snapshot draft
             </h2>
             <p role="alert" className="max-w-md text-sm text-muted-foreground text-pretty">

@@ -1,10 +1,9 @@
 import type { CheckFinding } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
-import { isMarked, NETWORK_PATH } from "@/lib/workspace/dataset-choices";
-import { REQUIRED_INPUT } from "@/lib/workspace/code-basis";
-import { MASK_PATH, MASK_TABLE_PATH } from "@/lib/workspace/data-view";
-import { FIELD_STEP, type DraftStep } from "@/lib/workspace/draft-wizard";
-import { indexByPath, isFileField, type ModelParameters } from "@/lib/workspace/model-parameters";
+import { NETWORK_PATH } from "@/lib/workspace/dataset-choices";
+import { AIR_MAX_PATH, AIR_MEAN_PATH, AIR_MIN_PATH, PRECIP_PATH, REQUIRED_INPUT, ROOTING_PATH, SOIL_PATH } from "@/lib/workspace/code-basis";
+import { FIELD_STEP, TREE_STEPS, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { stepsByPath, type ModelParameters } from "@/lib/workspace/model-parameters";
 
 /** The init key paths of the two run period inputs. */
 const RUN_START = "MT_Code_Name.Run_Start";
@@ -13,7 +12,7 @@ const RUN_END = "MT_Code_Name.Run_End";
 /**
  * The field of the wizard that mends a failed rule, from the init key paths it concerns: the
  * run start or end, else the output variables, else a model parameter (a key the draft
- * changed, or a spin-up key, which the Period step holds). None when the rule
+ * changed, or a spin-up key). None when the rule
  * is about what the snapshot's own init says and no field of the draft changes it.
  */
 export function checkField(
@@ -27,20 +26,32 @@ export function checkField(
   return undefined;
 }
 
+/** The step of the keys a wizard knows without the tree: the run period and the spin-up, the river network and
+ *  the inputs a draft from a WBM code version must choose (ADR 0050). */
+const KNOWN_STEP: Readonly<Record<string, DraftStep>> = {
+  [NETWORK_PATH]: "region_period",
+  [PRECIP_PATH]: "climate",
+  [AIR_MEAN_PATH]: "climate",
+  [AIR_MIN_PATH]: "climate",
+  [AIR_MAX_PATH]: "climate",
+  [SOIL_PATH]: "land",
+  [ROOTING_PATH]: "land",
+};
+
 /**
  * The step that holds the control for a model parameter (`custom`) problem, from the init key
- * paths it is about: a spin-up key (`Spinup.`) is on Period, the aggregation polygons' pair on
- * Output, a dataset or file the Data step offers (the tree marks it, or it is a file field or the
- * river network) on Data, and anything else, or no key, on Model. The first key that is not a
- * plain parameter decides. Without the tree a dataset key cannot be told from a parameter.
+ * paths it is about: the top-level group of the tree that holds the key (ADR 0052), the first key the tree
+ * places deciding. Without the tree (or for a key it lacks) a spin-up or run-period key, the river network
+ * and the inputs a code basis must choose are known, and anything else is on `FIELD_STEP.custom`.
  */
 export function customStep(paths: readonly string[], tree: ModelParameters | null = null): DraftStep {
-  const index = tree ? indexByPath(tree) : null;
+  const steps = tree ? stepsByPath(tree.groups) : null;
   for (const path of paths) {
-    if (path.startsWith("Spinup.")) return "period";
-    if (path === MASK_PATH || path === MASK_TABLE_PATH) return "output";
-    const node = index?.get(path);
-    if (path === NETWORK_PATH || (node?.kind === "field" && (isMarked(node) || isFileField(node)))) return "data";
+    const group = steps?.get(path);
+    const step = TREE_STEPS.find((s) => s === group);
+    if (step) return step;
+    if (path.startsWith("Spinup.") || path.startsWith("MT_Code_Name.")) return "region_period";
+    if (path in KNOWN_STEP) return KNOWN_STEP[path];
   }
   return FIELD_STEP.custom;
 }
@@ -53,8 +64,8 @@ export function checkProblems(
   tree: ModelParameters | null = null
 ): SubmitProblem[] {
   return errors.map((error) => {
-    // A required input a code-basis draft lacks (ADR 0050) is chosen on Data, whether or not the tree has loaded.
-    if (error.rule === REQUIRED_INPUT) return { step: "data", message: error.message };
+    // A required input a code-basis draft lacks (ADR 0050) is chosen in the step of its key, tree or not.
+    if (error.rule === REQUIRED_INPUT) return { step: customStep(error.paths, tree), message: error.message };
     const field = checkField(error.paths, customParams);
     if (field === "custom") return { field, step: customStep(error.paths, tree), message: error.message };
     if (field) return { field, step: FIELD_STEP[field], message: error.message };
