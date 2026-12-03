@@ -152,9 +152,9 @@ Coming soon chip with no link in every deployment: it has no pages yet.
 | `/community`, `/community/workshops/[slug]`, `/community/tutorials/[slug]`, `/news`, `/news/[slug]`, `/about` | the Community page and its detail pages, news, About (§4) | no |
 | `/auth/signin`, `register`, `verify-email`, `forgot-password`, `reset-password`, `confirm-link`, `complete-profile` | sign-in and the account flows ([authentication.md](authentication.md)); the sign-in page's dev quick-login buttons exist only under `next dev` | no |
 | `/workspace` | My snapshot drafts: the list, with status tabs, search, sort and paging | yes, in place |
-| `/workspace/new/code/[name]/[version]` | the same wizard for a new snapshot that starts from a WBM code version, unsaved, Data first (§4) | yes, in place |
-| `/workspace/new`, `/workspace/new/[datasetId]` | the draft wizard: choose a snapshot, then the steps of the parameter tree's groups, Region and period to Outputs, and Review (§4) | yes, in place |
-| `/workspace/[id]` | a stored draft in the wizard while it is a `DRAFT`, else the job page (§5) | yes, in place |
+| `/workspace/new/code/[name]/[version]` | the same settings page for a new snapshot that starts from a WBM code version, unsaved (§4) | yes, in place |
+| `/workspace/new`, `/workspace/new/snapshots`, `/workspace/new/[datasetId]` | how to start (`/workspace/new`: build on a published snapshot, or start from scratch on a WBM version), the snapshot chooser (`/workspace/new/snapshots`), then the unsaved draft on one settings page: the parameter tree's groups as sections, Compute and the Run panel (§4) | yes, in place |
+| `/workspace/[id]` | a stored draft on the settings page while it is a `DRAFT`, else the job page (§5) | yes, in place |
 | `/workspace/data` | Snapshots & Inputs: what the caller published, from `GET /repository/mine`, narrowed in the browser by `?kind=snapshot\|model-input` | yes, in place |
 | `/dashboard/profile` | the account page: details, sign-in methods, verification notice | redirected |
 | `/admin/...` | the admin console: Overview, Users, Simulations, Audit log, System, Home, Community | redirected; staff or admin ([authentication.md §5](authentication.md#5-accounts-and-who-manages-them)) |
@@ -337,66 +337,85 @@ and none is stored for it: the name is a label, with no uniqueness rule, and it 
 not a path, a SLURM name or the run id (`sim_id`). What the list and a simulation's
 page show for one is made in the frontend (`defaultName`): the snapshot's short
 title (version and years left out) and the run period, "WBM CONUS tutorial
-simulation · 2000–2001", with the run id beside it in the list. The wizard says
+simulation · 2000–2001", with the run id beside it in the list. The page says
 "Untitled (<first 8 of the id>)" while the draft is unnamed, and asks for the name
-at the top of Review.
+in the Run panel.
 
-**The wizard's steps** are the top-level groups of the parameter tree, the physical processes of a run
-([ADR 0052](../decisions/0052-the-wizards-steps-are-the-init-trees-groups-by-process.md),
-[model-parameters.md](model-parameters.md) section 5): Start from (the snapshot, or a WBM version), then **Region and
-period** (`?step=region_period`: the river network, the run period, spin-up, under the "Based on" card, and a stored
-spatial subset), **Climate** (`climate`), **Land surface and soil** (`land`), **Rivers, lakes and groundwater**
-(`rivers_groundwater`), **Water use** (`water_use`), **Outputs** (`outputs`: output variables, post-processing, then the
-tracking, nitrogen and output-file parts of the tree) and **Review** (`review`: the name and description, the summary
-with one line for each step that holds a change, the run's model inputs, the cores beside the estimated run time, and the
-submit area). A dataset is chosen once, on its row in the step of the process that reads it, and a process (a tree
-module) is a card in its step with its switch, datasets and settings. A snapshot draft and a draft from a WBM code
-version share this order. A stored draft opens at Review; `?step=period|data|model|output|run`, the names of earlier
-versions, open the step that took over (`period` and `data` Region and period, `model` and `run` Land surface and soil,
-`output` Outputs) and the address is rewritten. Which step edits a field is `FIELD_STEP` in
-`web-gateway/frontend/lib/workspace/draft-wizard.ts`; a problem with a model-parameter key (`custom`) links to the step
-of the top-level group that holds the key (`customStep` in `lib/workspace/draft-checks.ts`; without the snapshot's tree
-the spin-up and run-period keys, the river network and the inputs a code basis must choose are told, anything else
-opens Land surface and soil). A refused save knows the keys the server named; a check finding, the paths it names. A
-code-basis draft holds Next of a step only for the required inputs that step holds.
+**The draft is one settings page** ([ADR 0053](../decisions/0053-the-new-snapshot-wizard-is-one-settings-page.md), which
+replaced the step-by-step wizard and its Reproduce screen). Its sections are the top-level groups of the parameter tree,
+the physical processes of a run ([ADR 0052](../decisions/0052-the-wizards-steps-are-the-init-trees-groups-by-process.md),
+[model-parameters.md](model-parameters.md) section 5), one under the other: **Where and when** (the `region_period` group:
+the river network, the run period, spin-up, and a stored spatial subset), **Climate** (`climate`), **Land surface and soil**
+(`land`), **Processes** (every module of the tree, wherever the tree puts it, and the processes an output turns on: a row for
+each that is on, and **Add a process**, a drawer of all of them), **Model parameters** (the calibration coefficients that apply
+to the setup as rows, and **All parameters**, a drawer of the remaining parameters of `rivers_groundwater` and `water_use`;
+[ADR 0055](../decisions/0055-processes-and-model-parameters-are-sections-of-their-own.md)), **Outputs** (`outputs`: the
+output variables, output scaling and post-processing as rows, then the tracking and output-file parts of the tree) and
+**Compute** (`review`: the cores, the estimate they give and the notes of the checks). A dataset is chosen once, on its row
+in the section of the process that reads it, and a process (a tree module) is a row of Processes with its trash, and its
+datasets and settings in the drawer of its Edit. `DRAFT_STEPS` in `web-gateway/frontend/lib/workspace/draft-wizard.ts` is still the list of steps,
+`SETTINGS_SECTIONS` there says which section shows which. A snapshot draft and a draft from a WBM code version share the
+page. The page has:
 
-**Reproduce** (`?step=reproduce`) is where a new draft opens, and where Start from and the repository's "Run this
-snapshot" send: one screen to run the snapshot as it is, outside the steps (`REPRODUCE_STEP`, `WizardStep`
-in `lib/workspace/draft-wizard.ts`; `parseNewStep` makes it the default of an address with no step). The strip
-reads "Start from, Reproduce" (`ReproduceProgress`). In order: the "Based on" card, a read-only "What will run"
-(region, run period, climate forcing, processes on, output variables, post-processing; no Edit links; the cores
-and estimated run time are in the Compute section only), the published-results notice and card when the
-snapshot already publishes exactly this configuration (`PublishedAnswerNotice` with `reproduce`; the card is
-`compact`: a line per time step folder, "Daily · 10 files · 37.5 GB", and the file list behind "Show files",
-while Review lists every file at once), the name (prefilled "Reproduce <snapshot title>", cut
-to 100 characters, and the baseline of "unsaved", so leaving untouched asks nothing) and description, then the
-shared `DraftSubmitSection` (cores, heads-up checks, spool-cache note, submit card) that Review uses too, and
-"Save as draft". "Change settings and run" goes to Region and period on the same unsaved state, name and
-description kept; there the "Based on" card has "Back to reproduce". A stored draft has no Reproduce:
-`?step=reproduce` opens Review. A Fix link to the name or the cores stays on Reproduce.
+- **the band** (`draft-hero.tsx`): the name (a pencil beside it edits it in place), "Not saved" for a draft nobody has saved,
+  what it is based on (linked) and its WBM version, **Search settings or init keys** (Cmd/Ctrl+K), Cancel (a new draft) or
+  Delete (a stored one), Save draft, Help, and the tabs **Settings**, **Changes (n)** and **Init file**
+  ([ADR 0056](../decisions/0056-the-init-file-tab-the-page-search-and-the-run-dialogs.md)). The Changes tab is what Review's
+  list used to be (`draft-changes-tab.tsx`): one line for each section that holds a
+  changed parameter with an Edit link, the run's model inputs and where one is swapped, the init's own description behind
+  a button, and any change the tree has no field for, with a Remove. The Init file tab (`draft-init-tab.tsx`) is the init as
+  it will run, a preview: a line diff against the snapshot's init (Changes only, Whole file), with Copy and Download and
+  the lines the gateway writes marked. The search (`settings-search.tsx`, `lib/workspace/settings-search.ts`) finds every row,
+  process, coefficient and parameter by label or init key, and brings a pick into view, opening a drawer or a "More settings"
+  where that is the way to it.
+- **the list of sections** on the left (`settings-nav.tsx`), sticky from `lg` and a row above the sections below it, the
+  section being read marked (`useActiveSection`, scroll-spy), with badges (`sectionBadges`): "N left" for the inputs a
+  code-basis draft still lacks, "N on" for the processes that are on, "N changed" for the coefficients and parameters the
+  draft changes, "Fix" for a section that holds something the client knows is wrong, the cores on Compute.
+- **the Run panel** on the right (`run-panel.tsx`, sticky from `xl`, after the sections below it), which is the review: "Ready
+  to run", or "Not ready to run" with the submit card listing each problem with a Fix link (`DraftSubmitCard` with
+  `panel`), the number of changes (a link to the Changes tab), the cores, the estimated time, what SLURM asks for and
+  whether the input cache holds the days (`runFigures`), the published-results notice and a compact card when the snapshot
+  already publishes exactly these settings (the button, "Run simulation" as ever, then asks first in a dialog: "Nothing
+  has changed", with Cancel, Run anyway and Open the snapshot), Save draft with the save
+  status, and the draft's name and description. A draft from a WBM code version also has **essentials** above its sections:
+  "N of 7 essentials left" with a button to the next one (`essentials-banner.tsx`).
+
+`?step=<tree group>` (`review` for Compute, `parameters` for Model parameters, which is no group of the tree) is an anchor: opening the address scrolls to that section, the list, a Fix or
+Edit link (`goTo`, which also focuses the field and, for the model inputs, opens the Changes tab) and the browser's
+back/forward do the same with `history.pushState`, and a draft with no step opens at the top. `?step=period|data|model|output|run`,
+the names of earlier versions, open the section that took over (`period` and `data` Where and when, `model` and `run` Land
+surface and soil, `output` Outputs) and `?step=reproduce` the top, and the address is rewritten. Which step edits a field is
+`FIELD_STEP` in `lib/workspace/draft-wizard.ts`; a problem with a model-parameter key (`custom`) links to the section of the
+role that holds the key (`customAnchor` in `lib/workspace/draft-checks.ts`: Processes for a process's key, Model parameters for
+a coefficient or a parameter of the two process groups, else the top-level group that holds it, `customStep`; without the
+snapshot's tree the spin-up and run-period keys, the river network and the inputs a code basis must choose are told, anything
+else opens Land surface and soil). A refused save knows the keys the server named; a check finding, the paths it names. Nothing holds a section back: the
+checks, the published answer and the spool cache are asked when the page opens.
 
 **The wizard for a code basis** (ADR 0050, accepted; **frontend built**; it reads the backend routes above).
-Start from has a "New snapshot from WBM code" card beside the snapshot search: each version of `GET /wbm-code` is a row,
-chosen only when it is in `startable`, the others shown disabled with why (legacy, withdrawn, no image pinned). Choosing
-opens `/workspace/new/code/wbm/<version>?step=region_period` on the preview (`GET /jobs/derive-code/{name}/{version}`), with
-nothing stored; Save as draft or Submit creates it (`POST /jobs/derive-code`). The steps are the same as a snapshot draft's, in the same order (`DRAFT_STEPS` in `lib/workspace/draft-wizard.ts`), with the
-river network chosen first and no Reproduce; a stored code draft
-reopens at Review like any other. `ctx.code` (not `ctx.dataset`) tells the wizard, and the hooks that took a snapshot id
+The start screen's "Start from scratch" card runs on the latest version of `GET /wbm-code` that is in `startable`, with a
+select when there is more than one; the versions that are not in it are listed under the card with why (legacy, withdrawn,
+no image pinned). Choosing opens `/workspace/new/code/wbm/<version>?step=region_period` on the preview (`GET /jobs/derive-code/{name}/{version}`), with
+nothing stored; Save as draft or Submit creates it (`POST /jobs/derive-code`). The sections are the same as a snapshot draft's, in the same order (`SETTINGS_SECTIONS` in `lib/workspace/draft-wizard.ts`), with the
+river network chosen first; a stored code draft
+opens like any other. `ctx.code` (not `ctx.dataset`) tells the wizard, and the hooks that took a snapshot id
 take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that picks the sibling route.
-- *The required inputs* are rows of the steps that hold them, each an empty "Required" row (`EmptyDatasetRow`) or the
-  chosen dataset, picked with the usual `DatasetPicker`: the river network on Region and period, precipitation and air
+- *The required inputs* are rows of the steps that hold them (ADR 0054), each an empty "Required" row
+  (`DatasetSettingRow`) or the chosen dataset, picked in the dataset drawer (`DatasetPicker`): the river network on Region and period, precipitation and air
   temperature on Climate (a mean, or a minimum and a maximum, chosen above the fields; the other form's fields are
   not drawn; the minimum and maximum form is offered only where the tree has datasets for both, today it has none), soil
-  available water capacity and rooting depth on Land surface and soil. The checks run on every step for a code basis
-  (after 0.5 s), their `required_input` errors are the text under each empty row and link to the step of their key, and
-  Next is off on a step while one of that step's inputs remains (the submit is gated by the same errors on the backend).
-- *Region and period*: no default period. The bar and the date limits are the chosen forcing's common coverage
-  (`forcingCoverage`; the forcing is chosen on the next step, so until then the dates are unbounded and the line under
-  them says to choose it), a button offers its whole years, and choosing the start writes the default spin-up, ten loops
+  available water capacity and rooting depth on Land surface and soil. The checks run for a code basis
+  as it is edited (after 0.5 s), their `required_input` errors are the text under each empty row, link to the section of
+  their key and count in that section's "N left" badge, and the Run panel is not ready while one remains (the submit is
+  gated by the same errors on the backend).
+- *Where and when*: no default period. The Run period and Spin-up rows are Locked until the forcing is chosen on Climate
+  (once the tree is read); then the run period drawer's bar and date limits are the chosen forcing's common coverage
+  (`forcingCoverage`), a button offers its whole years, and choosing the start writes the default spin-up, ten loops
   over the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
 - *Output* lists every name WBM accepts for that version, from `GET /repository/wbm-code/{version}/output-variables`
   (names only, from the generated `output_vars/<version>.txt`; `fetchCodeVariables` adds the words and unit of those a
-  published snapshot on the version describes) and has no post-processing choice. *Review* lists every chosen dataset and labels the
+  published snapshot on the version describes) and has no post-processing choice. *The Changes tab* lists every chosen dataset and the Run panel labels the
   compute "estimated from N cells, not measured"; there is no published answer and no spool check. The job page
   names the draft "WBM 23.9.0 · New snapshot"; its publish card is the snapshot draft's, with the form's name field saying the
   snapshot is made from that WBM version and is not based on another.
@@ -454,7 +473,7 @@ wizard's Region and period step says it once, in one line under the two dates
 ("Start on January 1 · End on 2001-12-31 · Coverage 2000-01-01 → 2001-12-31",
 `web-gateway/frontend/lib/jobs/run-period.ts`); a start that breaks it is flagged in red under the
 Start field with the nearest valid one as a one-click "Use …"; Save does
-not send such a start, and the submit area on Review lists it with a link to the
+not send such a start, and the Run panel lists it with a link to the
 field, which keeps Submit off.
 `PATCH /jobs/{id}` (when the start changes) and the submit (every start) answer
 `422 run_start_not_aligned` for the same start. A rule that cannot be read
@@ -476,7 +495,7 @@ same init read, once per snapshot id, and sends it as `aggregationStartYear` on
 could not be read). The browser mirrors the rule in
 `web-gateway/frontend/lib/jobs/aggregation-window.ts`, flags it in red under
 the Start or End field (a short form: "End on or after 2001-12-31."), and the
-submit area on Review lists it in full. The full sentence names the allowed
+Run panel lists it in full. The full sentence names the allowed
 range, and says "must end on 2001-12-31" rather than "(allowed: X to X)" when the
 coverage leaves one date; the gateway words it the same way
 (`aggregation_messages`). The save is not refused:
@@ -523,7 +542,7 @@ list, "Set in this snapshot's init", shows each setting with its init key: `Run`
 and `Forks`, with "no effect" beside a climatology or multi-year setting whose parent is off. It is shown
 whenever the settings are known, also while the checkbox is disabled, and nothing in it is editable. Its
 `Forks` row notes that a run that post-processes uses its job's cores instead: the toolkit sets the staged
-init's `Forks` to the cores the job holds (`sim.py`) and puts the init's own value back afterwards. Review, the submit
+init's `Forks` to the cores the job holds (`sim.py`) and puts the init's own value back afterwards. The Outputs section, the submit
 confirmation and the job page say "On" or "Off".
 A snapshot whose choice is `none` shows the checkbox disabled. `PATCH /jobs/{id}` stores the value with
 the rest of `parameters`, and the submit writes `PostProcessing.Run` into the changes file (below), `0` for
@@ -639,9 +658,12 @@ with one input). A folder's names are the union over the inputs, and the wizard'
 the union of the inputs' `datasets[]`, each `init` relative to its own input. An input with no
 `SHA256SUMS`, or one that cannot be read, is `Unavailable` like any unreadable bucket.
 
-The wizard draws that tree as its steps, one top-level group each, and every key in exactly one of them; Review lists
-the keys the draft changes, a line for each step ([model-parameters.md](model-parameters.md) section 5). The
-"Settings that can't run yet" block, on Region and period, holds only a stored spatial subset.
+The page draws that tree as its sections, and every key in exactly one place (`placeByPath` in `lib/workspace/placement.ts`): the
+four groups that have a section draw their own keys, as rows or under More settings, and a process (a module and what is below
+it) is in Processes, a calibration coefficient in Model parameters, and the other keys of the two process groups in its All
+parameters drawer; the Changes tab lists the keys the draft changes, a line for each step
+([model-parameters.md](model-parameters.md) section 5). The "Settings that can't run yet" block, in Where and when, holds
+only a stored spatial subset.
 
 **Which WBM code a new snapshot draft may use.** A draft runs on its base snapshot's `model/` and
 `utilities/`, so the base decides the code. `wbm-code/manifest.json`
@@ -800,8 +822,8 @@ ties by name, then id. The single-kind `/datasets` and `/model-inputs` routes
 do not take it.
 
 `GET /repository/datasets` and `GET /repository/model-inputs` stay as the
-separate, single-kind lists. The Start screen's snapshot picker
-(`/workspace/new`) does not read them: it asks this route for `type=snapshot`
+separate, single-kind lists. The snapshot chooser
+(`/workspace/new/snapshots`) does not read them: it asks this route for `type=snapshot`
 twelve to a page, with the search, every filter the Data Repository has but the
 type it fixes, and its facet counts. The filters come from one definition in the
 frontend (`CATALOGUE_FILTER_GROUPS` in
@@ -820,7 +842,7 @@ coverage map, the output variables, the active processes, related links, a
 citation card, the Download section (§5), the facts of the record and an execution
 card (the pinned code and container, each linked model input, and the run's SLURM record), and
 it carries schema.org `Dataset` JSON-LD. The hero's "Run this snapshot" opens the
-unsaved wizard at Reproduce (`/workspace/new/<id>?step=reproduce`); with the Workspace
+unsaved settings page (`/workspace/new/<id>`); with the Workspace
 off it is a Coming soon chip. A model input's page shows its category and lists its
 networks and datasets instead. `/snapshots/<id>`, the form a published snapshot's `about.url` takes,
 redirects (temporarily) to `/repository/<id>`.
@@ -1261,10 +1283,10 @@ answer: `<run>/daily/wbm_<year>.nc` for each asked year and
 read from an anonymous listing of `snapshots/<id>/wbm_output/`, which the
 process keeps once per snapshot (`web-gateway/backend/app/services/published_answer.py`). A year
 with no daily file makes the draft not answered (`published_output_missing`).
-The Review step asks it for the draft on screen, unsaved or stored, and shows
-those files with sizes and links in place of the submit card; "Run anyway"
-submits with `{"rerun": true}` after a confirmation that says it uses compute
-time. A failed check (502 `published_listing_unavailable`) never blocks
+The Run panel asks it for the draft on screen, unsaved or stored, and shows
+those files with sizes and links (compact, behind "Show files") above the rerun card instead of the submit card; pressing
+Run simulation there opens a dialog before anything is saved ("Nothing has changed", or "These results are already
+published" when the draft has changes the published results cover), and its "Run anyway" submits with `{"rerun": true}`. A failed check (502 `published_listing_unavailable`) never blocks
 submitting.
 
 **The checks before a submit**
@@ -1277,8 +1299,8 @@ paths the rule concerns (`MT_Code_Name.Run_End` is the end date input), and `war
 `warn` and `info` entries. `files_checked` is false when the model inputs could not be read, so
 dataset coverage was not judged (a warning says so). A signed-in user may ask: it reads nothing
 a person could not read anonymously. 404 for an id that is not a snapshot, and 503
-`init_unavailable` or `model_code_version_missing` as for `model-parameters`. The Review step
-asks it once when it opens and again when the parameters change; a failure of the check never
+`init_unavailable` or `model_code_version_missing` as for `model-parameters`. The Run panel
+asks it once when the page opens and again when the parameters change; a failure of the check never
 blocks a submit.
 
 **What submit refuses.**
@@ -1413,18 +1435,17 @@ sentence: the backend's own `message` for a `{code, message}` or plain-string
 `detail`, and fixed ones for a backend that cannot be reached, a timeout and a
 5xx with no message (`web-gateway/frontend/lib/action-failure.ts`).
 
-**The wizard's help panel.** Each screen of the draft wizard (Start from, Reproduce and the steps) has a help panel
-written for a hydrologist: the step's overview, and on each step one block per section (Region and period: region, run
-period, spin-up; Climate, Land surface and soil, Rivers, lakes and groundwater and Water use: one block each;
-Outputs: output variables, post-processing, tracking and polygons; Review and Reproduce: name and description, compute).
-From `xl` (1280 px)
-the wizard is a two-column grid in the page's column (1360 px at most): the steps take what is left and
-the panel is a 20 rem `sticky` aside 20 px from the top of the viewport, scrolling by itself when it is
-taller than the viewport. Below `xl` a "Help" button beside the step's heading opens the same content in the sheet used
-elsewhere. The panel shows the help of the section last focused or last entered by the pointer, and keeps
-it when the pointer leaves, until another section is chosen or the step changes. On every step after Start an index
-above the topic lists the overview and every section and marks the one shown; choosing an entry shows that
-topic. The topic is a polite live region and the panel never takes focus. All the words are in one module,
+**The help of the draft page.** The start screen and the settings page have help written for a hydrologist: each step's
+overview, and on each step one block per section (Where and when: region, run period, spin-up; Climate, Land surface and
+soil, Rivers, lakes and groundwater and Water use: one block each; Outputs: output variables, post-processing, tracking and
+polygons; Compute and the Run panel: name and description, compute). On the start screen, from `xl` (1280 px), the page is
+a two-column grid in the page's column (1360 px at most) with the panel as a 20 rem `sticky` aside; below `xl` a "Help"
+button beside the heading opens the same content in the sheet used elsewhere. On the settings page the right-hand column
+is the Run panel, so the one "Help" button, in the band, opens the sheet at every width. The panel shows the help of the
+section last focused or last entered by the pointer (the step that holds it, `helpStepOf`), else the overview of the
+section being read, and keeps it when the pointer leaves, until another section is chosen. An index above the topic lists
+the overview and every section and marks the one shown; choosing an entry shows that topic. The topic is a polite live
+region and the panel never takes focus. All the words are in one module,
 `web-gateway/frontend/lib/workspace/wizard-help.ts`, which reads the numbers it quotes (memory per core,
 the 96 h limit, the 30 days) from where the code keeps them, and says whether climatology is available
 from `climatologyAvailable`. A section declares its help with `DraftSection`'s `help` prop
@@ -1507,28 +1528,37 @@ belongs only to what one job asks SLURM for. A submit whose estimate is over the
 is refused with `422 run_over_limit` (kept as `last_submit_error`, nothing
 queued), and the wizard lists the same as a problem of the whole draft
 (`submitProblems`, from the checks' `compute` when there is one) and shows the estimate,
-with no walltime and no job count, as "Estimated run time" on Review and in the
+with no walltime and no job count, as "Estimated time" in the Run panel and the Compute section, and in the
 confirmation. A shorter period lowers a measured snapshot's estimate; for any
 other the estimate is the reference run's, and only turning post-processing off can
 lower it. The message says that turning it off would be enough when it would be.
 
 Where the checks (`POST /repository/datasets/{id}/checks`, which also takes the draft's cores) return
-a `compute` estimate (ADR 0048, a snapshot with `measured.first`), Review and the confirmation show it
+a `compute` estimate (ADR 0048, a snapshot with `measured.first`), the Run panel, the Compute section and the confirmation show it
 instead: the estimated time (a range, cached run to first run, when `estimated_seconds_again` is set) with how it came about (measured for the snapshot, scaled to the chosen
 river network, or the network's cost not estimated), what SLURM is asked for (and that a run cut to
 one job's limit goes on in more than one job), and the cores with the memory they are for. The
 Region row's note on a changed network keeps "not estimated" unless the estimate is scaled to it.
 Without `compute` the lines above are unchanged.
 
-Review then asks whether the draft's spool is in the toolkit's cache ([ADR 0049](../decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md)):
+**The init as it will run.** `POST /repository/datasets/{id}/init-preview` (and `/wbm-code/{version}/init-preview`) takes the
+checks' body and answers `{version, base, file, lines, changed}` for the Init file tab ([ADR 0056](../decisions/0056-the-init-file-tab-the-page-search-and-the-run-dialogs.md)):
+the snapshot's init as a line diff (`same`, `del` and `add` lines, each `{no, kind, text, gateway}`; `gateway` marks a line the
+gateway or the toolkit writes when the run is staged) with the draft's changes, which are the changes file a submit writes
+(`jobs.settle_run_changes`, `jobs.run_changes`). For a code basis `base` is `empty` and every line is an `add` (the composed init,
+`compose`). It is rendered by `app/wbm_init/preview.py`, not by the toolkit (the backend does not import it); a test holds the two
+to the same reading on the fixture inits. A signed-in user may ask (`repository:view`). 404 for an id that is not a snapshot, 503
+`init_unavailable` and the 422 the settle step gives for a draft it refuses.
+
+The Run panel then asks whether the draft's spool is in the toolkit's cache ([ADR 0049](../decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md)):
 `POST /repository/datasets/{id}/spool-check` takes the checks' body and returns `state`
 (`cached`, `partial`, `none`, `unknown`), `variant`, `needed`, `missing`, `years` and `checked_at`.
 It writes the draft's changes file (the one a submit writes, `jobs.run_changes`) to a `mktemp -d`
 directory on Anvil and runs `openghm spool has` over SSH (`anvil_scratch.spool_has`, 20 s), and
 reads every failure (Anvil not set up, unreachable, a toolkit error, a snapshot not on Anvil) as
 `unknown` with status 200. Answers are kept 5 minutes per (dataset, changes, model inputs);
-each user may make 6 calls a minute, then 429 `rate_limited`. The wizard asks once per draft body after
-the estimate renders and never holds Submit: `cached` shows the *again* time, `none` and `partial`
+each user may make 6 calls a minute, then 429 `rate_limited`. The page asks once per draft body after
+the estimate renders and never holds Submit (the Run panel's "Input cache" row says the answer): `cached` shows the *again* time, `none` and `partial`
 the *first* time, `unknown` and a pending answer the range. The request to SLURM is the *first* one
 whatever the answer.
 

@@ -32,7 +32,8 @@ not how a researcher thinks of a run:
    (irrigation, water demand, reservoirs, inter-basin transfers, water rights), `outputs` (output
    variables and tracers, nitrogen tracking, the polygon aggregation of `Runoff_mask`, post-processing),
    and `review` (name and description, run options). The wizard shows Start from, then these, in that
-   order. Where each key sits is stated once, by its place in the tree.
+   order. Where each key sits is stated once, by its place in the tree (the page groups the keys by role, the tree's groups
+   unchanged: [ADR 0055](0055-processes-and-model-parameters-are-sections-of-their-own.md)).
 2. **There is no Data step and no Modules section.** A dataset field sits in the group of the process
    that reads it and is chosen on its own row. A module is a **process** card inside its step, with its
    switch, its datasets and its settings; the `modules`, `hydrology_params` and `other_blocks` groups go

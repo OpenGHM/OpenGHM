@@ -206,54 +206,116 @@ version, `GET|POST /api/v1/repository/wbm-code/{version}/model-parameters|datase
 ([gateway.md](gateway.md#4-where-state-lives), which also says how the submit composes and sends the init and how the estimate
 is made).
 
-## 5. What the wizard renders
+## 5. What the settings page renders
 
 Built (`web-gateway/frontend/components/workspace/model-parameters/`,
 `web-gateway/frontend/lib/workspace/model-parameters.ts`, `web-gateway/frontend/lib/workspace/use-model-parameters.ts`).
-**The wizard's steps are the tree's top-level groups**
-([ADR 0052](../decisions/0052-the-wizards-steps-are-the-init-trees-groups-by-process.md)), in the tree's order, after
-Start from: `region_period` (the river network and grid elevation, the run period and its calendar, spin-up), `climate`
+**The steps are the tree's top-level groups**
+([ADR 0052](../decisions/0052-the-wizards-steps-are-the-init-trees-groups-by-process.md)), in the tree's order, and the
+draft is one settings page whose sections show them
+([ADR 0053](../decisions/0053-the-new-snapshot-wizard-is-one-settings-page.md)): Where and when is `region_period`, Climate
+`climate`, Land surface and soil `land`, Outputs `outputs` and Compute `review`. **The tree's groups are unchanged, but the page
+groups what is in them by role** ([ADR 0055](../decisions/0055-processes-and-model-parameters-are-sections-of-their-own.md)):
+every process (module) of the tree is in **Processes**, wherever the tree puts it, and the calibration coefficients and the
+parameters of the two process groups are in **Model parameters** (section "Processes and Model parameters" below). The steps: `region_period` (the river network and grid elevation, the run period and its calendar, spin-up), `climate`
 (precipitation and temperature, evaporation with the drivers its method needs and open-water evaporation, snow, the
 lapse-rate and bias corrections), `land` (soil and its runoff parameters, vegetation and canopy interception, land
 cover and impervious surfaces, glaciers), `rivers_groundwater` (routing, open water, endorheic basins, aquifers and
 springs), `water_use` (irrigation, water demand, reservoirs, inter-basin transfers, water rights) and `outputs` (the
 output variables and the processes that output names turn on, source-water tracking by land area and the polygons it
 sums over, nitrogen tracking, the output files, post-processing), then `review`, whose group holds the init's
-`Comment` and `Project` (the rest of Review is the wizard's own). A node sits in the step of the physical process that
-reads it, once: there is no Data step and no Modules or wbmParam list, and a key's step is the top-level group that
-holds it (`stepsByPath`; `customStep` in `lib/workspace/draft-checks.ts`). A backend test holds the step list and
+`Comment` and `Project` (the rest of Review, the cores and the Run panel, is the page's own; the two keys are in the Changes tab, behind a button). A node sits in the group of the physical process that
+reads it, once: there is no Data step and no Modules or wbmParam list, and a key's group is the top-level group that
+holds it (`stepsByPath`; `customStep` in `lib/workspace/draft-checks.ts`). Where the page draws it is `placeByPath`
+(`lib/workspace/placement.ts`): a key has exactly one place, a process, a coefficient, a parameter of the process groups, or
+a key of the section of its own group. A backend test holds the step list and
 `DRAFT_STEPS` in `lib/workspace/draft-wizard.ts` together.
 
-A step is `ModelParametersSection` given the group's key: a white card for each group of the step (its label and help,
-its parameters, datasets and processes) in the tree's order. Above the cards are a search over labels, init keys and
-help text (a matching group shows everything in it), a filter of All, Editable or Changed, a **Show advanced**
-switch with the number of advanced parameters, and, once the draft changes something in the step, **Reset all** (after
-a confirmation; it takes back the step's keys and leaves the other steps'). Groups below a card are headings inside
+A step is drawn by `ModelParametersSection` given the group's key: a white card for each group of the step (its label and help,
+its parameters, datasets and processes) in the tree's order. The page has one search for all of them (Cmd/Ctrl+K,
+[ADR 0056](../decisions/0056-the-init-file-tab-the-page-search-and-the-run-dialogs.md)) and one **Show advanced** switch, under the
+list of sections; a section has no search or filter of its own, and, once the draft changes something in it, a **Reset all** (after
+a confirmation; it takes back the section's keys and leaves the other sections'). Groups below a card are headings inside
 it, not disclosures. A node is advanced when its `tier` or an ancestor's is; advanced nodes are hidden until Show
-advanced is on, except where they hold a change, a fork or a message, or match the search
+advanced is on, except where they hold a change, a fork or a message
 (`web-gateway/frontend/lib/workspace/param-filter.ts`). `locked` and `inert` fields, and the keys a draft field owns,
 are not in the response at all. The run period's dates, the output variables and post-processing are the wizard's own
-controls, not tree fields; the dates open the `period` group (the section's `leads`), the others come first on Outputs.
+controls, not tree fields; the dates are the **Run period** row of Where and when (the step's `slots`), the others come
+first on Outputs.
 
-A **process** is a tree module: a card in its step with a switch, its datasets and its settings. A process that is on
-shows its settings closed behind a one-line summary ("3 settings · 1 changed") and a toggle, open from the start when
-the draft changes one of its keys, the backend has a message in it or it was just switched on; one that is off is one
-line (name, Off, its switch where it can be switched on). Processes that are off, cannot be switched on and hold
-nothing are gathered, per step, in one line at its end ("2 processes aren't available for this snapshot") that opens
-to the name and the reason (`switch_on_reason`) of each. A process the category list has no label for is not drawn
-while it is off (`switch_on_hidden`). The derived processes (no init key; an output variable turns them on: water age,
-the tracking families) are not nodes of the tree: the response carries them as `derived_modules` (`key`, `name`,
-`doc`, `on_if`, per code version), and Outputs shows them as a "Turned on by output variables" line, each On when one
-of the draft's output variables matches its `on_if` (`derivedModuleOn`), with no switch. A module also carries
-`unlocks_outputs`.
+**Where and when, Climate and Land surface and soil are drawn as rows with drawers**
+([ADR 0054](../decisions/0054-the-settings-sections-are-rows-with-drawers.md)): `ModelParametersSection` is given `rows`,
+and `STEP_ROWS` in `web-gateway/frontend/lib/workspace/setting-rows.ts` names, by init key path, the parameters that are
+rows (the river network, run period and spin-up; precipitation, air temperature, the PET method; soil water, rooting
+depth, the infiltration method). A row (`setting-row.tsx`) is the title, the value, a small line, a "was X" chip once the
+draft changed it, a Required or Locked mark, and one button that opens the drawer (`setting-drawer.tsx`: a dialog with
+Cancel and Apply; what is typed is staged and only Apply writes it). A row follows the tree: a path the tree lacks, or the
+Show advanced hides, is not drawn, and a tier is not overridden by a row. Every other parameter the
+tree places in the section is under **More settings in this section**, drawn as before; it opens by itself while something in it has a change, a message or an input to choose, and when the page's search picks a key in it. Outputs is drawn the same way (ADR
+0055): its rows are the output variables, the output scaling (`wbmParam.outputScale`, a method drawer) and post-processing,
+and what is left of its group (the tracking and output-file parameters) is under More settings. The output variables row
+(`output-rows.tsx`) is the names chosen and a count, the snapshot's list as "was" once changed (with Reset), Required while none
+is chosen, and an Edit that opens the chooser (`VariablesChooser`: search, groups that share a base, Select all and Clear) in
+a drawer; the post-processing row keeps the rule of the checkbox it replaces (not for a draft from a WBM code version; off
+and without a button for an init with no post-processing block; "Not available yet" and a drawer that only explains while
+climatology is not available and not already asked for).
 
-**Natural-flow preset** (`natural-flow-preset.tsx`, `naturalFlowModules`, `planNaturalFlow`). Shown at the top
-of the Water use step while a human water-use process is on and can be switched off (`irrigated_crops`,
+### Processes and Model parameters
+
+A **process** is a tree module, or one an output variable turns on (a derived process). The **Processes** section
+(`components/workspace/processes/`, `lib/workspace/process-list.ts`) lists the processes that are on in the draft, one row
+each: its name, the dataset it reads, the first sentence of its help, a "Changed" mark and Reset once the draft changes
+something below it, a message from the backend, **Edit** when it has settings, and a trash that switches it off (the same
+keys as before: `""` on the module's key and what is set below it dropped, with the copies of its datasets; a process the
+draft switched on is taken back with `resetModule`). While an output variable of the draft is one the module `unlocks_outputs`
+(or the one that turns a derived process on) the trash is greyed and the row says which output keeps it on and that it goes
+off by removing that output; **Go to Outputs** goes there. A process the snapshot had on and the draft switched off stays as
+a struck-through row with **Undo** until it is saved. **Edit** opens the settings of the process in a drawer
+(`process-settings-drawer.tsx`): its own dataset (`Impervious`, `openWaterEvap`) and its settings, drawn with the section's
+field renderers and a Show advanced switch, staged until Apply (the copies of datasets, the forks, are staged with them). The
+coefficients of a process are not in it: they are rows of Model parameters.
+
+**Add a process** opens a drawer (`processes-drawer.tsx`) that lists every process of the version, each with a state:
+**On**, **Can be added** (off, and `switch_on`: everything it requires can be chosen from the model input), **Turned on by an
+output** (a derived process no output of the draft matches) and **Not available yet** (off and `switch_on` false, with
+`switch_on_reason`; a module with no category in the list, `switch_on_hidden`, is among them). The chips filter by state, each
+with its count, and the search looks in names, init keys and what a process needs ("Needs crop area fraction and crop
+parameter file", read from its required fields). Add opens the card of the process in place (`process-add-card.tsx`,
+`lib/workspace/process-add.ts`): each required scalar starts at WBM's default (`switchOnModule`), each required dataset, file
+or column with exactly one choice (one WBM can read) is filled in and marked "The only one published", the others are chosen
+with the field's select (a dataset that takes a number also takes a constant), and a choice that sets another key (the crop
+table sets `landCollapse`) says so. Nothing is written until the card's Add, which is off while something required is still
+empty, and which writes everything in one change and closes the drawer. A process an output turns on offers Choose outputs.
+
+**Model parameters** (`components/workspace/parameters/`, `lib/workspace/parameter-list.ts`) is the calibration coefficients:
+every parameter the tree gives a `calibration` range (twelve for each code version today) that **applies** to the setup, as
+rows with the value and unit, "was X" once changed, the init key and the usual range, and **Edit** (a drawer, staged). A
+coefficient applies when its process, if it has one, is on and its `show_if` holds for what the draft chose, or when the draft
+holds a value or a message for it; the ones that do not are listed under the rows with what they need. "N of M" is the count,
+and the usual ranges are shown with the tree's `calibration_source`; nothing is suggested that the tree does not carry.
+**All parameters · K init keys** opens a drawer (`all-parameters-drawer.tsx`) with every other key of the two groups that have no
+section of their own (`rivers_groundwater`, `water_use`) that is neither a process's nor a coefficient, by the part of the model
+it belongs to, with a search by name, init key or help, Show advanced (on), Changed only and Hide what does not apply; a key
+that does not apply is listed dimmed with what it needs and no control. What is typed is staged; Apply writes it.
+
+The page's badges: **N on** on Processes, **N changed** on Model parameters (**N set** for a draft from a WBM code version), **N
+left** for the inputs a code-basis draft still lacks, and **Fix**. A problem with a model-parameter key links to the section of
+its role (`customAnchor` in `lib/workspace/draft-checks.ts`): Processes for a process's key, Model parameters for a coefficient or
+a parameter, else the section of its group (`?step=parameters` is the anchor of Model parameters; `?step=rivers_groundwater` and
+`water_use` open Processes).
+
+The derived processes (no init key; an output variable turns them on: water age, the tracking families) are not nodes of the
+tree: the response carries them as `derived_modules` (`key`, `name`, `doc`, `on_if`, per code version); they are rows of
+Processes while one of the draft's output variables matches their `on_if` (`derivedModuleOn`), with no key to switch. A module
+also carries `unlocks_outputs`.
+
+**Natural-flow preset** (`natural-flow-preset.tsx`, `naturalFlowModules`, `planNaturalFlow`). Shown under the list of
+the Processes section while a human water-use process is on and can be switched off (`irrigated_crops`,
 `reservoirs`, `inter_basin_transfers`, `water_demand`). "Switch off human water use" switches off those that
 are on in one change: for each, what its own switch writes (`switchOffModule`, or `resetModule` for a process the
 draft switched on), and the copies of its datasets dropped. A process's `unlocks_outputs` that the draft still
 lists would make the backend refuse the switch-off, so then the action first lists those output variables and
-asks; confirming removes them from `variables` in the same change. Afterwards the step says which processes
+asks; confirming removes them from `variables` in the same change. Afterwards the section says which processes
 were switched off (and which variables removed), with one Undo that restores what was set below them, their
 copies and the variables. Tracking outputs that WBM drops without an error when Irrigation is off
 (`irrigation_reuse_tracking`) are not touched.
@@ -264,18 +326,18 @@ differs, the allowed range, and a reset that takes the key out of `custom_params
 `calibration` range also draws the range as a bar with the snapshot's value and the draft's, and
 says when the value is outside it; the range is the suggested one, shown with its source. The wizard fetches the tree once per snapshot as it opens and keeps it for the
 page's life. Where the tree cannot be had (an init that cannot be read, or an error) the section
-says so and offers Try again; the rest of the wizard is untouched, and the draft's changes are
-still listed with a Remove (on Review, which also lists a change the tree has no field for). The Review step lists
+says so and offers Try again; the rest of the page is untouched, and the draft's changes are
+still listed with a Remove (on the Changes tab, which also lists a change the tree has no field for). The Changes tab lists
 the changed keys, one line for each step that holds a change with an Edit link to it, by the tree's label and a
 readable value ("switched off", an option's label).
 After submit the wizard is read-only, so the Run details card of `/workspace/<id>` lists the same
 changes (`run-model-parameters.tsx`), fetching the tree only when the run changed something and
 showing the init key and raw value until it arrives or where it cannot be had.
-The Review step, the submit confirmation (`submit-summary.tsx`) and Run details draw the list with
+The Changes tab, the submit confirmation (`submit-summary.tsx`) and Run details draw the list with
 one component (`web-gateway/frontend/components/workspace/model-parameters/change-list.tsx`) from `describeChanges`;
 each keeps its own count line and frame.
 
-The wizard's help panel has an overview for each step and a topic for its parts
+The help of the page has an overview for each step and a topic for its parts
 (`web-gateway/frontend/lib/workspace/wizard-help.ts`, [gateway.md](gateway.md)).
 
 The component is chosen by `type` in one registry:
@@ -329,8 +391,8 @@ them the candidate is **disabled** with "Its data file is not in the snapshot's 
 repair, since a copy does not bring data). A dated dataset is judged only for a field the tree marks
 `reads_first_file`, where WBM opens the dataset's first file at the start to read the grid
 (`Glaciers.glMelt`, `glVolume`, and `glArea` on 23.9.0 and 26.10.0): its first file must be there, else it is disabled for that
-field with that reason. For any other field a run reads the files of its own dates and the coverage check at
-Review judges them, with the draft's dates. The save refuses a disabled candidate with the same reason, and a
+field with that reason. For any other field a run reads the files of its own dates and the coverage check of the Run panel
+judges them, with the draft's dates. The save refuses a disabled candidate with the same reason, and a
 module none of whose required fields has a usable dataset is not offered. A folder that cannot be listed makes the
 whole model input unread (`choices` is none), as an unreadable descriptor does.
 
@@ -339,7 +401,7 @@ whole model input unread (`choices` is none), as an unreadable descriptor does.
 wizard draws the module's dataset select under it with the snapshot's value selected (`current` of the module, served
 for a module that is on; a snapshot's own value the repository does not offer is listed as "the snapshot's own"), and
 the candidates are those of a field of a module that is on, below. Choosing one writes
-`custom_params[<module key>] = <container path>`: it counts as one change, Review says "snapshot's dataset → chosen
+`custom_params[<module key>] = <container path>`: it counts as one change, the Changes tab says "snapshot's dataset → chosen
 (input)", a dataset of an input the draft lacks adds that input (`adds <input> to this run's model inputs`), and Reset
 returns to the snapshot's value and drops an input nothing else reads. The module's switch still writes `""`. Only the
 module's own key opens: its other settings keep the tree's `editable`, a module that holds a block (`Reservoirs`,
@@ -372,29 +434,31 @@ input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). 
 chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2018/2019 descriptors.
 
 **Each dataset is chosen once, on its own row in the step of the process that reads it** (there is no Data step).
-The river network on Region and period and the climate datasets on Climate are drawn as dataset rows
-(`dataset-row.tsx`, `dataset-picker.tsx`; the rule is `presentedAsRow` in `web-gateway/frontend/lib/workspace/data-view.ts`):
-the dataset's plain name under a plain title ("Precipitation"), one line ("Daily · mm/day · 1980–2018", "Climatology ·
-mm/day" for a climatology) and a slim bar of the dataset's coverage with the run period over it; a dataset that does
-not cover the run says where it starts or ends, in the warning colour. The init key, the init path and the model input
-it comes from are behind the row's Details, and the row keeps Edit dataset (the run's own copy, ADR 0039). Change opens
-a sheet of the candidates by model input, linked first, those that cover the run period before those that do not, with
-each candidate's path shown only where two candidates share a name; one of another input says it adds that input. Every
-other marked dataset or file (soil, canopy, crops, glaciers, reservoirs, the polygons) is the tree's own field row with
-a select of the candidates, in its group or in its process's card; a file chosen there sets the file it is paired with
-(`chooseFile`). A choice is a `custom_params` entry, and a fork on the field is dropped when another dataset is chosen
+On Where and when, Climate and Land surface and soil a dataset is a row (`setting-dataset-row.tsx`): the dataset's plain
+name under a plain title ("Precipitation"), one line ("Daily · mm/day · covers 2000–2015", "Climatology · mm/day" for a
+climatology) and a slim bar of the dataset's coverage with the run period over it; a dataset that does not cover the run
+says where it starts or ends, in the warning colour, and a changed one says "was" what the snapshot had. The river
+network and the climate datasets elsewhere in the tree (`presentedAsRow` in `web-gateway/frontend/lib/workspace/data-view.ts`)
+keep the older dataset row (`dataset-row.tsx`, with Details and Edit dataset). Change or Choose opens the dataset drawer
+(`dataset-picker.tsx`, one for every marked dataset or file): a card for each candidate, by model input, linked first, those
+that cover the run period before those that do not, with badges (In this snapshot, Longer declared period), its declared
+period as a bar on one axis for all of them, and the file it is read from; one of another input says it adds that
+input; a field that takes a number also offers a constant. The init key is under the drawer's title, and a data `.init`
+can be copied for the run and its values edited there (Edit dataset, ADR 0039): the choice, the copy and the way back to
+the snapshot's dataset are staged and written together by Apply (`applyChoice`). Every other marked dataset or file
+(canopy, crops, glaciers, reservoirs, the polygons) is the tree's own field row with a select of the candidates, in its
+group or in its process's card; a file chosen there sets the file it is paired with (`chooseFile`). A choice is a `custom_params` entry, and a fork on the field is dropped when another dataset is chosen
 (`chooseChange`, `resetChange`). A field that needs a choice (a river network, precipitation and air temperature, soil
 and rooting depth in a draft from a WBM code version) is marked Required, with what the checklist said under it, and
-stops Next of its step; the air temperature of such a draft is a mean or a minimum and a maximum, chosen above its
+counts in its section's "N left" badge and keeps the Run panel from being ready; the air temperature of such a draft is a mean or a minimum and a maximum, chosen above its
 fields. A field that reads a dataset of a model input the run no longer uses says so under it. Precipitation and air
-temperature from different inputs is a note on Climate. While the parameter tree loads a step is a skeleton, and a
-failure offers to try again. The run's model inputs are on **Review**, closed ("Model inputs (N)": added and replacing
+temperature from different inputs is a note on Climate. While the parameter tree loads a section is a skeleton, and a
+failure offers to try again. The run's model inputs are on the **Changes** tab, closed ("Model inputs (N)": added and replacing
 ones marked, and a swap to another input of a category when the catalogue holds one), with a note when the list is not
 the snapshot's (the run builds its own spool). The wizard previews the server's list rules for an
 unsaved draft (`web-gateway/frontend/lib/workspace/dataset-choices.ts`) and sends the list with the checks,
-the published answer and the parameters. Review, the submit confirmation and the job page write a choice as
-"<old> → <new> (<input>)" and list the model inputs when they differ from the snapshot's; Review also names
-the region and the climate datasets.
+the published answer and the parameters. The Changes tab, the submit confirmation and the job page write a choice as
+"<old> → <new> (<input>)" and list the model inputs when they differ from the snapshot's.
 
 **A file field** (a `dataset` that takes a raster and no data `.init`, or a `file`) is marked the same way
 ([ADR 0047](../decisions/0047-a-draft-chooses-the-files-its-file-fields-read-the-network-included.md)): `Network`
@@ -476,7 +540,7 @@ and never the file; the run's toolkit makes the copy.
   copy's `Units`.
 - **What the wizard shows.** A `forkable` field that reads a data `.init` has **Edit dataset**: `Var_Scale`,
   `Var_Offset` and `Units`, each with the original's value beside it (`GET .../dataset-init?path=`), a Reset
-  that drops the fork. The Review step, the submit confirmation and the job page say "copy of
+  that drops the fork. The Changes tab, the submit confirmation and the job page say "copy of
   `<original file>`, Var_Scale 95040".
 - **Not built.** A fork of a file named inside another file (the `Irrigation.CropParFile` CSV, a reservoir
   block file): editing `Merra_irrigationGross_Freq_dc.init` would fork the reservoir block file that names it,
@@ -636,7 +700,7 @@ Hydroinfrastructure listed, `Reservoirs` = the descriptor): no error; without Hy
 "not in the snapshot's model inputs".
 
 Switching the module on with the file alone passes the checks only when a crop area and an efficiency follow
-(`module_on_has_value`, `irrigation_efficiency`): the Review step says what is missing. Checked 2026-11-28 through the
+(`module_on_has_value`, `irrigation_efficiency`): the Run panel says what is missing. Checked 2026-11-28 through the
 running backend (`POST .../wbm-code/26.10.0/checks`, Wyoming, MERRA2, 2000-01-01..31, `Spinup.Loops` 0, the four inputs
 Climate, Crops, Soil and Digital river network listed, `Irrigation.CropParFile`, `CropAreaFrac` =
 `mirca_cropAreaFraction.init` and `IrrEfficiency` = `irrEfficiency.init` chosen): no error. With the Crops input left out of the list the same draft is refused with `not in the snapshot's model inputs`.
@@ -808,10 +872,10 @@ will be.
   `output_dir_absolute`, since the gateway and the toolkit set the output directory. Each message is
   one or more plain sentences, one entry per failed rule.
 - **Where it is said.** `POST /repository/datasets/{id}/checks` takes the draft's parameters, the
-  ones on screen, saved or not, and answers `{errors, warnings, files_checked}`; the wizard asks
-  it when the Review step opens. The Review step lists the errors with the submit card, each with
-  a link to the field that mends it, and the submit button stays off; says an error about a date
-  under the run period, and again beside the date on Region and period; and shows the warnings and
+  ones on screen, saved or not, and answers `{errors, warnings, files_checked}`; the page asks
+  it when it opens. The Run panel lists the errors with its submit card, each with
+  a link to the field that mends it, and the submit button stays off; an error about a date
+  is also said beside the date in Where and when; and the Compute section shows the warnings and
   notes as "Heads up". A submit asks the same and refuses an error with `422 cross_rules_failed`,
   one entry per failed rule. When the model inputs cannot be read, coverage is reported as not
   checked, a warning, and nothing is refused for it; the other rules still run. On the global
