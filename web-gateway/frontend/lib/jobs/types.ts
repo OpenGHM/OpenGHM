@@ -320,6 +320,26 @@ export interface DraftChecks {
   compute?: ComputeEstimate | null;
 }
 
+/** One line of the init preview (`InitPreviewLine`, app/models/job.py). `no` is the line's number in the init the draft
+ *  starts from (null for an added line); `gateway` marks a line the gateway or the toolkit writes when the run is staged. */
+export interface InitPreviewLine {
+  no: number | null;
+  kind: "same" | "del" | "add";
+  text: string;
+  gateway: boolean;
+}
+
+/** `POST /repository/datasets/{id}/init-preview` and `/wbm-code/{version}/init-preview`: the init of a draft as it will
+ *  run, as a line diff against the snapshot's init (`empty`: a code basis, every line is added). A preview: the toolkit
+ *  writes the final file. `changed` counts the keys the draft replaces or adds. */
+export interface InitPreview {
+  version: string;
+  base: "snapshot" | "empty";
+  file: string | null;
+  lines: InitPreviewLine[];
+  changed: number;
+}
+
 /** `ComputeEstimateResponse` (app/models/job.py): the request of a draft and why. `walltime` is
  *  SLURM `--time` syntax with 50% headroom; `estimated_seconds` is the run without headroom.
  *  `basis`: `measured` is the snapshot's own run scaled to the draft's days, `scaled_network` also

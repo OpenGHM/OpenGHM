@@ -945,6 +945,31 @@ class DraftChecksResponse(BaseModel):
     compute: SerializeAsAny[ComputeEstimateResponse] | None = None
 
 
+class InitPreviewLine(BaseModel):
+    #: The 1-based line of the init the draft started from (`same`, `del`); null for an `add`.
+    no: int | None
+    kind: Literal["same", "del", "add"]
+    #: One line, without its line ending.
+    text: str
+    #: The line is one the gateway or the toolkit writes when the run is staged.
+    gateway: bool
+
+
+class InitPreviewResponse(BaseModel):
+    """POST /repository/datasets/{id}/init-preview and /wbm-code/{version}/init-preview: the init of a
+    draft as it will run, as a line diff against the init it starts from (`app.wbm_init.preview`). A
+    preview: the toolkit writes the final file."""
+
+    version: str
+    #: `snapshot`: the diff is against the snapshot's init; `empty`: a code basis, every line is an `add`.
+    base: Literal["snapshot", "empty"]
+    #: The init's file name when known (`wbm_test.init`).
+    file: str | None
+    lines: list[InitPreviewLine]
+    #: Keys the draft replaces or adds.
+    changed: int
+
+
 class SubmitRequest(BaseModel):
     """POST /jobs/{job_id}/submit body, optional. `rerun` says the person asked
     for a simulation of a draft its snapshot already answers (the published output

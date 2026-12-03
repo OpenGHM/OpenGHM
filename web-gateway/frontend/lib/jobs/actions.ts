@@ -6,6 +6,7 @@ import { repositoryBase } from "@/lib/jobs/basis";
 import type {
   ActionResult,
   DraftChecks,
+  InitPreview,
   SpoolCheck,
   Job,
   JobListResponse,
@@ -178,6 +179,28 @@ export async function draftChecks(
           ...(cores === null ? {} : { slurm_config: { cores } }),
         }
       );
+      return res.data;
+    },
+    [404],
+    DRAFT_CHECKS_TIMEOUT_MS
+  );
+}
+
+/**
+ * The init of a draft as it will run, as a line diff against its snapshot's init (the Init file tab): the same body as
+ * `draftChecks`. Any signed-in user may ask. A failure is "could not be shown", never a reason to stop anything.
+ */
+export async function initPreview(
+  datasetId: string,
+  parameters: JobParameters,
+  modelInputIds: string[] | null = null
+): Promise<ActionResult<InitPreview>> {
+  return run(
+    async (client) => {
+      const res = await client.post<InitPreview>(`${repositoryBase(datasetId)}/init-preview`, {
+        parameters,
+        ...(modelInputIds === null ? {} : { model_input_ids: modelInputIds }),
+      });
       return res.data;
     },
     [404],

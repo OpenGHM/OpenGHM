@@ -25,6 +25,8 @@ from app.models.job import (
     ComputeEstimateResponse,
     DraftChecksRequest,
     DraftChecksResponse,
+    InitPreviewLine,
+    InitPreviewResponse,
     SpoolCheckResponse,
 )
 from app.models.repository import (
@@ -74,6 +76,8 @@ from app.services.catalogue import (
     parse_box,
 )
 from app.wbm_init import cross_rules, model_input, output_vars_list
+from app.wbm_init import preview as wbm_preview
+from app.wbm_init import reader as wbm_reader
 from app.wbm_init import tree as parameter_tree
 
 router = APIRouter(prefix="/repository", tags=["repository"])
@@ -806,6 +810,80 @@ async def post_spool_check(
         logging.getLogger(__name__).warning("spool check of %s: the draft could not be read", dataset_id, exc_info=True)
         return spool_check.unknown()
     return await spool_check.check(dataset_id, changes_file, listed)
+
+
+def _init_preview_response(version: str, base: str, file: str | None, shown: wbm_preview.Preview) -> InitPreviewResponse:
+    return InitPreviewResponse(
+        version=version,
+        base=base,
+        file=file,
+        lines=[InitPreviewLine(no=x.no, kind=x.kind, text=x.text, gateway=x.gateway) for x in shown.lines],
+        changed=shown.changed,
+    )
+
+
+@router.post("/datasets/{dataset_id}/init-preview")
+async def post_init_preview(
+    dataset_id: str,
+    body: DraftChecksRequest,
+    _user: TokenPayload = Depends(require_permission(Permission.REPO_VIEW)),
+) -> InitPreviewResponse:
+    """The init of a draft of this snapshot as it will run, as a line diff against the snapshot's init
+    (``wbm_init.preview``): the changes are the ones a submit writes into its changes file, built by the
+    functions the submit uses (``jobs.settle_run_changes``, ``jobs.run_changes``), and are not computed
+    again here. A preview: the toolkit writes the final file, and the lines it writes when it stages the
+    run are flagged ``gateway``. 404 when the id is not a snapshot; 503 ``init_unavailable`` as for
+    ``model-parameters``; the 422 of the settle step as for a submit."""
+    from app.api.v1 import jobs  # the submit's own rules for the changes file
+
+    doc = await get_db()["datasets"].find_one({"_id": dataset_id})
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
+    snapshot = doc["document"]
+    text = await run_start.read_init_text(snapshot, dataset_id)
+    if text is None:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "init_unavailable",
+                "message": "The snapshot's WBM init could not be read right now, so the init cannot be shown. Try again in a few minutes.",
+            },
+        )
+    _, custom_changes, _forks = await jobs.settle_run_changes(
+        dataset_id, snapshot, body.parameters, body.model_input_ids
+    )
+    rules = await run_start.read_init_rules(snapshot, dataset_id)
+    try:
+        changes = jobs.run_changes(
+            body.parameters, snapshot, rules.post_processing if rules else None, custom_changes
+        )
+    except job_script.SubmitInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    try:
+        shown = wbm_preview.render(text, changes)
+    except (wbm_preview.PreviewError, wbm_reader.InitSyntaxError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "init_preview_failed", "message": str(exc)})
+    return _init_preview_response(
+        job_script.model_code_version(snapshot) or "", "snapshot", (snapshot.get("simulation") or {}).get("init"), shown
+    )
+
+
+@router.post("/wbm-code/{version}/init-preview")
+async def post_code_init_preview(
+    version: str,
+    body: DraftChecksRequest,
+    _user: TokenPayload = Depends(require_permission(Permission.REPO_VIEW)),
+) -> InitPreviewResponse:
+    """``init-preview`` for a draft that starts from the WBM code ``version``: the init composed on an empty
+    one (``wbm_init.compose``, the same call as ``checks``), every line an ``add`` and none numbered. 404
+    ``wbm_code_unknown``."""
+    _code_loaded(version)
+    checked = await code_run.check(version, body.parameters, body.model_input_ids, get_db())
+    try:
+        shown = wbm_preview.render_empty(checked.composed.changes)
+    except wbm_preview.PreviewError as exc:
+        raise HTTPException(status_code=422, detail={"code": "init_preview_failed", "message": str(exc)})
+    return _init_preview_response(version, "empty", None, shown)
 
 
 @router.get("/datasets/{dataset_id}/files")

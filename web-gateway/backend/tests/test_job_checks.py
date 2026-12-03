@@ -285,3 +285,64 @@ def test_a_snapshot_whose_init_cannot_be_read_is_not_refused_for_the_rules(clien
     monkeypatch.setattr(run_start, "_fetch_init", broken)
     run_start.reset()
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
+
+
+# ---- POST /repository/datasets/{id}/init-preview and /wbm-code/{version}/init-preview -----------------
+
+
+def preview_of(api, db, snapshots, name: str, headers=HEADERS, **parameters):
+    parameters = {**make_draft(db, snapshots, name)["parameters"], **parameters}
+    return api.post(
+        f"/api/v1/repository/datasets/{snapshots[name]}/init-preview", json={"parameters": parameters}, headers=headers
+    )
+
+
+def test_a_draft_at_its_defaults_previews_the_snapshots_init_unchanged(api, db, snapshots):
+    body = preview_of(api, db, snapshots, "wyoming").json()
+    text = SNAPSHOTS["wyoming"][1].read_text()
+    assert body["base"] == "snapshot" and body["version"] == "22.1.1" and body["file"]
+    assert body["changed"] == 0 and {x["kind"] for x in body["lines"]} == {"same"}
+    assert [x["text"] for x in body["lines"]] == text.split("\n")[:-1]
+    assert any(x["gateway"] and "Output_dir" in x["text"] for x in body["lines"])
+
+
+def test_a_changed_period_is_a_del_and_an_add_of_the_line(api, db, snapshots):
+    body = preview_of(api, db, snapshots, "wyoming", temporal_range_start="2001-01-01").json()
+    assert body["changed"] == 1
+    old, new = [x for x in body["lines"] if x["kind"] != "same" and "Run_Start" in x["text"]]
+    assert (old["kind"], new["kind"]) == ("del", "add") and old["no"] and new["no"] is None
+    assert "'2001-01-01'" in new["text"] and old["text"].replace("2000-01-01", "2001-01-01") == new["text"]
+
+
+def test_a_snapshot_preview_needs_a_signed_in_user_and_a_known_snapshot(api, db, snapshots):
+    assert preview_of(api, db, snapshots, "v2", headers={}).status_code in (401, 403)
+    response = api.post(
+        "/api/v1/repository/datasets/nope/init-preview",
+        json={"parameters": make_draft(db, snapshots, "v2")["parameters"]},
+        headers=HEADERS,
+    )
+    assert response.status_code == 404
+
+
+def test_a_snapshot_whose_init_cannot_be_read_is_a_503(api, db, snapshots, monkeypatch):
+    async def down(url):
+        raise OSError("down")
+
+    monkeypatch.setattr(run_start, "_fetch_init", down)
+    run_start.reset()
+    assert preview_of(api, db, snapshots, "v2").json()["detail"]["code"] == "init_unavailable"
+
+
+def test_a_code_draft_previews_its_composed_init_as_adds(api):
+    response = api.post(
+        "/api/v1/repository/wbm-code/23.9.0/init-preview",
+        json={"parameters": {"temporal_range_start": "2001-01-01", "temporal_range_end": "2002-12-31", "variables": ["runoff"]}},
+        headers=HEADERS,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["base"] == "empty" and body["file"] is None and body["version"] == "23.9.0"
+    assert all(x["kind"] == "add" and x["no"] is None for x in body["lines"])
+    assert any("Run_Start => '2001-01-01'" in x["text"] for x in body["lines"])
+    assert any(x["gateway"] and "Output_dir" in x["text"] for x in body["lines"])
+    assert api.post("/api/v1/repository/wbm-code/1.0.0/init-preview", json={"parameters": {"temporal_range_start": "", "temporal_range_end": "", "variables": []}}, headers=HEADERS).status_code == 404
