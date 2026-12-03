@@ -52,12 +52,12 @@ function FileRow({ file, label }: { file: PublishedFile; label: string }) {
 }
 
 /**
- * The warning at the top of Review when the published results already answer the
+ * The warning at the top of the Run panel when the published results already answer the
  * draft: it has been run and published, so running it again is optional. A static
  * notice (`role="status"`, not an alert), in the `warning` tokens like the other
  * cautions. The files themselves are in `PublishedAnswerCard`.
  */
-export function PublishedAnswerNotice({ reproduce = false }: { reproduce?: boolean }) {
+export function PublishedAnswerNotice() {
   return (
     <section
       role="status"
@@ -70,9 +70,7 @@ export function PublishedAnswerNotice({ reproduce = false }: { reproduce?: boole
           This simulation has already been run
         </h3>
         <p className="break-words text-sm">
-          {reproduce
-            ? "This model snapshot already publishes the results of running it as it is, so there is usually no need to run it again. Download the published files below. Reproduce it only to check that the results come out the same: that uses compute time on your allocation."
-            : "This model snapshot already publishes the results these settings would compute, so there is no need to run it again. Download the published files below. Run it again only to check that the results reproduce: that uses compute time on your allocation."}
+          This model snapshot already publishes the results these settings would compute, so there is no need to run it again. Download the published files below. Run it again only to check that the results reproduce: that uses compute time on your allocation.
         </p>
       </div>
     </section>
@@ -80,7 +78,7 @@ export function PublishedAnswerNotice({ reproduce = false }: { reproduce?: boole
 }
 
 /**
- * Review, when the snapshot's published results already answer the draft:
+ * The Run panel, when the snapshot's published results already answer the draft:
  * which run they come from and for which period,
  * and every file that answers it (daily, then monthly and yearly by variable)
  * with its year, its size and a plain link to the public file. Nothing here
@@ -97,8 +95,8 @@ export function PublishedAnswerCard({
   answer: PublishedAnswer;
   /** The run period start on the draft being reviewed. */
   draftStart: string;
-  /** One summary line per time step folder (files and size), the files behind "Show files": Reproduce
-   *  uses it, where a long list would push the name and the submit area down. */
+  /** One summary line per time step folder (files and size), the files behind "Show files": the Run
+   *  panel uses it, where a long list would push the submit area down. */
   compact?: boolean;
 }) {
   const [showFiles, setShowFiles] = useState(false);

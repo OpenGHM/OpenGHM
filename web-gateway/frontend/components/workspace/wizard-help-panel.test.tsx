@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { DraftOutputStep } from "@/components/workspace/draft-output-step";
 import { DraftRegionStep } from "@/components/workspace/draft-region-step";
 import { DraftTreeStep } from "@/components/workspace/draft-tree-step";
-import { DraftReviewStep } from "@/components/workspace/draft-review-step";
+import { DraftComputeStep } from "@/components/workspace/draft-compute-step";
+import { DraftNameSection } from "@/components/workspace/draft-name-section";
 import { DraftSection } from "@/components/workspace/draft-section";
 import { WizardHelpProvider } from "@/components/workspace/wizard-help-context";
 import { WizardHelpButton, WizardHelpPanel } from "@/components/workspace/wizard-help-panel";
@@ -58,7 +59,7 @@ describe("WizardHelpPanel", () => {
     const { rerender } = render(<Sections step="start" />);
     expect(shown()).toBe("Choosing a model snapshot");
     rerender(<Sections step="review" />);
-    expect(shown()).toBe("Review and submit");
+    expect(shown()).toBe("Compute and run");
   });
 
   it("switches to a section's help on focus inside it, and keeps it when focus leaves", () => {
@@ -116,7 +117,7 @@ describe("WizardHelpPanel", () => {
     const { rerender } = render(<Sections />);
     fireEvent.pointerEnter(screen.getByRole("heading", { name: "Spin-up" }).closest("section")!);
     rerender(<Sections step="review" />);
-    expect(shown()).toBe("Review and submit");
+    expect(shown()).toBe("Compute and run");
   });
 
   it("ignores a touch, which is a tap that focuses a control", () => {
@@ -130,7 +131,7 @@ describe("WizardHelpPanel", () => {
     const { rerender } = render(<Sections />);
     fireEvent.focus(screen.getByLabelText("Loops"));
     rerender(<Sections step="review" />);
-    expect(shown()).toBe("Review and submit");
+    expect(shown()).toBe("Compute and run");
     rerender(<Sections step="region_period" />);
     expect(shown()).toBe("Region and period");
     rerender(<Sections step="land" />);
@@ -193,13 +194,15 @@ describe("the help topics index", () => {
     rerender(<Sections step="land" />);
     expect(titles()).toEqual(["Land surface and soil", "Soil, vegetation and glaciers"]);
     rerender(<Sections step="rivers_groundwater" />);
-    expect(titles()).toEqual(["Rivers, lakes and groundwater", "Routing, open water and groundwater"]);
+    expect(titles()).toEqual(["Processes", "Adding and switching off"]);
     rerender(<Sections step="water_use" />);
     expect(titles()).toEqual(["Water use", "Human water use"]);
+    rerender(<Sections step="parameters" />);
+    expect(titles()).toEqual(["Model parameters", "Calibration coefficients"]);
     rerender(<Sections step="outputs" />);
     expect(titles()).toEqual(["Outputs", "Output variables", "Post-processing", "Tracking and polygons"]);
     rerender(<Sections step="review" />);
-    expect(titles()).toEqual(["Review and submit", "Name and description", "Compute"]);
+    expect(titles()).toEqual(["Compute and run", "Name and description", "Compute"]);
     rerender(<Sections step="start" />);
     expect(screen.queryByRole("navigation", { name: "Help topics" })).toBeNull();
   });
@@ -270,7 +273,7 @@ describe("WizardHelpButton", () => {
 
     fireEvent.click(button);
     const sheet = screen.getByRole("dialog", { name: "Help" });
-    expect(within(sheet).getByRole("heading", { level: 3, name: "Review and submit" })).toBeTruthy();
+    expect(within(sheet).getByRole("heading", { level: 3, name: "Compute and run" })).toBeTruthy();
     expect(sheet.querySelector("[aria-live=polite]")).not.toBeNull();
   });
 
@@ -333,7 +336,6 @@ describe("the sections of the editing steps", () => {
         {aside}
         <DraftRegionStep
           datasetId="snap-1"
-          datasetTitle="Kept title"
           ctx={ctx}
           parameters={parameters}
           modelInputIds={null}
@@ -385,19 +387,18 @@ describe("the sections of the editing steps", () => {
     return render(
       <WizardHelpProvider step="review" facts={facts}>
         {aside}
-        <DraftReviewStep
-          datasetId="snap-1"
-          datasetTitle="Kept title"
+        <DraftNameSection
+          name=""
+          description=""
+          onNameChange={vi.fn()}
+          onDescriptionChange={vi.fn()}
+        />
+        <DraftComputeStep
           ctx={ctx}
           local={fromJob(job)}
           recommended={dataset.simulation.recommendedCompute}
-          onEditStep={vi.fn()}
-          onNameChange={vi.fn()}
-          onDescriptionChange={vi.fn()}
+          checks={{ status: "none" }}
           onSlurmChange={vi.fn()}
-          onParametersChange={vi.fn()}
-          onSwapModelInput={vi.fn()}
-          submitArea={null}
         />
       </WizardHelpProvider>
     );
@@ -406,10 +407,16 @@ describe("the sections of the editing steps", () => {
   it("each section of Region and period brings up its help", () => {
     periodStep();
     expect(shown()).toBe("Region and period");
-    fireEvent.focus(screen.getByLabelText("Start"));
+    fireEvent.focus(screen.getByRole("button", { name: "Edit Run period" }));
     expect(shown()).toBe("Run period");
+    fireEvent.focus(screen.getByRole("button", { name: "Edit Spin-up" }));
+    expect(shown()).toBe("Spin-up");
+    // and inside the drawers, which are not inside their rows
+    fireEvent.click(screen.getByRole("button", { name: "Edit Run period" }));
     fireEvent.focus(screen.getByLabelText("End"));
     expect(shown()).toBe("Run period");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Spin-up" }));
     fireEvent.focus(screen.getByLabelText("Spin-up loops"));
     expect(shown()).toBe("Spin-up");
   });
@@ -436,21 +443,22 @@ describe("the sections of the editing steps", () => {
     outputStep();
     expect(shown()).toBe("Outputs");
 
-    fireEvent.focus(screen.getByRole("button", { name: "Choose output variables" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Edit Output variables" }));
     expect(shown()).toBe("Output variables");
 
-    fireEvent.focus(screen.getByRole("checkbox", { name: "Run post-processing after the simulation" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Details Post-processing" }));
     expect(shown()).toBe("Post-processing");
     expect(screen.getByText(/Post-processing is not available yet/)).toBeTruthy();
 
-    // the polygons are chosen on the source-water process's card, under Tracking
-    fireEvent.focus(screen.getByRole("switch", { name: "Source water tracking by land area" }));
-    expect(shown()).toBe("Tracking and polygons");
+    // and inside the drawer, which is not inside its row
+    fireEvent.click(screen.getByRole("button", { name: "Edit Output variables" }));
+    fireEvent.focus(within(screen.getByRole("dialog")).getAllByRole("checkbox")[0]);
+    expect(shown()).toBe("Output variables");
   });
 
-  it("each section of Review brings up its help", () => {
+  it("the name and the compute bring up their help", () => {
     reviewStep();
-    expect(shown()).toBe("Review and submit");
+    expect(shown()).toBe("Compute and run");
     fireEvent.focus(screen.getByLabelText("Name"));
     expect(shown()).toBe("Name and description");
     fireEvent.focus(screen.getByLabelText("Description", { exact: false }));

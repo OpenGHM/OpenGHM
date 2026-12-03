@@ -132,11 +132,6 @@ describe("PublishedAnswerNotice", () => {
     expect(notice.className).toMatch(/border-warning/);
     expect(notice.className).toMatch(/bg-warning/);
   });
-
-  it("says it of running the snapshot as it is, on Reproduce", () => {
-    render(<PublishedAnswerNotice reproduce />);
-    expect(screen.getByRole("status").textContent).toContain("running it as it is");
-  });
 });
 
 describe("PublishedAnswerCard, compact", () => {

@@ -1,15 +1,14 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
-  describeCoresBelowRecommendedShort,
-  describeEstimateMemory,
-  describeEstimateWalltime,
   describeEstimateWithCache,
+  ESTIMATE_RANGE_NOTE,
   describeDuration,
+  describeHours,
+  describeSlurmTime,
   estimateBasisLabel,
   spoolForDisplay,
-  ESTIMATE_RANGE_NOTE,
   effectiveCompute,
   estimatedRunLabel,
   estimatedRunSeconds,
@@ -17,15 +16,13 @@ import {
   runsClimatology,
   type Recommended,
 } from "@/lib/jobs/compute";
+import { MAX_WALLTIME_SECONDS } from "@/lib/jobs/types";
 import { cn } from "@/lib/utils";
 import type { DraftContext, DraftLocal } from "@/lib/workspace/draft-state";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
 import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
 
-/** How many output variables the summary names before "show all". */
-const PREVIEW_VARIABLES = 4;
-
-/** One line of a summary: what it is, its value, and (Review) the way back to edit it. */
+/** One line of a summary: what it is, its value, and (the Changes tab) the way back to edit it. */
 export function SummaryRow({
   label,
   edit,
@@ -54,45 +51,32 @@ export function SummaryRow({
   );
 }
 
-/** The output variables as a count, the first few by name, and the rest behind
- *  "show all". */
-export function VariablesValue({ names }: { names: readonly string[] }) {
-  const [all, setAll] = useState(false);
-  if (names.length === 0) return <span className="text-warning">None chosen</span>;
-  const rest = names.length - PREVIEW_VARIABLES;
-  const long = rest > 0;
+const upper = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** One figure of the Compute section: what it is, its value, and a small line saying where it comes from. */
+function Tile({ label, tone, lines, children }: { label: string; tone?: "success"; lines: readonly string[]; children: ReactNode }) {
   return (
-    <>
-      <span className="font-medium">{names.length} selected</span>
-      <span className="text-muted-foreground">
-        {" · "}
-        {(all || !long ? names : names.slice(0, PREVIEW_VARIABLES)).join(", ")}
-        {long && !all && ` and ${rest} more`}
-      </span>
-      {long && (
-        <>
-          {" "}
-          <button
-            type="button"
-            aria-expanded={all}
-            onClick={() => setAll((v) => !v)}
-            className="inline-flex min-h-8 items-center rounded text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            {all ? "show fewer" : "show all"}
-          </button>
-        </>
-      )}
-    </>
+    <div className="min-w-0 space-y-1 px-5 py-4 sm:px-[30px] md:px-5 md:first:pl-[30px]">
+      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+      <p className={cn("font-mono text-[18px] leading-snug font-[650] break-words", tone === "success" ? "text-success" : "text-foreground")}>
+        {children}
+      </p>
+      {lines.map((line) => (
+        <p key={line} className="text-xs leading-normal text-muted-foreground">
+          {line}
+        </p>
+      ))}
+    </div>
   );
 }
 
 /**
- * The two rows that say what the SLURM job asks for and how long it should take: the cores and the
- * estimated run time. The estimate is the snapshot's measured run when the checks have one
- * (ADR 0048), refined by what the spool cache holds (ADR 0049), else the snapshot's recommendation.
- * Used by Review and by Reproduce, so both say the same.
+ * The figures the cores lead to, as tiles (the Compute section): the estimated run time, what SLURM is asked for
+ * and whether the spool cache holds the inputs. The estimate is the snapshot's measured run when the checks have
+ * one (ADR 0048), refined by what the spool cache holds (ADR 0049), else the snapshot's recommendation. The cache
+ * tile is there only when the cache was asked about (it is judged against a measured estimate).
  */
-export function RunComputeRows({
+export function RunComputeTiles({
   local,
   ctx,
   recommended,
@@ -109,54 +93,53 @@ export function RunComputeRows({
   const postProcessing = runsClimatology(parameters.post_processing, ctx.dataset?.postProcessing);
   const compute = effectiveCompute(slurm, recommended, postProcessing);
   const estimate = estimatedRunSeconds(recommended, postProcessing);
-  // The estimate from the snapshot's measured run, when the checks have one: it replaces the
-  // recommendation's lines, and the cores it asks for are never below the draft's.
   const measured = checks.status === "ready" ? checks.compute : null;
   const cached = measured ? describeEstimateWithCache(measured, spoolForDisplay(spool)) : { time: "", notes: [] as string[] };
-  const coresWarning = measured ? null : describeCoresBelowRecommendedShort(slurm, recommended);
+  const rangeNotes = cached.notes.filter((n) => n.startsWith("Note:"));
+  const cacheNotes = cached.notes.filter((n) => !n.startsWith("Note:") && n !== "Checking the cache…");
+  const cache = measured ? spoolForDisplay(spool) : null;
+
+  const timeLines = measured
+    ? [
+        upper(estimateBasisLabel(measured)),
+        ...(measured.basis === "cells" ? ["Estimated, not measured: nobody has run this combination. Its first run is its measurement."] : []),
+        ...rangeNotes,
+      ]
+    : estimate !== null
+      ? [upper(estimatedRunLabel(postProcessingShare(recommended, postProcessing) > 0))]
+      : [];
+  const asked = measured ? describeDuration(measured.walltime_seconds) : compute.walltime ? describeSlurmTime(compute.walltime) : null;
+  const capped = measured ? measured.capped : compute.walltimeCapped;
+  const askedLines = [
+    "The estimate plus 50%, set by the gateway.",
+    `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job${capped ? "; the run goes on in more than one job" : ""}.`,
+  ];
+  const cacheValue =
+    cache === "pending"
+      ? "Checking…"
+      : cache && cache.state === "cached"
+        ? "Cached"
+        : cache && cache.state === "partial"
+          ? "Partly cached"
+          : cache && cache.state === "none"
+            ? "Not cached"
+            : null;
 
   return (
-    <>
-      <SummaryRow mono label="Cores">
-        {measured ? measured.cores : (compute.cores ?? "Not known")}
-        {measured && <span className="text-muted-foreground"> · {describeEstimateMemory(measured)}</span>}
-        {!measured && compute.coresSource === "snapshot" && compute.cores !== null && (
-          <span className="text-muted-foreground"> · recommended</span>
-        )}
-        {coresWarning && <span className="block text-xs text-warning">{coresWarning}</span>}
-      </SummaryRow>
-      <SummaryRow mono label="Estimated run time">
-        {measured ? (
-          <span title={ESTIMATE_RANGE_NOTE}>{cached.time}</span>
-        ) : estimate !== null ? (
-          describeDuration(estimate)
-        ) : (
-          "Not known"
-        )}
-        {measured ? (
-          <>
-            <span className="text-muted-foreground"> · {estimateBasisLabel(measured)}</span>
-            <span className="block text-xs text-muted-foreground">{describeEstimateWalltime(measured)}</span>
-            {measured.basis === "cells" && (
-              <span className="block text-xs text-muted-foreground">
-                Estimated, not measured: nobody has run this combination. Its first run is its measurement.
-              </span>
-            )}
-            {cached.notes.map((note) => (
-              <span key={note} className="block text-xs text-muted-foreground">
-                {note}
-              </span>
-            ))}
-          </>
-        ) : (
-          estimate !== null && (
-            <span className="text-muted-foreground">
-              {" "}
-              · {estimatedRunLabel(postProcessingShare(recommended, postProcessing) > 0)}
-            </span>
-          )
-        )}
-      </SummaryRow>
-    </>
+    <div className="grid divide-y divide-border md:grid-cols-[repeat(auto-fit,minmax(0,1fr))] md:divide-x md:divide-y-0">
+      <Tile label="Estimated time" lines={timeLines}>
+        {measured ? <span title={ESTIMATE_RANGE_NOTE}>{cached.time}</span> : estimate !== null ? describeDuration(estimate) : "Not known"}
+      </Tile>
+      {asked !== null && (
+        <Tile label="SLURM asks for" lines={askedLines}>
+          {asked}
+        </Tile>
+      )}
+      {cacheValue !== null && (
+        <Tile label="Input cache" tone={cache !== "pending" && cache?.state === "cached" ? "success" : undefined} lines={cacheNotes}>
+          {cacheValue}
+        </Tile>
+      )}
+    </div>
   );
 }

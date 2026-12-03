@@ -15,7 +15,7 @@ import { runsClimatology, submitBlockedReason } from "@/lib/jobs/compute";
 import { fetchDatasetById } from "@/lib/repository/actions";
 import type { Dataset } from "@/lib/repository/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-import { parseStep, recommendedComputeFor } from "@/lib/workspace/draft-wizard";
+import { parseAnchor, recommendedComputeFor } from "@/lib/workspace/draft-wizard";
 
 /** The tab's title: the snapshot draft's name, as the page calls it. A draft that
  *  cannot be read (not signed in, not found) gets the generic one; the page says why. */
@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /**
  * A job of the signed-in user, as the backend has it. A DRAFT opens the draft
- * wizard (`?step=<step>`, Review when absent); every other status
+ * settings page (`?step=<tree group>` scrolls to a section, the top when absent); every other status
  * is the status page. The dev-only design preview (`app/dev/workspace/[state]`)
  * renders the same `JobDetail` for the statuses.
  */
@@ -78,7 +78,7 @@ export default async function JobDetailPage({
           job={job}
           ctx={ctx}
           blockedReason={submitBlockedReason(me)}
-          initialStep={parseStep(query.step)}
+          initialStep={parseAnchor(query.step)}
         />
         <Footer />
       </div>

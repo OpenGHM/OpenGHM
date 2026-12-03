@@ -7,6 +7,7 @@ import {
   forkAt,
   forkPaths,
   forkSummary,
+  forksIfChanged,
   forkValueProblem,
   scaleFromFactor,
   withFork,
@@ -100,5 +101,22 @@ describe("a multiplier of the original's Var_Scale", () => {
     expect(factorFromScale("86400", ".5")).toBe("");
     expect(factorFromScale("0", "2")).toBe("");
     expect(factorFromScale("", "2")).toBe("");
+  });
+});
+
+describe("forksIfChanged", () => {
+  const fork = { path: "MT_Precip.Primary", original: "/a.init", set: { Var_Scale: "2" } };
+
+  it("is undefined while the forks are the same, none and an empty list being the same", () => {
+    expect(forksIfChanged(null, null)).toBeUndefined();
+    expect(forksIfChanged(null, [])).toBeUndefined();
+    expect(forksIfChanged([], null)).toBeUndefined();
+    expect(forksIfChanged([fork], [{ ...fork }])).toBeUndefined();
+  });
+
+  it("is the new forks, null for none, once they differ", () => {
+    expect(forksIfChanged(null, [fork])).toEqual([fork]);
+    expect(forksIfChanged([fork], null)).toBeNull();
+    expect(forksIfChanged([fork], [{ ...fork, set: { Var_Scale: "3" } }])).toEqual([{ ...fork, set: { Var_Scale: "3" } }]);
   });
 });

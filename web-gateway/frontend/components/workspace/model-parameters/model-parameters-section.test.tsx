@@ -2,6 +2,8 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ModelParametersSection, UnplacedParameters } from "@/components/workspace/model-parameters/model-parameters-section";
+import { ShowAdvancedProvider } from "@/components/workspace/settings-advanced";
+import { RevealProvider, type RevealRequest } from "@/components/workspace/settings-reveal";
 import { allModules, type CustomParams, type ModelParameters, type ParamGroup } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
@@ -37,7 +39,13 @@ function section({
   error,
   onRetry,
   step = stepOf(state),
+  advanced = false,
+  reveal = null,
 }: {
+  /** The page's "Show advanced" (`useShowAdvanced`). */
+  advanced?: boolean;
+  /** The page's latest request to bring one key into view (`useRevealRequest`). */
+  reveal?: RevealRequest | null;
   step?: string;
   state?: ModelParametersState;
   initial?: CustomParams | null;
@@ -63,7 +71,15 @@ function section({
       />
     );
   }
-  return { onChange, ...render(<Harness />) };
+  const wrapped = (r: RevealRequest | null) => (
+    <ShowAdvancedProvider value={{ showAdvanced: advanced, setShowAdvanced: () => {} }}>
+      <RevealProvider value={r}>
+        <Harness />
+      </RevealProvider>
+    </ShowAdvancedProvider>
+  );
+  const view = render(wrapped(reveal));
+  return { onChange, ...view, request: (r: RevealRequest | null) => view.rerender(wrapped(r)) };
 }
 
 /** What Review lists of the draft that no step has a row for (`UnplacedParameters`), with `custom_params` as state. */
@@ -100,6 +116,18 @@ function stepOf(state: ModelParametersState): string {
 
 const last = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)![0];
 
+/** How many changes "Reset all" says it would remove (it asks first, and Keep changes leaves everything): 0 when the
+ *  section draws no Reset all, which it does only while it has a change. */
+function changes(): number {
+  const buttons = screen.queryAllByRole("button", { name: "Reset all" });
+  if (buttons.length === 0) return 0;
+  fireEvent.click(buttons[0]);
+  const dialog = screen.getByRole("alertdialog", { name: "Reset all parameters of this step?" });
+  const n = Number(/(\d+) (?:change|value)/.exec(dialog.textContent ?? "")![1]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Keep changes" }));
+  return n;
+}
+
 describe("a step of the wizard: its cards", () => {
   it("draws the step's group as one card for each of its groups, with a heading, and nothing of another step", () => {
     section();
@@ -128,10 +156,10 @@ describe("a step of the wizard: its cards", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("counts the parameters the draft changes in the toolbar, for this step's keys only", () => {
+  it("counts the parameters the draft changes for Reset all, for this step's keys only", () => {
     section({ initial: { "wbmParam.alpha": "7", Glaciers: "", "Spinup.Loops": "3" } });
     // the spin-up key is the region step's
-    expect(screen.getByRole("button", { name: "Changed 2" })).toBeTruthy();
+    expect(changes()).toBe(2);
   });
 });
 
@@ -143,24 +171,19 @@ describe("a step of the wizard: groups and tiers", () => {
     expect(screen.queryByRole("button", { name: "Soil moisture and runoff" })).toBeNull();
   });
 
-  it("hides the advanced fields until Show advanced is on, and the toolbar says how many it hides", () => {
+  it("hides the advanced fields until the page's Show advanced is on", () => {
     // HBV's factor applies only with the HBV infiltration method (its `show_if`), so the draft uses it
     section({ initial: { "wbmParam.Infiltration": "HBV" } });
     expect(screen.getByLabelText("Soil moisture drying coefficient")).toBeTruthy();
     expect(screen.queryByLabelText("Runoff storage limit")).toBeNull();
     expect(screen.queryByLabelText("HBV direct infiltration recharge factor")).toBeNull();
-    // no disclosure of its own
+    // no disclosure of its own, and no switch of its own: the page has the one
     expect(screen.queryByRole("button", { name: "Advanced" })).toBeNull();
-    const toggle = screen.getByRole("switch", { name: /^Show advanced/ }) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
-    expect(toggle.closest("label")!.textContent).toContain("2");
-    fireEvent.click(toggle);
-    expect(toggle.checked).toBe(true);
+    expect(screen.queryByRole("switch", { name: /^Show advanced/ })).toBeNull();
+    cleanup();
+    section({ initial: { "wbmParam.Infiltration": "HBV" }, advanced: true });
     expect(screen.getByLabelText("Runoff storage limit")).toBeTruthy();
     expect(screen.getByLabelText("HBV direct infiltration recharge factor")).toBeTruthy();
-    // and off again
-    fireEvent.click(toggle);
-    expect(screen.queryByLabelText("Runoff storage limit")).toBeNull();
   });
 
   it("treats everything below an advanced group as advanced, at any depth, with no Advanced disclosure", () => {
@@ -177,10 +200,10 @@ describe("a step of the wizard: groups and tiers", () => {
       groups: [{ kind: "group", key: "land", label: "Land surface and soil", doc: null, tier: "basic", children: [soil] }],
     };
     section({ state: { status: "ready", tree } });
-    // nothing basic is left: no card, and the empty result says why
+    // nothing basic is left: no card
     expect(screen.queryByRole("heading", { name: "Soil runoff" })).toBeNull();
-    expect(screen.getByText("Everything here is advanced.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show 1 advanced" }));
+    cleanup();
+    section({ state: { status: "ready", tree }, advanced: true });
     expect(screen.queryByRole("button", { name: "Advanced" })).toBeNull();
     // the group is a card with a heading, not a disclosure
     expect(screen.getByRole("heading", { name: "Soil runoff" })).toBeTruthy();
@@ -290,13 +313,11 @@ describe("a step of the wizard: groups and tiers", () => {
     expect(screen.getByText("Runoff storage release coefficient")).toBeTruthy();
   });
 
-  it("shows an advanced field that holds a change, and says what is left hidden", () => {
+  it("shows an advanced field that holds a change even while Show advanced is off", () => {
     section({ initial: { "wbmParam.maxRffStorage": "500" } });
     expect((screen.getByLabelText("Runoff storage limit") as HTMLInputElement).value).toBe("500");
     // the other advanced field does not apply (Infiltration is not HBV): not laid out, not counted
     expect(screen.queryByLabelText("HBV direct infiltration recharge factor")).toBeNull();
-    expect((screen.getByRole("switch", { name: /^Show advanced/ }) as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByRole("switch", { name: /^Show advanced/ }).closest("label")!.textContent).toContain("1");
   });
 
   it("keeps the fields of a changed value shown when the change is reset", () => {
@@ -306,147 +327,15 @@ describe("a step of the wizard: groups and tiers", () => {
   });
 });
 
-describe("a step of the wizard: search, filters and Reset all", () => {
-  const searchBox = () => screen.getByRole("searchbox", { name: "Search model parameters" }) as HTMLInputElement;
-  const search = (text: string) => fireEvent.change(searchBox(), { target: { value: text } });
-  const segment = (name: RegExp | string) => screen.getByRole("button", { name });
-
-  it("has a search box, the three filters with the change count, and no Reset all while nothing changed", () => {
+describe("a step of the wizard: Reset all", () => {
+  it("has no toolbar: no search box, no filters, no Show advanced switch, and no Reset all while nothing changed", () => {
     section();
-    expect(searchBox().placeholder).toBe("Search parameters or init keys");
-    expect(segment("All").getAttribute("aria-pressed")).toBe("true");
-    expect(segment("Editable").getAttribute("aria-pressed")).toBe("false");
-    expect(segment("Changed 0").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(All|Editable|Changed)/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /^Show advanced/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
-  });
-
-  it("searches the label, the key path, the key and the help text, and shows only what it finds", () => {
-    section();
-    search("DRYING");
-    expect(screen.getByLabelText("Soil moisture drying coefficient")).toBeTruthy();
-    expect(screen.queryByLabelText("Infiltration method")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Glaciers" })).toBeNull();
-    search("wbmparam.maxrff");
-    expect(screen.getByLabelText("Runoff storage limit")).toBeTruthy();
-    expect(screen.queryByLabelText("Soil moisture drying coefficient")).toBeNull();
-    search("max_rff_storage");
-    expect(screen.getByLabelText("Runoff storage limit")).toBeTruthy();
-    search("AET less water-limited");
-    expect(screen.getByLabelText("Soil moisture drying coefficient")).toBeTruthy();
-  });
-
-  it("searches advanced fields too, without Show advanced", () => {
-    section({ initial: { "wbmParam.Infiltration": "HBV" } });
-    search("HBV");
-    expect(screen.getByLabelText("HBV direct infiltration recharge factor")).toBeTruthy();
-    expect((screen.getByRole("switch", { name: /^Show advanced/ }) as HTMLInputElement).checked).toBe(false);
-  });
-
-  it("marks the search text in the label of a field", () => {
-    section();
-    search("drying");
-    const mark = document.querySelector("mark");
-    expect(mark?.textContent?.toLowerCase()).toBe("drying");
-  });
-
-  it("shows a whole group when its label matches, and a process by its name, path or help text", () => {
-    section();
-    search("soil moisture and");
-    // the card's label matches: everything below it is shown
-    expect(screen.getByLabelText("Infiltration method")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Glaciers" })).toBeNull();
-    search("glaciated");
-    expect(document.querySelector('[data-param-path="Glaciers"]')).toBeTruthy();
-    expect(screen.queryByLabelText("Soil moisture drying coefficient")).toBeNull();
-    search("rasterized glacier");
-    expect(document.querySelector('[data-param-path="Glaciers"]')).toBeTruthy();
-    search("Glaciers");
-    expect(document.querySelector('[data-param-path="Glaciers"]')).toBeTruthy();
-    // a process that matches shows its settings, which it is on for
-    expect(screen.getByLabelText("Glacier melt ratio")).toBeTruthy();
-  });
-
-  it("clears the search with the X and with Escape", () => {
-    section();
-    search("drying");
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(searchBox().value).toBe("");
-    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
-    expect(screen.getByLabelText("Infiltration method")).toBeTruthy();
-    search("drying");
-    fireEvent.keyDown(searchBox(), { key: "Escape" });
-    expect(searchBox().value).toBe("");
-  });
-
-  it("says nothing matches, and clears the search from there", () => {
-    section();
-    search("zzz");
-    expect(screen.getByText("No parameters match “zzz”.")).toBeTruthy();
-    expect(screen.queryByLabelText("Infiltration method")).toBeNull();
-    // the X in the box and the button under the message both clear it
-    const clear = within(screen.getByText("No parameters match “zzz”.").parentElement!).getByRole("button", {
-      name: "Clear search",
-    });
-    fireEvent.click(clear);
-    expect(searchBox().value).toBe("");
-    expect(screen.getByLabelText("Infiltration method")).toBeTruthy();
-  });
-
-  it("keeps the Editable filter to the fields the wizard can change and the modules it can switch", () => {
-    section();
-    fireEvent.click(segment("Editable"));
-    expect(segment("Editable").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByLabelText("Soil moisture drying coefficient")).toBeTruthy();
-    expect(screen.queryByLabelText("Runoff storage release coefficient")).toBeNull();
-    expect(screen.queryByText("Runoff storage release coefficient")).toBeNull();
-    expect(screen.getByRole("switch", { name: "Runoff from Glaciated Areas" })).toBeTruthy();
-    // back to All, the read-only field is back
-    fireEvent.click(segment("All"));
-    expect(screen.getByText("Runoff storage release coefficient")).toBeTruthy();
-  });
-
-  it("counts a dataset the draft can copy as editable", () => {
-    const FORKS: ModelParametersState = { status: "ready", tree: fakeForkTree() };
-    render(<ModelParametersSection state={FORKS} step="climate" datasetId="snap-1" custom={null} onChange={() => {}} />);
-    fireEvent.click(segment("Editable"));
-    expect(document.querySelector('[data-param-path="MT_Precip.Primary"]')).toBeTruthy();
-    cleanup();
-    // a dataset field the tree allows no copy of is not
-    const tree = fakeForkTree();
-    const group = tree.groups[0];
-    if (group.kind === "group" && group.children[0].kind === "field") group.children[0].forkable = false;
-    render(<ModelParametersSection state={{ status: "ready", tree }} step="climate" datasetId="snap-1" custom={null} onChange={() => {}} />);
-    fireEvent.click(segment("Editable"));
-    expect(document.querySelector('[data-param-path="MT_Precip.Primary"]')).toBeNull();
-  });
-
-  it("keeps the Changed filter to what the draft changes, with the count, and a way back", () => {
-    section({ initial: { "wbmParam.alpha": "7", Glaciers: "" } });
-    expect(segment("Changed 2")).toBeTruthy();
-    fireEvent.click(segment("Changed 2"));
-    expect(screen.getByLabelText("Soil moisture drying coefficient")).toBeTruthy();
-    expect(screen.queryByLabelText("Infiltration method")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Soil moisture and runoff" })).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Runoff from Glaciated Areas" })).toBeTruthy();
-  });
-
-  it("says no parameter is changed yet when the Changed filter has nothing", () => {
-    section();
-    fireEvent.click(segment("Changed 0"));
-    expect(screen.getByText("No changed parameters yet.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
-    expect(segment("All").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByLabelText("Infiltration method")).toBeTruthy();
-  });
-
-  it("combines the search with the filter, and offers to clear both", () => {
-    section({ initial: { "wbmParam.alpha": "7" } });
-    fireEvent.click(segment("Changed 1"));
-    search("storage");
-    expect(screen.getByText("No parameters match “storage”.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Clear search and filter" }));
-    expect(segment("All").getAttribute("aria-pressed")).toBe("true");
-    expect(searchBox().value).toBe("");
+    // nothing to show above the cards: no empty bar
+    expect(document.querySelector(".justify-end")).toBeNull();
   });
 
   it("resets the step's changes after a confirmation: the changes and the copies, and not the other steps' keys", () => {
@@ -472,7 +361,6 @@ describe("a step of the wizard: search, filters and Reset all", () => {
     }
     render(<Harness />);
     // Glaciers is the land step's key: this step counts the scale and the copy
-    expect(screen.getByRole("button", { name: "Changed 2" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reset all" }));
     const dialog = screen.getByRole("alertdialog", { name: "Reset all parameters of this step?" });
     expect(within(dialog).getByText(/2 changes will be removed/)).toBeTruthy();
@@ -483,7 +371,6 @@ describe("a step of the wizard: search, filters and Reset all", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset all" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset all" }));
     expect(calls.at(-1)).toEqual([{ Glaciers: "" }, null]);
-    expect(screen.getByRole("button", { name: "Changed 0" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
   });
 
@@ -511,7 +398,7 @@ describe("a step of the wizard: changing and resetting", () => {
     fireEvent.change(alpha(), { target: { value: "7.5" } });
     expect(last(onChange)).toEqual({ "wbmParam.alpha": "7.5" });
     expect(alpha().value).toBe("7.5");
-    expect(screen.getByRole("button", { name: "Changed 1" })).toBeTruthy();
+    expect(changes()).toBe(1);
     expect(within(document.querySelector('[data-param-path="wbmParam.alpha"]') as HTMLElement).getByText("Changed")).toBeTruthy();
   });
 
@@ -540,7 +427,7 @@ describe("a step of the wizard: changing and resetting", () => {
     expect(alpha().value).toBe("7");
     fireEvent.change(alpha(), { target: { value: "5" } });
     expect(last(onChange)).toBeNull();
-    expect(screen.getByRole("button", { name: "Changed 0" })).toBeTruthy();
+    expect(changes()).toBe(0);
   });
 
   it("resets a field: the key goes, and the snapshot's value is back", () => {
@@ -567,7 +454,8 @@ describe("a step of the wizard: modules", () => {
     expect(within(card()).getByText("On")).toBeTruthy();
     // the init key is for Show advanced
     expect(within(card()).queryByText("Glaciers")).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: /^Show advanced/ }));
+    cleanup();
+    section({ advanced: true });
     expect(within(card()).getByText("Glaciers")).toBeTruthy();
     expect(toggle().checked).toBe(true);
     expect(toggle().disabled).toBe(false);
@@ -585,7 +473,7 @@ describe("a step of the wizard: modules", () => {
     expect(toggle().checked).toBe(false);
     expect(within(card()).getByText("Switched off")).toBeTruthy();
     expect(within(card()).getByText("Changed")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Changed 1" })).toBeTruthy();
+    expect(changes()).toBe(1);
     // switching it on again is the Reset: the snapshot's module is back
     fireEvent.click(toggle());
     expect(last(onChange)).toBeNull();
@@ -704,13 +592,13 @@ describe("a step of the wizard: modules with no category", () => {
     const tree = fakeSwitchOnTree();
     const group = tree.groups[0];
     if (group.kind !== "group") throw new Error("the fixture starts with a group");
-    const module = (path: string, name: string, state: "on" | "off", hidden: boolean) => ({
+    const makeModule = (path: string, name: string, state: "on" | "off", hidden: boolean) => ({
       kind: "module" as const, key: path.toLowerCase(), name, doc: null, tier: "basic" as const, path, state,
       switch_off: state === "on", switch_on: false,
       switch_on_reason: "It reads data the repository's dataset categories have no label for yet.",
       switch_on_hidden: hidden, candidates: null, children: [],
     });
-    group.children.push(module("MT_LAI", "Canopy interception", "off", true), module("Springs", "Springs of the snapshot", "on", false));
+    group.children.push(makeModule("MT_LAI", "Canopy interception", "off", true), makeModule("Springs", "Springs of the snapshot", "on", false));
     return tree;
   }
 
@@ -767,7 +655,6 @@ describe("a step of the wizard: what the backend refused", () => {
     });
     expect(screen.getByLabelText("Runoff storage limit")).toBeTruthy();
     expect(screen.getByText("Must be at least 0.")).toBeTruthy();
-    expect((screen.getByRole("switch", { name: /^Show advanced/ }) as HTMLInputElement).checked).toBe(false);
   });
 
   it("lists a message for a key the tree has no field for, with the key and a way to remove it", () => {
@@ -861,20 +748,6 @@ describe("a step of the wizard: switching a module on", () => {
     expect(card("Irrigation")).toBeNull();
   });
 
-  it("finds a module that cannot be switched on by search, and opens the list", () => {
-    section({ state: SWITCH_ON });
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "irrigated" } });
-    expect(within(card("Irrigation")).getByText("Irrigated crops")).toBeTruthy();
-    expect(screen.queryByRole("switch")).toBeNull();
-  });
-
-  it("keeps a module that cannot be switched on out of the Editable filter", () => {
-    section({ state: SWITCH_ON });
-    fireEvent.click(screen.getByRole("button", { name: "Editable" }));
-    expect(screen.queryByRole("button", { name: /can't be switched on here/ })).toBeNull();
-    expect(screen.getByRole("switch", { name: "Runoff from Glaciated Areas" })).toBeTruthy();
-  });
-
   it("switches on: the module's required datasets are chosen from the model input's, each by name", () => {
     const { onChange } = section({ state: SWITCH_ON });
     reach();
@@ -898,7 +771,7 @@ describe("a step of the wizard: switching a module on", () => {
     expect(last(onChange)).toEqual({ "Glaciers.glMelt": MELT });
     choose("Glacier area fraction", AREA);
     expect(last(onChange)).toEqual({ "Glaciers.glMelt": MELT, "Glaciers.glArea": AREA });
-    expect(screen.getByRole("button", { name: "Changed 2" })).toBeTruthy();
+    expect(changes()).toBe(2);
     // the pill says what is still to be chosen: glVolume is optional, the others have a value now
     expect(screen.queryByText("Required", { selector: "span" })).toBeNull();
   });
@@ -1153,7 +1026,7 @@ describe("a step of the wizard: dataset forks", () => {
     ]);
     // the field says it changed, the heading counts it, and the card has a Reset
     expect(card("MT_Precip.Primary").getAttribute("data-changed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Changed 1" })).toBeTruthy();
+    expect(changes()).toBe(1);
   });
 
   it("resets a copied field: the copy goes", () => {
@@ -1162,7 +1035,7 @@ describe("a step of the wizard: dataset forks", () => {
     fireEvent.click(within(card("MT_Precip.Primary")).getByRole("button", { name: "Reset Primary dataset" }));
     expect(calls.at(-1)).toEqual([null, null]);
     expect(card("MT_Precip.Primary").getAttribute("data-changed")).toBeNull();
-    expect(screen.getAllByRole("button", { name: "Changed 0" })).toHaveLength(2);
+    expect(changes()).toBe(0);
   });
 
   it("counts a field once when it has both a value and a copy, and says a group holds the change", () => {
@@ -1171,8 +1044,8 @@ describe("a step of the wizard: dataset forks", () => {
       forks: [{ path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Units: "mm/day" } }],
     });
     // the climate step counts the scale and the copy; the land step has none
-    expect(screen.getByRole("button", { name: "Changed 2" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Changed 0" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Reset all" })).toHaveLength(1);
+    expect(changes()).toBe(2);
   });
 
   describe("a module being switched on", () => {
@@ -1209,7 +1082,7 @@ describe("a step of the wizard: dataset forks", () => {
       choose("Glacier area fraction", FORK_REPAIRED_INIT);
       fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
       expect(calls.at(-1)).toEqual([null, null]);
-      expect(screen.getAllByRole("button", { name: "Changed 0" })).toHaveLength(2);
+      expect(changes()).toBe(0);
     });
   });
 
@@ -1332,8 +1205,7 @@ describe("a step of the wizard: what does not apply, and the init keys", () => {
     section();
     expect(screen.queryByLabelText("HBV direct infiltration recharge factor")).toBeNull();
     cleanup();
-    section({ initial: { "wbmParam.Infiltration": "HBV" } });
-    fireEvent.click(screen.getByRole("switch", { name: /^Show advanced/ }));
+    section({ initial: { "wbmParam.Infiltration": "HBV" }, advanced: true });
     expect(screen.getByLabelText("HBV direct infiltration recharge factor")).toBeTruthy();
   });
 
@@ -1341,7 +1213,8 @@ describe("a step of the wizard: what does not apply, and the init keys", () => {
     section({ initial: { "wbmParam.Infiltration": "HBV" } });
     expect(screen.queryByText("wbmParam.alpha")).toBeNull();
     expect(screen.queryByText(/^Applies when/)).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: /^Show advanced/ }));
+    cleanup();
+    section({ initial: { "wbmParam.Infiltration": "HBV" }, advanced: true });
     expect(screen.getByText("wbmParam.alpha")).toBeTruthy();
     expect(screen.getByText("Applies when infiltration == HBV")).toBeTruthy();
   });

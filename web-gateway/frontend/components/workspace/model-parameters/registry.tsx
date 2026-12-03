@@ -588,7 +588,7 @@ export function ParamFieldRow({
       data-changed={changed || undefined}
       className={cn(
         "rounded-lg px-3 py-3",
-        changed && !fromCode && "bg-primary/[0.035] shadow-[inset_2px_0_0_0_var(--color-primary)]"
+        changed && !fromCode && "bg-primary/[0.035] ring-1 ring-primary/20"
       )}
     >
       <div className="grid gap-x-5 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] sm:items-start">

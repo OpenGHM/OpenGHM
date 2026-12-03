@@ -117,8 +117,8 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-const submit = () => screen.getByRole("button", { name: "Submit to Anvil" }) as HTMLButtonElement;
-const row = (label: string) => screen.getByText(label, { selector: "dt" }).parentElement as HTMLElement;
+const submit = () => screen.getByRole("button", { name: "Run simulation" }) as HTMLButtonElement;
+const section = (id: string) => document.getElementById(`draft-section-${id}`) as HTMLElement;
 
 describe("Review, with the checks of the rules", () => {
   it("asks about the parameters on screen, with the snapshot, once", async () => {
@@ -138,7 +138,7 @@ describe("Review, with the checks of the rules", () => {
     stored();
     expect(screen.getByText(/Checking that the datasets cover the run/)).toBeTruthy();
     // said at the run period and listed with what stands in the way of the submit
-    await waitFor(() => expect(within(row("Run period")).getByText(COVERAGE.message)).toBeTruthy());
+    await waitFor(() => expect(within(section("where")).getByText(COVERAGE.message)).toBeTruthy());
     expect(submit().disabled).toBe(true);
     expect(screen.getByText("Fix this to submit:")).toBeTruthy();
     expect(screen.getAllByText(COVERAGE.message)).toHaveLength(2);
@@ -150,9 +150,9 @@ describe("Review, with the checks of the rules", () => {
     stored();
     await waitFor(() => expect(submit().disabled).toBe(true));
     expect(screen.getAllByText(MSK.message)).toHaveLength(1);
-    // its Fix goes to the output variables
+    // its Fix goes to the output variables: it opens their drawer and focus goes into it
     fireEvent.click(screen.getByRole("button", { name: "Fix output variables" }));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Outputs" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Output variables" }).contains(document.activeElement)).toBe(true));
   });
 
   it("lists every error, and an error no field mends has no Fix", async () => {
@@ -172,7 +172,7 @@ describe("Review, with the checks of the rules", () => {
     expect(submit().disabled).toBe(false);
     fireEvent.click(submit());
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(submitDraft).toHaveBeenCalledWith("job-1"));
   });
 
@@ -198,13 +198,15 @@ describe("Region and period, with the checks of the rules", () => {
     stored();
     await waitFor(() => expect(submit().disabled).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Fix end date" }));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Region and period" })).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("End")));
     expect(screen.getByLabelText("End").getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText(COVERAGE.message).id).toMatch(/-end-error$/);
+    // the Fix link opened the run period's drawer, and the message is beside the date in it (and on the row)
+    expect(within(section("where")).getByText(new RegExp(COVERAGE.message.slice(0, 30)))).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText(COVERAGE.message).id).toMatch(/-end-error$/);
     expect(screen.getByLabelText("Start").getAttribute("aria-invalid")).toBeNull();
   });
 
-  it("drops the error once the date is edited, and asks again when Review shows with what was typed", async () => {
+  it("drops the error once the date is edited, and asks again about what was typed", async () => {
     answer({ errors: [COVERAGE] });
     stored();
     await waitFor(() => expect(submit().disabled).toBe(true));
@@ -212,8 +214,10 @@ describe("Region and period, with the checks of the rules", () => {
     await waitFor(() => expect(screen.getByLabelText("End")).toBeTruthy());
     answer();
     fireEvent.change(screen.getByLabelText("End"), { target: { value: "2001-06-30" } });
+    // staged in the drawer: nothing is asked until Apply
+    expect(draftChecks).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(screen.queryByText(COVERAGE.message)).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     // nothing was saved: the question is the parameters on screen
     await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(2));
     expect(draftChecks.mock.calls[1][1]).toEqual({ ...PARAMETERS, temporal_range_end: "2001-06-30" });

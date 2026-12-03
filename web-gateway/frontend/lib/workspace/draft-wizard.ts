@@ -1,16 +1,16 @@
 /**
- * The draft wizard's own vocabulary: its steps, what they are called, the URL
- * that names one, and which step owns which field. No React here, so both the
+ * The draft page's own vocabulary: its steps, what they are called, the URL that names one, which
+ * section of the page shows which step, and which step owns which field. No React here, so both the
  * server page and the pure save logic (`draft-state.ts`) can use it.
  *
- * A new snapshot draft also has the Reproduce screen (`REPRODUCE_STEP`), which it opens at.
- *
- * Step 1, "Start from", is `/workspace/new` and is over once a draft exists, so only the steps of a
- * draft are addressable. They are the top-level groups of the parameter tree
+ * A draft is one settings page (ADR 0053), not a walk through steps: the steps are the page's
+ * anchors. They are the top-level groups of the parameter tree
  * (`web-gateway/backend/app/wbm_init/param_tree.yaml`, ADR 0052), in the tree's order: the physical
- * processes of a run, then Review. A backend test holds this list and the tree's groups together.
- * Earlier versions had other steps (Period & spin-up, Data, Model, Output, and before them Run):
- * `?step=` of those still opens the step that now holds what they held (`LEGACY_STEP_TARGET`).
+ * processes of a run, then Review, which is the Compute section and the Run panel. A backend test
+ * holds this list and the tree's groups together. `/workspace/new` (the choice of a starting point)
+ * is over once a draft exists. Earlier versions had other steps (Period & spin-up, Data, Model,
+ * Output, Run, and the Reproduce screen): `?step=` of those still opens the page, at the section that
+ * now holds what they held (`LEGACY_STEP_TARGET`), or at the top.
  */
 import type { Recommended } from "@/lib/jobs/compute";
 import type { JobBasis } from "@/lib/jobs/types";
@@ -32,44 +32,8 @@ export type DraftStep = (typeof DRAFT_STEPS)[number];
 export type TreeStep = Exclude<DraftStep, "review">;
 export const TREE_STEPS: readonly TreeStep[] = DRAFT_STEPS.filter((s): s is TreeStep => s !== "review");
 
-/** The step before and the step after `step`; null at either end. */
-export function neighbours(step: DraftStep): { back: DraftStep | null; next: DraftStep | null } {
-  const i = DRAFT_STEPS.indexOf(step);
-  return { back: i > 0 ? DRAFT_STEPS[i - 1] : null, next: i >= 0 && i < DRAFT_STEPS.length - 1 ? DRAFT_STEPS[i + 1] : null };
-}
-
 /** The first step of a draft: a new draft opens here (a code basis too: the river network is chosen first). */
 export const FIRST_STEP: DraftStep = DRAFT_STEPS[0];
-
-/** The step a stored draft opens at when `?step=` is missing or not one of
- *  ours. (A new snapshot draft passes `FIRST_STEP` instead.) */
-const DEFAULT_STEP: DraftStep = "review";
-
-/** The screen a new snapshot draft opens at (`?step=reproduce`): not one of the editing
- *  steps but a single-screen mode of the unsaved wizard that runs the snapshot as it is. It has no
- *  place in the numbered strip, and a stored draft does not have it (`parseStep` reads it as the
- *  default, Review). */
-export const REPRODUCE_STEP = "reproduce";
-export type WizardStep = DraftStep | typeof REPRODUCE_STEP;
-
-export const START_STEP_LABEL = "Start from";
-export const REPRODUCE_LABEL = "Reproduce";
-
-/** What a screen of the wizard is called. */
-export const stepLabel = (step: WizardStep): string => (step === REPRODUCE_STEP ? REPRODUCE_LABEL : STEP_LABELS[step]);
-
-/** The longest name a new snapshot draft is given for itself. */
-export const REPRODUCE_NAME_MAX = 100;
-
-/** The name a Reproduce screen starts with: "Reproduce <snapshot title>", cut to `REPRODUCE_NAME_MAX`
- *  at a word end when it is longer and ended with an ellipsis. */
-export function reproduceName(title: string): string {
-  const full = `Reproduce ${title.trim()}`.trim();
-  if (full.length <= REPRODUCE_NAME_MAX) return full;
-  const cut = full.slice(0, REPRODUCE_NAME_MAX - 1);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > "Reproduce ".length ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
 
 /** The names of the tree's groups (`label` in param_tree.yaml), which name the steps. */
 export const STEP_LABELS: Record<DraftStep, string> = {
@@ -82,17 +46,41 @@ export const STEP_LABELS: Record<DraftStep, string> = {
   review: "Review",
 };
 
-/** The names the strip over the steps uses: short, so that eight fit on one line. The page title of a step is its
- *  long name (`STEP_LABELS`). */
-export const STEP_SHORT_LABELS: Record<DraftStep, string> = {
-  region_period: "Region",
-  climate: "Climate",
-  land: "Land",
-  rivers_groundwater: "Rivers",
-  water_use: "Water use",
-  outputs: "Outputs",
-  review: "Review",
-};
+/** The anchor of the Model parameters section: a section of the page that is no group of the tree (ADR 0055), so it has
+ *  no step of its own. `?step=parameters` scrolls to it. */
+export const PARAMETERS_ANCHOR = "parameters";
+
+/** The anchor of the Processes section: the first step of the process groups, which the section answers for. */
+export const PROCESSES_ANCHOR = "rivers_groundwater";
+
+/** What `?step=` can name: a step of the tree, or the Model parameters section. */
+export type Anchor = DraftStep | typeof PARAMETERS_ANCHOR;
+
+/** The sections of the settings page, in order (ADR 0053, 0055): what each holds of the steps above, and what the
+ *  section and its link in the page's navigation are called. Processes holds every process (module) of the tree, wherever
+ *  the tree puts it, and answers for the two process groups' own steps (`?step=rivers_groundwater` opens it); Model
+ *  parameters is the calibration coefficients and the parameters of the groups that have no section of their own, and
+ *  has no step. Review is the Compute section, with the Run panel beside it. `anchor` is what the section's link
+ *  names in `?step=`. */
+export const SETTINGS_SECTIONS = [
+  { id: "where", label: "Where and when", steps: ["region_period"], anchor: "region_period" },
+  { id: "climate", label: "Climate", steps: ["climate"], anchor: "climate" },
+  { id: "land", label: "Land surface and soil", steps: ["land"], anchor: "land" },
+  { id: "processes", label: "Processes", steps: ["rivers_groundwater", "water_use"], anchor: PROCESSES_ANCHOR },
+  { id: "parameters", label: "Model parameters", steps: [], anchor: PARAMETERS_ANCHOR },
+  { id: "outputs", label: "Outputs", steps: ["outputs"], anchor: "outputs" },
+  { id: "compute", label: "Compute", steps: ["review"], anchor: "review" },
+] as const satisfies readonly { id: string; label: string; steps: readonly DraftStep[]; anchor: Anchor }[];
+export type SectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
+
+/** The section of the page that shows `step` (or the anchor of the Model parameters section). */
+export function sectionOfStep(step: Anchor): SectionId {
+  if (step === PARAMETERS_ANCHOR) return "parameters";
+  return (SETTINGS_SECTIONS.find((section) => (section.steps as readonly DraftStep[]).includes(step)) ?? SETTINGS_SECTIONS[0]).id;
+}
+
+/** The id of a section's element on the page, which the navigation scrolls to. */
+export const sectionElementId = (id: SectionId): string => `draft-section-${id}`;
 
 /** The retired steps' names and the step that took over what each held: a link or a bookmark that
  *  still says `period`, `data`, `model`, `output` or the older `run` opens that step, and the address
@@ -103,58 +91,53 @@ const LEGACY_STEP_TARGET: Readonly<Record<string, DraftStep>> = {
   model: "land",
   output: "outputs",
   run: "land",
+  processes: "rivers_groundwater",
+  compute: "review",
 };
+
+/** The screen a new snapshot draft used to open at (`?step=reproduce`); it opens the page at the top now. */
+const RETIRED_SCREEN = "reproduce";
 
 const firstOf = (raw: string | string[] | null | undefined): string | null | undefined => (Array.isArray(raw) ? raw[0] : raw);
 
 /** A step named by `?step=`: ours, or a retired name read as the step that took over. */
-function stepOf(value: string | null | undefined): DraftStep | null {
+function stepOf(value: string | null | undefined): Anchor | null {
   if (value == null) return null;
+  if (value === PARAMETERS_ANCHOR) return PARAMETERS_ANCHOR;
   return DRAFT_STEPS.find((step) => step === value) ?? LEGACY_STEP_TARGET[value] ?? null;
 }
 
-/** `?step=` as Next hands it over (a repeated key is an array). Anything that
- *  is not a step is the default, so a stale or hand-typed link still opens. */
-export function parseStep(
-  raw: string | string[] | null | undefined,
-  fallback: DraftStep = DEFAULT_STEP
-): DraftStep {
-  return stepOf(firstOf(raw)) ?? fallback;
-}
-
-/** `?step=` of a new snapshot draft: the steps, or Reproduce, which is also what an address
- *  without a (known) step opens. */
-export function parseNewStep(
-  raw: string | string[] | null | undefined,
-  fallback: WizardStep = REPRODUCE_STEP
-): WizardStep {
-  const value = firstOf(raw);
-  if (value === REPRODUCE_STEP) return REPRODUCE_STEP;
-  return stepOf(value) ?? fallback;
+/** `?step=` as the page's anchor: the step whose section the page opens at, or null for the top.
+ *  Anything that is not a step (the retired Reproduce screen included) is the top. */
+export function parseAnchor(raw: string | string[] | null | undefined): Anchor | null {
+  return stepOf(firstOf(raw));
 }
 
 /** True when `raw` names a retired step, so the address bar can be rewritten to the step that
- *  replaced it. */
+ *  replaced it (or, for the retired Reproduce screen, to the page without a step). */
 export function isLegacyStep(raw: string | string[] | null | undefined): boolean {
   const value = firstOf(raw);
-  return value != null && value in LEGACY_STEP_TARGET && !DRAFT_STEPS.some((step) => step === value);
+  return value != null && (value === RETIRED_SCREEN || (value in LEGACY_STEP_TARGET && !DRAFT_STEPS.some((step) => step === value)));
 }
 
-export function stepHref(id: string, step: DraftStep): string {
-  return `/workspace/${encodeURIComponent(id)}?step=${step}`;
+/** The query that names a step: nothing for the top of the page. */
+const stepQuery = (step: Anchor | null): string => (step === null ? "" : `?step=${step}`);
+
+export function stepHref(id: string, step: Anchor | null): string {
+  return `/workspace/${encodeURIComponent(id)}${stepQuery(step)}`;
 }
 
 /** The address of a step of a snapshot draft that is not saved yet:
  *  `/workspace/new/<snapshot id>?step=...`. The same steps as a stored
  *  draft's, under the snapshot's id because there is no job id. */
-export function newStepHref(datasetId: string, step: WizardStep): string {
-  return `/workspace/new/${encodeURIComponent(datasetId)}?step=${step}`;
+export function newStepHref(datasetId: string, step: Anchor | null): string {
+  return `${newWizardPath(datasetId)}${stepQuery(step)}`;
 }
 
 /** The address of a step of a new snapshot draft that starts from a WBM code version and is not
- *  saved yet: `/workspace/new/code/<name>/<version>?step=...`. A code basis has no Reproduce. */
-export function newCodeStepHref(name: string, version: string, step: DraftStep): string {
-  return `${newCodeWizardPath(name, version)}?step=${step}`;
+ *  saved yet: `/workspace/new/code/<name>/<version>?step=...`. */
+export function newCodeStepHref(name: string, version: string, step: Anchor | null): string {
+  return `${newCodeWizardPath(name, version)}${stepQuery(step)}`;
 }
 
 export function newCodeWizardPath(name: string, version: string): string {

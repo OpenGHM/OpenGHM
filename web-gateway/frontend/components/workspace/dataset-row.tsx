@@ -59,7 +59,7 @@ export function DatasetRowItem({
       data-changed={changed || undefined}
       className={cn(
         "rounded-lg px-3 py-3",
-        changed && "bg-primary/[0.035] shadow-[inset_2px_0_0_0_var(--color-primary)]"
+        changed && "bg-primary/[0.035] ring-1 ring-primary/20"
       )}
     >
       <div className="grid gap-x-5 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">

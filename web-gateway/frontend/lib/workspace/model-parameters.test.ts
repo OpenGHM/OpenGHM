@@ -25,7 +25,6 @@ import {
   resetPath,
   sameValue,
   setFieldValue,
-  modulesOn,
   stepGroup,
   stepsByPath,
   switchOffModule,
@@ -440,14 +439,6 @@ describe("stepGroup and stepsByPath", () => {
     expect(steps.get("Glaciers.glRatio")).toBe("land");
     expect(steps.get("Comment")).toBe("review");
     expect([...steps.keys()].sort()).toEqual(paths(tree.groups).sort());
-  });
-});
-
-describe("modulesOn", () => {
-  it("names every process of the tree that is on, in the tree's order, and follows a switch off", () => {
-    const tree = fakeStepTree();
-    expect(modulesOn(tree, null)).toEqual(["Runoff from Glaciated Areas"]);
-    expect(modulesOn(tree, { Glaciers: "" })).toEqual([]);
   });
 });
 

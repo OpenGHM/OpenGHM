@@ -5,34 +5,25 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AlertTriangle } from "lucide-react";
-import { JobStatusBadge } from "@/components/jobs/job-status-badge";
 import { Button } from "@/components/ui/button";
 import { ActionError } from "@/components/workspace/action-error";
-import { focusDraftField } from "@/components/workspace/draft-field";
-import { DraftProgress, ReproduceProgress } from "@/components/workspace/draft-progress";
-import { DraftReviewStep } from "@/components/workspace/draft-review-step";
-import { DraftReproduceStep } from "@/components/workspace/draft-reproduce-step";
-import { basisTitle } from "@/components/workspace/draft-basis";
-import { DraftOutputStep } from "@/components/workspace/draft-output-step";
-import { DraftRegionStep } from "@/components/workspace/draft-region-step";
-import { DraftTreeStep } from "@/components/workspace/draft-tree-step";
-import { stepHeadingId } from "@/components/workspace/draft-step-heading";
+import { focusDraftField, scrollToStep } from "@/components/workspace/draft-field";
+import { DraftHero, type DraftTab } from "@/components/workspace/draft-hero";
+import { DraftSettingsPage } from "@/components/workspace/draft-settings-page";
 import { snapshotOutput } from "@/components/workspace/output-choice-field";
 import { DraftSubmitCard } from "@/components/workspace/draft-submit-card";
 import { JobDeleteButton } from "@/components/workspace/job-delete-button";
 import { LeaveDraftDialog } from "@/components/workspace/leave-draft-dialog";
 import { NewDraftStatus, SaveDraftButton } from "@/components/workspace/new-draft-controls";
 import { PageBody } from "@/components/layout/page-hero";
-import { PageHeader, draftBreadcrumb } from "@/components/workspace/page-header";
 import { SaveStatus } from "@/components/workspace/save-status";
-import { WizardBar } from "@/components/workspace/wizard-bar";
-import { WizardLayout } from "@/components/workspace/wizard-layout";
+import { WizardHelpProvider } from "@/components/workspace/wizard-help-context";
+import { helpStepOfSection } from "@/lib/workspace/wizard-help";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { describeSubmitFailure } from "@/components/workspace/submit-summary";
 import { fetchJob, submitDraft } from "@/lib/jobs/actions";
 import { displayName } from "@/lib/jobs/display-name";
 import { draftSource } from "@/lib/jobs/draft-source";
-import { clampClass } from "@/components/common/clamped-name";
 import type { ActionFailure, ActionResult, Job, SubmitError } from "@/lib/jobs/types";
 import { newerJob, writeDraftCache } from "@/lib/workspace/draft-cache";
 import {
@@ -47,29 +38,27 @@ import {
   DRAFT_STEPS,
   FIELD_LABELS,
   FIELD_STEP,
-  FIRST_STEP,
-  REPRODUCE_STEP,
-  STEP_LABELS,
+  SETTINGS_SECTIONS,
   isLegacyStep,
-  neighbours,
   newCodeStepHref,
   newCodeWizardPath,
   newStepHref,
   newWizardPath,
-  parseNewStep,
-  parseStep,
+  parseAnchor,
   recommendedComputeFor,
-  reproduceName,
+  sectionOfStep,
   stepHref,
-  type DraftStep,
-  type WizardStep,
+  type Anchor,
 } from "@/lib/workspace/draft-wizard";
 import { useLeaveGuard, type LeaveTarget } from "@/lib/workspace/leave-guard";
 import { describeNotSaved } from "@/lib/workspace/save-new-draft";
-import { checkProblems, customStep, dateMessages } from "@/lib/workspace/draft-checks";
+import { checkProblems, customAnchor } from "@/lib/workspace/draft-checks";
 import { basisOf, basisRef, parseBasisRef } from "@/lib/jobs/basis";
-import { dataIncomplete, missingByPath, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
+import { missingByPath, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
+import { draftChanges } from "@/lib/workspace/draft-changes";
 import { changedPaths } from "@/lib/workspace/model-parameters";
+import { runFigures } from "@/lib/workspace/run-figures";
+import { sectionBadges } from "@/lib/workspace/section-badges";
 import {
   categoryOfInputs,
   effectiveList,
@@ -77,6 +66,7 @@ import {
   standingReplacements,
   storedList,
 } from "@/lib/workspace/dataset-choices";
+import { useActiveSection } from "@/lib/workspace/use-active-section";
 import { useInputCatalogue } from "@/lib/workspace/use-input-catalogue";
 import { useModelParameters } from "@/lib/workspace/use-model-parameters";
 import { type FlushResult, type SaveState, useDraftSaver } from "@/lib/workspace/use-draft-saver";
@@ -132,11 +122,10 @@ function wizardPath(isNew: boolean, datasetId: string, jobId: string): string {
   return basis.kind === "code" ? newCodeWizardPath(basis.name, basis.version) : newWizardPath(datasetId);
 }
 
-/** The address of a step of a new draft, by the ref of its basis. A code basis has no Reproduce. */
-function newHrefFor(ref: string, step: WizardStep): string {
+/** The address of a section of a new draft (the page's top for null), by the ref of its basis. */
+function newHrefFor(ref: string, step: Anchor | null): string {
   const basis = parseBasisRef(ref);
-  if (basis.kind === "snapshot") return newStepHref(ref, step);
-  return newCodeStepHref(basis.name, basis.version, step === REPRODUCE_STEP ? FIRST_STEP : step);
+  return basis.kind === "snapshot" ? newStepHref(ref, step) : newCodeStepHref(basis.name, basis.version, step);
 }
 
 /** Why a stored draft's Save button is off, for its tooltip, by what the save
@@ -159,30 +148,20 @@ function whyNotSaveable(kind: SaveState["kind"]): string | undefined {
   }
 }
 
-/** The step the address bar names right now. */
-function stepFromLocation(fallback?: DraftStep): DraftStep {
-  return parseStep(new URLSearchParams(window.location.search).get("step"), fallback);
+/** The section the address bar names right now, or null for the top. */
+function anchorFromLocation(): Anchor | null {
+  return parseAnchor(new URLSearchParams(window.location.search).get("step"));
 }
 
-/** The same for a new snapshot draft, which also has Reproduce (and opens at it); a new draft that starts
- *  from a code version has no Reproduce and opens at the first step. */
-function newStepFromLocation(code: boolean): WizardStep {
-  const raw = new URLSearchParams(window.location.search).get("step");
-  return code ? parseStep(raw, FIRST_STEP) : parseNewStep(raw);
-}
-
-/** A new snapshot draft that opens at Reproduce starts with a name, "Reproduce <snapshot title>",
- *  as its saved baseline too: leaving the screen it was given is not leaving unsaved work. */
-function withReproduceName(job: Job, ctx: DraftContext, initialStep: WizardStep): Job {
-  if (initialStep !== REPRODUCE_STEP || job.about?.name?.trim()) return job;
-  return { ...job, about: { ...job.about, name: reproduceName(basisTitle(ctx, job.dataset_title)) } };
-}
+/** Where a field is edited, by the tab that has it: the model inputs are on the Changes tab, everything
+ *  else on Settings (the name and the cores are in the Run panel and Compute). */
+const tabOfField = (field: DraftField | undefined): DraftTab => (field === "modelInput" ? "changes" : "settings");
 
 /**
- * A draft, edited in place: the wizard behind `/workspace/<id>?step=...` (ADR
- * 0028). It owns the local copy of the draft, which step is showing, and the
- * saving (`useDraftSaver`), and lays out the page: the header (name, save
- * status and button, Delete, the steps) over the content of the current step.
+ * A draft, edited in place: the settings page behind `/workspace/<id>` (ADR
+ * 0053, which replaced the step-by-step wizard of ADR 0028). It owns the local copy of the draft, which tab
+ * and section are showing, the checks and the saving (`useDraftSaver`), and hands them to the page
+ * (`DraftSettingsPage`) and its hero (`DraftHero`).
  * Nothing is saved by itself: the Save draft button (or Ctrl/Cmd+S), Submit and
  * the leave dialog are the only things that send, and leaving with unsaved
  * changes asks first (`useLeaveGuard`).
@@ -193,14 +172,13 @@ function withReproduceName(job: Job, ctx: DraftContext, initialStep: WizardStep)
  *   different job later (after Reload), or the tab comes back into view with
  *   nothing unsaved and the server's copy has moved on, the wizard starts over
  *   from it.
- * - **Steps.** The URL says which one (the tree's groups, Region and period to Outputs, then Review; a new
- *   snapshot draft also Reproduce, its default: one screen that runs the snapshot as it is, outside
- *   the steps and the strip. A stored draft has no Reproduce: `?step=reproduce` opens Review); Next, Back and
- *   the progress strip change it with `history.pushState`, so there is no server
- *   round trip. Each change moves focus to the step's heading and saves
- *   nothing. Nothing blocks a step: what stands in the way of a submit is flagged
- *   on the strip and listed beside the Submit button. An address that still says a retired step
- *   (`?step=period|data|model|output|run`) is rewritten to the step that took over (`parseStep`).
+ * - **Sections.** One page holds every section (the tree's groups, then Compute) and the Run panel. `?step=`
+ *   (a tree group, or `review` for Compute) is an anchor: opening the address scrolls to that section, and
+ *   the list of sections, an Edit or Fix link (`goTo`, which also focuses the field) and the browser's
+ *   back/forward do the same with `history.pushState`, so there is no server round trip. Nothing blocks
+ *   a section: what stands in the way of a submit is flagged in the list and listed in the Run panel. An
+ *   address that still says a retired step (`?step=period|data|model|output|run|reproduce`) is rewritten
+ *   (`parseAnchor`).
  *
  * `mode` `new` is a snapshot draft nobody has saved: `job` is the draft the server
  * would create (it has no id), everything stays in the browser, and "Save as
@@ -218,7 +196,8 @@ export function DraftWizard({
   ctx: DraftContext;
   /** Why this user cannot submit (ADR 0024), or null. */
   blockedReason: string | null;
-  initialStep: WizardStep;
+  /** The section the address named, or null for the top of the page. */
+  initialStep: Anchor | null;
   mode?: WizardMode;
 }) {
   const [seen, setSeen] = useState(job);
@@ -233,17 +212,15 @@ export function DraftWizard({
   // step the address bar shows now.
   const reload = useCallback((fresh: Job) => {
     writeDraftCache(fresh);
-    setStart((s) => ({ job: fresh, step: stepFromLocation(), epoch: s.epoch + 1 }));
+    setStart((s) => ({ job: fresh, step: anchorFromLocation(), epoch: s.epoch + 1 }));
   }, []);
-
-  const seeded = useMemo(() => withReproduceName(job, ctx, initialStep), [job, ctx, initialStep]);
 
   if (mode.kind === "new") {
     // The preview is the baseline for good: no cache, no reload.
     return (
       <WizardBody
         key={mode.datasetId}
-        initialJob={seeded}
+        initialJob={job}
         mode={mode}
         ctx={ctx}
         blockedReason={blockedReason}
@@ -278,28 +255,24 @@ function WizardBody({
   mode: WizardMode;
   ctx: DraftContext;
   blockedReason: string | null;
-  initialStep: WizardStep;
+  initialStep: Anchor | null;
   onReload: (job: Job) => void;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const newDatasetId = mode.kind === "new" ? mode.datasetId : null;
   const isNew = newDatasetId !== null;
-  // A draft that starts from a WBM code version (ADR 0050): no Reproduce, the checks always on (they say what
-  // is still missing), and nothing of a snapshot to read.
+  // A draft that starts from a WBM code version (ADR 0050): the checks say what is still missing, and
+  // there is nothing of a snapshot to read.
   const code = ctx.code ?? null;
   const isCode = code !== null;
-  const steps = DRAFT_STEPS;
-  const firstStep = FIRST_STEP;
-  // A new snapshot draft has no job id (the preview's is meaningless): its steps
-  // are addressed by its basis, and it opens on the first step.
+  // A new snapshot draft has no job id (the preview's is meaningless): its sections
+  // are addressed by its basis.
   const jobId = isNew ? "" : initialJob.id;
   // What stands where a snapshot id is taken: the snapshot's id, or the ref of a code basis.
   const datasetId = newDatasetId ?? basisRef(basisOf(initialJob));
-  const defaultStep: WizardStep = isNew ? (isCode ? firstStep : REPRODUCE_STEP) : "review";
   const hrefFor = useCallback(
-    (target: WizardStep) =>
-      newDatasetId !== null ? newHrefFor(newDatasetId, target) : stepHref(jobId, target === REPRODUCE_STEP ? "review" : target),
+    (target: Anchor | null) => (newDatasetId !== null ? newHrefFor(newDatasetId, target) : stepHref(jobId, target)),
     [newDatasetId, jobId]
   );
 
@@ -345,8 +318,8 @@ function WizardBody({
     const stands = standingReplacements(baseInputIds, local.modelInputIds, catalogueCategory);
     return stands.size === 0 ? null : baseInputIds.map((b) => stands.get(b) ?? b);
   }, [local.modelInputIds, baseInputIds, catalogueCategory]);
-  // The snapshot's parameter tree: the steps render it, and
-  // Review names the changed parameters with it. Nothing else waits for it.
+  // The snapshot's parameter tree: the sections render it, and
+  // the Changes tab names the changed parameters with it. Nothing else waits for it.
   const { state: modelParameters, retry: retryModelParameters } = useModelParameters(datasetId, treeInputIds);
   const tree = modelParameters.status === "ready" ? modelParameters.tree : null;
   // New parameters for the draft, and the list of model inputs that follows them.
@@ -359,128 +332,130 @@ function WizardBody({
     [tree, inputCatalogue, baseInputIds]
   );
 
-  // ── The step ──────────────────────────────────────────────────────────────
-  // The server's reading first. Afterwards the URL is the truth: our own pushes
-  // set the step directly (Next's router follows a native pushState, so
-  // `useSearchParams` catches up with them), and anything else that moves the
-  // URL, the browser's back/forward included, comes through `useSearchParams`.
-  // Back/forward is also heard directly, so the step does not wait for Next.
-  const [step, setStep] = useState<WizardStep>(initialStep);
-  const urlStep = isNew
-    ? isCode
-      ? parseStep(searchParams.get("step"), firstStep)
-      : parseNewStep(searchParams.get("step"))
-    : parseStep(searchParams.get("step"), "review");
+  // ── The section and the tab ───────────────────────────────────────────────
+  // `target` is the section the page was last asked to scroll to (`tick` makes a second request for the same
+  // section count). The server's reading first. Afterwards the URL is the truth: our own pushes set the
+  // target directly (Next's router follows a native pushState, so `useSearchParams` catches up with
+  // them), and anything else that moves the URL, the browser's back/forward included, comes through
+  // `useSearchParams`. Back/forward is also heard directly, so the page does not wait for Next.
+  const [tab, setTab] = useState<DraftTab>("settings");
+  // The page's search (ADR 0056): opened by the band's button and by Cmd/Ctrl+K.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [target, setTarget] = useState<{ step: Anchor | null; tick: number }>({ step: initialStep, tick: 0 });
+  const urlStep = parseAnchor(searchParams.get("step"));
   const [seenUrlStep, setSeenUrlStep] = useState(urlStep);
   if (urlStep !== seenUrlStep) {
     setSeenUrlStep(urlStep);
-    setStep(urlStep);
+    if (urlStep !== target.step) {
+      setTab("settings");
+      setTarget((t) => ({ step: urlStep, tick: t.tick + 1 }));
+    }
   }
   const ownPath = wizardPath(isNew, datasetId, jobId);
   useEffect(() => {
     const onPopState = () => {
-      // A move out of the wizard is not a step change.
+      // A move out of the wizard is not a move to a section.
       if (window.location.pathname === ownPath) {
-        setStep(isNew ? newStepFromLocation(isCode) : stepFromLocation(defaultStep as DraftStep));
+        setTab("settings");
+        setTarget((t) => ({ step: anchorFromLocation(), tick: t.tick + 1 }));
       }
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [defaultStep, ownPath, isNew, isCode]);
+  }, [ownPath]);
+  const [active, chooseSection] = useActiveSection(sectionOfStep(initialStep ?? DRAFT_STEPS[0]), tab === "settings");
 
-  // What ends a run is asked on Review and on Reproduce, the two screens that submit.
-  const submits = step === "review" || step === REPRODUCE_STEP;
-
-  // The snapshot's published results for what is on screen, asked once the
-  // Review step shows (saved or not: the question is the parameters).
-  // A code basis has no published answer: nothing was published for what it starts from.
+  // The snapshot's published results for what is on screen (saved or not: the question is the
+  // parameters). A code basis has no published answer: nothing was published for what it starts from.
   const { state: publishedState, refresh: refreshAnswer } = usePublishedAnswer({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
-    enabled: submits && !isCode,
+    enabled: !isCode,
   });
 
   // What the rules of the parameter tree say about the draft on screen (a dataset that ends
-  // before the run does, an output that needs a block). Asked once Review shows, and kept for
-  // the same parameters so Region and period can show a date error beside its input.
+  // before the run does, an output that needs a block): for the Run panel, and kept for
+  // the same parameters so Where and when can show a date error beside its input.
   const checks = useDraftChecks({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
     cores: local.slurm.cores,
-    // A code basis is checked on every step: the checklist says what is still missing before Next.
-    enabled: submits || isCode,
+    enabled: true,
     code: isCode,
   });
 
-  // Whether Anvil's spool cache holds the draft's days (ADR 0049): asked once, after Review has its
+  // Whether Anvil's spool cache holds the draft's days (ADR 0049): asked once the checks have an
   // estimate, so the page never waits for it and Submit is never held by it.
   const spool = useSpoolCheck({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
     // The cache holds days of snapshot runs: a code basis has no spool to ask about yet.
-    enabled: submits && !isCode && checks.status === "ready" && !!checks.compute,
+    enabled: !isCode && checks.status === "ready" && !!checks.compute,
   });
 
   // The field an Edit link or a "fix <field>" link asked to focus, until the
-  // effect below has done it. `focusTick` makes a second request for the same
-  // step (the step does not change, so nothing else would re-run the effect).
+  // effect below has done it.
   const focusRequest = useRef<DraftField | null>(null);
-  const [focusTick, setFocusTick] = useState(0);
-  const stepNow = useRef(step);
-  useEffect(() => {
-    stepNow.current = step;
-  });
   const goTo = useCallback(
-    (wanted: DraftStep, field?: DraftField) => {
-      // A fix for a field of Review (the name, the cores) is on Reproduce itself when that is where
-      // the person is: they are on the same screen.
-      const next: WizardStep = wanted === "review" && stepNow.current === REPRODUCE_STEP ? REPRODUCE_STEP : wanted;
-      const url = hrefFor(next);
+    (wanted: Anchor, field?: DraftField) => {
+      const url = hrefFor(wanted);
       // A native pushState adds an entry even for the URL we are on.
       if (url !== window.location.pathname + window.location.search) {
         window.history.pushState(null, "", url);
       }
       focusRequest.current = field ?? null;
-      if (field) setFocusTick((n) => n + 1);
-      setStep(next);
+      setTab(tabOfField(field));
+      setTarget((t) => ({ step: wanted, tick: t.tick + 1 }));
     },
     [hrefFor]
   );
-  /** To Reproduce and back: only a new snapshot draft has it. */
-  const goToReproduce = useCallback(() => {
-    const url = hrefFor(REPRODUCE_STEP);
-    if (url !== window.location.pathname + window.location.search) window.history.pushState(null, "", url);
-    focusRequest.current = null;
-    setStep(REPRODUCE_STEP);
-  }, [hrefFor]);
+  const selectSection = useCallback(
+    (step: Anchor, section: (typeof SETTINGS_SECTIONS)[number]["id"]) => {
+      chooseSection(section);
+      goTo(step);
+    },
+    [chooseSection, goTo]
+  );
 
-  // A new step (from a button, the strip, or the browser's back/forward): send
-  // focus to its heading. Not on the first render. Changing step saves nothing.
-  const shownStep = useRef(step);
+  // A section or a field was asked for: once its tab has rendered, scroll to the section and focus
+  // its heading, or the field (the heading when the section has no such control). Not for the page opening
+  // (below). Once per request.
   useEffect(() => {
-    if (shownStep.current === step) return;
-    shownStep.current = step;
-    document.getElementById(stepHeadingId(step))?.focus();
-  }, [step]);
-
-  // A field was asked for: once its step has rendered, focus it (the heading
-  // when the step has no such control). Declared after the effect above, so it
-  // wins over the heading. Once per request.
-  useEffect(() => {
+    if (target.tick === 0) return;
     const field = focusRequest.current;
-    if (field === null) return;
     focusRequest.current = null;
-    focusDraftField(field, step);
-  }, [step, focusTick]);
+    if (field !== null) focusDraftField(field, target.step ?? "review");
+    else if (target.step !== null) scrollToStep(target.step);
+  }, [target]);
 
-  // A retired step name opens the step that took over; say so in the address bar.
+  // The page opens at the section its address names (the model's parameters are drawn when they have
+  // loaded, which moves everything under them: so once more then). Nothing moves once the person scrolls or
+  // types, and focus stays where it is.
+  const interacted = useRef(false);
+  useEffect(() => {
+    const stop = () => {
+      interacted.current = true;
+    };
+    const events = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+    for (const event of events) window.addEventListener(event, stop, { passive: true });
+    if (initialStep !== null) scrollToStep(initialStep, { focus: false });
+    return () => {
+      for (const event of events) window.removeEventListener(event, stop);
+    };
+  }, [initialStep]);
+  const treeReady = modelParameters.status === "ready";
+  useEffect(() => {
+    if (treeReady && initialStep !== null && !interacted.current) scrollToStep(initialStep, { focus: false });
+  }, [treeReady, initialStep]);
+
+  // A retired step name opens the page; say so in the address bar.
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get("step");
     if (!isLegacyStep(raw)) return;
-    window.history.replaceState(null, "", hrefFor(parseStep(raw)));
+    window.history.replaceState(null, "", hrefFor(parseAnchor(raw)));
   }, [hrefFor]);
 
   // ── Back in view ──────────────────────────────────────────────────────────
@@ -509,7 +484,7 @@ function WizardBody({
   // ── What is wrong with the draft ──────────────────────────────────────────
   // Where the model parameters the server refused are edited: by the first key it named.
   const refusedKeys = isNew ? NO_KEYS : saver.customErrors;
-  const stepOfCustom = useMemo(() => customStep(Object.keys(refusedKeys), tree), [refusedKeys, tree]);
+  const stepOfCustom = useMemo(() => customAnchor(Object.keys(refusedKeys), tree), [refusedKeys, tree]);
   // `saving` is left out: Submit saves first, so a pause in the middle of a
   // save is not something to fix, and it must not flash a warning on every key.
   const problems = useMemo(
@@ -537,20 +512,11 @@ function WizardBody({
       : findings;
     return [...problems, ...checkProblems(kept, changedPaths(local.parameters), tree)];
   }, [problems, checks, local.parameters, tree, isCode]);
-  // The strip's dots are about what the client knows; a code-basis draft is checked as it is edited, so
-  // there they follow what a submit would refuse (a snapshot's init is complete, a code basis's is not).
+  // The list of sections flags the steps that hold something wrong. It is about what the client knows; a
+  // code-basis draft is checked as it is edited, so there it follows what a submit would refuse (a
+  // snapshot's init is complete, a code basis's is not).
   const flagged = isCode ? submitBlockers : problems;
-  const problemSteps = useMemo(() => steps.filter((s) => flagged.some((p) => p.step === s)), [steps, flagged]);
-  // Next leaves a step of a code-basis draft only once the checklist has the required inputs of that step (the
-  // checks must have said so: a check that could not run holds nothing back, the submit asks the same
-  // questions). The run period is not held back here: it depends on the forcing, chosen on a later step, and the
-  // strip and the submit card say what is wrong with it.
-  const nextBlock =
-    isCode && checks.status === "ready" && step !== REPRODUCE_STEP
-      ? dataIncomplete(checks.errors.filter((e) => customStep(e.paths, tree) === step))
-        ? "Choose the inputs marked above to go on."
-        : null
-      : null;
+  const problemSteps = useMemo(() => [...new Set(flagged.map((p) => p.step))], [flagged]);
   // What the code basis's checklist says is missing is under the empty rows, with what the server refused.
   const rowErrors = useMemo(
     () =>
@@ -562,12 +528,25 @@ function WizardBody({
     [isCode, isNew, checks, saver.customErrors]
   );
   // The server's message for the whole set of parameters goes to the step of the first key it refused.
-  const wholeSetError = (target: DraftStep) => (!isNew && target === stepOfCustom ? (saver.serverErrors.custom ?? null) : null);
+  const wholeSetError = (of: Anchor) => (!isNew && of === stepOfCustom ? (saver.serverErrors.custom ?? null) : null);
 
   const recommended = recommendedComputeFor(ctx.dataset);
   const source = draftSource(isCode ? initialJob : { dataset_id: datasetId, dataset_title: initialJob.dataset_title });
   const name = isNew ? local.name.trim() || "New snapshot" : liveName(local.name, initialJob);
-  const around = step === REPRODUCE_STEP ? { back: null, next: null } : neighbours(step);
+  const figures = useMemo(() => runFigures(local, ctx, recommended, checks, spool), [local, ctx, recommended, checks, spool]);
+  const changes = useMemo(() => draftChanges(ctx, local.parameters, tree), [ctx, local.parameters, tree]);
+  const badges = useMemo(
+    () =>
+      sectionBadges({
+        tree,
+        custom: local.parameters.custom_params,
+        errors: checks.status === "ready" ? checks.errors : [],
+        isCode,
+        cores: figures.cores,
+        problemSteps,
+      }),
+    [tree, local.parameters.custom_params, checks, isCode, figures.cores, problemSteps]
+  );
 
   // ── Saving, and leaving ───────────────────────────────────────────────────
   // Saving is always a button: nothing is sent by itself. A new snapshot draft is
@@ -597,7 +576,7 @@ function WizardBody({
   const follow = (go: LeaveTarget) => guard.proceed(go, (href) => router.push(href));
 
   /** Save the new snapshot draft and go on: to its own page (`go` null,
-   *  on the step showing) or to `go`. A draft that came out without some of the
+   *  on the section showing) or to `go`. A draft that came out without some of the
    *  settings is still the draft: it opens, and a toast says what is missing.
    *  False when nothing was created, and the page then says why. */
   const saveAndGo = async (go: LeaveTarget | null): Promise<boolean> => {
@@ -608,7 +587,7 @@ function WizardBody({
     else toast.success("Snapshot draft saved");
     setDeparting(true);
     guard.stay();
-    if (go === null) router.replace(stepHref(result.job.id, step === REPRODUCE_STEP ? "review" : step));
+    if (go === null) router.replace(stepHref(result.job.id, target.step));
     else follow(go);
     return true;
   };
@@ -812,6 +791,9 @@ function WizardBody({
         checkSubmitted={() => checkSubmitted(newDraft.created()?.id ?? "")}
         openJobHref={pageStuck}
         rerun={rerun}
+        unchanged={changes.count === 0}
+        snapshotHref={source.href}
+        panel
       />
     ) : (
       <DraftSubmitCard
@@ -833,296 +815,176 @@ function WizardBody({
         checkSubmitted={checkSubmitted}
         openJobHref={pageStuck}
         rerun={rerun}
+        unchanged={changes.count === 0}
+        snapshotHref={source.href}
+        panel
       />
     );
 
+  const saveButton = (variant: "outline" | "on-dark") => (
+    <SaveDraftButton
+      variant={variant}
+      saving={saving}
+      disabled={saveDisabled}
+      reason={saveReason}
+      label={saveLabel}
+      onClick={saveNow}
+    />
+  );
+
   return (
-    <>
-      <PageHeader
-        compact
-        breadcrumb={draftBreadcrumb(name)}
-        title={name}
-        badge={isNew ? undefined : <JobStatusBadge status="DRAFT" />}
-        meta={
+    <WizardHelpProvider
+      step={helpStepOfSection(active)}
+      facts={{ climatologyAvailable: ctx.dataset?.climatologyAvailable === true }}
+    >
+      <DraftHero
+        name={name}
+        isNew={isNew}
+        source={source}
+        wbmVersion={ctx.dataset?.uses.modelCode.version ?? ctx.code?.version ?? null}
+        tab={tab}
+        changes={changes.count}
+        onTabChange={setTab}
+        rawName={local.name}
+        onRename={(value) => setLocal((l) => ({ ...l, name: value }))}
+        onSearch={() => setSearchOpen(true)}
+        banners={
           <>
-            {isNew && (
-              <span className="inline-flex shrink-0 rounded-full border border-dashed border-hero-attention/70 px-2.5 py-1 text-xs font-semibold text-hero-attention-text">
-                Not saved
-              </span>
+            {newDraft.error?.reason === "session_expired" && <SessionExpiredBanner className="w-full sm:max-w-md" />}
+            {newDraft.error?.reason === "error" && (
+              <ActionError>Couldn&apos;t save the snapshot draft: {newDraft.error.message}</ActionError>
             )}
-            {source.href ? (
-              <Link
-                href={source.href}
-                title={source.title}
-                className={`${clampClass(1)} min-w-0 rounded text-sm underline-offset-2 outline-none transition-colors hover:text-white hover:underline focus-visible:ring-2 focus-visible:ring-hero-eyebrow`}
-              >
-                Based on {source.title}
-              </Link>
-            ) : (
-              <span title={source.title} className={`${clampClass(1)} min-w-0 text-sm`}>
-                {source.title}
-              </span>
-            )}
+            {deleteExpired && <SessionExpiredBanner className="w-full sm:max-w-md" />}
+            {deleteError && <ActionError>{deleteError}</ActionError>}
           </>
         }
-      >
-        {newDraft.error?.reason === "session_expired" && <SessionExpiredBanner className="w-full sm:max-w-md" />}
-        {newDraft.error?.reason === "error" && (
-          <ActionError>Couldn&apos;t save the snapshot draft: {newDraft.error.message}</ActionError>
-        )}
-        {deleteExpired && <SessionExpiredBanner className="w-full sm:max-w-md" />}
-        {deleteError && <ActionError>{deleteError}</ActionError>}
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-          {step === REPRODUCE_STEP ? (
-            <ReproduceProgress />
-          ) : (
-            <DraftProgress
-              hrefFor={hrefFor}
-              steps={steps}
-              current={step}
-              problemSteps={problemSteps}
-              onSelectStep={goTo}
-            />
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            {isNew ? (
-              <>
-                {step === REPRODUCE_STEP && <NewDraftStatus state={newStatus} />}
-                <Button
-                  asChild
-                  variant="on-dark"
-                  className="min-h-10 rounded-xl bg-transparent px-4 text-[13px] font-semibold hover:bg-white/10"
-                >
-                  <Link href="/workspace">Cancel</Link>
-                </Button>
-                {step === REPRODUCE_STEP && (
-                  <SaveDraftButton variant="on-dark" saving={saving} disabled={saveDisabled} onClick={saveNow} />
-                )}
-              </>
-            ) : (
-              <>
-                {step === REPRODUCE_STEP && storedStatus("on-dark")}
-                {step === REPRODUCE_STEP && (
-                  <SaveDraftButton
-                    variant="on-dark"
-                    saving={saving}
-                    disabled={saveDisabled}
-                    reason={saveReason}
-                    label={saveLabel}
-                    onClick={saveNow}
-                  />
-                )}
-                <JobDeleteButton
-                  jobId={jobId}
-                  isDraft
-                  workDir={null}
-                  remoteJobDir={null}
-                  files={null}
-                  onOpen={() => {
-                    setDeleteError(null);
-                    setDeleteExpired(false);
-                  }}
-                  onOpenChange={(open) => {
-                    // Nothing is saved behind a Delete that may go through. A
-                    // dialog that closes without deleting gives saving back.
-                    if (open) suspend();
-                    else if (!deleted.current) resume();
-                  }}
-                  onDeleted={() => {
-                    deleted.current = true;
-                    suspend();
-                    router.push("/workspace");
-                  }}
-                  onError={setDeleteError}
-                  onSessionExpired={() => setDeleteExpired(true)}
-                />
-              </>
-            )}
-          </div>
-        </div>
-      </PageHeader>
-
-      <PageBody className="flex-1">
-        <WizardLayout
-          step={step}
-          facts={{ climatologyAvailable: ctx.dataset?.climatologyAvailable === true }}
-        >
-          {state.kind === "session-expired" && <SessionExpiredBanner className="mb-5 shadow-card" />}
-          {state.kind === "conflict" && (
-            <div
-              role="alert"
-              className="mb-5 flex flex-col gap-3 rounded-2xl border border-warning/30 bg-card p-4 text-sm text-warning shadow-card sm:flex-row sm:items-center sm:justify-between"
-            >
-              <p className="flex items-start gap-2 font-medium">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                This snapshot draft was submitted or changed elsewhere
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => router.refresh()}
-                className="min-h-10 shrink-0 border-warning/30 bg-background text-warning hover:bg-warning/10 sm:min-h-8"
-              >
-                Reload
-              </Button>
-            </div>
-          )}
-          {state.kind === "gone" && (
-            <div
-              role="alert"
-              className="mb-5 flex flex-col gap-3 rounded-2xl border border-warning/30 bg-card p-4 text-sm text-warning shadow-card sm:flex-row sm:items-center sm:justify-between"
-            >
-              <p className="flex items-start gap-2 font-medium">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                This snapshot draft was deleted
-              </p>
+        actions={
+          isNew ? (
+            <>
               <Button
                 asChild
-                size="sm"
-                variant="outline"
-                className="min-h-10 shrink-0 border-warning/30 bg-background text-warning hover:bg-warning/10 sm:min-h-8"
+                variant="on-dark"
+                className="min-h-10 rounded-xl bg-transparent px-4 text-[13px] font-semibold hover:bg-white/10"
               >
-                <Link href="/workspace">Go to My snapshot drafts</Link>
+                <Link href="/workspace">Cancel</Link>
               </Button>
-            </div>
-          )}
+              {saveButton("on-dark")}
+            </>
+          ) : (
+            <>
+              {saveButton("on-dark")}
+              <JobDeleteButton
+                jobId={jobId}
+                isDraft
+                workDir={null}
+                remoteJobDir={null}
+                files={null}
+                onOpen={() => {
+                  setDeleteError(null);
+                  setDeleteExpired(false);
+                }}
+                onOpenChange={(open) => {
+                  // Nothing is saved behind a Delete that may go through. A
+                  // dialog that closes without deleting gives saving back.
+                  if (open) suspend();
+                  else if (!deleted.current) resume();
+                }}
+                onDeleted={() => {
+                  deleted.current = true;
+                  suspend();
+                  router.push("/workspace");
+                }}
+                onError={setDeleteError}
+                onSessionExpired={() => setDeleteExpired(true)}
+              />
+            </>
+          )
+        }
+      />
 
-          <>
-            {step === "region_period" && (
-              <DraftRegionStep
-                datasetId={datasetId}
-                datasetTitle={initialJob.dataset_title}
-                ctx={ctx}
-                parameters={local.parameters}
-                modelInputIds={local.modelInputIds}
-                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                customErrors={rowErrors}
-                customError={wholeSetError(step)}
-                startRefusal={isNew ? null : saver.startRefusal}
-                checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
-                estimate={checks.status === "ready" ? checks.compute : null}
-                modelParameters={modelParameters}
-                onRetryModelParameters={retryModelParameters}
-                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                disabled={submitting}
-                onBackToReproduce={isNew && !isCode ? goToReproduce : undefined}
-              />
-            )}
-            {(step === "climate" || step === "land" || step === "rivers_groundwater" || step === "water_use") && (
-              <DraftTreeStep
-                key={step}
-                step={step}
-                ctx={ctx}
-                datasetId={datasetId}
-                parameters={local.parameters}
-                modelInputIds={local.modelInputIds}
-                customErrors={rowErrors}
-                customError={wholeSetError(step)}
-                modelParameters={modelParameters}
-                onRetryModelParameters={retryModelParameters}
-                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                estimate={checks.status === "ready" ? checks.compute : null}
-                disabled={submitting}
-              />
-            )}
-            {step === "outputs" && (
-              <DraftOutputStep
-                ctx={ctx}
-                datasetId={datasetId}
-                parameters={local.parameters}
-                modelInputIds={local.modelInputIds}
-                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                customErrors={rowErrors}
-                customError={wholeSetError(step)}
-                modelParameters={modelParameters}
-                onRetryModelParameters={retryModelParameters}
-                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                disabled={submitting}
-              />
-            )}
-            {step === REPRODUCE_STEP && (
-              <DraftReproduceStep
-                datasetId={datasetId}
-                datasetTitle={initialJob.dataset_title}
-                ctx={ctx}
-                local={local}
-                recommended={recommended}
-                onChangeSettings={() => goTo(firstStep)}
-                onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
-                onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
-                onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
-                serverErrors={NO_ERRORS}
-                disabled={submitting}
-                publishedAnswer={publishedState}
-                checks={checks}
-                spool={spool}
-                modelParameters={modelParameters}
-                submitArea={submitCard(publishedState.status === "answered")}
-                footer={
-                  <SaveDraftButton
-                    saving={saving}
-                    disabled={saveDisabled}
-                    reason={saveReason}
-                    label={saveLabel}
-                    onClick={saveNow}
-                  />
-                }
-              />
-            )}
-            {step === "review" && (
-              <DraftReviewStep
-                datasetId={datasetId}
-                datasetTitle={initialJob.dataset_title}
-                ctx={ctx}
-                local={local}
-                recommended={recommended}
-                onEditStep={goTo}
-                onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
-                onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
-                onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
-                onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
-                onSwapModelInput={(parameters, list) =>
-                  setLocal((l) => withParameters(l, parameters, storedList(baseInputIds, list)))
-                }
-                inputCatalogue={inputCatalogue}
-                customErrors={rowErrors}
-                serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
-                disabled={submitting}
-                publishedAnswer={publishedState}
-                checks={checks}
-                spool={spool}
-                modelParameters={modelParameters}
-                submitArea={submitCard(publishedState.status === "answered")}
-              />
-            )}
-          </>
-        </WizardLayout>
-      </PageBody>
+      <PageBody className="flex-1">
+        {state.kind === "session-expired" && <SessionExpiredBanner className="mb-5 shadow-card" />}
+        {state.kind === "conflict" && (
+          <div
+            role="alert"
+            className="mb-5 flex flex-col gap-3 rounded-2xl border border-warning/30 bg-card p-4 text-sm text-warning shadow-card sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="flex items-start gap-2 font-medium">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              This snapshot draft was submitted or changed elsewhere
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => router.refresh()}
+              className="min-h-10 shrink-0 border-warning/30 bg-background text-warning hover:bg-warning/10 sm:min-h-8"
+            >
+              Reload
+            </Button>
+          </div>
+        )}
+        {state.kind === "gone" && (
+          <div
+            role="alert"
+            className="mb-5 flex flex-col gap-3 rounded-2xl border border-warning/30 bg-card p-4 text-sm text-warning shadow-card sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="flex items-start gap-2 font-medium">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              This snapshot draft was deleted
+            </p>
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+              className="min-h-10 shrink-0 border-warning/30 bg-background text-warning hover:bg-warning/10 sm:min-h-8"
+            >
+              <Link href="/workspace">Go to My snapshot drafts</Link>
+            </Button>
+          </div>
+        )}
 
-      {step !== REPRODUCE_STEP && (
-        // Never blocked: a step with problems says so on the strip. The first step
-        // has no Back (the browser's goes to Start from), Review no Next.
-        <WizardBar
-          label={STEP_LABELS[step]}
-          position={`step ${steps.indexOf(step) + 2} of ${steps.length + 1}`}
-          status={isNew ? <NewDraftStatus tone="on-light" state={newStatus} /> : storedStatus("on-light")}
-          save={
-            <SaveDraftButton
-              compact
-              saving={saving}
-              disabled={saveDisabled}
-              reason={saveReason}
-              label={saveLabel}
-              onClick={saveNow}
-            />
-          }
-          onBack={around.back ? () => around.back && goTo(around.back) : undefined}
-          onNext={around.next ? () => around.next && goTo(around.next) : undefined}
+        <DraftSettingsPage
+          tab={tab}
+          active={active}
+          badges={badges}
+          hrefFor={hrefFor}
+          onSelectSection={selectSection}
+          onEditStep={goTo}
+          ctx={ctx}
+          datasetId={datasetId}
+          local={local}
+          modelParameters={modelParameters}
+          onRetryModelParameters={retryModelParameters}
+          inputCatalogue={inputCatalogue}
+          serverErrors={isNew ? NO_ERRORS : saver.serverErrors}
+          startRefusal={isNew ? null : saver.startRefusal}
+          rowErrors={rowErrors}
+          wholeSetError={wholeSetError}
+          checks={checks}
+          spool={spool}
+          publishedAnswer={publishedState}
+          changes={changes}
+          figures={figures}
+          blockers={submitBlockers.length}
+          recommended={recommended}
           disabled={submitting}
-          nextBlock={nextBlock}
+          onParametersChange={(parameters) => setLocal((l) => withParameters(l, parameters))}
+          onSwapModelInput={(parameters, list) =>
+            setLocal((l) => withParameters(l, parameters, storedList(baseInputIds, list)))
+          }
+          onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
+          onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
+          onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
+          onShowChanges={() => setTab("changes")}
+          onTabChange={setTab}
+          searchOpen={searchOpen}
+          onSearchOpenChange={setSearchOpen}
+          submitCard={submitCard(publishedState.status === "answered")}
+          saveButton={saveButton("outline")}
+          saveStatus={isNew ? <NewDraftStatus tone="on-light" state={newStatus} /> : storedStatus("on-light")}
         />
-      )}
+      </PageBody>
 
       <LeaveDraftDialog
         stored={!isNew}
@@ -1142,6 +1004,6 @@ function WizardBody({
         }}
         onKeep={guard.stay}
       />
-    </>
+    </WizardHelpProvider>
   );
 }

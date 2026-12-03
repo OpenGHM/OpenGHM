@@ -362,11 +362,6 @@ export function moduleIsOn(
   return opened?.has(mod.path) === true || mod.children.flatMap(pathsBelow).some((path) => has(custom, path));
 }
 
-/** The names of the processes (the tree's modules) that are on in this draft, in the tree's order. */
-export function modulesOn(tree: ModelParameters, custom: CustomParams | null | undefined): string[] {
-  return allModules(tree.groups).filter((mod) => moduleIsOn(mod, custom)).map((mod) => mod.name);
-}
-
 /** Whether one of the draft's output variables turns a derived module on. */
 export function derivedModuleOn(mod: DerivedModule, variables: readonly string[]): boolean {
   const { output_match: match, output_suffix: suffixes } = mod.on_if;

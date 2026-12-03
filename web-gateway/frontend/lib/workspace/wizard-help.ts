@@ -13,12 +13,13 @@
  */
 import { ANVIL_SHARED_MB_PER_CORE } from "@/lib/jobs/compute";
 import { MAX_RUN_SECONDS, MAX_WALLTIME_SECONDS } from "@/lib/jobs/types";
-import type { WizardStep } from "@/lib/workspace/draft-wizard";
+import { SETTINGS_SECTIONS, type DraftStep, type SectionId } from "@/lib/workspace/draft-wizard";
 import { RETENTION_DAYS } from "@/lib/workspace/format";
 
-/** The screens the panel helps with: the Start screen, then the wizard's own screens (the steps and
- *  Reproduce). */
-export type HelpStep = "start" | WizardStep;
+/** The screens the panel helps with: the Start screen, then the steps of the settings page (each one a
+ *  group of the tree; Review is the Compute section and the Run panel), and the Model parameters section, which is
+ *  no group of the tree (ADR 0055). The Processes section is the help of `rivers_groundwater`. */
+export type HelpStep = "start" | DraftStep | "parameters";
 
 /** The parts of the steps that have help of their own, in the order the panel lists them. */
 export const HELP_SECTIONS_BY_STEP = {
@@ -27,9 +28,9 @@ export const HELP_SECTIONS_BY_STEP = {
   land: ["land"],
   rivers_groundwater: ["rivers"],
   water_use: ["water_use"],
+  parameters: ["coefficients"],
   outputs: ["variables", "output", "tracking"],
   review: ["about", "compute"],
-  reproduce: ["about", "compute"],
 } as const;
 export type HelpSection = (typeof HELP_SECTIONS_BY_STEP)[keyof typeof HELP_SECTIONS_BY_STEP][number];
 
@@ -64,10 +65,10 @@ const START: HelpTopic = {
       "A model snapshot is a published WBM simulation, kept together with what it was made from: the model code, the model inputs it ran on, its init (the run configuration) and the output it produced."
     ),
     text(
-      "Choosing one opens Reproduce, which runs it as it was published. From there you can change its settings instead. Choosing does not create or save anything yet."
+      "Choosing one opens its settings page, which starts with everything as it was published: run it as it is, or change what your question needs. Choosing does not create or save anything yet."
     ),
     text(
-      "Or start from a WBM code version alone, with no snapshot behind it: you choose the river network, the climate and soil data and the period yourself. Only a version with its container image pinned can be chosen."
+      "To begin without a snapshot, go back and choose Start from scratch: you pick a WBM code version, then the river network, the climate and soil data and the period yourself."
     ),
     list(
       "Search looks in titles, descriptions and keywords. Filters narrows the list further; the chips under the bar show what is applied.",
@@ -81,7 +82,7 @@ const START: HelpTopic = {
 const PARAMETER_ROWS = list(
   "Each parameter starts at the snapshot's value: change only what your simulation needs. A changed one is marked, shows the snapshot's value under it, and has a button that puts that value back.",
   "A process is a part of the model that is on or off. Switching it off removes it from the simulation; one that is on shows its own settings. A process the snapshot has off can be switched on where everything it needs can be chosen from the snapshot's model inputs.",
-  "Search finds a parameter by its name, its key in the init or its description. Advanced parameters stay hidden until you turn on Show advanced, and one you have changed is always shown."
+  "Search settings or init keys (Cmd or Ctrl+K) finds a parameter by its name, its key in the init or its description, and takes you to it. Advanced parameters stay hidden until you turn on Show advanced, and one you have changed is always shown."
 );
 
 const REGION_PERIOD: HelpTopic = {
@@ -93,8 +94,7 @@ const REGION_PERIOD: HelpTopic = {
     ),
     list(
       "Nothing is saved automatically. Use Save as draft (Save draft once it is stored) or press Ctrl/Cmd+S. If you leave with unsaved changes, you are asked first.",
-      "Next only moves on. It does not save or submit anything.",
-      "A dot on a step in the strip above means something on that step needs attention."
+      "The sections of this page are in the list on the left; the Run panel on the right says whether the simulation is ready to run and, when it is not, what to fix."
     ),
     text("Point at a section, or click into one, to see help for it here."),
   ],
@@ -126,12 +126,30 @@ const LAND: HelpTopic = {
 
 const RIVERS_GROUNDWATER: HelpTopic = {
   id: "rivers_groundwater",
-  title: "Rivers, lakes and groundwater",
+  title: "Processes",
   blocks: [
     text(
-      "How water moves once it reaches a channel or the ground water: river routing, open water such as lakes, closed (endorheic) basins, and aquifers and springs."
+      "The parts of the model that are on in this run: evaporation from open water, glaciers, irrigation, reservoirs, tracking and the like. Each process brings the data and the settings it needs."
     ),
-    PARAMETER_ROWS,
+    list(
+      "Add a process lists every process of this WBM version: those that can be added with the data the repository publishes, those an output variable turns on, and those that are not available yet.",
+      "The trash button switches a process off. Edit opens the settings of a process that is on."
+    ),
+    text("Point at a section, or click into one, to see help for it here."),
+  ],
+};
+
+const PARAMETERS: HelpTopic = {
+  id: "parameters",
+  title: "Model parameters",
+  blocks: [
+    text(
+      "The calibration coefficients that apply to this setup, and every other parameter of the model that has no place in the sections above. Change only what your simulation needs."
+    ),
+    list(
+      "A coefficient shows its value and its unit; once you change it, the snapshot's value shows beside it. Edit opens it with the range it usually stays in.",
+      "A coefficient that needs something that is not on, a process or a method, is not listed until it is: the count says how many apply here."
+    ),
     text("Point at a section, or click into one, to see help for it here."),
   ],
 };
@@ -185,7 +203,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
       list(
         "Loops is how many times the spin-up period is run. 0 means no spin-up, and then its dates are not used.",
         "Spin-up start is moved to the first day of its month and spin-up end to the last day of its month. The end must be after the start.",
-        "The climate datasets must cover the spin-up as well as the run: Review checks this, and the Climate step shows, for each forcing dataset, where it starts or ends.",
+        "The climate datasets must cover the spin-up as well as the run: the Run panel checks this, and the Climate section shows, for each forcing dataset, where it starts or ends.",
         "Save spin-up aggregates is offered only for snapshots whose WBM version supports it. It writes monthly and yearly aggregates during the spin-up."
       ),
     ],
@@ -213,7 +231,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
       list(
         "Start day: WBM writes its output as one file per year or per month, and a simulation can only start on the first day of a file. That is January 1 for yearly files and the first of a month for monthly files. If your start does not fit, the field offers the nearest date that does. The snapshot's own start is always allowed.",
         "Some snapshots also aggregate their results over multi-year periods from a given year. Then the run must start in or before that year and end on or after its December 31.",
-        "If your period lies inside the published one, and your variables and output are published too, Review lists the published files instead of starting a new simulation. A start later than the published start is fine: those years come from the published simulation, whose spinup began earlier."
+        "If your period lies inside the published one, and your variables and output are published too, the Run panel lists the published files instead of starting a new simulation. A start later than the published start is fine: those years come from the published simulation, whose spinup began earlier."
       ),
     ],
   },
@@ -248,14 +266,28 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
   },
   rivers: {
     id: "rivers_groundwater.rivers",
-    title: "Routing, open water and groundwater",
+    title: "Adding and switching off",
     blocks: [
       text(
-        "River routing sets how discharge travels along the network, and its other settings (stream geometry, velocity) are Advanced. Open water, closed basins and groundwater follow."
+        "A process is added with the datasets it needs, filled in where only one dataset in the repository fits and chosen by you where several do. Nothing changes until you press Add."
       ),
       list(
-        "Groundwater (aquifers) needs a long spin-up to settle, and springs need aquifers.",
-        "Closed (endorheic) basin settings are Advanced and rarely need changing."
+        "A process that an output variable turned on has its trash greyed out: remove that output variable in Outputs to switch it off.",
+        "A process the snapshot had on and you switched off stays in the list, struck through, until you undo it.",
+        "Groundwater (aquifers) needs a long spin-up to settle, and springs need aquifers."
+      ),
+    ],
+  },
+  coefficients: {
+    id: "parameters.coefficients",
+    title: "Calibration coefficients",
+    blocks: [
+      text(
+        "The coefficients the model is usually calibrated by: soil drying, infiltration, groundwater and runoff release, canopy interception, stream velocity and geometry, and the lapse rate. Where the model's tree gives a usual range for one, Edit shows it with its source."
+      ),
+      list(
+        "All parameters lists every other parameter of the model, by the part of the model it belongs to, with a search by name or by the key in the init.",
+        "A parameter that does not apply to the current choices is listed dimmed, with what it needs."
       ),
     ],
   },
@@ -332,34 +364,17 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
 
 const REVIEW: HelpTopic = {
   id: "review",
-  title: "Review and submit",
+  title: "Compute and run",
   blocks: [
     text(
-      "Name the snapshot draft, set the cores, and check what will run. Each Edit link takes you back to that setting. Submit stays off while the Submit section lists something to fix, and each item has a Fix link."
+      "Name the snapshot draft, set the cores, and check the Run panel. The Changes tab lists what you changed from the snapshot. Submit stays off while the Run panel lists something to fix, and each item has a Fix link."
     ),
     list(
-      "Submit to Anvil saves the draft first, then asks you to confirm what it holds. Confirming starts a SLURM job on Anvil that fetches the snapshot and runs WBM with the OpenGHM toolkit. It spends compute time.",
+      "Run simulation saves the draft first, then asks you to confirm what it holds. Confirming starts a SLURM job on Anvil that fetches the snapshot and runs WBM with the OpenGHM toolkit. It spends compute time.",
       "If the snapshot already publishes results for these settings, a Published results card lists the files to download. Run anyway repeats a published result, to check that it reproduces, and asks you to confirm.",
       `The simulation's output stays on Anvil scratch, and the simulation page shows where. Anvil deletes files that are not used for ${RETENTION_DAYS} days, so copy what you need.`,
       "When the simulation has completed, its simulation page offers to publish it as a snapshot in the Data Repository. A published snapshot is public and cannot be changed."
     ),
-  ],
-};
-
-const REPRODUCE: HelpTopic = {
-  id: "reproduce",
-  title: "Reproduce this snapshot",
-  blocks: [
-    text(
-      "Runs the model snapshot exactly as it was published: its region, period, climate forcing, modules, output and post-processing are the snapshot's own, and nothing here changes them."
-    ),
-    list(
-      "If the snapshot already publishes results for these settings, a Published results card lists the files to download. Submitting then repeats a published result, to check that it reproduces, and asks you to confirm. It spends compute time.",
-      "Name it so you can find the simulation later. The name starts as Reproduce and the snapshot's title and can be changed.",
-      "Change settings and run opens Region and period on the same snapshot draft, keeping the name and description you typed. From there you can edit any setting, and Back to reproduce returns here.",
-      "Nothing is saved automatically. Use Save as draft to keep it without running, or Submit, which saves it first and asks you to confirm."
-    ),
-    text("Point at a section, or click into one, to see help for it here."),
   ],
 };
 
@@ -375,17 +390,26 @@ function outputTopic({ climatologyAvailable = false }: HelpFacts): HelpTopic {
   return { ...base, blocks: [intro, availability, ...rest] };
 }
 
+/** The step whose help holds `section`: on the settings page every step is on screen at once, so the
+ *  section a person points at says which step's help to show. */
+export function helpStepOf(section: HelpSection): DraftStep | null {
+  const found = Object.entries(HELP_SECTIONS_BY_STEP).find(([, sections]) =>
+    (sections as readonly HelpSection[]).includes(section)
+  );
+  return found ? (found[0] as DraftStep) : null;
+}
+
 /** The sections a step has help for: none for Start. */
 const sectionsOf = (step: HelpStep): readonly HelpSection[] =>
   step === "start" ? [] : HELP_SECTIONS_BY_STEP[step];
 
 const OVERVIEWS: Record<Exclude<HelpStep, "start">, HelpTopic> = {
-  reproduce: REPRODUCE,
   region_period: REGION_PERIOD,
   climate: CLIMATE,
   land: LAND,
   rivers_groundwater: RIVERS_GROUNDWATER,
   water_use: WATER_USE,
+  parameters: PARAMETERS,
   outputs: OUTPUT,
   review: REVIEW,
 };
@@ -415,4 +439,10 @@ export function helpIndex(
   const sections = sectionsOf(step);
   if (sections.length === 0) return [];
   return [null, ...sections].map((section) => ({ section, title: helpTopic(step, section, facts).title }));
+}
+
+/** The step whose help the settings page shows while `section` is the one being read. */
+export function helpStepOfSection(section: SectionId): HelpStep {
+  const found = SETTINGS_SECTIONS.find((s) => s.id === section) ?? SETTINGS_SECTIONS[0];
+  return found.anchor;
 }

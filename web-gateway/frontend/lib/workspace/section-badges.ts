@@ -1,0 +1,92 @@
+import type { CheckFinding } from "@/lib/jobs/types";
+import { PERIOD_REQUIRED, PERIOD_OUTSIDE, REQUIRED_INPUT, START_NOT_ALIGNED } from "@/lib/workspace/code-basis";
+import { customAnchor } from "@/lib/workspace/draft-checks";
+import { SETTINGS_SECTIONS, sectionOfStep, type Anchor, type SectionId } from "@/lib/workspace/draft-wizard";
+import { placeByPath } from "@/lib/workspace/placement";
+import { allModules, moduleIsOn, type CustomParams, type ModelParameters } from "@/lib/workspace/model-parameters";
+
+/** What a section's link in the page's navigation says beside its name. `attention` is something to do. */
+export interface SectionBadge {
+  text: string;
+  tone: "attention" | "info";
+}
+
+const PERIOD_RULES: readonly string[] = [PERIOD_REQUIRED, START_NOT_ALIGNED, PERIOD_OUTSIDE];
+
+/** The processes (modules) that are on, wherever the tree puts them, for the "N on" of Processes. */
+function processesOn(tree: ModelParameters, custom: CustomParams | null | undefined): number {
+  return allModules(tree.groups).filter((mod) => moduleIsOn(mod, custom)).length;
+}
+
+/**
+ * The small badges of the navigation (ADR 0053):
+ * - "N left" on a section of a draft that starts from a WBM code version, for each input the checklist still
+ *   says is missing there (`required_input`), and on Where and when for a run period that is not settled;
+ * - "N on" on Processes, for the processes that are on, with "N changed" for the routing method and process settings the draft changes;
+ * - "N changed" on Model parameters, for the coefficients and parameters the draft changes ("N set" from a WBM code version);
+ * - "Fix" on a section that holds something wrong the client knows of, when it has no "N left";
+ * - "N core(s)" on Compute, once the cores are known.
+ * A section with nothing to say has no badge.
+ */
+export function sectionBadges({
+  tree,
+  custom,
+  errors,
+  isCode,
+  cores,
+  problemSteps = [],
+}: {
+  tree: ModelParameters | null;
+  custom: CustomParams | null | undefined;
+  /** The errors among the draft's checks. */
+  errors: readonly CheckFinding[];
+  isCode: boolean;
+  cores: number | null;
+  /** The steps that hold something wrong the client knows of (what the strip's dots used to flag). */
+  problemSteps?: readonly Anchor[];
+}): Partial<Record<SectionId, SectionBadge>> {
+  const badges: Partial<Record<SectionId, SectionBadge>> = {};
+  if (isCode) {
+    for (const section of SETTINGS_SECTIONS) {
+      const left = errors.filter(
+        (e) =>
+          (e.rule === REQUIRED_INPUT && sectionOfStep(customAnchor(e.paths, tree)) === section.id) ||
+          (section.id === "where" && PERIOD_RULES.includes(e.rule))
+      ).length;
+      if (left > 0) badges[section.id] = { text: `${left} left`, tone: "attention" };
+    }
+  }
+  for (const section of SETTINGS_SECTIONS) {
+    if (!badges[section.id] && problemSteps.some((step) => sectionOfStep(step) === section.id)) {
+      badges[section.id] = { text: "Fix", tone: "attention" };
+    }
+  }
+  if (tree && !badges.processes) {
+    const on = processesOn(tree, custom);
+    const places = custom ? placeByPath(tree) : null;
+    const switches = new Set(allModules(tree.groups).map((mod) => mod.path));
+    // the routing method and the settings of processes are changed in this section; from a WBM code version they are just set
+    const changed =
+      !isCode && custom && places
+        ? Object.keys(custom).filter((path) => {
+            const kind = places.get(path)?.kind;
+            return kind === "routing" || (kind === "process" && !switches.has(path));
+          }).length
+        : 0;
+    if (on > 0 || changed > 0) {
+      const parts = [on > 0 ? `${on} on` : "", changed > 0 ? `${changed} changed` : ""].filter(Boolean);
+      badges.processes = { text: parts.join(" · "), tone: "info" };
+    }
+  }
+  if (tree && custom && !badges.parameters) {
+    const places = placeByPath(tree);
+    const n = Object.keys(custom).filter((path) => {
+      const kind = places.get(path)?.kind;
+      return kind === "coefficient" || kind === "parameter";
+    }).length;
+    // a draft from a WBM code version has no snapshot to change from: what it sets is just set
+    if (n > 0) badges.parameters = { text: `${n} ${isCode ? "set" : "changed"}`, tone: "info" };
+  }
+  if (cores !== null && !badges.compute) badges.compute = { text: `${cores} ${cores === 1 ? "core" : "cores"}`, tone: "info" };
+  return badges;
+}

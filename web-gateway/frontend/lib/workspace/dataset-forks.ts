@@ -61,6 +61,16 @@ export function canonicalForks(forks: readonly DatasetFork[] | null | undefined)
     }));
 }
 
+/** `after` when it holds other forks than `before` (none and an empty list are the same), else `undefined`: what an
+ *  `update(custom, forks)` takes to leave the forks as they are, so a change of values writes no `forks` key. */
+export function forksIfChanged(
+  before: readonly DatasetFork[] | null | undefined,
+  after: readonly DatasetFork[] | null | undefined
+): DatasetFork[] | null | undefined {
+  const next = canonicalForks(after);
+  return JSON.stringify(next) === JSON.stringify(canonicalForks(before)) ? undefined : next;
+}
+
 const order = (key: string): number => {
   const at = (FORK_KEYS as readonly string[]).indexOf(key);
   return at < 0 ? FORK_KEYS.length : at;

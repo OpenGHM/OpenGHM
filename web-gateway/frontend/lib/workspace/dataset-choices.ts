@@ -18,7 +18,7 @@
  *   when exactly one has it, and is left for the person to choose otherwise.
  */
 import type { DatasetFork } from "@/lib/jobs/types";
-import { canonicalForks, forkAt, withoutFork } from "@/lib/workspace/dataset-forks";
+import { canonicalForks, forkAt, withFork, withoutFork } from "@/lib/workspace/dataset-forks";
 import {
   allModules,
   chooseDataset,
@@ -269,6 +269,32 @@ export function chooseChange(
   const next = chooseDataset(custom, forks, field, value);
   if (JSON.stringify(next.forks) === JSON.stringify(canonicalForks(forks))) return { custom: next.custom };
   return { custom: next.custom, forks: next.forks };
+}
+
+/** What the person did to the run's own copy of a dataset while choosing it (the picker's Edit dataset): nothing, or the
+ *  copy they ended with (null for none). */
+export type ForkEdit = { edited: false } | { edited: true; fork: DatasetFork | null };
+
+/**
+ * What applying the picker changes: the choice of `value` (or, with `reset`, the way back to the snapshot's dataset),
+ * and, where the person edited the dataset's copy in the picker, that copy in place of the one the choice would keep.
+ * A copy of another dataset than `value` is not kept (the copy belongs to the dataset it was made of).
+ */
+export function applyChoice(
+  tree: ModelParameters | null,
+  custom: CustomParams | null,
+  forks: readonly DatasetFork[] | null,
+  field: ParamField,
+  value: string,
+  edit: ForkEdit = { edited: false },
+  reset = false
+): DatasetsChange {
+  const base = reset ? resetChange(tree, custom, forks, field) : chooseChange(tree, custom, forks, field, value);
+  if (reset || !edit.edited || isFileField(field)) return base;
+  const from = base.forks !== undefined ? base.forks : (forks ?? null);
+  const wanted = edit.fork !== null && edit.fork.original === value ? withFork(from, edit.fork) : withoutFork(from, field.path);
+  const next = canonicalForks(wanted);
+  return JSON.stringify(next) === JSON.stringify(canonicalForks(forks)) ? { custom: base.custom } : { custom: base.custom, forks: next };
 }
 
 /** Taking `field` back to the snapshot's dataset (a file's partner goes with it). */

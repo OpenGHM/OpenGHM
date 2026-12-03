@@ -125,27 +125,30 @@ function open(step: DraftStep = "climate") {
 async function choosePrecipB() {
   fireEvent.click(await screen.findByRole("button", { name: "Change Precipitation" }));
   const sheet = await screen.findByRole("dialog");
-  fireEvent.click(within(within(sheet).getByRole("region", { name: "Climate B" })).getByRole("button"));
+  fireEvent.click(within(within(sheet).getByRole("region", { name: "Climate B" })).getByRole("radio"));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Apply" }));
 }
 
-const toReview = () => fireEvent.click(screen.getByRole("link", { name: /Review/ }));
+const section = (id: string) => document.getElementById(`draft-section-${id}`) as HTMLElement;
+const toChanges = () => fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
 
 describe("the wizard with the datasets on the steps of their own processes", () => {
   it("shows a skeleton while the tree loads, then the climate forcing as rows of its own on Climate", async () => {
     let resolve: (value: unknown) => void = () => {};
     fetchModelParameters.mockImplementation(() => new Promise((r) => (resolve = r)));
     open();
-    expect(screen.getByText("Loading the parameters…")).toBeTruthy();
+    // every section of the page that draws the tree shows its own skeleton
+    expect(within(section("climate")).getByText("Loading the parameters…")).toBeTruthy();
     resolve({ ok: true, data: fakeChoiceTree() });
-    expect(await screen.findByRole("button", { name: "Change Precipitation" })).toBeTruthy();
-    expect(screen.queryByText("Loading the parameters…")).toBeNull();
-    expect(screen.getByRole("button", { name: "Change Mean daily air temperature" })).toBeTruthy();
+    expect(await within(section("climate")).findByRole("button", { name: "Change Precipitation" })).toBeTruthy();
+    expect(within(section("climate")).queryByText("Loading the parameters…")).toBeNull();
+    expect(within(section("climate")).getByRole("button", { name: "Change Air temperature" })).toBeTruthy();
   });
 
   it("chooses a soil dataset on its own row on Land surface and soil, and no climate dataset there", async () => {
     open("land");
-    expect(await screen.findByLabelText("Soil available water capacity")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Change Precipitation" })).toBeNull();
+    expect(await within(section("land")).findByRole("button", { name: "Change Soil water" })).toBeTruthy();
+    expect(within(section("land")).queryByRole("button", { name: "Change Precipitation" })).toBeNull();
     // every dataset is chosen in one place, its row: no Data step to send the choice to
     expect(screen.queryByText(/Chosen on the Data step/)).toBeNull();
   });
@@ -160,8 +163,8 @@ describe("the wizard with the datasets on the steps of their own processes", () 
     expect(patch.model_input_ids).toEqual([CLIMATE_A.id, SOIL_S.id, CLIMATE_B.id]);
     expect(patch.parameters.custom_params).toEqual({ "MT_Precip.Primary": PRECIP_B });
 
-    // Review asks the rules about the same list, before and after the save alike, and says what the list is
-    toReview();
+    // The checks ask the rules about the same list, before and after the save alike, and the Changes tab says what the list is
+    toChanges();
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)).toEqual([
       dataset.id,
@@ -174,10 +177,10 @@ describe("the wizard with the datasets on the steps of their own processes", () 
     expect(screen.getAllByText(/added by this draft/).length).toBeGreaterThan(0);
   });
 
-  it("lists the change and the other model inputs on Review", async () => {
+  it("lists the change and the other model inputs on the Changes tab", async () => {
     open();
     await choosePrecipB();
-    toReview();
+    toChanges();
     expect(await screen.findByText(/B precipitation \(Climate B\)/)).toBeTruthy();
     expect(screen.getByText("was: A precipitation")).toBeTruthy();
     // the change is on the line of the step that holds it
@@ -191,14 +194,15 @@ describe("the wizard with the datasets on the steps of their own processes", () 
     open();
     await choosePrecipB();
     fireEvent.click(await screen.findByRole("button", { name: "Reset Precipitation" }));
-    toReview();
+    toChanges();
     await waitFor(() => expect(draftChecks).toHaveBeenCalled());
     expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null, 8]);
     expect(screen.queryByText(/builds its own spool/)).toBeNull();
   });
 
-  it("swaps an input on Review: the fields follow, the tree is asked about the new list, and the save sends it", async () => {
+  it("swaps an input on the Changes tab: the fields follow, the tree is asked about the new list, and the save sends it", async () => {
     open("review");
+    toChanges();
     fireEvent.click(await screen.findByRole("button", { name: /^Model inputs \(/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Use Climate B for Climate" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Back to Climate A" })).toBeTruthy());

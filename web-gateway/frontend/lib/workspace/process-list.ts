@@ -1,0 +1,226 @@
+/**
+ * The processes of a draft as the Processes section lists them (ADR 0055): every module of the parameter tree, wherever
+ * the tree puts it, and the processes an output variable turns on (`derived_modules`), each with the state that decides
+ * how it is drawn:
+ *
+ * - `on`: the draft has it on. A row of the section, with a trash button (greyed with a reason while an output variable
+ *   keeps it on) and, when it has settings, Edit;
+ * - `switched_off`: the snapshot had it on and the draft switched it off. Its row stays, struck through, with Undo;
+ * - `can_add`: off, and everything it needs can be chosen from the model input: Add in the drawer;
+ * - `output`: an output variable turns it on, and none does yet;
+ * - `unavailable`: off, and the repository lacks what it needs: the reason is shown.
+ *
+ * Pure: no React, no network.
+ */
+
+import { pruneInapplicable, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
+import { initName } from "@/lib/workspace/dataset-choices";
+import { isCoefficient, withoutPaths } from "@/lib/workspace/placement";
+import {
+  allFields,
+  allModules,
+  derivedModuleOn,
+  hasCandidates,
+  isColumnField,
+  isConstantForDataset,
+  isFileField,
+  isSwitchedOn,
+  moduleIsOn,
+  type CustomParams,
+  type DerivedModule,
+  type ModelParameters,
+  type ParamField,
+  type ParamModule,
+} from "@/lib/workspace/model-parameters";
+
+export type ProcessState = "on" | "switched_off" | "can_add" | "output" | "unavailable";
+
+export interface ProcessEntry {
+  /** The module's init key path, or `derived:<key>`. */
+  id: string;
+  name: string;
+  doc: string | null;
+  mod: ParamModule | null;
+  derived: DerivedModule | null;
+  state: ProcessState;
+  /** What it needs to be added ("Needs crop area and crop parameters"), for one that can be. */
+  needs: string | null;
+  /** Why it cannot be added (`unavailable`), or what turns it on (`output`). */
+  reason: string | null;
+  /** The output variables of the draft that keep it on (it cannot be switched off while they are listed). */
+  lockedBy: string[];
+  /** The draft changes something of it, or switched it on. */
+  changed: boolean;
+}
+
+/** The filters of the drawer. */
+export type ProcessFilter = "all" | "on" | "can_add" | "output" | "unavailable";
+
+/** The filter a state belongs to: a process the draft switched off is still "on" for the list (its row is there). */
+export const filterOf = (state: ProcessState): Exclude<ProcessFilter, "all"> =>
+  state === "switched_off" ? "on" : state;
+
+/** A name inside a sentence: the words that start with a capital and go on in lower case are lower-cased, acronyms and
+ *  names that mix digits and capitals are not ("Irrigated Crops" -> "irrigated crops", "3D Groundwater" stays "3D groundwater"). */
+export const sentenceCase = (text: string): string => text.replace(/\b[A-Z](?=[a-z])/g, (c) => c.toLowerCase());
+
+const join = (items: readonly string[]): string =>
+  items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+/** "an output ending _rr, _bf or _sm", "an output named streamAge": what turns a derived process on, in words. */
+export function triggerText(derived: DerivedModule): string {
+  const { output_match: match, output_suffix: suffixes } = derived.on_if;
+  if (suffixes && suffixes.length > 0) return `An output ending ${join(suffixes)}`;
+  const named = match?.match(/^\^(\w+)\$$/);
+  if (named) return `An output named ${named[1]}`;
+  return match ? `An output that matches ${match}` : "An output variable";
+}
+
+/** The output variables of the draft that turn a derived process on. */
+export function matchingVariables(derived: DerivedModule, variables: readonly string[]): string[] {
+  return variables.filter((name) => derivedModuleOn(derived, [name]));
+}
+
+/** The one field of a module that is itself a dataset (`Impervious`): the module's own key, a choice among its
+ *  candidates and, where it takes a number, a constant. Null for a module that is not. */
+export function ownDatasetField(mod: ParamModule): ParamField | null {
+  const candidates = mod.candidates ?? [];
+  if (candidates.length === 0 && mod.edit_as !== "number") return null;
+  return {
+    kind: "field",
+    key: mod.key,
+    // a module whose key holds the path of a descriptor (`Reservoirs`) is given one, not a dataset
+    label: candidates[0]?.kind === "block" ? `${mod.name} data` : "Dataset",
+    doc: null,
+    tier: mod.tier,
+    path: mod.path,
+    type: "dataset",
+    editable: true,
+    required: true,
+    forkable: mod.forkable === true,
+    edit_as: mod.edit_as ?? null,
+    candidates,
+    // a module the snapshot has on reads this now; one the draft switches on reads nothing yet
+    current: mod.state === "on" ? (mod.current ?? null) : null,
+    default: null,
+    unit: null,
+    options: null,
+    min: null,
+    max: null,
+    calibration: null,
+    calibration_source: null,
+    show_if: null,
+  };
+}
+
+/** The fields a process must be given before it is added: its own dataset, and the datasets, files, columns and constants
+ *  (a dataset a number replaces) its settings require, as the draft's choices make them apply (a form of a block that is not chosen needs nothing). The
+ *  calibration coefficients (`coefficients`, by init key path) are not its to be given. */
+export function requiredChoices(
+  tree: ModelParameters | null,
+  mod: ParamModule,
+  custom: CustomParams | null = null,
+  coefficients: ReadonlySet<string> = new Set()
+): ParamField[] {
+  const env: ShowEnv = { tree, custom, opened: new Set(), chosen: {} };
+  const nodes = pruneInapplicable(withoutPaths(mod.children, coefficients), env, {}, mod.key);
+  const own = ownDatasetField(mod);
+  const needed = allFields(nodes).filter(
+    (f) =>
+      f.required === true &&
+      !isCoefficient(f) &&
+      ((f.editable && hasCandidates(f)) || isColumnField(f) || isConstantForDataset(f))
+  );
+  return [...(own ? [own] : []), ...needed];
+}
+
+/** "Needs crop area, crop parameters and irrigation efficiency", or null when it needs nothing chosen. */
+export function needsText(tree: ModelParameters | null, mod: ParamModule): string | null {
+  const labels = requiredChoices(tree, mod).map((f) =>
+    f.path === mod.path ? (f.candidates?.[0]?.kind === "block" ? "a table" : "a dataset") : sentenceCase(f.label)
+  );
+  return labels.length > 0 ? `Needs ${join(labels)}` : null;
+}
+
+/** What a process is set to, for its row: the dataset it reads, as a person names it, else nothing. */
+export function processValue(mod: ParamModule, custom: CustomParams | null): string | null {
+  const named = (value: string | null | undefined, field: { candidates?: ParamField["candidates"] }): string | null => {
+    if (value == null || value.trim() === "") return null;
+    return field.candidates?.find((c) => c.value === value)?.name ?? (value.includes("/") ? initName(value) : value);
+  };
+  if (mod.path in (custom ?? {}) && custom![mod.path] !== "") return named(custom![mod.path], mod);
+  if (mod.state === "on" && mod.current) return named(mod.current, mod);
+  const values = allFields(mod.children)
+    .filter((f) => f.required === true && (hasCandidates(f) || isFileField(f)))
+    .flatMap((f) => {
+      const value = f.path in (custom ?? {}) ? custom![f.path] : f.current;
+      const text = named(value, f);
+      return text ? [text] : [];
+    });
+  if (values.length === 0) return null;
+  return values.length > 2 ? `${values.slice(0, 2).join(", ")} and ${values.length - 2} more` : values.join(", ");
+}
+
+/** The first sentence of a text: what a process simulates. */
+export function firstSentence(text: string | null | undefined): string | null {
+  if (!text) return null;
+  return text.split(/(?<=[.!?])\s+/)[0] ?? text;
+}
+
+/**
+ * Every process of the tree for the draft as it stands, in the tree's order, the processes an output turns on after.
+ * `opened` are the modules switched on that have nothing chosen yet (`moduleIsOn`).
+ */
+export function processEntries(
+  tree: ModelParameters,
+  custom: CustomParams | null,
+  variables: readonly string[],
+  opened?: ReadonlySet<string>
+): ProcessEntry[] {
+  const modules = allModules(tree.groups).map((mod): ProcessEntry => {
+    const on = moduleIsOn(mod, custom, opened);
+    const switchedOff = mod.state === "on" && !on;
+    const lockedBy = on ? (mod.unlocks_outputs ?? []).filter((name) => variables.includes(name)) : [];
+    const changed = switchedOff || isSwitchedOn(mod, custom, opened) || (mod.path in (custom ?? {}));
+    const base = { id: mod.path, name: mod.name, doc: mod.doc, mod, derived: null, lockedBy, changed };
+    if (on) return { ...base, state: "on", needs: null, reason: null };
+    if (switchedOff) return { ...base, state: "switched_off", needs: null, reason: null };
+    if (mod.switch_on === true) return { ...base, state: "can_add", needs: needsText(tree, mod), reason: null };
+    return { ...base, state: "unavailable", needs: null, reason: mod.switch_on_reason ?? "Not available for this snapshot yet." };
+  });
+  const derived = (tree.derived_modules ?? []).map((d): ProcessEntry => {
+    const by = matchingVariables(d, variables);
+    return {
+      id: `derived:${d.key}`,
+      name: d.name,
+      doc: d.doc,
+      mod: null,
+      derived: d,
+      state: by.length > 0 ? "on" : "output",
+      needs: null,
+      reason: triggerText(d),
+      lockedBy: by,
+      changed: false,
+    };
+  });
+  return [...modules, ...derived];
+}
+
+/** How many of each filter, for the chips of the drawer. */
+export function processCounts(entries: readonly ProcessEntry[]): Record<ProcessFilter, number> {
+  const counts: Record<ProcessFilter, number> = { all: entries.length, on: 0, can_add: 0, output: 0, unavailable: 0 };
+  for (const entry of entries) counts[filterOf(entry.state)] += 1;
+  return counts;
+}
+
+/** The entries a search and a filter leave: the search looks in the name, the init key and what it needs or says. */
+export function filterProcesses(entries: readonly ProcessEntry[], filter: ProcessFilter, query: string): ProcessEntry[] {
+  const q = query.trim().toLowerCase();
+  return entries.filter((entry) => {
+    if (filter !== "all" && filterOf(entry.state) !== filter) return false;
+    if (q === "") return true;
+    return [entry.name, entry.mod?.path, entry.mod?.key, entry.derived?.key, entry.needs, entry.reason, entry.doc].some(
+      (text) => text != null && text.toLowerCase().includes(q)
+    );
+  });
+}

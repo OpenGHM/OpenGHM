@@ -113,19 +113,28 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
+/** The process is a row of Processes, whichever group the tree puts it in: Edit opens the drawer of its settings. */
 async function reach() {
-  window.history.replaceState(null, "", "/workspace/job-1?step=climate");
-  render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="climate" />);
-  fireEvent.click(await screen.findByRole("button", { name: "Show settings of Evaporation from Open Water" }));
+  window.history.replaceState(null, "", "/workspace/job-1?step=rivers_groundwater");
+  render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="rivers_groundwater" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Evaporation from Open Water" }));
+  return screen.findByRole("dialog", { name: "Evaporation from Open Water" });
 }
+const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
-describe("a snapshot draft that gives a module the snapshot has on another dataset", () => {
-  it("saves the path on the module's key, adds the input of the dataset, and Review says what changed", async () => {
+describe("a snapshot draft that gives a process the snapshot has on another dataset", () => {
+  it("saves the path on the process's key, adds the input of the dataset, and the Changes tab says what changed", async () => {
     await reach();
     const select = screen.getByLabelText("Dataset") as HTMLSelectElement;
     expect(select.value).toBe("/wbm/data/climate/evwater/merra2_evwater_dc.init");
     fireEvent.change(select, { target: { value: EVAP_ALT } });
     expect(await screen.findByText(/adds Evaporation F \(Climate\) to this run's model inputs/)).toBeTruthy();
+    // nothing is written until Apply
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    apply();
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    // the row says what it reads now, and what the snapshot had is on its Reset
+    expect(screen.getByRole("button", { name: "Reset Evaporation from Open Water" })).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
@@ -133,36 +142,48 @@ describe("a snapshot draft that gives a module the snapshot has on another datas
     expect(patch.parameters.custom_params).toEqual({ openWaterEvap: EVAP_ALT });
     expect(patch.model_input_ids).toEqual([EVAP_INPUT.id, EVAP_OTHER_INPUT.id]);
 
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
-    await waitFor(() => expect(draftChecks).toHaveBeenCalled());
-    expect(draftChecks.mock.calls.at(-1)).toEqual([
-      dataset.id,
-      { ...PARAMETERS, custom_params: { openWaterEvap: EVAP_ALT } },
-      [EVAP_INPUT.id, EVAP_OTHER_INPUT.id],
-      8,
-    ]);
+    await waitFor(() =>
+      expect(draftChecks.mock.calls.at(-1)).toEqual([
+        dataset.id,
+        { ...PARAMETERS, custom_params: { openWaterEvap: EVAP_ALT } },
+        [EVAP_INPUT.id, EVAP_OTHER_INPUT.id],
+        8,
+      ])
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
     expect(await screen.findByText(/Other open-water evaporation \(Evaporation F\)/)).toBeTruthy();
     expect(screen.getByText("was: MERRA-2 open-water evaporation")).toBeTruthy();
     const dt = screen.getByText("Model inputs", { selector: "dt" });
     await waitFor(() => expect((dt.parentElement as HTMLElement).textContent).toContain("added by this draft"));
   });
 
-  it("drops the input again, and returns the module to the snapshot's dataset, on Reset", async () => {
+  it("drops the input again, and returns the process to the snapshot's dataset, on Reset", async () => {
     await reach();
     fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
-    fireEvent.click(await screen.findByRole("button", { name: "Reset Dataset" }));
-    await waitFor(() => expect(screen.queryByText(/to this run's model inputs/)).toBeNull());
-    expect((screen.getByLabelText("Dataset") as HTMLSelectElement).value).toBe(
-      "/wbm/data/climate/evwater/merra2_evwater_dc.init"
-    );
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
-    await waitFor(() => expect(draftChecks).toHaveBeenCalled());
-    expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null, 8]);
+    apply();
+    fireEvent.click(await screen.findByRole("button", { name: "Reset Evaporation from Open Water" }));
+    await waitFor(() => expect(screen.queryByText("Unsaved changes")).toBeNull());
+    await waitFor(() => expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null, 8]));
+    // the drawer shows the snapshot's dataset again
+    fireEvent.click(screen.getByRole("button", { name: "Edit Evaporation from Open Water" }));
+    expect((screen.getByLabelText("Dataset") as HTMLSelectElement).value).toBe("/wbm/data/climate/evwater/merra2_evwater_dc.init");
+    expect(screen.queryByText(/to this run's model inputs/)).toBeNull();
   });
 
-  it("still switches the module off", async () => {
+  it("discards what was chosen when the drawer is cancelled", async () => {
     await reach();
-    fireEvent.click(screen.getByRole("switch", { name: "Evaporation from Open Water" }));
+    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset Evaporation from Open Water" })).toBeNull();
+  });
+
+  it("still switches the process off, with the trash", async () => {
+    window.history.replaceState(null, "", "/workspace/job-1?step=rivers_groundwater");
+    render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="rivers_groundwater" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Switch off Evaporation from Open Water" }));
+    // its row stays, struck through, until the draft is saved, and Undo brings it back
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
     expect(updateDraft.mock.calls[0][1].parameters.custom_params).toEqual({ openWaterEvap: "" });

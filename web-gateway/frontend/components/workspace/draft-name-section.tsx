@@ -1,10 +1,10 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { draftField } from "@/components/workspace/draft-field";
-import { DraftSection, FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "@/components/workspace/draft-section";
+import { DraftSection, FIELD_HINT, FIELD_INPUT, FIELD_LABEL, HelpArea } from "@/components/workspace/draft-section";
 import type { DraftField } from "@/lib/workspace/draft-state";
 
 /** Under an empty Name: a nudge, not a rule (`submitProblems` has none for the
@@ -12,9 +12,22 @@ import type { DraftField } from "@/lib/workspace/draft-state";
  *  generate for it, which says nothing about what it is. */
 export const NAME_NUDGE = "Add a name so you can find this snapshot draft later.";
 
+function Frame({ bare, children }: { bare: boolean; children: ReactNode }) {
+  return bare ? (
+    <HelpArea section="about" className="space-y-4">
+      {children}
+    </HelpArea>
+  ) : (
+    <DraftSection title="Name and description" help="about">
+      {children}
+    </DraftSection>
+  );
+}
+
 /**
- * The "Name and description" card of Review and of Reproduce: a name input (with `NAME_NUDGE` while
- * it is empty) and an optional description, each with what the server said about it.
+ * The name and the description of the draft: a name input (with `NAME_NUDGE` while it is empty) and an
+ * optional description, each with what the server said about it. A card of its own, or `bare` (the Run
+ * panel is the card).
  */
 export function DraftNameSection({
   name,
@@ -22,16 +35,18 @@ export function DraftNameSection({
   serverErrors = {},
   onNameChange,
   onDescriptionChange,
+  bare = false,
 }: {
   name: string;
   description: string;
   serverErrors?: Partial<Record<DraftField, string>>;
   onNameChange: (name: string) => void;
   onDescriptionChange: (description: string) => void;
+  bare?: boolean;
 }) {
   const id = useId();
   return (
-    <DraftSection title="Name and description" help="about">
+    <Frame bare={bare}>
       <div className="space-y-[7px]">
         <Label htmlFor={`${id}-name`} className={FIELD_LABEL}>
           Name
@@ -79,6 +94,6 @@ export function DraftNameSection({
           </p>
         )}
       </div>
-    </DraftSection>
+    </Frame>
   );
 }

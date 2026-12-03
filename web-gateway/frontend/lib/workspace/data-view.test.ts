@@ -5,14 +5,14 @@ import {
   coverageYears,
   coversPeriod,
   coveringFirst,
+  declaresLonger,
+  describeCoverageMeta,
   describeMeta,
   regionName,
   rowCategory,
-  rowFile,
   rowName,
   rowTitle,
   presentedAsRow,
-  viewRows,
 } from "@/lib/workspace/data-view";
 import {
   chooseChange,
@@ -28,7 +28,6 @@ import {
   PRECIP_A_WIDE,
   PRECIP_B,
   TABLE_OTHER,
-  fakeChoiceTree,
   fakeDataTree,
 } from "@/lib/workspace/fixtures";
 import type { CustomParams, DatasetCandidate } from "@/lib/workspace/model-parameters";
@@ -178,42 +177,7 @@ describe("describeMeta", () => {
   });
 });
 
-describe("viewRows: where each row goes", () => {
-  it("makes the network the region", () => {
-    const view = viewRows(rowsOf());
-    expect(view.region?.field.path).toBe("Network");
-  });
-
-  it("puts precipitation and air temperature in the climate forcing, in the tree's order", () => {
-    expect(viewRows(rowsOf()).climate.map((r) => r.field.path)).toEqual(["MT_Precip.Primary", "MT_airT.Primary"]);
-  });
-
-  it("groups the rest by the category of their model input, crops included though a crop file is a file", () => {
-    const { others } = viewRows(rowsOf());
-    expect(others.map((g) => [g.category, g.rows.map((r) => r.field.path)])).toEqual([
-      // the files come first (`datasetRows`), the polygon pair and the basin IDs among them
-      ["Masks", ["Runoff_mask.maskFile", "Runoff_mask.attFile"]],
-      ["Digital river network", ["Runoff_mask.basinIDFile"]],
-      ["Crops", ["Irrigation.CropParFile"]],
-      ["Soil", ["soilAWCapacity"]],
-    ]);
-  });
-
-  it("puts every row in exactly one place", () => {
-    const rows = rowsOf();
-    const view = viewRows(rows);
-    const placed = [view.region, ...view.climate, ...view.others.flatMap((g) => g.rows)].filter(Boolean);
-    expect(placed).toHaveLength(rows.length);
-    expect(new Set(placed.map((r) => r!.field.path)).size).toBe(placed.length);
-  });
-
-  it("has no region or groups for a tree without them", () => {
-    const view = viewRows(datasetRows(fakeChoiceTree(), null, LISTED).filter((r) => r.field.path === "MT_airT.Primary"));
-    expect(view.region).toBeNull();
-    expect(view.others).toEqual([]);
-    expect(view.climate).toHaveLength(1);
-  });
-
+describe("rowCategory", () => {
   it("starts the category of a file row from its model input", () => {
     const crop = rowsOf().find((r) => r.field.path === "Irrigation.CropParFile")!;
     expect(crop.category).toBe("Files");
@@ -256,13 +220,6 @@ describe("what a row is called", () => {
     // a file the catalogue does not list: its file name
     expect(rowName(rows.find((r) => r.field.path === "soilAWCapacity")!)).toBe("AWC.nc:layer");
   });
-
-  it("gives the file a row reads when its name does not say it, and nothing for a file's own name", () => {
-    const rows = rowsOf();
-    expect(rowFile(rows.find((r) => r.field.path === "MT_Precip.Primary")!)).toMatch(/\.init$/);
-    // a file the catalogue does not list is already named by its file
-    expect(rowFile(rows.find((r) => r.field.path === "soilAWCapacity")!)).toBeNull();
-  });
 });
 
 describe("a choice, and its way back", () => {
@@ -297,5 +254,36 @@ describe("a choice, and its way back", () => {
     expect(pickerTitle(field("Runoff_mask.maskFile"))).toBe("Choose aggregation polygons");
     expect(pickerTitle(field("Runoff_mask.basinIDFile"))).toBe("Choose a file for Basin ID raster");
     expect(pickerTitle(field("MT_Precip.Primary"))).toBe("Choose a dataset for Precipitation");
+  });
+});
+
+describe("the line under a row of the settings page (ADR 0054)", () => {
+  const field = (path: string) => {
+    const found = fakeDataTree()
+      .groups.flatMap((g) => (g.kind === "group" ? g.children : []))
+      .find((n) => n.kind === "field" && n.path === path);
+    if (found?.kind !== "field") throw new Error(path);
+    return found;
+  };
+
+  it("says what the dataset covers, and a network what it states of itself", () => {
+    const precip = field("MT_Precip.Primary").candidates![0];
+    expect(describeCoverageMeta(precip)).toBe("Daily · mm/day · covers 2000–2015");
+    expect(describeCoverageMeta(field("Network").candidates![0])).toBe("5 arc-min · 67,480 cells");
+  });
+
+  it("says a dataset the repository does not list is the snapshot's own file", () => {
+    expect(describeCoverageMeta(null, "mm")).toBe("mm · the snapshot's own file");
+    expect(describeCoverageMeta(null)).toBe("the snapshot's own file");
+  });
+
+  it("tells the descriptor that declares more years under the same name", () => {
+    const [own, wide, other] = field("MT_Precip.Primary").candidates!;
+    expect(declaresLonger(wide, own)).toBe(true);
+    expect(declaresLonger(own, wide)).toBe(false);
+    expect(declaresLonger(own, own)).toBe(false);
+    // another product is not a longer descriptor of the snapshot's
+    expect(declaresLonger({ ...other, temporal_coverage: { start: "1900-01-01", end: "2100-12-31" } }, own)).toBe(false);
+    expect(declaresLonger(wide, null)).toBe(false);
   });
 });

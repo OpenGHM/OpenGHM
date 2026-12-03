@@ -24,8 +24,6 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
 const INTRO: Partial<Record<TreeStep, string>> = {
   climate: "The weather the model is driven by, and how evaporation and snow are worked out from it.",
   land: "The soil, the vegetation and land cover, and the glaciers.",
-  rivers_groundwater: "How water moves in rivers and lakes, and in the ground.",
-  water_use: "How people take and store water: irrigation, demand, reservoirs and transfers.",
 };
 
 /** The air temperature of a draft from a WBM code version is a mean, or a minimum and a maximum, never both
@@ -76,10 +74,13 @@ function AirTemperatureFormChoice({
 }
 
 /**
- * A step of the draft that is a group of the parameter tree (ADR 0052): Climate, Land surface and soil,
- * Rivers, lakes and groundwater, or Water use. The step is the tree's group drawn by `ModelParametersSection`: a
- * card for each part of it, its parameters, the datasets it reads (each chosen on its own row) and its processes,
- * each with a switch, its datasets and its settings. The model inputs the run reads are listed on Review, and the
+ * A step of the draft that is a group of the parameter tree (ADR 0052): Climate, Land surface and soil (on the
+ * page; Rivers, lakes and groundwater and Water use have no section of their own, ADR 0055, and `elsewhere` leaves
+ * out what the page draws in Processes and in Model parameters). The step is the tree's group drawn by `ModelParametersSection`: for
+ * Climate and Land surface and soil the parameters a researcher looks for first are rows with drawers (ADR 0054) and
+ * the rest sit under "More settings in this section"; for the others a card for each part of the group, its
+ * parameters, the datasets it reads (each chosen on its own row) and its processes, each with a switch, its datasets
+ * and its settings. The model inputs the run reads are listed on Review, and the
  * checks' messages about a field are under that field.
  *
  * A draft that starts from a WBM code version (ADR 0050) chooses the air temperature on Climate as a mean or as a
@@ -99,6 +100,7 @@ export function DraftTreeStep({
   onRetryModelParameters,
   onParametersChange,
   estimate = null,
+  elsewhere,
   disabled = false,
 }: {
   step: Exclude<TreeStep, "region_period" | "outputs">;
@@ -116,6 +118,8 @@ export function DraftTreeStep({
   onRetryModelParameters?: () => void;
   onParametersChange: (parameters: JobParameters) => void;
   estimate?: ComputeEstimate | null;
+  /** Init key paths another part of the page draws (the processes, the coefficients): left out of this step (ADR 0055). */
+  elsewhere?: ReadonlySet<string>;
   /** Everything off, while a submit is under way. */
   disabled?: boolean;
 }) {
@@ -131,9 +135,10 @@ export function DraftTreeStep({
     onParametersChange({ ...parameters, custom_params: withAirTemperatureForm(custom, next) });
   };
   const codeClimate = isCode && step === "climate";
-  const hidden = codeClimate
-    ? new Set(form === "mean" ? [AIR_MIN_PATH, AIR_MAX_PATH] : [AIR_MEAN_PATH, "MT_airT.Secondary"])
-    : undefined;
+  const hidden = new Set([
+    ...(codeClimate ? (form === "mean" ? [AIR_MIN_PATH, AIR_MAX_PATH] : [AIR_MEAN_PATH, "MT_airT.Secondary"]) : []),
+    ...(elsewhere ?? []),
+  ]);
   const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
 
   return (
@@ -150,11 +155,11 @@ export function DraftTreeStep({
             forks={parameters.forks ?? null}
             errors={customErrors}
             error={customError}
-            variables={parameters.variables}
             listed={modelInputIds ?? ctx.dataset?.uses.modelInputs.map((m) => m.id) ?? []}
             period={{ start: parameters.temporal_range_start, end: parameters.temporal_range_end }}
             estimate={estimate}
             hidden={hidden}
+            rows
             leads={
               codeClimate
                 ? { air_temp: <AirTemperatureFormChoice form={form} minMax={minMax} onChange={switchForm} /> }
@@ -162,9 +167,6 @@ export function DraftTreeStep({
             }
             onChange={(custom_params, forks) =>
               set(forks === undefined ? { custom_params } : { custom_params, forks })
-            }
-            onModulesChange={(custom_params, forks, variables) =>
-              set(variables === undefined ? { custom_params, forks } : { custom_params, forks, variables })
             }
             onRetry={onRetryModelParameters}
           />

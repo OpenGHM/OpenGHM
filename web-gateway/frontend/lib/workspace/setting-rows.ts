@@ -1,0 +1,73 @@
+/**
+ * Which parameters of a settings section are rows of their own (ADR 0054): the ones a researcher looks for first,
+ * each with its title as the page says it. Everything else the tree places in the section stays reachable under
+ * "More settings in this section". A row names init key paths (the tree's own `wbm` keys), so it follows the tree:
+ * a path the tree lacks, or the filters hide, draws nothing.
+ */
+
+export type RowSpec =
+  /** A dataset, a file or a constant chosen in the dataset drawer (`DatasetPicker`). */
+  | { kind: "dataset"; path: string; title: string; hint?: string }
+  /** A choice among a few named options, in a drawer of radio cards. */
+  | { kind: "choice"; path: string; title: string }
+  /** Several scalar fields edited together in one drawer (the spin-up). */
+  | { kind: "fields"; id: string; title: string; paths: readonly string[] }
+  /** A row the step draws itself (the run period, whose dates are the draft's own and not the tree's). */
+  | { kind: "slot"; id: string }
+  /** What the step puts above a group's fields (the choice between the forms of a block); drawn where it stands. */
+  | { kind: "lead"; id: string };
+
+export const STEP_ROWS: Readonly<Record<string, readonly RowSpec[]>> = {
+  region_period: [
+    { kind: "dataset", path: "Network", title: "Region" },
+    { kind: "slot", id: "period" },
+    { kind: "fields", id: "spinup", title: "Spin-up", paths: ["Spinup.Loops", "Spinup.Start", "Spinup.End"] },
+  ],
+  climate: [
+    { kind: "dataset", path: "MT_Precip.Primary", title: "Precipitation" },
+    { kind: "lead", id: "air_temp" },
+    { kind: "dataset", path: "MT_airT.Primary", title: "Air temperature" },
+    { kind: "dataset", path: "MT_airT.airTmin", title: "Minimum air temperature" },
+    { kind: "dataset", path: "MT_airT.airTmax", title: "Maximum air temperature" },
+    { kind: "choice", path: "PET", title: "Evapotranspiration method" },
+  ],
+  land: [
+    { kind: "lead", id: "soil_water" },
+    { kind: "dataset", path: "soilAWCapacity", title: "Soil water" },
+    { kind: "dataset", path: "FieldCap", title: "Field capacity" },
+    { kind: "dataset", path: "WiltingPoint", title: "Wilting point" },
+    { kind: "dataset", path: "rootingDepth", title: "Rooting depth" },
+    { kind: "choice", path: "wbmParam.Infiltration", title: "Infiltration method" },
+  ],
+  outputs: [
+    { kind: "slot", id: "variables" },
+    { kind: "choice", path: "wbmParam.outputScale", title: "Output scaling" },
+    { kind: "slot", id: "postprocessing" },
+  ],
+};
+
+/** The leads (forms of a block) a step's rows draw themselves, so the groups below do not draw them again. */
+export function rowLeads(step: string): ReadonlySet<string> {
+  return new Set((STEP_ROWS[step] ?? []).flatMap((spec) => (spec.kind === "lead" ? [spec.id] : [])));
+}
+
+/** A step that has rows. */
+export const hasRows = (step: string): boolean => (STEP_ROWS[step] ?? []).length > 0;
+
+const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/**
+ * What the fields of a `fields` row say together, as the row's value and its line, from a reader of init key paths.
+ * The spin-up: "1 loop over 2000", "2 loops over 1990–1995" or "No spin-up".
+ */
+export function summarizeFields(id: string, read: (path: string) => string | null): { value: string; meta: string } {
+  if (id !== "spinup") return { value: "", meta: "" };
+  const loops = Number(read("Spinup.Loops") ?? "0");
+  const meta = "Settles soil moisture and groundwater before the run starts";
+  if (!Number.isFinite(loops) || loops <= 0) return { value: "No spin-up", meta };
+  const start = read("Spinup.Start")?.trim() ?? "";
+  const end = read("Spinup.End")?.trim() ?? "";
+  if (!start || !end) return { value: plural(loops, "loop"), meta };
+  const [from, to] = [start.slice(0, 4), end.slice(0, 4)];
+  return { value: `${plural(loops, "loop")} over ${from === to ? from : `${from}–${to}`}`, meta };
+}

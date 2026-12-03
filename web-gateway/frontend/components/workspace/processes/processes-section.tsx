@@ -1,0 +1,225 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { NaturalFlowPreset } from "@/components/workspace/model-parameters/natural-flow-preset";
+import { ProcessRow } from "@/components/workspace/processes/process-row";
+import { ProcessesDrawer, ADD_PROCESS_ID } from "@/components/workspace/processes/processes-drawer";
+import type { ProcessCtx } from "@/components/workspace/processes/process-context";
+import { ChoiceSettingRow } from "@/components/workspace/setting-choice-row";
+import { SectionHeader } from "@/components/workspace/section-header";
+import { SettingsCard } from "@/components/workspace/setting-row";
+import { isCodeRef } from "@/lib/jobs/basis";
+import type { JobParameters } from "@/lib/jobs/types";
+import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
+import { forksIfChanged, type DatasetFork } from "@/lib/workspace/dataset-forks";
+import { naturalFlowModules, type CustomParams } from "@/lib/workspace/model-parameters";
+import { placedFields } from "@/lib/workspace/placement";
+import { processCounts, processEntries, type ProcessEntry } from "@/lib/workspace/process-list";
+import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
+
+/**
+ * The Processes section of the settings page (ADR 0055): the processes that are on in this run, one row each, and
+ * "Add a process", which opens the drawer that lists every process of the tree. A process is a module of the tree,
+ * wherever the tree puts it (open-water evaporation under Climate, glaciers under Land surface, irrigation under Water
+ * use, source water tracking under Outputs), or one an output variable turns on. The natural-flow baseline (switch off
+ * human water use in one step, with Undo) is under the list while a human water-use process is on.
+ *
+ * Everything is controlled: the page owns the draft. A change is `custom_params[init key path]` as before: a process
+ * switched off is `""` on its key, one switched on is the keys it needs, and a value equal to the snapshot's is not kept.
+ */
+export function ProcessesSection({
+  state,
+  datasetId,
+  parameters,
+  errors = {},
+  error = null,
+  disabled = false,
+  opened,
+  setOpened,
+  onParametersChange,
+  onChooseOutputs,
+}: {
+  state: ModelParametersState;
+  datasetId: string;
+  parameters: JobParameters;
+  /** What the server, and for a code basis the checklist, said about each key, by init key path. */
+  errors?: Record<string, string>;
+  /** What the server said about the set of parameters as a whole, when its first key is a process's. */
+  error?: string | null;
+  disabled?: boolean;
+  /** The processes switched on that have nothing chosen yet, kept by the page (`useOpenedProcesses`): a coefficient of
+   *  one applies as soon as it is on. */
+  opened: ReadonlySet<string>;
+  setOpened: (path: string, on: boolean) => void;
+  onParametersChange: (parameters: JobParameters) => void;
+  /** Go to the output variables, where a process an output turns on is changed. */
+  onChooseOutputs: () => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const tree = state.status === "ready" ? state.tree : null;
+  const custom = parameters.custom_params;
+  const forks = parameters.forks ?? null;
+  const coefficients = useMemo(
+    () =>
+      new Set(
+        tree
+          ? placedFields(tree)
+              .filter((p) => p.place.kind === "coefficient")
+              .map((p) => p.field.path)
+          : []
+      ),
+    [tree]
+  );
+  // the river routing method (placement.ts: its place is "routing"), a row above the list of processes
+  const routing = useMemo(
+    () => (tree ? (placedFields(tree).find((p) => p.place.kind === "routing")?.field ?? null) : null),
+    [tree]
+  );
+  const entries = useMemo(
+    () => (tree ? processEntries(tree, custom, parameters.variables, opened) : []),
+    [tree, custom, parameters.variables, opened]
+  );
+  const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
+
+  if (state.status === "loading") {
+    return (
+      <div className="space-y-4">
+        <SectionHeader section="processes">
+          Parts of the model that are on in this run. Each brings the data it needs.
+        </SectionHeader>
+        <div role="status" aria-busy="true" className="space-y-3 rounded-2xl border border-border bg-card px-5 py-4">
+          <span className="sr-only">Loading the processes…</span>
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      </div>
+    );
+  }
+  if (!tree) {
+    return (
+      <div className="space-y-4">
+        <SectionHeader section="processes">
+          Parts of the model that are on in this run. Each brings the data it needs.
+        </SectionHeader>
+        <p role="status" className="rounded-2xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+          {state.status === "unavailable"
+            ? "The processes can't be shown right now: this snapshot's init could not be read. You can still set everything else and submit."
+            : state.status === "error"
+              ? state.message
+              : ""}
+        </p>
+      </div>
+    );
+  }
+
+  const ctx: ProcessCtx = {
+    tree,
+    custom,
+    forks,
+    variables: parameters.variables,
+    datasetId,
+    errors,
+    coefficients,
+    opened,
+    setOpened,
+    update: (next: CustomParams | null, nextForks?: DatasetFork[] | null) =>
+      set(nextForks === undefined ? { custom_params: next } : { custom_params: next, forks: nextForks }),
+    fromCode: isCodeRef(datasetId),
+    disabled,
+    onChooseOutputs,
+  };
+  const listed = entries.filter((e) => e.state === "on" || e.state === "switched_off");
+  const addable = processCounts(entries).can_add;
+  const natural = naturalFlowModules(tree.groups, custom, opened);
+  const added = (entry: ProcessEntry, nextCustom: CustomParams | null, nextForks: DatasetFork[] | null) => {
+    const forks = forksIfChanged(parameters.forks, nextForks);
+    if (entry.mod) setOpened(entry.mod.path, true);
+    set(forks === undefined ? { custom_params: nextCustom } : { custom_params: nextCustom, forks });
+  };
+
+  return (
+    <div className="space-y-4">
+      <SectionHeader section="processes">
+        Parts of the model that are on in this run. Each brings the data it needs.
+      </SectionHeader>
+      <fieldset disabled={disabled} className="min-w-0 space-y-3 border-0 p-0">
+        {error && <p className="text-xs text-destructive">{error}</p>}
+        {routing && routing.type === "enum" && routing.editable && (
+          <SettingsCard label="River routing">
+            <ChoiceSettingRow
+              title={routing.label}
+              eyebrow="Processes"
+              field={routing}
+              custom={custom}
+              fromCode={ctx.fromCode}
+              error={errors[routing.path]}
+              onApply={(value) => {
+                const change = chooseChange(tree, custom, forks, routing, value);
+                ctx.update(change.custom, change.forks);
+              }}
+              onReset={() => {
+                const change = resetChange(tree, custom, forks, routing);
+                ctx.update(change.custom, change.forks);
+              }}
+            />
+          </SettingsCard>
+        )}
+        <SettingsCard label="Processes that are on">
+          {listed.length === 0 ? (
+            <li className="px-5 py-4 text-sm text-muted-foreground">
+              None on yet. Those the published data supports can be added.
+            </li>
+          ) : (
+            listed.map((entry) => <ProcessRow key={entry.id} entry={entry} ctx={ctx} />)
+          )}
+        </SettingsCard>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-haspopup="dialog"
+            aria-expanded={adding}
+            data-setting-action={ADD_PROCESS_ID}
+            className="min-h-10 sm:min-h-8"
+            onClick={() => setAdding(true)}
+          >
+            <Plus aria-hidden="true" />
+            Add a process
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            {addable === 0
+              ? "No more can be added with the published data"
+              : `${addable} more can be added with the published data`}
+          </p>
+        </div>
+        {/* it draws itself while a human water-use process is on, or a baseline is there to undo, and nothing else */}
+        <NaturalFlowPreset
+          mods={natural}
+          custom={custom}
+          forks={forks}
+          variables={parameters.variables}
+          opened={opened}
+          onApply={(next, nextForks, nextVariables) =>
+            set(
+              nextVariables === undefined
+                ? { custom_params: next, forks: nextForks }
+                : {
+                    custom_params: next,
+                    forks: nextForks,
+                    variables: nextVariables,
+                  }
+            )
+          }
+          onOpenedChange={setOpened}
+        />
+      </fieldset>
+      {adding && (
+        <ProcessesDrawer entries={entries} ctx={ctx} version={tree.code_version} onAdd={added} onClose={() => setAdding(false)} />
+      )}
+    </div>
+  );
+}

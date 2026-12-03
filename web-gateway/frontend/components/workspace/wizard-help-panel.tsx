@@ -114,7 +114,14 @@ export function WizardHelpPanel({ plain = false, className }: { plain?: boolean;
  * step's heading and is gone from `xl` up, where the panel is on the page.
  * Nothing is drawn outside a `WizardHelpProvider`.
  */
-export function WizardHelpButton({ className }: { className?: string }) {
+export function WizardHelpButton({
+  className,
+  always = false,
+}: {
+  className?: string;
+  /** Also from `xl` up: the settings page has the Run panel in its column, not the help. */
+  always?: boolean;
+}) {
   const help = useWizardHelp();
   if (!help) return null;
   return (
@@ -124,7 +131,7 @@ export function WizardHelpButton({ className }: { className?: string }) {
           type="button"
           variant="outline"
           size="sm"
-          className={cn("min-h-10 shrink-0 gap-1.5 sm:min-h-8 xl:hidden", className)}
+          className={cn("min-h-10 shrink-0 gap-1.5 sm:min-h-8", !always && "xl:hidden", className)}
         >
           <CircleHelp aria-hidden="true" />
           Help
@@ -137,7 +144,7 @@ export function WizardHelpButton({ className }: { className?: string }) {
             Help
           </SheetTitle>
           <SheetDescription className="sr-only">
-            What this step of the snapshot draft asks for, and what it does.
+            What this part of the snapshot draft asks for, and what it does.
           </SheetDescription>
         </SheetHeader>
         <SheetBody>

@@ -17,7 +17,7 @@ describe("WizardLayout", () => {
     for (const name of ["hidden", "xl:block", "xl:sticky", "xl:top-5", "xl:overflow-y-auto", "xl:self-start"]) {
       expect(aside.classList.contains(name)).toBe(true);
     }
-    expect(within(aside).getByRole("heading", { level: 3, name: "Review and submit", hidden: true })).toBeTruthy();
+    expect(within(aside).getByRole("heading", { level: 3, name: "Compute and run", hidden: true })).toBeTruthy();
     expect(screen.getByText("the step").closest("div")?.parentElement?.classList.contains("xl:grid")).toBe(true);
   });
 

@@ -3,7 +3,6 @@
 import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { draftField } from "@/components/workspace/draft-field";
-import { DraftSection } from "@/components/workspace/draft-section";
 import { describeSlurmTime } from "@/lib/jobs/compute";
 import type { PostProcessingChoice } from "@/lib/jobs/types";
 import type { Dataset, PostProcessingSettings } from "@/lib/repository/types";
@@ -172,29 +171,22 @@ function InitSettingsList({ settings }: { settings: PostProcessingSettings }) {
 }
 
 /**
- * The "Post-processing" part of the Outputs step: whether WBM's post-processing runs
- * after the simulation, as one checkbox ("Run post-processing after the
- * simulation"). WBM writes daily, monthly and yearly output whenever the init has a
- * post-processing block; the checkbox is the init's `PostProcessing => { Run }`,
- * stored as `post_processing` (checked is `climatology`, unchecked `standard`, which
- * `sim run` passes as `--post-processing`). It shows the draft's own value, and the
- * snapshot's when the draft has none (`snapshotOutput`); toggling stores the value,
- * even when it is the snapshot's own, and the backend passes the flag only when it
- * differs. The line under it says what post-processing writes for this snapshot's
- * init (`describeProducts`, from `postProcessingSettings`), and below it a read-only list of
- * what the init's `PostProcessing` block sets, key by key (`InitSettingsList`); nothing in it is editable.
+ * What the Post-processing choice shows, in the drawer of its row (`PostProcessingRow`): whether WBM's post-processing runs
+ * after the simulation, as one checkbox ("Run post-processing after the simulation"): the init's `PostProcessing => { Run }`,
+ * stored as `post_processing` (checked is `climatology`, unchecked `standard`, which `sim run` passes as
+ * `--post-processing`). It shows the draft's own value, and the snapshot's when the draft has none (`snapshotOutput`);
+ * toggling stores the value, even when it is the snapshot's own, and the backend passes the flag only when it differs. The
+ * line under it says what post-processing writes for this snapshot's init (`describeProducts`), and below it a read-only list
+ * of what the init's `PostProcessing` block sets, key by key (`InitSettingsList`).
  *
- * A snapshot whose init has no post-processing settings (`postProcessing === "none"`)
- * shows the checkbox disabled, with a line saying so. While climatology is not
- * available (`climatologyAvailable` is not true, absent included: the backend has it
- * switched off, or the snapshot has no measured post-processing time) an unchecked
- * checkbox is disabled and its note says why, which is the same line for both
- * causes, under the line of what it would write. A stored draft that already asks for it shows it checked, and can still be
- * unchecked; the server's refusal (`climatology_unavailable`) lands on the field.
- * Otherwise a second line gives the snapshot's own measured time
+ * A snapshot whose init has no post-processing settings (`postProcessing === "none"`) shows the checkbox disabled, with a
+ * line saying so. While climatology is not available (`climatologyAvailable` is not true, absent included: the backend has it
+ * switched off, or the snapshot has no measured post-processing time) an unchecked checkbox is disabled and its note says why.
+ * A stored draft that already asks for it shows it checked, and can still be unchecked; the server's refusal
+ * (`climatology_unavailable`) lands on the field. Otherwise a second line gives the snapshot's own measured time
  * (`postProcessingWalltime`), which the walltime the draft asks for then includes.
  */
-export function OutputChoiceSection({
+export function PostProcessingBody({
   dataset,
   value,
   variableCount,
@@ -202,11 +194,8 @@ export function OutputChoiceSection({
   onChange,
 }: {
   dataset: Dataset | null;
-  /** The draft's own choice; null is the snapshot's. */
   value: PostProcessingChoice | null;
-  /** How many output variables the draft has chosen. */
   variableCount: number;
-  /** What the server said about the choice. */
   error: string | null;
   onChange: (value: PostProcessingChoice) => void;
 }) {
@@ -226,7 +215,7 @@ export function OutputChoiceSection({
   const describedBy = [noteId, climatologyOff ? badgeId : null, error ? errorId : null].filter(Boolean).join(" ");
 
   return (
-    <DraftSection title="Post-processing" help="output">
+    <>
       <div className="space-y-3.5">
         <div className={cn("flex items-start gap-3.5 rounded-[14px] bg-muted/70 px-4 py-3.5", disabled && "opacity-85")}>
           {/* The switch is the checkbox itself, laid transparent over its own
@@ -304,6 +293,6 @@ export function OutputChoiceSection({
           {error}
         </p>
       )}
-    </DraftSection>
+    </>
   );
 }

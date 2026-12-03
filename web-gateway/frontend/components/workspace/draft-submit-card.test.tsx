@@ -73,15 +73,41 @@ function card(props: Partial<React.ComponentProps<typeof DraftSubmitCard>> = {})
   );
 }
 
-const submitButton = () => screen.getByRole("button", { name: "Submit to Anvil" }) as HTMLButtonElement;
+const submitButton = () => screen.getByRole("button", { name: "Run simulation" }) as HTMLButtonElement;
 const dialog = () => screen.getByRole("alertdialog");
-const confirmButton = () => within(dialog()).getByRole("button", { name: "Submit to Anvil" });
+const confirmButton = () => within(dialog()).getByRole("button", { name: "Run simulation" });
 
 /** Click Submit and wait for the confirmation. */
 async function openDialog() {
   fireEvent.click(submitButton());
   await screen.findByRole("alertdialog");
 }
+
+describe("DraftSubmitCard: in the Run panel", () => {
+  it("is not a card of its own, with the button the full width of the panel", () => {
+    card({ panel: true });
+    expect(screen.queryByRole("heading", { name: "Submit" })).toBeNull();
+    expect(submitButton().className).toContain("w-full");
+    expect(submitButton().className).not.toContain("sm:w-auto");
+    expect(screen.getByText(/Submitting saves your changes first/)).toBeTruthy();
+  });
+
+  it("is the same card as a rerun of published results, still the width of the panel", () => {
+    card({ panel: true, rerun: true });
+    const run = screen.getByRole("button", { name: "Run simulation" });
+    expect(run.className).toContain("w-full");
+    expect(run.className).not.toContain("sm:w-auto");
+    expect(screen.getByText(/Already published/)).toBeTruthy();
+  });
+
+  it("still lists what is in the way, with the way to fix each", () => {
+    const problems: SubmitProblem[] = [{ field: "start", step: "region_period", message: "Choose a start date that exists." }];
+    card({ panel: true, problems });
+    expect(submitButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Fix start date" }));
+    expect(onFix).toHaveBeenCalledWith("region_period", "start");
+  });
+});
 
 describe("DraftSubmitCard: what it says", () => {
   it("says Submit saves the changes first", () => {
@@ -200,7 +226,7 @@ describe("DraftSubmitCard: the stale error", () => {
     expect(stale()).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("Submitted — opening the simulation page…");
-    expect(screen.queryByRole("button", { name: "Submit to Anvil" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run simulation" })).toBeNull();
     expect(screen.queryByText(/Submitting saves your changes first/)).toBeNull();
   });
 
@@ -564,52 +590,104 @@ describe("DraftSubmitCard: a submit that does not go through", () => {
 });
 
 describe("DraftSubmitCard: a rerun of published results", () => {
-  const runAnyway = () => screen.getByRole("button", { name: "Run anyway" }) as HTMLButtonElement;
+  const run = () => screen.getByRole("button", { name: "Run simulation" }) as HTMLButtonElement;
+  const askDialog = () => screen.getByRole("alertdialog");
+  const anywayButton = () => within(askDialog()).getByRole("button", { name: "Run anyway" });
 
-  it("offers a secondary Run anyway, not Submit to Anvil, and no Submit section heading", () => {
+  it("offers a primary Run simulation under the warning line, and no Submit section heading", () => {
     card({ rerun: true });
-    expect(screen.queryByRole("button", { name: "Submit to Anvil" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Submit" })).toBeNull();
-    expect(runAnyway().getAttribute("data-variant")).toBe("outline");
+    expect(run().getAttribute("data-variant")).toBe("default");
     expect(screen.getByText(/Already published. Running it again repeats a published result and uses compute time./).parentElement?.className).toContain("text-warning");
   });
 
-  it("saves first, then confirms with copy that says it reruns a published result and uses allocation", async () => {
-    card({ rerun: true });
-    fireEvent.click(runAnyway());
+  it("opens the nothing-changed dialog first, saving and creating nothing", async () => {
+    card({ rerun: true, unchanged: true, snapshotHref: "/repository/snap-1" });
+    fireEvent.click(run());
     await screen.findByRole("alertdialog");
-    expect(calls).toEqual(["flush"]);
-    expect(within(dialog()).getByRole("heading", { name: "Run it again anyway?" })).toBeTruthy();
-    const text = dialog().textContent ?? "";
-    expect(text).toContain("already published");
-    expect(text).toContain("they reproduce");
-    expect(text).toContain("uses compute time");
-    // What the server holds after the flush, as in a submit.
-    expect(text).toContain("Saved snapshot title");
+    expect(within(askDialog()).getByRole("heading", { name: "Nothing has changed" })).toBeTruthy();
+    expect(askDialog().textContent).toContain("The results would be the same as the published snapshot. Do you still want to run the simulation?");
+    expect(calls).toEqual([]);
+    expect(flush).not.toHaveBeenCalled();
   });
 
-  it("calls submit on confirm, and the wizard's submit is the one that asks for the rerun", async () => {
-    card({ rerun: true });
-    fireEvent.click(runAnyway());
+  it("says the results are already published when the draft has changes", async () => {
+    card({ rerun: true, unchanged: false });
+    fireEvent.click(run());
     await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog()).getByRole("button", { name: "Run anyway" }));
+    expect(within(askDialog()).getByRole("heading", { name: "These results are already published" })).toBeTruthy();
+    const text = askDialog().textContent ?? "";
+    expect(text).toContain("already cover these settings");
+    expect(text).toContain("uses compute time on your allocation");
+  });
+
+  it("Run anyway saves, then submits at once, with no second confirmation", async () => {
+    card({ rerun: true, unchanged: true });
+    fireEvent.click(run());
+    await screen.findByRole("alertdialog");
+    fireEvent.click(anywayButton());
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith(SUBMITTED));
     expect(submit).toHaveBeenCalledWith("job-1");
     expect(calls).toEqual(["flush", "suspend", "submitting:true", "submit"]);
+    expect(screen.queryByRole("heading", { name: "Run it again anyway?" })).toBeNull();
   });
 
-  it("Cancel submits nothing", async () => {
+  it("a failed save never submits, and stops with the reason", async () => {
+    flush.mockResolvedValueOnce({ ok: false });
     card({ rerun: true });
-    fireEvent.click(runAnyway());
+    fireEvent.click(run());
     await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(anywayButton());
+    await screen.findByText(/nothing was submitted/);
     expect(submit).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("Cancel closes it, calls nothing, and returns focus to Run simulation", async () => {
+    card({ rerun: true });
+    run().focus();
+    fireEvent.click(run());
+    await screen.findByRole("alertdialog");
+    fireEvent.click(within(askDialog()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(flush).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(run()));
+  });
+
+  it("Escape cancels like Cancel", async () => {
+    card({ rerun: true });
+    fireEvent.click(run());
+    const d = await screen.findByRole("alertdialog");
+    fireEvent.keyDown(d, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(flush).not.toHaveBeenCalled();
+  });
+
+  it("is a labelled, described alertdialog", async () => {
+    card({ rerun: true, unchanged: true });
+    fireEvent.click(run());
+    const d = await screen.findByRole("alertdialog", { name: "Nothing has changed" });
+    expect(d.getAttribute("aria-describedby")).toBeTruthy();
+  });
+
+  it("links Open the snapshot to the snapshot's page", async () => {
+    card({ rerun: true, snapshotHref: "/repository/snap-1" });
+    fireEvent.click(run());
+    await screen.findByRole("alertdialog");
+    expect(within(askDialog()).getByRole("link", { name: "Open the snapshot" }).getAttribute("href")).toBe("/repository/snap-1");
+  });
+
+  it("has no Open the snapshot link when there is no snapshot page", async () => {
+    card({ rerun: true, snapshotHref: null });
+    fireEvent.click(run());
+    await screen.findByRole("alertdialog");
+    expect(within(askDialog()).queryByRole("link", { name: "Open the snapshot" })).toBeNull();
   });
 
   it("is off, with the reason listed, while something stands in the way", () => {
     card({ rerun: true, problems: [{ step: "outputs", field: "variables", message: "Pick a variable." }] });
-    expect(runAnyway().disabled).toBe(true);
+    expect(run().disabled).toBe(true);
     expect(screen.getByText(/Pick a variable/)).toBeTruthy();
   });
 

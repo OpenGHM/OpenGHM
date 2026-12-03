@@ -42,7 +42,7 @@ describe("opening /workspace/new/<snapshot id>", () => {
     previewDraft.mockResolvedValue({ ok: false, reason: "error", status: 422, code: "wbm_code_not_current", message: MESSAGE });
     render(await open());
     expect(screen.getByRole("alert").textContent).toBe(MESSAGE);
-    expect(screen.getByRole("link", { name: "Choose another model snapshot" }).getAttribute("href")).toBe("/workspace/new");
+    expect(screen.getByRole("link", { name: "Choose another model snapshot" }).getAttribute("href")).toBe("/workspace/new/snapshots");
     expect(screen.queryByTestId("wizard")).toBeNull();
     expect(fetchDatasetById).not.toHaveBeenCalled();
   });

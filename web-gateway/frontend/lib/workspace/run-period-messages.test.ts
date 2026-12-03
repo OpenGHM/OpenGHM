@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { describeSpan, periodMessages, serverStartProblem } from "@/lib/workspace/run-period-messages";
+import { fakeDataset } from "@/lib/workspace/fixtures";
+
+describe("describeSpan", () => {
+  it("says whole years, whole months and otherwise days", () => {
+    expect(describeSpan("2000-01-01", "2001-12-31")).toBe("2 years");
+    expect(describeSpan("2001-01-01", "2001-12-31")).toBe("1 year");
+    expect(describeSpan("2001-01-01", "2001-03-31")).toBe("3 months");
+    expect(describeSpan("2001-01-15", "2001-01-15")).toBe("1 day");
+    expect(describeSpan("2001-01-15", "2001-02-03")).toBe("20 days");
+  });
+
+  it("says nothing for dates that are not a period", () => {
+    expect(describeSpan("", "2001-01-01")).toBeNull();
+    expect(describeSpan("2001-02-01", "2001-01-01")).toBeNull();
+    expect(describeSpan("2001-02-31", "2001-03-01")).toBeNull();
+  });
+});
+
+describe("periodMessages", () => {
+  const dataset = fakeDataset({ runStartAlignment: "year" });
+  const base = { dataset, start: "2001-01-01", end: "2001-12-31", startRefusal: null, serverErrors: {} };
+
+  it("is clean for dates that break nothing", () => {
+    expect(periodMessages(base)).toEqual({ start: null, end: null, suggestion: null });
+  });
+
+  it("says a start the rule forbids and names the one it would allow", () => {
+    const messages = periodMessages({ ...base, start: "2001-03-15" });
+    expect(messages.start).toContain("Start on January 1.");
+    expect(messages.suggestion).toBe("2001-01-01");
+  });
+
+  it("says a date that does not exist and an end before the start", () => {
+    expect(periodMessages({ ...base, start: "" }).start).toBe("Choose a start date that exists.");
+    expect(periodMessages({ ...base, end: "" }).end).toBe("Choose an end date that exists.");
+    expect(periodMessages({ ...base, start: "2001-06-01", end: "2001-01-01" }).end).toBe("The end date is before the start date.");
+  });
+
+  it("shows what the server and the checks said only about the dates they saw (`settled`)", () => {
+    const said = { serverErrors: { start: "Not a date.", end: "Too late." }, checks: { start: "Check start.", end: null } };
+    expect(periodMessages({ ...base, ...said })).toMatchObject({ start: "Not a date.", end: "Too late." });
+    expect(periodMessages({ ...base, ...said, settled: false })).toMatchObject({ start: null, end: null });
+    expect(periodMessages({ ...base, serverErrors: {}, checks: said.checks }).start).toBe("Check start.");
+  });
+
+  it("drops the sentence the suggestion button says from the server's refusal", () => {
+    const refusal = { message: "Runs start on January 1. Start on 2001-01-01 instead.", suggestion: "2001-01-01" };
+    expect(serverStartProblem(refusal).message).toBe("Runs start on January 1.");
+    expect(serverStartProblem({ message: "No.", suggestion: null }).message).toBe("No.");
+  });
+});

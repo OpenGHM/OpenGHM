@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 
@@ -120,13 +120,20 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-describe("a code-basis draft that switches a module on with datasets of an input it does not list", () => {
-  it("adds that input to the list the checks, the save and Review use", async () => {
-    window.history.replaceState(null, "", "/workspace/job-1?step=land");
-    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="land" />);
-    fireEvent.click(await screen.findByRole("switch", { name: "Runoff from Glaciated Areas" }));
-    fireEvent.change(screen.getByLabelText("Glacier melt discharge"), { target: { value: MELT } });
-    fireEvent.change(screen.getByLabelText("Glacier area fraction"), { target: { value: AREA } });
+describe("a code-basis draft that adds a process with datasets of an input it does not list", () => {
+  it("adds that input to the list the checks, the save and the Changes tab use", async () => {
+    window.history.replaceState(null, "", "/workspace/job-1?step=rivers_groundwater");
+    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="rivers_groundwater" />);
+    // the glaciers are a process wherever the tree puts them (here under Land): Add a process lists them
+    fireEvent.click(await screen.findByRole("button", { name: "Add a process" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Runoff from Glaciated Areas" }));
+    const card = await screen.findByRole("group", { name: "Runoff from Glaciated Areas" });
+    // each dataset has one candidate WBM can read (the other is disabled): both are given, and Add is on at once
+    expect(within(card).getAllByText("The only one published")).toHaveLength(2);
+    expect(within(card).getByText("Glacier area fraction, 1 km")).toBeTruthy();
+    const add = within(card).getByRole("button", { name: "Add runoff from glaciated areas" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
 
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
@@ -134,9 +141,8 @@ describe("a code-basis draft that switches a module on with datasets of an input
     expect(patch.model_input_ids).toEqual([GLACIERS.id]);
     expect(patch.parameters.custom_params).toEqual({ "Glaciers.glMelt": MELT, "Glaciers.glArea": AREA });
 
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
-    await waitFor(() => expect(draftChecks).toHaveBeenCalled());
-    expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([GLACIERS.id]);
+    await waitFor(() => expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([GLACIERS.id]));
+    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
     const dt = await screen.findByText("Model inputs", { selector: "dt" });
     await waitFor(() => expect((dt.parentElement as HTMLElement).textContent).toContain("Chosen for this draft"));
     expect((dt.parentElement as HTMLElement).textContent).toContain("Glaciers (Glaciers) · added by this draft");

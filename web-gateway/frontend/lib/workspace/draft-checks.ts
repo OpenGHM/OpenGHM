@@ -2,7 +2,8 @@ import type { CheckFinding } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
 import { NETWORK_PATH } from "@/lib/workspace/dataset-choices";
 import { AIR_MAX_PATH, AIR_MEAN_PATH, AIR_MIN_PATH, PRECIP_PATH, REQUIRED_INPUT, ROOTING_PATH, SOIL_PATH } from "@/lib/workspace/code-basis";
-import { FIELD_STEP, TREE_STEPS, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { FIELD_STEP, PARAMETERS_ANCHOR, PROCESSES_ANCHOR, TREE_STEPS, type Anchor, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { placeByPath } from "@/lib/workspace/placement";
 import { stepsByPath, type ModelParameters } from "@/lib/workspace/model-parameters";
 
 /** The init key paths of the two run period inputs. */
@@ -47,11 +48,37 @@ const KNOWN_STEP: Readonly<Record<string, DraftStep>> = {
 export function customStep(paths: readonly string[], tree: ModelParameters | null = null): DraftStep {
   const steps = tree ? stepsByPath(tree.groups) : null;
   for (const path of paths) {
-    const group = steps?.get(path);
-    const step = TREE_STEPS.find((s) => s === group);
+    const step = stepOfPath(path, steps);
     if (step) return step;
-    if (path.startsWith("Spinup.") || path.startsWith("MT_Code_Name.")) return "region_period";
-    if (path in KNOWN_STEP) return KNOWN_STEP[path];
+  }
+  return FIELD_STEP.custom;
+}
+
+/** The step of one key: the tree's group, else what is known without the tree; null when neither says. */
+function stepOfPath(path: string, steps: ReadonlyMap<string, string> | null): DraftStep | null {
+  const group = steps?.get(path);
+  const step = TREE_STEPS.find((s) => s === group);
+  if (step) return step;
+  if (path.startsWith("Spinup.") || path.startsWith("MT_Code_Name.")) return "region_period";
+  if (path in KNOWN_STEP) return KNOWN_STEP[path];
+  return null;
+}
+
+/**
+ * Where the control for a model parameter problem is on the settings page (ADR 0055): like `customStep`, but a key the page
+ * groups by role is in the section of that role. A process (a module of the tree, and what is below it) is in Processes
+ * (the anchor of its first step), a calibration coefficient and a parameter of the two process groups are in Model
+ * parameters; any other key is in the section of its group.
+ */
+export function customAnchor(paths: readonly string[], tree: ModelParameters | null = null): Anchor {
+  const places = tree ? placeByPath(tree) : null;
+  const steps = tree ? stepsByPath(tree.groups) : null;
+  for (const path of paths) {
+    const place = places?.get(path);
+    if (place?.kind === "process" || place?.kind === "routing") return PROCESSES_ANCHOR;
+    if (place?.kind === "coefficient" || place?.kind === "parameter") return PARAMETERS_ANCHOR;
+    const step = stepOfPath(path, steps);
+    if (step) return step;
   }
   return FIELD_STEP.custom;
 }
@@ -65,11 +92,11 @@ export function checkProblems(
 ): SubmitProblem[] {
   return errors.map((error) => {
     // A required input a code-basis draft lacks (ADR 0050) is chosen in the step of its key, tree or not.
-    if (error.rule === REQUIRED_INPUT) return { step: customStep(error.paths, tree), message: error.message };
+    if (error.rule === REQUIRED_INPUT) return { step: customAnchor(error.paths, tree), message: error.message };
     const field = checkField(error.paths, customParams);
-    if (field === "custom") return { field, step: customStep(error.paths, tree), message: error.message };
+    if (field === "custom") return { field, step: customAnchor(error.paths, tree), message: error.message };
     if (field) return { field, step: FIELD_STEP[field], message: error.message };
-    return { step: customStep(error.paths, tree), message: error.message };
+    return { step: customAnchor(error.paths, tree), message: error.message };
   });
 }
 

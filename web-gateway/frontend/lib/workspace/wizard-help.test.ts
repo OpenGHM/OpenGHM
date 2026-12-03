@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ANVIL_SHARED_MB_PER_CORE } from "@/lib/jobs/compute";
 import { RETENTION_DAYS } from "@/lib/workspace/format";
-import { HELP_SECTIONS_BY_STEP, helpIndex, helpTopic, type HelpBlock, type HelpTopic } from "@/lib/workspace/wizard-help";
+import { SETTINGS_SECTIONS } from "@/lib/workspace/draft-wizard";
+import { HELP_SECTIONS_BY_STEP, helpIndex, helpStepOfSection, helpStepOf, helpTopic, type HelpBlock, type HelpTopic } from "@/lib/workspace/wizard-help";
 
-const STEPS = ["region_period", "climate", "land", "rivers_groundwater", "water_use", "outputs", "review"] as const;
+const STEPS = ["region_period", "climate", "land", "rivers_groundwater", "water_use", "parameters", "outputs", "review"] as const;
 
 const ALL: HelpTopic[] = [
   helpTopic("start"),
@@ -17,9 +18,17 @@ const words = (topic: HelpTopic) =>
   topic.blocks.map((b: HelpBlock) => (b.kind === "text" ? b.text : b.items.join(" "))).join(" ");
 
 describe("helpTopic", () => {
-  it("has an entry for Reproduce, which shares Review's sections for the name and the compute", () => {
-    expect(helpTopic("reproduce").title).toBe("Reproduce this snapshot");
-    expect(helpIndex("reproduce").map((i) => i.section)).toEqual([null, "about", "compute"]);
+  it("has an entry for Review, which is the Compute section and the Run panel: the name and the compute", () => {
+    expect(helpTopic("review").title).toBe("Compute and run");
+    expect(helpIndex("review").map((i) => i.section)).toEqual([null, "about", "compute"]);
+  });
+
+  it("finds the step whose help holds a section, for the page that shows every step at once", () => {
+    expect(helpStepOf("spinup")).toBe("region_period");
+    expect(helpStepOf("variables")).toBe("outputs");
+    expect(helpStepOf("compute")).toBe("review");
+    expect(helpStepOf("water_use")).toBe("water_use");
+    expect(helpStepOf("coefficients")).toBe("parameters");
   });
 
   it("gives each step its overview", () => {
@@ -36,8 +45,9 @@ describe("helpTopic", () => {
     expect(titles("region_period")).toEqual({ region: "Region", period: "Run period", spinup: "Spin-up" });
     expect(titles("climate")).toEqual({ climate: "Forcing, evaporation and snow" });
     expect(titles("land")).toEqual({ land: "Soil, vegetation and glaciers" });
-    expect(titles("rivers_groundwater")).toEqual({ rivers: "Routing, open water and groundwater" });
+    expect(titles("rivers_groundwater")).toEqual({ rivers: "Adding and switching off" });
     expect(titles("water_use")).toEqual({ water_use: "Human water use" });
+    expect(titles("parameters")).toEqual({ coefficients: "Calibration coefficients" });
     expect(titles("outputs")).toEqual({
       variables: "Output variables",
       output: "Post-processing",
@@ -62,9 +72,10 @@ describe("helpTopic", () => {
   it("says the spin-up is one decision, and what a process is", () => {
     expect(words(helpTopic("region_period", "spinup"))).toContain("Loops");
     expect(words(helpTopic("region_period", "spinup"))).toContain("0 means no spin-up");
-    for (const step of ["climate", "land", "rivers_groundwater", "water_use"] as const) {
+    for (const step of ["climate", "land", "water_use"] as const) {
       expect(words(helpTopic(step))).toContain("on or off");
     }
+    expect(words(helpTopic("rivers_groundwater"))).toContain("on in this run");
     expect(words(helpTopic("water_use", "water_use"))).toContain("natural-flow");
   });
 
@@ -108,15 +119,30 @@ describe("helpTopic", () => {
   });
 });
 
+describe("helpStepOfSection", () => {
+  it("is the step whose help each section of the page shows, Model parameters' own included", () => {
+    expect(SETTINGS_SECTIONS.map((s) => helpStepOfSection(s.id))).toEqual([
+      "region_period",
+      "climate",
+      "land",
+      "rivers_groundwater",
+      "parameters",
+      "outputs",
+      "review",
+    ]);
+  });
+});
+
 describe("helpIndex", () => {
   it.each([
     ["region_period", "Region and period"],
     ["climate", "Climate"],
     ["land", "Land surface and soil"],
-    ["rivers_groundwater", "Rivers, lakes and groundwater"],
+    ["rivers_groundwater", "Processes"],
     ["water_use", "Water use"],
+    ["parameters", "Model parameters"],
     ["outputs", "Outputs"],
-    ["review", "Review and submit"],
+    ["review", "Compute and run"],
   ] as const)("lists the overview and then each section of %s, with the topics' own titles", (step, title) => {
     const index = helpIndex(step);
     expect(index.map((e) => e.section)).toEqual([null, ...HELP_SECTIONS_BY_STEP[step]]);

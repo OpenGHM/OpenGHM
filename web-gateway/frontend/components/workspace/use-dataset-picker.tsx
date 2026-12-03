@@ -3,20 +3,22 @@
 import { useState, type ReactNode } from "react";
 import { DatasetPicker } from "@/components/workspace/dataset-picker";
 import {
-  chooseChange,
+  applyChoice,
   hasCopy,
   resetChange,
   type DatasetRow,
   type DatasetsChange,
 } from "@/lib/workspace/dataset-choices";
 import type { Period } from "@/lib/workspace/data-view";
+import type { HelpSection } from "@/lib/workspace/wizard-help";
+import { forkAt } from "@/lib/workspace/dataset-forks";
 import { isFileField, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 import type { DatasetFork } from "@/lib/jobs/types";
 
 /**
  * The choice of a dataset for the rows of a step: which field is being chosen for, the picker that
  * lists its datasets (`picker`, to be rendered once), and what a choice or a reset sends up
- * (`onChange`). A choice writes `custom_params[field path]` exactly as the parameter rows
+ * (`onChange`): a choice is staged in the drawer and written on Apply. A choice writes `custom_params[field path]` exactly as the parameter rows
  * does, so the two show one value; going back to the snapshot's dataset removes the key. Both steps
  * that show dataset rows (Data, Output) use it.
  *
@@ -29,6 +31,9 @@ export function useDatasetPicker({
   custom,
   forks,
   period = null,
+  datasetId = "",
+  eyebrow,
+  helpOf,
   changedOf,
   onChange,
 }: {
@@ -39,6 +44,12 @@ export function useDatasetPicker({
   custom: CustomParams | null;
   forks: readonly DatasetFork[] | null;
   period?: Period | null;
+  /** The snapshot (or code version) the Edit dataset panel reads the original datasets of. */
+  datasetId?: string;
+  /** The section the fields are in, above the drawer's title. */
+  eyebrow?: string;
+  /** The help section a field brings up in the help panel while its drawer is open. */
+  helpOf?: (field: ParamField) => HelpSection | undefined;
   /** Whether the draft changed a field, when that is more than its own key (a pair). */
   changedOf?: (field: ParamField) => boolean | undefined;
   onChange: (change: DatasetsChange) => void;
@@ -57,12 +68,15 @@ export function useDatasetPicker({
       changed={picking ? (changedOf?.(picking) ?? pickingRow?.changed ?? false) : false}
       copied={picking && !isFileField(picking) ? hasCopy(forks, picking) : false}
       period={period}
-      onChoose={(value) => {
+      datasetId={datasetId}
+      fork={picking ? forkAt(forks, picking.path) : null}
+      eyebrow={eyebrow}
+      help={picking ? helpOf?.(picking) : undefined}
+      onChoose={(value, fork, back) => {
         if (!picking) return;
-        onChange(chooseChange(tree, custom, forks, picking, value));
+        onChange(applyChoice(tree, custom, forks, picking, value, fork, back));
         setPicking(null);
       }}
-      onReset={() => picking && reset(picking)}
       onClose={() => setPicking(null)}
     />
   );

@@ -1,6 +1,6 @@
-import { stepHeadingId } from "@/components/workspace/draft-step-heading";
+import { sectionHeadingId, stepHeadingId } from "@/components/workspace/draft-step-heading";
 import type { DraftField } from "@/lib/workspace/draft-state";
-import type { WizardStep } from "@/lib/workspace/draft-wizard";
+import { SETTINGS_SECTIONS, sectionElementId, sectionOfStep, type Anchor } from "@/lib/workspace/draft-wizard";
 
 const ATTRIBUTE = "data-draft-field";
 const REVEALS = "data-draft-reveals";
@@ -18,6 +18,22 @@ const FOCUSABLE =
   'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 /**
+ * Scroll the settings page to the section that shows `step` (to the step's own heading when the section
+ * holds more than one step, and it is not the first) and move focus to the step's heading, without a second
+ * scroll (`focus` false leaves focus where it is: the page opening at an address names a place, it does
+ * not move the cursor). Not animated for a person who asked for less motion.
+ */
+export function scrollToStep(step: Anchor, { focus = true }: { focus?: boolean } = {}): void {
+  const section = sectionOfStep(step);
+  const lead = SETTINGS_SECTIONS.find((s) => s.id === section)?.anchor;
+  const heading = document.getElementById(step === "parameters" ? sectionHeadingId(section) : stepHeadingId(step)) ?? document.getElementById(sectionHeadingId(section));
+  const target = step === lead ? document.getElementById(sectionElementId(section)) : heading;
+  const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target?.scrollIntoView?.({ behavior: calm ? "auto" : "smooth", block: "start" });
+  if (focus) heading?.focus({ preventScroll: true });
+}
+
+/**
  * Focus the control marked `draftField(field)`: the element itself when it can
  * take focus, else the first control inside it (a group of checkboxes, a panel
  * with a button). A control inside a closed part of the step is not rendered:
@@ -27,12 +43,12 @@ const FOCUSABLE =
  * the step does not render the control at all (a disabled spatial box, no
  * variables to list), focus goes to the step's heading instead.
  */
-export function focusDraftField(field: DraftField, step: WizardStep): void {
+export function focusDraftField(field: DraftField, step: Anchor): void {
   const find = () => document.querySelector<HTMLElement>(`[${ATTRIBUTE}="${field}"]`);
   const focus = () => {
     const marked = find();
     const target = marked?.matches(FOCUSABLE) ? marked : (marked?.querySelector<HTMLElement>(FOCUSABLE) ?? null);
-    (target ?? document.getElementById(stepHeadingId(step)))?.focus();
+    (target ?? document.getElementById(step === "parameters" ? sectionHeadingId("parameters") : stepHeadingId(step)))?.focus();
   };
 
   if (!find()) {

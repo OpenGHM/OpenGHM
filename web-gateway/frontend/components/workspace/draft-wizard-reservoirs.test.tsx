@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 
@@ -100,14 +100,17 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-describe("a new snapshot draft that switches Reservoirs on with the dam descriptor of an input it does not list", () => {
-  it("chooses the descriptor, writes the key as its path and adds the input once", async () => {
-    window.history.replaceState(null, "", "/workspace/job-1?step=water_use");
-    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="water_use" />);
-    fireEvent.click(await screen.findByRole("switch", { name: "Reservoirs" }));
-    const select = screen.getByLabelText("Reservoirs data") as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.value)).toContain(DAMS_INIT);
-    fireEvent.change(select, { target: { value: DAMS_INIT } });
+describe("a new snapshot draft that adds Reservoirs with the dam descriptor of an input it does not list", () => {
+  it("fills in the descriptor that is the only one, writes the key as its path and adds the input once", async () => {
+    window.history.replaceState(null, "", "/workspace/job-1?step=rivers_groundwater");
+    render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="rivers_groundwater" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a process" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Reservoirs" }));
+    const card = await screen.findByRole("group", { name: "Reservoirs" });
+    // one descriptor fits: it is given, and the card says so
+    expect(within(card).getByText("Hydrologically Consistent Dams Database v2.0")).toBeTruthy();
+    expect(within(card).getByText("The only one published")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Add reservoirs" }));
 
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
@@ -116,8 +119,6 @@ describe("a new snapshot draft that switches Reservoirs on with the dam descript
     // exactly the key the UNH init uses: the module's key holds the descriptor's path; no setting is written beside it
     expect(patch.parameters.custom_params).toEqual({ Reservoirs: DAMS_INIT });
 
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
-    await waitFor(() => expect(draftChecks).toHaveBeenCalled());
-    expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([HYDRO_H.id]);
+    await waitFor(() => expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([HYDRO_H.id]));
   });
 });

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /** The wizard's type scale: 12 (secondary), 13 (labels), 14 (values and body), 18 (page and step titles). The lists of
- *  drafts and of runs, and the job page, are not the wizard and keep their own. */
+ *  drafts and of runs, the job page and the start screen's two cards (before there is a draft)
+ *  are not the wizard and keep their own. */
 const ALLOWED = new Set([12, 13, 14, 18]);
 const NOT_THE_WIZARD =
   /\.test\.|^(draft-(list|table|search|pager|delete|source)|my-data|job-|list-|log-|snapshot-|run-(details|file|metadata|output|timeline)|cancel|completed|failed|excerpt|publish|session|sign|visibility|live-job|page-header|search-field|segmented|duplicate|workspace)/;

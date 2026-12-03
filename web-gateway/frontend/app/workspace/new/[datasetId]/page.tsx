@@ -12,7 +12,7 @@ import { submitBlockedReason } from "@/lib/jobs/compute";
 import { fetchDatasetById } from "@/lib/repository/actions";
 import type { Dataset } from "@/lib/repository/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-import { parseNewStep } from "@/lib/workspace/draft-wizard";
+import { parseAnchor } from "@/lib/workspace/draft-wizard";
 
 export const metadata: Metadata = { title: "New snapshot | OpenGHM" };
 
@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "New snapshot | OpenGHM" };
  * snapshot would give (`previewDraft`) and the snapshot itself; from there
  * everything the person chooses stays in the browser until "Save as draft" (or
  * Submit) creates the stored draft and opens it at `/workspace/<id>`.
- * `?step=reproduce|period|data|model|output|review`, Reproduce when absent: a new snapshot draft opens there.
+ * `?step=<tree group>|review` scrolls to a section; a new snapshot draft opens at the top of its settings page (ADR 0053).
  */
 export default async function NewDraftFromSnapshotPage({
   params,
@@ -74,7 +74,7 @@ export default async function NewDraftFromSnapshotPage({
         mode={{ kind: "new", datasetId }}
         ctx={ctx}
         blockedReason={submitBlockedReason(me)}
-        initialStep={parseNewStep(query.step)}
+        initialStep={parseAnchor(query.step)}
       />
       <Footer />
     </div>

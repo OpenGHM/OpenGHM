@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CheckFinding } from "@/lib/jobs/types";
-import { checkField, checkProblems, customStep, dateMessages } from "./draft-checks";
+import { checkField, checkProblems, customAnchor, customStep, dateMessages } from "./draft-checks";
 import { fakeParamField } from "./fixtures";
 import { changedPaths, type ModelParameters } from "./model-parameters";
 
@@ -145,5 +145,55 @@ describe("customStep", () => {
 
   it("is decided by the first key the tree places", () => {
     expect(customStep(["wbmParam.beta", "MT_Precip.Primary", "Spinup.Start"], TREE)).toBe("climate");
+  });
+});
+
+describe("customAnchor", () => {
+  /** Land holds a coefficient and a process with a setting; Water use holds a plain parameter. */
+  const tree = (): ModelParameters => {
+    const base = treeOf({ land: ["Glaciers.melt"], water_use: ["wbmParam.irrGm"] });
+    const land = base.groups[0];
+    if (land.kind !== "group") throw new Error("group");
+    land.children = [
+      fakeParamField("wbmParam.alpha", { key: "alpha", calibration: [1, 20] }),
+      fakeParamField("Impervious.x", { key: "x" }),
+    ].slice(0, 1);
+    land.children.push({
+      kind: "module",
+      key: "glaciers",
+      name: "Glaciers",
+      doc: null,
+      tier: "basic",
+      path: "Glaciers",
+      state: "on",
+      switch_off: true,
+      children: [fakeParamField("Glaciers.melt", { key: "melt" })],
+    });
+    return base;
+  };
+
+  it("sends a process's key to Processes, a coefficient or a parameter of the process groups to Model parameters", () => {
+    expect(customAnchor(["Glaciers.melt"], tree())).toBe("rivers_groundwater");
+    expect(customAnchor(["Glaciers"], tree())).toBe("rivers_groundwater");
+    expect(customAnchor(["wbmParam.alpha"], tree())).toBe("parameters");
+    expect(customAnchor(["wbmParam.irrGm"], tree())).toBe("parameters");
+  });
+
+  it("is customStep for any other key, and for no tree", () => {
+    expect(customAnchor(["Spinup.Start"], tree())).toBe("region_period");
+    expect(customAnchor(["Network"], null)).toBe("region_period");
+    expect(customAnchor(["MT_Windy.Primary"], null)).toBe("land");
+    expect(customAnchor([], tree())).toBe("land");
+  });
+
+  it("takes the first key the page places, as customStep does", () => {
+    expect(customAnchor(["Spinup.Start", "wbmParam.alpha"], tree())).toBe("region_period");
+    expect(customAnchor(["wbmParam.alpha", "Spinup.Start"], tree())).toBe("parameters");
+  });
+
+  it("is where a problem's Fix link goes", () => {
+    const problems = checkProblems([finding(["wbmParam.alpha"])], null, tree());
+    expect(problems[0].step).toBe("parameters");
+    expect(customStep(["wbmParam.alpha"], tree())).toBe("land");
   });
 });

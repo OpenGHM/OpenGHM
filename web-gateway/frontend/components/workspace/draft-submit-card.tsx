@@ -13,6 +13,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { NothingChangedDialog } from "@/components/workspace/nothing-changed-dialog";
 import { DraftSection, STEP_CARD } from "@/components/workspace/draft-section";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { describeSubmitFailure, SubmitSummary } from "@/components/workspace/submit-summary";
@@ -27,7 +29,7 @@ import {
 } from "@/lib/jobs/compute";
 import type { ActionResult, ComputeEstimate, Job, PostProcessingChoice, SubmitError } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
-import { FIELD_LABELS, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { FIELD_LABELS, type Anchor } from "@/lib/workspace/draft-wizard";
 import { basisTitleOf } from "@/lib/jobs/basis";
 import { describeChanges } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
@@ -40,7 +42,7 @@ type Stage = "idle" | "flushing" | "confirming" | "submitting" | "checking" | "d
 
 /**
  * The submit area of the draft wizard's last step: what stands in the way (each
- * problem with a link that takes you to its field), and "Submit to Anvil".
+ * problem with a link that takes you to its field), and "Run simulation".
  *
  * Submit does not submit what is on screen: it saves first (`flush`), and the
  * confirmation shows what the server then holds, which is what will run. A save
@@ -67,10 +69,11 @@ type Stage = "idle" | "flushing" | "confirming" | "submitting" | "checking" | "d
  *   wizard may switch its inputs off without stopping the save.
  *
  * - `rerun` is the card for a draft the snapshot's published results already
- *   answer (the Review step shows those above it): the same save-confirm-submit
- *   path, but quiet, a secondary "Run anyway" under a warning line, and a
- *   confirmation, with a warning icon, that says it repeats a published result
- *   and uses allocation. The wizard passes a `submit`
+ *   answer (the Run panel shows those above it). "Run simulation" saves and creates
+ *   nothing: it opens `NothingChangedDialog` (`unchanged` picks its wording,
+ *   `snapshotHref` is where "Open the snapshot" goes, null for none). "Run anyway"
+ *   there saves, then submits at once: that dialog was the confirmation, so the
+ *   summary dialog is not shown again. The wizard passes a `submit`
  *   that asks the backend for a rerun.
  *
  * Everything with an effect is a prop, so this component calls no server action
@@ -95,11 +98,14 @@ export function DraftSubmitCard({
   checkSubmitted,
   openJobHref = null,
   rerun = false,
+  unchanged = false,
+  snapshotHref = null,
+  panel = false,
 }: {
   jobId: string;
   problems: readonly SubmitProblem[];
   /** Take the person to the field a problem is about. */
-  onFix: (step: DraftStep, field?: DraftField) => void;
+  onFix: (step: Anchor, field?: DraftField) => void;
   lastSubmitError: SubmitError | null;
   /** The snapshot's own `recommendedCompute`, for what an unset field means. */
   recommended: Recommended | null;
@@ -125,10 +131,19 @@ export function DraftSubmitCard({
   openJobHref?: string | null;
   /** A rerun of results that are already published (see above). */
   rerun?: boolean;
+  /** For a rerun: the draft has no change from the snapshot (its results would be the same). */
+  unchanged?: boolean;
+  /** For a rerun: the snapshot's page, for "Open the snapshot"; null when it has none. */
+  snapshotHref?: string | null;
+  /** In the Run panel, which is the card: no card of its own, and the button under the note. */
+  panel?: boolean;
 }) {
   const noteId = useId();
+  const runRef = useRef<HTMLButtonElement>(null);
   const [stage, setStage] = useState<Stage>("idle");
   const [saved, setSaved] = useState<Job | null>(null);
+  // A rerun's "Run simulation" opens the nothing-changed dialog before anything is saved.
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
   // Once Confirm was pressed the stored reason of an earlier submit is history.
@@ -148,7 +163,14 @@ export function DraftSubmitCard({
     : (error ??
       (lastSubmitError && !attempted ? `The last submit didn't go through: ${lastSubmitError.message}` : null));
 
-  const start = async () => {
+  const start = () => {
+    if (stage !== "idle" || blocked) return;
+    if (rerun) setAsking(true);
+    else void save();
+  };
+
+  /** Save, then (for a rerun, which has been confirmed already) submit; else ask. */
+  const save = async () => {
     if (stage !== "idle" || blocked) return;
     setStage("flushing");
     setError(null);
@@ -171,12 +193,17 @@ export function DraftSubmitCard({
       setStage("idle");
     } else {
       setSaved(result.job);
-      setStage("confirming");
+      if (rerun) await confirm();
+      else setStage("confirming");
     }
   };
 
+  const runAnyway = () => {
+    setAsking(false);
+    void save();
+  };
+
   const confirm = async () => {
-    if (stage !== "confirming") return;
     setStage("submitting");
     setAttempted(true);
     setError(null);
@@ -309,7 +336,7 @@ export function DraftSubmitCard({
           </p>
         )
       ) : (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className={panel ? "flex flex-col gap-3" : "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"}>
           {rerun ? (
             <p className="flex items-start gap-2 text-sm text-warning">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -324,31 +351,27 @@ export function DraftSubmitCard({
           )}
           <Button
             type="button"
-            variant={rerun ? "outline" : "default"}
-            size={rerun ? "default" : "xl"}
+            ref={runRef}
+            size="xl"
             disabled={blocked || stage !== "idle"}
             aria-describedby={blocked ? noteId : undefined}
-            onClick={() => void start()}
-            className={
-              rerun
-                ? "min-h-10 w-full shrink-0 border-warning/40 px-6 text-warning hover:bg-warning/10 hover:text-warning sm:w-auto"
-                : "w-full shrink-0 sm:w-auto"
-            }
+            onClick={start}
+            className={cn("w-full shrink-0", !panel && "sm:w-auto")}
           >
             {stage === "flushing" ? (
               <>
                 <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />
                 Saving…
               </>
-            ) : rerun ? (
+            ) : rerun && (stage === "submitting" || stage === "checking") ? (
               <>
-                <RotateCw aria-hidden="true" />
-                Run anyway
+                <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />
+                Submitting…
               </>
             ) : (
               <>
-                <Send aria-hidden="true" />
-                Submit to Anvil
+                {rerun ? <RotateCw aria-hidden="true" /> : <Send aria-hidden="true" />}
+                Run simulation
               </>
             )}
           </Button>
@@ -356,7 +379,7 @@ export function DraftSubmitCard({
       )}
 
       <AlertDialog
-        open={stage === "confirming" || stage === "submitting"}
+        open={!rerun && (stage === "confirming" || stage === "submitting")}
         // Stay open while the request is in flight: closing would hide the
         // only sign that something is happening.
         onOpenChange={(next) => {
@@ -367,14 +390,9 @@ export function DraftSubmitCard({
             inside the dialog so Cancel and Submit stay reachable. */}
         <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle className={rerun ? "flex items-center gap-2 text-warning" : undefined}>
-              {rerun && <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />}
-              {rerun ? "Run it again anyway?" : "Submit this snapshot draft to Anvil?"}
-            </AlertDialogTitle>
+            <AlertDialogTitle>Submit this snapshot draft to Anvil?</AlertDialogTitle>
             <AlertDialogDescription>
-              {rerun
-                ? "These results are already published, so running it again only checks that they reproduce. It uses compute time on your allocation. Check the summary first."
-                : "This starts the simulation and spends compute time. Check the summary first."}
+              This starts the simulation and spends compute time. Check the summary first.
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -414,7 +432,7 @@ export function DraftSubmitCard({
                 // Radix closes the dialog on Action; keep it open until the
                 // submit has answered.
                 event.preventDefault();
-                void confirm();
+                if (stage === "confirming") void confirm();
               }}
             >
               {stage === "submitting" ? (
@@ -422,20 +440,30 @@ export function DraftSubmitCard({
                   <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />
                   Submitting…
                 </>
-              ) : rerun ? (
-                "Run anyway"
               ) : (
-                "Submit to Anvil"
+                "Run simulation"
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {rerun && (
+        <NothingChangedDialog
+          open={asking}
+          unchanged={unchanged}
+          snapshotHref={snapshotHref}
+          onCancel={() => setAsking(false)}
+          onRunAnyway={runAnyway}
+          onCloseFocus={() => runRef.current?.focus()}
+        />
+      )}
     </>
   );
 
   // A rerun sits below the published results, outside the review panel: no
   // "Submit" section of its own.
+  if (panel) return <div className="space-y-4">{body}</div>;
   return rerun ? (
     <div className={`${STEP_CARD} space-y-4 px-5 py-6 sm:px-[30px]`}>{body}</div>
   ) : (

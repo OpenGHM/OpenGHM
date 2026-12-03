@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   NETWORK_PATH,
+  applyChoice,
   chooseFile,
   networkChanged,
   resetFile,
@@ -24,14 +25,12 @@ import {
 } from "@/lib/workspace/dataset-choices";
 import { allFields, chooseDataset, describeChanges } from "@/lib/workspace/model-parameters";
 import {
-  AWC_S,
   MASKS_M,
   MASK_OTHER,
   MASK_STATE,
   fakeRunoffMaskTree,
   NETWORKS_N,
   NET_MERRIMACK,
-  NET_WYOMING,
   TABLE_OTHER,
   TABLE_STATE,
   fakeFileTree,
@@ -328,5 +327,34 @@ describe("choosing other polygons", () => {
     expect(resetFile(runoff, chosen, field("Runoff_mask.maskFile"))).toEqual({
       "Runoff_mask.colID": "Min", "Runoff_mask.colName": "name",
     });
+  });
+});
+
+describe("applying the picker (ADR 0054)", () => {
+  const field = () => markedFields(tree, null)[0];
+  const copy = (original: string) => ({ path: "MT_Precip.Primary", original, set: { Var_Scale: "2" } });
+
+  it("is the choice when no copy was edited, and the way back to the snapshot's when reset", () => {
+    expect(applyChoice(tree, null, null, field(), PRECIP_B)).toEqual({ custom: { "MT_Precip.Primary": PRECIP_B } });
+    expect(applyChoice(tree, { "MT_Precip.Primary": PRECIP_B }, [copy(PRECIP_B)], field(), PRECIP_A, { edited: false }, true)).toEqual({
+      custom: null,
+      forks: null,
+    });
+  });
+
+  it("writes the copy that was edited in the picker with the choice, and none for a copy of another dataset", () => {
+    expect(applyChoice(tree, null, null, field(), PRECIP_A, { edited: true, fork: copy(PRECIP_A) })).toEqual({
+      custom: null,
+      forks: [copy(PRECIP_A)],
+    });
+    // the copy belongs to the dataset it was made of: a choice of another dataset drops it
+    expect(applyChoice(tree, null, null, field(), PRECIP_B, { edited: true, fork: copy(PRECIP_A) })).toEqual({
+      custom: { "MT_Precip.Primary": PRECIP_B },
+    });
+  });
+
+  it("takes the copy out when the person removed it, and says nothing about forks when they stay as they were", () => {
+    expect(applyChoice(tree, null, [copy(PRECIP_A)], field(), PRECIP_A, { edited: true, fork: null })).toEqual({ custom: null, forks: null });
+    expect(applyChoice(tree, null, [copy(PRECIP_A)], field(), PRECIP_A, { edited: true, fork: copy(PRECIP_A) })).toEqual({ custom: null });
   });
 });

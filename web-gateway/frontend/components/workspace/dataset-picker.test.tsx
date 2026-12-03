@@ -8,8 +8,13 @@ import {
   PRECIP_B,
   fakeDataTree,
   fakeChoiceTree,
+  fakeChoice,
+  fakeParamField,
 } from "@/lib/workspace/fixtures";
 import type { ParamField } from "@/lib/workspace/model-parameters";
+
+// The Edit dataset panel reads the original dataset through a server action, which needs no network here.
+vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn() }));
 
 afterEach(cleanup);
 
@@ -20,7 +25,7 @@ const fieldOf = (path: string, tree = fakeDataTree()): ParamField => {
 };
 
 function picker(props: Partial<React.ComponentProps<typeof DatasetPicker>> & { field?: ParamField | null } = {}) {
-  const handlers = { onChoose: vi.fn(), onReset: vi.fn(), onClose: vi.fn() };
+  const handlers = { onChoose: vi.fn(), onClose: vi.fn() };
   render(
     <DatasetPicker
       field={fieldOf("MT_Precip.Primary")}
@@ -28,6 +33,7 @@ function picker(props: Partial<React.ComponentProps<typeof DatasetPicker>> & { f
       listed={[CLIMATE_A.id]}
       changed={false}
       copied={false}
+      datasetId="snap-1"
       period={{ start: "2001-01-01", end: "2001-12-31" }}
       {...handlers}
       {...props}
@@ -36,40 +42,44 @@ function picker(props: Partial<React.ComponentProps<typeof DatasetPicker>> & { f
   return handlers;
 }
 
+const radios = (scope: HTMLElement) => within(scope).getAllByRole("radio") as HTMLInputElement[];
+
 describe("DatasetPicker: what each candidate says", () => {
-  it("lists the datasets by input, the inputs the run uses first, each with its name, step, unit and coverage bar", () => {
-    picker();
+  it("is a drawer with the section above its title, the key under it and the datasets by input, the inputs the run uses first", () => {
+    picker({ eyebrow: "Climate" });
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByText("Choose a dataset for Precipitation")).toBeTruthy();
+    expect(within(sheet).getByText("Climate")).toBeTruthy();
+    expect(within(sheet).getByText("MT_Precip.Primary")).toBeTruthy();
     const sections = within(sheet).getAllByRole("region");
     expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Climate A", "Climate B"]);
     expect(sections[0].textContent).toContain("used by this run");
     expect(sections[1].textContent).toContain("not used by this run yet");
-    const [first] = within(sections[0]).getAllByRole("button");
-    expect(first.textContent).toContain("A precipitation");
-    expect(first.textContent).toContain("Daily · mm/day · 2000–2015");
-    expect(within(first).getByTestId("coverage-bar")).toBeTruthy();
-    expect(first.getAttribute("aria-pressed")).toBe("true");
-    expect(within(first).getByText("In use")).toBeTruthy();
   });
 
-  it("hides the code and the subcategory, and the path of a name that is the only one of its kind", () => {
+  it("gives each dataset a card: its name, badges, step, unit and declared period, a bar and its file", () => {
+    picker();
+    const group = screen.getByRole("region", { name: "Climate A" });
+    const [first, second] = radios(group);
+    const card = first.closest("label")!;
+    expect(card.textContent).toContain("A precipitation");
+    expect(card.textContent).toContain("Daily · mm/day · declares 2000–2015 · Climate A");
+    expect(card.textContent).toContain(PRECIP_A);
+    expect(within(card).getByTestId("coverage-bar")).toBeTruthy();
+    expect(within(card).getByText("In this snapshot")).toBeTruthy();
+    // the other descriptor of the same product declares more years
+    expect(within(second.closest("label")!).getByText("Longer declared period")).toBeTruthy();
+    expect(second.closest("label")!.textContent).toContain("declares 1980–2018");
+    expect(second.closest("label")!.textContent).toContain(PRECIP_A_WIDE);
+  });
+
+  it("starts with what the field reads selected, and hides the subcategory", () => {
     picker();
     const sheet = screen.getByRole("dialog");
-    expect(sheet.textContent).not.toContain("Climate A: a_precip");
+    const [first, second] = radios(screen.getByRole("region", { name: "Climate A" }));
+    expect(first.checked).toBe(true);
+    expect(second.checked).toBe(false);
     expect(sheet.textContent).not.toContain("Precipitation ·");
-    expect(within(sheet).queryByText(PRECIP_B)).toBeNull();
-  });
-
-  it("shows the path of the datasets that share a name, which is how they are told apart", () => {
-    picker();
-    const sheet = screen.getByRole("dialog");
-    // two descriptors of Climate A's precipitation have one name and differ in their years and their path
-    expect(within(sheet).getByText(PRECIP_A)).toBeTruthy();
-    expect(within(sheet).getByText(PRECIP_A_WIDE)).toBeTruthy();
-    const buttons = within(within(sheet).getByRole("region", { name: "Climate A" })).getAllByRole("button");
-    expect(buttons[0].textContent).toContain("2000–2015");
-    expect(buttons[1].textContent).toContain("1980–2018");
   });
 });
 
@@ -88,16 +98,16 @@ describe("DatasetPicker: the run period", () => {
   it("lists the datasets that cover the run period before those that do not, within a group", () => {
     picker({ period: { start: "2010-01-01", end: "2018-12-31" } });
     const group = within(screen.getByRole("dialog")).getByRole("region", { name: "Climate A" });
-    const buttons = within(group).getAllByRole("button");
-    expect(buttons[0].textContent).toContain("1980–2018");
-    expect(buttons[1].textContent).toContain("2000–2015");
+    const buttons = radios(group);
+    expect(buttons[0].closest("label")!.textContent).toContain("1980–2018");
+    expect(buttons[1].closest("label")!.textContent).toContain("2000–2015");
   });
 
   it("keeps the order, and says nothing, without a period", () => {
     picker({ period: null });
     const group = within(screen.getByRole("dialog")).getByRole("region", { name: "Climate A" });
-    const buttons = within(group).getAllByRole("button");
-    expect(buttons[0].textContent).toContain("2000–2015");
+    const buttons = radios(group);
+    expect(buttons[0].closest("label")!.textContent).toContain("2000–2015");
     expect(screen.queryByText(/before your run|after your run/)).toBeNull();
   });
 });
@@ -116,19 +126,40 @@ describe("DatasetPicker: what it keeps", () => {
     field.candidates![2] = { ...field.candidates![2], disabled: "It has no data files." };
     field.candidates![1] = { ...field.candidates![1], repair: "A copy fixes its Code_Name." };
     picker({ field });
-    const unusable = screen.getByText("It has no data files.").closest("button")!;
+    const unusable = screen.getByText("It has no data files.").closest("label")!.querySelector("input")!;
     expect(unusable.disabled).toBe(true);
     expect(screen.getByText("A copy fixes its Code_Name.")).toBeTruthy();
   });
 
-  it("chooses a dataset, resets to the snapshot's, and closes", () => {
-    const handlers = picker({ changed: true });
-    fireEvent.click(within(screen.getByRole("region", { name: "Climate B" })).getByRole("button"));
-    expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_B);
-    fireEvent.click(screen.getByRole("button", { name: "Use the snapshot's dataset" }));
-    expect(handlers.onReset).toHaveBeenCalled();
+  it("stages a choice: Apply is off until one is selected, and sends the choice, no copy edited, no reset", () => {
+    const handlers = picker();
+    const apply = screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    fireEvent.click(radios(screen.getByRole("region", { name: "Climate B" }))[0]);
+    expect(handlers.onChoose).not.toHaveBeenCalled();
+    expect(apply.disabled).toBe(false);
+    fireEvent.click(apply);
+    expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_B, { edited: false }, false);
+  });
+
+  it("discards what is staged with Cancel, and with Escape", () => {
+    const handlers = picker();
+    fireEvent.click(radios(screen.getByRole("region", { name: "Climate B" }))[0]);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(handlers.onClose).toHaveBeenCalled();
+    expect(handlers.onClose).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(handlers.onClose).toHaveBeenCalledTimes(2);
+    expect(handlers.onChoose).not.toHaveBeenCalled();
+  });
+
+  it("offers the way back to the snapshot's dataset when the draft changed the field, staged like a choice", () => {
+    const handlers = picker({ changed: true, value: PRECIP_B });
+    expect(screen.getByText(/Snapshot's own:/).textContent).toContain("A precipitation");
+    fireEvent.click(screen.getByRole("button", { name: "Use the snapshot's dataset" }));
+    expect(handlers.onChoose).not.toHaveBeenCalled();
+    expect(radios(screen.getByRole("region", { name: "Climate A" }))[0].checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_A, { edited: false }, true);
   });
 
   it("says a copy goes when another dataset is chosen", () => {
@@ -150,8 +181,8 @@ describe("DatasetPicker: a region", () => {
     expect(within(sheet).getByText("Wyoming 5 arc-minute")).toBeTruthy();
     expect(within(sheet).getByText("Global 5 arc-minute")).toBeTruthy();
     expect(sheet.textContent).not.toContain("flow direction");
-    expect(within(sheet).getByText("5 arc-min · 67,480 cells")).toBeTruthy();
-    expect(within(sheet).getByText("5 arc-min")).toBeTruthy(); // the Global network states no cells
+    expect(sheet.textContent).toContain("5 arc-min · 67,480 cells");
+    expect(sheet.textContent).toMatch(/5 arc-min · [^·]*Networks N/); // the Global network states no cells
     expect(within(sheet).queryByTestId("coverage-bar")).toBeNull();
     expect(within(sheet).queryByText(/^Daily/)).toBeNull();
   });
@@ -172,5 +203,79 @@ describe("DatasetPicker: a region", () => {
   it("is titled Choose aggregation polygons for the mask", () => {
     picker({ field: fieldOf("Runoff_mask.maskFile"), value: "", listed: [] });
     expect(within(screen.getByRole("dialog")).getByText("Choose aggregation polygons")).toBeTruthy();
+  });
+});
+
+describe("DatasetPicker: a copy of the dataset for the run (Edit dataset)", () => {
+  const forkable = (): ParamField => ({ ...fieldOf("MT_Precip.Primary"), forkable: true });
+  const COPY = { path: "MT_Precip.Primary", original: PRECIP_A, set: { Var_Scale: "2" } };
+
+  it("offers it for a data .init, under a heading for init writers, and not for a field that cannot be copied", () => {
+    picker({ field: forkable() });
+    expect(screen.getByText("For init writers")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit dataset a_precip.init" })).toBeTruthy();
+    cleanup();
+    picker();
+    expect(screen.queryByText("For init writers")).toBeNull();
+  });
+
+  it("stages the copy like a choice: Apply sends it with the choice, and Cancel sends nothing", () => {
+    const handlers = picker({ field: forkable() });
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Edit dataset a_precip.init" }));
+    fireEvent.change(screen.getByLabelText("Var_Scale"), { target: { value: "2" } });
+    expect(handlers.onChoose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_A, { edited: true, fork: COPY }, false);
+  });
+
+  it("shows the draft's own copy, and sends its removal when the person takes it out", () => {
+    const handlers = picker({ field: forkable(), fork: COPY, changed: true });
+    expect((screen.getByLabelText("Var_Scale") as HTMLInputElement).value).toBe("2");
+    fireEvent.change(screen.getByLabelText("Var_Scale"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_A, { edited: true, fork: null }, false);
+  });
+
+  it("does not show the copy of one dataset beside another that is selected", () => {
+    picker({ field: forkable(), fork: COPY, changed: true });
+    fireEvent.click(radios(screen.getByRole("region", { name: "Climate B" }))[0]);
+    expect(screen.queryByLabelText("Var_Scale") as HTMLInputElement | null).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit dataset b_precip.init" })).toBeTruthy();
+  });
+});
+
+describe("DatasetPicker: a field that takes a constant", () => {
+  const depth = (current: string): ParamField =>
+    fakeParamField("rootingDepth", {
+      label: "Rooting depth",
+      type: "dataset",
+      edit_as: "number",
+      unit: "mm",
+      current,
+      candidates: [fakeChoice("/wbm/data/soil/root_depth.init", { id: "s".repeat(64), name: "Soil S", category: "Soil" }, "Root depth", { name: "Root depth", unit: "mm", temporal_coverage: null, time_series: "yearly_clim", current: true })],
+    });
+
+  it("lists a constant beside the datasets, and selects it with what is typed", () => {
+    const handlers = picker({ field: depth("/wbm/data/soil/root_depth.init"), value: "/wbm/data/soil/root_depth.init", listed: [] });
+    const constant = screen.getByRole("radio", { name: "A constant" }) as HTMLInputElement;
+    expect(constant.checked).toBe(false);
+    fireEvent.change(screen.getByLabelText("Rooting depth, a constant"), { target: { value: "1500" } });
+    expect(constant.checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(handlers.onChoose).toHaveBeenCalledWith("1500", { edited: false }, false);
+  });
+
+  it("starts with the constant a draft holds, and waits for a number before Apply", () => {
+    picker({ field: depth("/wbm/data/soil/root_depth.init"), value: "900", changed: true, listed: [] });
+    expect((screen.getByRole("radio", { name: "A constant" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Rooting depth, a constant") as HTMLInputElement).value).toBe("900");
+    fireEvent.change(screen.getByLabelText("Rooting depth, a constant"), { target: { value: "" } });
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers no constant for a field that takes only a dataset", () => {
+    picker();
+    expect(screen.queryByRole("radio", { name: "A constant" })).toBeNull();
   });
 });

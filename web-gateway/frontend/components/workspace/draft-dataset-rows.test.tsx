@@ -52,7 +52,6 @@ function region(props: Partial<React.ComponentProps<typeof DraftRegionStep>> = {
   const view = render(
     <DraftRegionStep
       datasetId="snap-1"
-      datasetTitle="Kept title"
       ctx={FOUND}
       parameters={PARAMETERS}
       modelInputIds={null}
@@ -83,6 +82,8 @@ function stepOf(step: "climate" | "land", props: Partial<React.ComponentProps<ty
   return { onParametersChange, ...view };
 }
 
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More settings in this section" }));
+const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 const row = (path: string) => document.querySelector<HTMLElement>(`[data-dataset-path="${path}"]`)!;
 const field = (path: string) => document.querySelector<HTMLElement>(`[data-param-path="${path}"]`)!;
 
@@ -93,12 +94,12 @@ describe("the region: the river network row", () => {
     expect(within(net).getByText("Region")).toBeTruthy();
     expect(within(net).getByText("Wyoming 5 arc-minute")).toBeTruthy();
     expect(within(net).getByText("5 arc-min · 67,480 cells")).toBeTruthy();
+    // the file and the key are in the drawer, not on the row
     expect(within(net).queryByText(/Wyoming_05min_flwdir\.asc/)).toBeNull();
-    fireEvent.click(within(net).getByRole("button", { name: /Details/ }));
-    expect(within(net).getByText("File: Wyoming_05min_flwdir.asc")).toBeTruthy();
     expect(net.textContent).not.toContain("flow direction");
     expect(within(net).getByRole("button", { name: "Change Region" })).toBeTruthy();
     expect(within(net).queryByText("Changed")).toBeNull();
+    expect(net.textContent).not.toContain("was ");
   });
 
   it("is chosen in a picker titled Choose a region, whose candidates are regions", () => {
@@ -108,7 +109,9 @@ describe("the region: the river network row", () => {
     expect(within(sheet).getByText("Choose a region")).toBeTruthy();
     expect(within(sheet).getByText("Global 5 arc-minute")).toBeTruthy();
     expect(sheet.textContent).not.toContain("flow direction");
-    fireEvent.click(within(sheet).getByText("Global 5 arc-minute").closest("button")!);
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Global 5 arc-minute" }));
+    expect(onParametersChange).not.toHaveBeenCalled();
+    apply();
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: { Network: NET_GLOBAL } });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -119,8 +122,7 @@ describe("the region: the river network row", () => {
     cleanup();
     const { onParametersChange } = region({ parameters: { ...PARAMETERS, custom_params: { Network: NET_GLOBAL } } });
     const net = row("Network");
-    expect(within(net).getByText("Changed")).toBeTruthy();
-    expect(net.textContent).toContain("Snapshot: Wyoming 5 arc-minute flow direction");
+    expect(within(net).getByText("was Wyoming 5 arc-minute")).toBeTruthy();
     expect(within(net).getByText(/not estimated yet/).textContent).toContain("keeps the snapshot's compute request");
     fireEvent.click(within(net).getByRole("button", { name: "Reset Region" }));
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: null });
@@ -137,6 +139,7 @@ describe("the region: the river network row", () => {
 
   it("chooses the basin IDs and a crop file on their own rows, with a select, a file with the file it pairs with", () => {
     const { onParametersChange } = region();
+    openMore();
     const basin = field("Runoff_mask.basinIDFile");
     fireEvent.change(within(basin).getByRole("combobox"), { target: { value: BASIN_GLOBAL } });
     expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Runoff_mask.basinIDFile": BASIN_GLOBAL } });
@@ -152,7 +155,7 @@ describe("the region: the river network row", () => {
   it("is a skeleton while the datasets load, and says why on a failure, with the dates still there", () => {
     region({ modelParameters: { status: "loading" } });
     expect(screen.getByText("Loading the parameters…")).toBeTruthy();
-    expect(screen.getByLabelText("Start")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit Run period" })).toBeTruthy();
     cleanup();
     const onRetry = vi.fn();
     region({ modelParameters: { status: "error", message: "The datasets could not be loaded." }, onRetryModelParameters: onRetry });
@@ -168,26 +171,23 @@ describe("the climate forcing rows", () => {
     const rain = row("MT_Precip.Primary");
     expect(within(rain).getByText("Precipitation")).toBeTruthy();
     expect(within(rain).getByText("A precipitation")).toBeTruthy();
-    expect(within(rain).getByText("Daily · mm/day · 2000–2015")).toBeTruthy();
-    expect(within(row("MT_airT.Primary")).getByText("Daily · C · 2000–2015")).toBeTruthy();
+    expect(within(rain).getByText("Daily · mm/day · covers 2000–2015")).toBeTruthy();
+    expect(within(row("MT_airT.Primary")).getByText("Daily · C · covers 2000–2015")).toBeTruthy();
+    expect(within(row("MT_airT.Primary")).getByText("Air temperature")).toBeTruthy();
     expect(within(rain).getByRole("button", { name: "Change Precipitation" })).toBeTruthy();
   });
 
-  it("keeps the init key, the paths and the model input behind Details, closed", () => {
+  it("keeps the init key, the file and the model input out of the row: they are in the drawer", () => {
     stepOf("climate");
     const rain = row("MT_Precip.Primary");
     expect(rain.textContent).not.toContain("MT_Precip.Primary");
     expect(rain.textContent).not.toContain("/wbm/data/climate");
-    expect(rain.textContent).not.toContain("from Climate A");
-    const toggle = within(rain).getByRole("button", { name: /^Details/ });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(toggle);
-    const details = within(rain).getByTestId("dataset-details");
-    expect(details.textContent).toContain("MT_Precip.Primary");
-    expect(details.textContent).toContain("/wbm/data/climate/precip/a_precip.init");
-    expect(details.textContent).toContain("from Climate A");
-    fireEvent.click(toggle);
-    expect(within(rain).queryByTestId("dataset-details")).toBeNull();
+    expect(rain.textContent).not.toContain("Climate A");
+    fireEvent.click(within(rain).getByRole("button", { name: "Change Precipitation" }));
+    const sheet = within(screen.getByRole("dialog"));
+    expect(sheet.getByText("MT_Precip.Primary")).toBeTruthy();
+    expect(sheet.getByText("/wbm/data/climate/precip/a_precip.init")).toBeTruthy();
+    expect(sheet.getByText(/declares 2000–2015 · Climate A/)).toBeTruthy();
   });
 
   it("draws the dataset's coverage with the run period over it, and says nothing when it covers the run", () => {
@@ -244,8 +244,7 @@ describe("the climate forcing rows", () => {
       parameters: { ...PARAMETERS, custom_params: { "MT_Precip.Primary": PRECIP_B } },
     });
     const rain = row("MT_Precip.Primary");
-    expect(within(rain).getByText("Changed")).toBeTruthy();
-    expect(rain.textContent).toContain("Snapshot: A precipitation");
+    expect(within(rain).getByText("was A precipitation")).toBeTruthy();
     fireEvent.click(within(rain).getByRole("button", { name: "Reset Precipitation" }));
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: null });
   });
@@ -253,7 +252,9 @@ describe("the climate forcing rows", () => {
   it("chooses a dataset in the picker, and passes the choice up with the parameters", () => {
     const { onParametersChange } = stepOf("climate");
     fireEvent.click(screen.getByRole("button", { name: "Change Precipitation" }));
-    fireEvent.click(within(screen.getAllByRole("region", { name: "Climate A" })[0]).getAllByRole("button")[1]);
+    fireEvent.click(within(screen.getAllByRole("region", { name: "Climate A" })[0]).getAllByRole("radio")[1]);
+    expect(onParametersChange).not.toHaveBeenCalled();
+    apply();
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: { "MT_Precip.Primary": PRECIP_A_WIDE } });
   });
 
@@ -289,27 +290,30 @@ describe("the climate forcing rows", () => {
   });
 });
 
-describe("the other datasets: a select on their own row", () => {
+describe("the other datasets: a row of their own, chosen in the drawer", () => {
   it("chooses the soil dataset on its row, and takes it back", () => {
     const first = stepOf("land");
-    const soil = field("soilAWCapacity");
-    expect(within(soil).getByText("Soil available water capacity")).toBeTruthy();
-    fireEvent.change(within(soil).getByRole("combobox"), { target: { value: AWC_S } });
+    const soil = row("soilAWCapacity");
+    expect(within(soil).getByText("Soil water")).toBeTruthy();
+    fireEvent.click(within(soil).getByRole("button", { name: "Change Soil water" }));
+    const choices = within(screen.getByRole("dialog")).getAllByRole("radio");
+    fireEvent.click(choices.find((r) => r.closest("label")!.textContent!.includes(AWC_S))!);
+    apply();
     expect(first.onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: { soilAWCapacity: AWC_S } });
     first.unmount();
     const second = stepOf("land", { parameters: { ...PARAMETERS, custom_params: { soilAWCapacity: AWC_S } }, modelInputIds: base });
-    expect(field("soilAWCapacity").textContent).toContain("Changed");
-    fireEvent.click(screen.getByRole("button", { name: "Reset Soil available water capacity" }));
+    expect(within(row("soilAWCapacity")).getByText(/^was /)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset Soil water" }));
     expect(second.onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: null });
   });
 
   it("shows what the server refused at the row", () => {
     stepOf("land", { customErrors: { soilAWCapacity: "No such dataset." } });
-    expect(within(field("soilAWCapacity")).getByText("No such dataset.")).toBeTruthy();
+    expect(within(row("soilAWCapacity")).getByText("No such dataset.")).toBeTruthy();
   });
 
   it("says next to the field that it needs another dataset when its model input left the run", () => {
     stepOf("land", { modelInputIds: [CLIMATE_A.id, NETWORKS_N.id, MASKS_M.id, CROPS_C.id], parameters: { ...PARAMETERS, custom_params: { soilAWCapacity: AWC_S } } });
-    expect(within(field("soilAWCapacity")).getByText(/Soil S is no longer one of this run's model inputs/)).toBeTruthy();
+    expect(within(row("soilAWCapacity")).getByText(/Soil S is no longer one of this run's model inputs/)).toBeTruthy();
   });
 });

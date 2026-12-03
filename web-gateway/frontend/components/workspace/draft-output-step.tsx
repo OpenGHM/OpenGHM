@@ -1,14 +1,12 @@
 "use client";
 
-import { useId } from "react";
+import { Fragment } from "react";
 import { DraftPanel } from "@/components/workspace/draft-section";
 import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
 import { ModelParametersSection } from "@/components/workspace/model-parameters/model-parameters-section";
-import { OutputChoiceSection } from "@/components/workspace/output-choice-field";
-import {
-  OutputVariablesSection,
-  type VariableOption,
-} from "@/components/workspace/output-variables-field";
+import { OutputVariablesRow, PostProcessingRow } from "@/components/workspace/output-rows";
+import { SettingsCard } from "@/components/workspace/setting-row";
+import type { VariableOption } from "@/components/workspace/output-variables-field";
 import type { JobParameters } from "@/lib/jobs/types";
 import {
   orderVariables,
@@ -19,10 +17,11 @@ import {
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 /**
- * The "Outputs" step of the draft: what the simulation writes. The output variables, whether
- * post-processing runs after the simulation, then the tree's `outputs` group (ADR 0052): the tracking of
- * water sources by land area (the polygons the output is summed over are chosen on that process's card),
- * nitrogen tracking, and the output files. Without the snapshot's parameter tree the tree's part is not drawn.
+ * The "Outputs" section of the draft: what the simulation writes, as rows (ADR 0055): the output variables, the
+ * output scaling, and whether post-processing runs after the simulation, then what is left of the tree's `outputs`
+ * group (ADR 0052) under More settings: the output files and the tracking parameters. The processes of that group
+ * (source-water tracking and the polygons it sums over, nitrogen tracking) are Processes' on the page (`hidden`).
+ * Without the snapshot's parameter tree the rows are still drawn, and the tree's part is not.
  *
  * A draft that starts from a WBM code version (`ctx.code`, ADR 0050) lists every name WBM accepts for that
  * version (`ctx.code.variables`, with the words of those a published snapshot describes), starts at the tree's default (`runoff`,
@@ -42,6 +41,7 @@ export function DraftOutputStep({
   serverErrors,
   customErrors,
   customError,
+  hidden,
   modelParameters,
   onRetryModelParameters,
   onParametersChange,
@@ -58,13 +58,14 @@ export function DraftOutputStep({
   customErrors?: Record<string, string>;
   /** What it said about the set as a whole, when its keys are in this step. */
   customError?: string | null;
+  /** Init key paths another part of the page draws (the processes, the coefficients): left out here (ADR 0055). */
+  hidden?: ReadonlySet<string>;
   modelParameters?: ModelParametersState;
   onRetryModelParameters?: () => void;
   onParametersChange: (parameters: JobParameters) => void;
   /** Everything off, while a submit is under way. */
   disabled?: boolean;
 }) {
-  const id = useId();
   const dataset = ctx.dataset;
   const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
 
@@ -83,33 +84,46 @@ export function DraftOutputStep({
       .map((name) => ({ name, title: null, listed: false })),
   ];
 
+  const snapshotNames = dataset?.simulation.outputVariables.map((v) => v.name) ?? [];
+  const slots = {
+    variables: (
+      <OutputVariablesRow
+        options={options}
+        selected={parameters.variables}
+        snapshotNames={snapshotNames}
+        hasSnapshot={dataset !== null || (ctx.code?.variables.length ?? 0) > 0}
+        error={serverErrors.variables ?? null}
+        onChange={(names) => set({ variables: orderVariables(names, snapshotVariableOrder(ctx)) })}
+      />
+    ),
+    ...(ctx.code
+      ? {}
+      : {
+          postprocessing: (
+            <PostProcessingRow
+              dataset={dataset}
+              value={parameters.post_processing ?? null}
+              variableCount={parameters.variables.length}
+              error={serverErrors.postProcessing ?? null}
+              onChange={(post_processing) => set({ post_processing })}
+            />
+          ),
+        }),
+  };
+  const treeReady = modelParameters?.status === "ready";
+
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-4 border-0 p-0">
-      <DraftStepHeading step="outputs">
-        The variables the simulation writes, post-processing, tracking, and how the output files are made.
-      </DraftStepHeading>
+      <DraftStepHeading step="outputs">What the simulation writes: the variables, the scaling, post-processing and the output files.</DraftStepHeading>
 
       <DraftPanel>
-        <OutputVariablesSection
-          options={options}
-          selected={parameters.variables}
-          hasSnapshot={dataset !== null || (ctx.code?.variables.length ?? 0) > 0}
-          onChange={(names) => set({ variables: orderVariables(names, snapshotVariableOrder(ctx)) })}
-          error={serverErrors.variables ?? null}
-          errorId={`${id}-variables-error`}
-          describedBy={serverErrors.variables ? `${id}-variables-error` : undefined}
-        />
-
-        {!ctx.code && (
-          <OutputChoiceSection
-            dataset={dataset}
-            value={parameters.post_processing ?? null}
-            variableCount={parameters.variables.length}
-            error={serverErrors.postProcessing ?? null}
-            onChange={(post_processing) => set({ post_processing })}
-          />
+        {!treeReady && (
+          <SettingsCard label="Outputs settings">
+            {Object.entries(slots).map(([key, row]) => (
+              <Fragment key={key}>{row}</Fragment>
+            ))}
+          </SettingsCard>
         )}
-
         {modelParameters && (
           <ModelParametersSection
             state={modelParameters}
@@ -119,8 +133,10 @@ export function DraftOutputStep({
             forks={parameters.forks ?? null}
             errors={customErrors}
             error={customError}
-            variables={parameters.variables}
             listed={modelInputIds ?? dataset?.uses.modelInputs.map((m) => m.id) ?? []}
+            hidden={hidden}
+            rows
+            slots={slots}
             onChange={(custom_params, forks) =>
               set(forks === undefined ? { custom_params } : { custom_params, forks })
             }

@@ -9,7 +9,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import type { HelpFacts, HelpSection, HelpStep } from "@/lib/workspace/wizard-help";
+import { helpStepOf, type HelpFacts, type HelpSection, type HelpStep } from "@/lib/workspace/wizard-help";
 
 interface WizardHelp {
   step: HelpStep;
@@ -63,16 +63,18 @@ export function WizardHelpProvider({
   const showSection = useCallback((next: HelpSection | null) => setSection(next), []);
 
   const climatologyAvailable = facts.climatologyAvailable;
+  // A section that belongs to another step than the one in view (the page shows them all) wins.
+  const shownStep = (section && helpStepOf(section)) || step;
   const value = useMemo<WizardHelp>(
     () => ({
-      step,
+      step: shownStep,
       facts: { climatologyAvailable },
       section,
       focusSection,
       hoverSection,
       showSection,
     }),
-    [step, climatologyAvailable, section, focusSection, hoverSection, showSection]
+    [shownStep, climatologyAvailable, section, focusSection, hoverSection, showSection]
   );
 
   return <WizardHelpContext.Provider value={value}>{children}</WizardHelpContext.Provider>;

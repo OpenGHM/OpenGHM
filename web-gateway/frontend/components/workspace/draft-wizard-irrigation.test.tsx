@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 
@@ -108,28 +108,45 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
+/** Add a process opens the drawer of every process; Add on Irrigated Crops opens its card in place. */
 async function openIrrigation() {
-  window.history.replaceState(null, "", "/workspace/job-1?step=water_use");
-  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="water_use" />);
-  fireEvent.click(await screen.findByRole("switch", { name: "Irrigated Crops" }));
+  window.history.replaceState(null, "", "/workspace/job-1?step=rivers_groundwater");
+  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="rivers_groundwater" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add a process" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add Irrigated Crops" }));
+  return screen.findByRole("group", { name: "Irrigated Crops" });
 }
 
-const optionsOf = (label: string) =>
-  Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.textContent);
+const addButton = () => screen.getByRole("button", { name: "Add irrigated crops" }) as HTMLButtonElement;
 
-describe("a new snapshot draft that switches Irrigated Crops on with the Crops input it does not list", () => {
-  it("offers the crop area and the efficiency as selects of the Crops datasets, and adds the input once", async () => {
-    await openIrrigation();
-    // the crop area is a select of the datasets (it takes a constant too), the efficiency a select with no constant
-    const area = screen.getByLabelText("Crop area fraction") as HTMLSelectElement;
+describe("a new snapshot draft that adds Irrigated Crops with the Crops input it does not list", () => {
+  it("fills in the file that is the only one, offers the crop area as a select of the Crops datasets, and adds the input once", async () => {
+    const card = await openIrrigation();
+    // the crop area is a select of the datasets (it takes a constant too), and is still to be chosen
+    const area = within(card).getByLabelText("Crop area fraction") as HTMLSelectElement;
     expect(area.tagName).toBe("SELECT");
     expect(Array.from(area.options).map((o) => o.value)).toEqual(expect.arrayContaining([CROP_AREA_INIT, CROP_AREA_OTHER_INIT]));
-    expect(optionsOf("Irrigation efficiency").some((t) => t?.includes("Irrigation efficiency"))).toBe(true);
-    expect(optionsOf("Crop parameter file").some((t) => t?.includes("MIRCA2000 average land cover"))).toBe(true);
+    // the crop parameter file has one candidate: it is filled in, and said so
+    expect(within(card).getByText("MIRCA2000 average land cover (crop) parameters")).toBeTruthy();
+    expect(within(card).getByText("The only one published")).toBeTruthy();
+    expect(within(card).queryByLabelText("Crop parameter file")).toBeNull();
+    // Add waits for the crop area, and says which
+    expect(addButton().disabled).toBe(true);
+    expect(within(card).getByRole("status").textContent).toBe("Choose crop area fraction to add it.");
 
-    fireEvent.change(screen.getByLabelText("Crop parameter file"), { target: { value: CROP_TABLE_INIT } });
     fireEvent.change(area, { target: { value: CROP_AREA_INIT } });
-    fireEvent.change(screen.getByLabelText("Irrigation efficiency"), { target: { value: IRR_EFFICIENCY_INIT } });
+    expect(addButton().disabled).toBe(false);
+    // nothing is written until Add
+    expect(updateDraft).not.toHaveBeenCalled();
+    fireEvent.click(addButton());
+    expect(await screen.findByRole("button", { name: "Switch off Irrigated Crops" })).toBeTruthy();
+
+    // the efficiency is optional: it is chosen in the process's own drawer
+    fireEvent.click(screen.getByRole("button", { name: "Edit Irrigated Crops" }));
+    const dialog = await screen.findByRole("dialog", { name: "Irrigated Crops" });
+    expect(Array.from((within(dialog).getByLabelText("Irrigation efficiency") as HTMLSelectElement).options).some((o) => o.textContent?.includes("Irrigation efficiency"))).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Irrigation efficiency"), { target: { value: IRR_EFFICIENCY_INIT } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
 
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
@@ -143,15 +160,13 @@ describe("a new snapshot draft that switches Irrigated Crops on with the Crops i
       landCollapse: "average",
     });
 
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
-    await waitFor(() => expect(draftChecks).toHaveBeenCalled());
-    expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([CROPS_C.id]);
+    await waitFor(() => expect(draftChecks.mock.calls.at(-1)?.[2]).toEqual([CROPS_C.id]));
   });
 
   it("still takes a constant for the crop area, and links the input for the file alone", async () => {
-    await openIrrigation();
-    fireEvent.change(screen.getByLabelText("Crop parameter file"), { target: { value: CROP_TABLE_INIT } });
-    fireEvent.change(screen.getByLabelText("Crop area fraction, a constant"), { target: { value: "0.5" } });
+    const card = await openIrrigation();
+    fireEvent.change(within(card).getByLabelText("Crop area fraction, a constant"), { target: { value: "0.5" } });
+    fireEvent.click(addButton());
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
     const patch = updateDraft.mock.calls[0][1];
@@ -161,12 +176,21 @@ describe("a new snapshot draft that switches Irrigated Crops on with the Crops i
     });
   });
 
-  it("says on the crop parameter file that choosing it sets Land cover aggregation, and sets it", async () => {
-    await openIrrigation();
-    expect(document.body.textContent).toContain("sets Land cover aggregation to average");
-    fireEvent.change(screen.getByLabelText("Crop parameter file"), { target: { value: CROP_TABLE_INIT } });
+  it("says that the crop parameter file sets Land cover aggregation, and sets it", async () => {
+    const card = await openIrrigation();
+    expect(card.textContent).toContain("Also set: land cover aggregation to average");
+    fireEvent.change(within(card).getByLabelText("Crop area fraction, a constant"), { target: { value: "0.5" } });
+    fireEvent.click(addButton());
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
     expect(updateDraft.mock.calls[0][1].parameters.custom_params.landCollapse).toBe("average");
+  });
+
+  it("changes nothing when the card is cancelled, and offers Add again", async () => {
+    const card = await openIrrigation();
+    fireEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Irrigated Crops" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add Irrigated Crops" })).toBeTruthy();
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job, DraftUpdateRequest } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-import type { WizardStep } from "@/lib/workspace/draft-wizard";
+import type { DraftStep } from "@/lib/workspace/draft-wizard";
 
 const { deriveDraft, updateDraft, fetchJob, submitDraft, deleteDraft, push, replace, refresh, toast } =
   vi.hoisted(() => ({
@@ -52,6 +52,8 @@ import { fakeDataset, fakeDraft } from "@/lib/workspace/fixtures";
 import { FakeNavigation } from "@/lib/workspace/fake-navigation";
 
 beforeAll(() => {
+  // jsdom does not scroll: the page asks for it, and the tests look at the asks.
+  Element.prototype.scrollIntoView = vi.fn();
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -113,9 +115,11 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-function wizard(props: Partial<React.ComponentProps<typeof DraftWizard>> & { step?: WizardStep } = {}) {
-  const { step = "review", ...rest } = props;
-  window.history.replaceState(null, "", `${BASE_PATH}?step=${step}`);
+function wizard(
+  props: Partial<React.ComponentProps<typeof DraftWizard>> & { step?: DraftStep | null; search?: string } = {}
+) {
+  const { step = "review", search, ...rest } = props;
+  window.history.replaceState(null, "", `${BASE_PATH}${search ?? (step === null ? "" : `?step=${step}`)}`);
   return render(
     <DraftWizard
       job={PREVIEW}
@@ -128,10 +132,13 @@ function wizard(props: Partial<React.ComponentProps<typeof DraftWizard>> & { ste
   );
 }
 
-const heading = () => screen.getByRole("heading", { level: 2 }).textContent;
+/** A section's heading by its name. */
+const section = (name: string) => screen.getByRole("heading", { level: 2, name });
+const sectionNav = () => within(screen.getByRole("navigation", { name: "Settings sections" }));
 const h1 = () => screen.getByRole("heading", { level: 1 }).textContent;
 const nameInput = () => screen.getByLabelText("Name") as HTMLInputElement;
 const type = (value: string) => fireEvent.change(nameInput(), { target: { value } });
+/** The Save as draft buttons: the hero's, then the Run panel's. */
 const saveButtons = () => screen.getAllByRole("button", { name: /^Save as draft$|^Saving…$/ }) as HTMLButtonElement[];
 const settle = () => act(async () => {});
 const pause = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -159,9 +166,9 @@ function click(el: Element): boolean {
 }
 
 describe("a new snapshot draft: what the page says", () => {
-  it("opens on Region and period, titled New snapshot, badged Not saved, with no id anywhere", () => {
-    wizard({ step: "region_period" });
-    expect(heading()).toBe("Region and period");
+  it("opens on the settings page, titled New snapshot, badged Not saved, with no id anywhere", () => {
+    wizard({ step: null });
+    expect(section("Where and when")).toBeTruthy();
     expect(h1()).toBe("New snapshot");
     expect(screen.getByText("Not saved")).toBeTruthy();
     expect(screen.queryByText("Draft")).toBeNull();
@@ -183,72 +190,84 @@ describe("a new snapshot draft: what the page says", () => {
     expect(h1()).toBe("New snapshot");
   });
 
-  it("does not move focus to the Name on open: the Name is on Review", () => {
+  it("does not move focus to the Name on open: the Name is in the Run panel", () => {
     wizard({ step: "region_period" });
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("offers Save as draft once on every step, in the bar, which says Not saved yet", () => {
-    wizard({ step: "region_period" });
-    const bar = () => within(screen.getByRole("region", { name: "Steps and saving" }));
-    expect(saveButtons()).toHaveLength(1);
-    expect(bar().getByText("Not saved yet")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(saveButtons()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(saveButtons()).toHaveLength(1);
+  it("offers Save as draft in the hero and in the Run panel, which says Not saved yet", () => {
+    wizard({ step: null });
+    const panel = within(screen.getByRole("region", { name: "Run" }));
+    expect(saveButtons()).toHaveLength(2);
+    expect(panel.getByText("Not saved yet")).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Save as draft" })).toBeTruthy();
+    // Moving about the page does not change that.
+    fireEvent.click(sectionNav().getByRole("link", { name: /Outputs/ }));
+    expect(saveButtons()).toHaveLength(2);
   });
 
-  it("draws Not saved as a dashed amber pill in the band, and has Next, not a second button, from Outputs to Review", () => {
-    wizard({ step: "region_period" });
+  it("draws Not saved as a dashed amber pill in the band, and has every section on the one page", () => {
+    wizard({ step: null });
     const pill = screen.getByText("Not saved");
     expect(pill.className).toContain("border-dashed");
     expect(pill.className).toContain("border-hero-attention");
-    for (const title of ["Climate", "Land surface and soil", "Rivers, lakes and groundwater", "Water use", "Outputs"]) {
-      fireEvent.click(screen.getByRole("button", { name: "Next" }));
-      expect(heading()).toBe(title);
+    for (const title of ["Where and when", "Climate", "Land surface and soil", "Processes", "Outputs", "Compute"]) {
+      expect(section(title)).toBeTruthy();
     }
-    expect(screen.queryByRole("button", { name: "Next: Review" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(heading()).toBe("Review");
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Steps" })).toBeNull();
   });
 
-  it("addresses its steps under /workspace/new/<snapshot>, and changes step without leaving", () => {
+  it("addresses its sections under /workspace/new/<snapshot>, and scrolls to one without leaving", () => {
     wizard({ step: "region_period" });
     const at = () => window.location.pathname + window.location.search;
-    expect(screen.getByRole("link", { name: /Review/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=review`);
-    expect(screen.getByRole("link", { name: /Land/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=land`);
-    expect(screen.getByRole("link", { name: /Outputs/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=outputs`);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(at()).toBe(`${BASE_PATH}?step=climate`);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(sectionNav().getByRole("link", { name: /Compute/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=review`);
+    expect(sectionNav().getByRole("link", { name: /Land surface/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=land`);
+    expect(sectionNav().getByRole("link", { name: /Outputs/ }).getAttribute("href")).toBe(`${BASE_PATH}?step=outputs`);
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    scroll.mockClear();
+    fireEvent.click(sectionNav().getByRole("link", { name: /Land surface/ }));
     expect(at()).toBe(`${BASE_PATH}?step=land`);
-    expect(heading()).toBe("Land surface and soil");
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
+    expect(scroll).toHaveBeenCalled();
+    expect(sectionNav().getByRole("link", { name: /Land surface/ }).getAttribute("aria-current")).toBe("location");
+    fireEvent.click(sectionNav().getByRole("link", { name: /Compute/ }));
     expect(at()).toBe(`${BASE_PATH}?step=review`);
-    expect(heading()).toBe("Review");
     expect(document.activeElement?.id).toContain("review");
-    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(window.location.search).toBe("?step=region_period");
-    expect(heading()).toBe("Region and period");
+    expect(push).not.toHaveBeenCalled();
   });
 
-  it("goes back to Reproduce, not Review, when the browser goes back to an address with no step", async () => {
+  it("opens at the section its address names", () => {
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    scroll.mockClear();
+    wizard({ step: "outputs" });
+    expect(scroll).toHaveBeenCalled();
+    expect((scroll.mock.contexts.at(-1) as HTMLElement).id).toBe("draft-section-outputs");
+  });
+
+  it("stays on the page when the browser goes back to an address with no step", async () => {
     wizard({ step: "region_period" });
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(sectionNav().getByRole("link", { name: /Climate/ }));
     window.history.replaceState(null, "", BASE_PATH);
     fireEvent(window, new PopStateEvent("popstate"));
-    await waitFor(() => expect(heading()).toBe("Reproduce"));
+    await settle();
+    expect(section("Where and when")).toBeTruthy();
+    expect(h1()).toBe("New snapshot");
+  });
+
+  it("opens the page for the retired Reproduce address too, and rewrites it to the page without a step", () => {
+    wizard({ step: null, search: "?step=reproduce" });
+    expect(section("Where and when")).toBeTruthy();
+    expect(window.location.pathname + window.location.search).toBe(BASE_PATH);
   });
 });
 
 describe("a new snapshot draft: nothing is saved by itself", () => {
-  it("sends nothing while it is edited, however long it waits, and not when the step changes", async () => {
+  it("sends nothing while it is edited, however long it waits, and not when it moves to a section", async () => {
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
+    fireEvent.click(sectionNav().getByRole("link", { name: /Climate/ }));
+    fireEvent.click(sectionNav().getByRole("link", { name: /Compute/ }));
     nameInput().focus();
     nameInput().blur();
     await pause(1_500);
@@ -283,11 +302,15 @@ describe("Save as draft", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("opens the step it was pressed on", async () => {
-    wizard({ step: "review" });
-    // Review has the header's button.
+  it("opens the section it was pressed at, or the top of the page", async () => {
+    wizard({ step: "outputs" });
+    fireEvent.click(saveButtons()[1]);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=outputs"));
+    cleanup();
+    replace.mockReset();
+    wizard({ step: null });
     fireEvent.click(saveButtons()[0]);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=review"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1"));
   });
 
   it("sends no patch when nothing was changed, and still creates the draft", async () => {
@@ -306,7 +329,7 @@ describe("Save as draft", () => {
     fireEvent.click(header);
     fireEvent.click(header);
     await waitFor(() => expect(deriveDraft).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(2));
     expect(saveButtons().every((b) => b.disabled)).toBe(true);
     await act(async () => answer({ ok: true, data: CREATED }));
     await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
@@ -409,13 +432,13 @@ describe("leaving a new snapshot draft", () => {
     expect(within(dialog).getByRole("button", { name: "Keep editing" })).toBeTruthy();
   });
 
-  it("does not ask about the wizard's own step links", () => {
+  it("does not ask about the page's own section links", () => {
     wizard();
     type("Colorado");
-    // The strip handles it itself (and prevents the page load), without a dialog.
-    click(screen.getByRole("link", { name: /Review/ }));
+    // The list handles it itself (and prevents the page load), without a dialog.
+    fireEvent.click(sectionNav().getByRole("link", { name: /Compute/ }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(heading()).toBe("Review");
+    expect(window.location.search).toBe("?step=review");
   });
 
   it("Keep editing closes the dialog, keeps everything, and goes nowhere", async () => {
@@ -531,7 +554,6 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(at()).toBe(RUN);
-    expect(heading()).toBe("Review");
     expect(nameInput().value).toBe("Colorado");
     expect(deriveDraft).not.toHaveBeenCalled();
 
@@ -585,25 +607,25 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     expect(nameInput().value).toBe("Colorado");
   });
 
-  it("never asks about moving between its own steps, by the buttons, the strip or the browser", async () => {
+  it("never asks about moving between its own sections, by the list or the browser", async () => {
     history();
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("link", { name: /Outputs/ }));
-    expect(heading()).toBe("Outputs");
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(heading()).toBe("Review");
+    fireEvent.click(sectionNav().getByRole("link", { name: /Outputs/ }));
+    expect(at()).toBe(MODEL);
+    fireEvent.click(sectionNav().getByRole("link", { name: /Compute/ }));
+    expect(at()).toBe(REVIEW);
     expect(nav.urls().map((u) => new URL(u).pathname + new URL(u).search)).toEqual(["/workspace", RUN, MODEL, REVIEW]);
 
     await press(-1);
     await press(-1);
-    await waitFor(() => expect(heading()).toBe("Review"));
+    expect(at()).toBe(RUN);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(nameInput().value).toBe("Colorado");
 
     await press(1);
     await press(1);
-    await waitFor(() => expect(heading()).toBe("Review"));
+    expect(at()).toBe(REVIEW);
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
     // And the way out from here still asks, and Back from the first entry is the way out.
@@ -649,15 +671,15 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
   });
 });
 
-describe("Submit from Review", () => {
+describe("Submit from the Run panel", () => {
   const SUBMITTED = { ...CREATED, status: "PENDING" as const };
 
   async function openSubmitDialog() {
-    fireEvent.click(screen.getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
     return screen.findByRole("alertdialog");
   }
   const confirm = (dialog: HTMLElement) =>
-    fireEvent.click(within(dialog).getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
 
   it("says that Submit saves the draft first", () => {
     wizard({ step: "review" });
@@ -668,7 +690,6 @@ describe("Submit from Review", () => {
   it("creates the draft before the confirmation, which shows what it holds, and Cancel submits nothing", async () => {
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     const dialog = await openSubmitDialog();
     expect(deriveDraft).toHaveBeenCalledTimes(1);
     expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
@@ -698,7 +719,7 @@ describe("Submit from Review", () => {
     expect(unload.defaultPrevented).toBe(false);
   });
 
-  it("opens the saved draft on Review, and says so, when the submit did not go through", async () => {
+  it("opens the saved draft at Compute, and says so, when the submit did not go through", async () => {
     submitDraft.mockResolvedValue({ ok: false, reason: "error", message: "Anvil said no", code: "sbatch_rejected" });
     wizard({ step: "review" });
     confirm(await openSubmitDialog());
@@ -710,7 +731,7 @@ describe("Submit from Review", () => {
   it("does not submit, and does not create twice, when the draft could not be saved", async () => {
     deriveDraft.mockResolvedValueOnce({ ok: false, reason: "error", message: "Backend exploded" });
     wizard({ step: "review" });
-    fireEvent.click(screen.getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
     await waitFor(() =>
       expect(screen.getAllByRole("alert").some((a) => a.textContent?.includes("could not be saved, so nothing was submitted"))).toBe(true)
     );
@@ -730,8 +751,7 @@ describe("Submit from Review", () => {
       .mockImplementation(updateImpl());
     wizard();
     type("Colorado");
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(toast.error.mock.calls[0][0]).toContain("The snapshot draft was created, but its settings could not be saved");
@@ -743,83 +763,56 @@ describe("Submit from Review", () => {
   });
 });
 
-describe("Reproduce, the screen a new snapshot draft opens at", () => {
+describe("the settings page a new snapshot draft opens at", () => {
   const SUBMITTED = { ...CREATED, status: "PENDING" as const };
 
-  it("is one screen on the snapshot as it is: its basis, what will run, a prefilled name, and no numbered steps", () => {
-    wizard({ step: "reproduce" });
-    expect(heading()).toBe("Reproduce");
-    expect(h1()).toBe("Reproduce Fake Snapshot");
-    expect(nameInput().value).toBe("Reproduce Fake Snapshot");
-    expect(screen.getByText("Based on")).toBeTruthy();
-    expect(screen.getByText("2001-01-01 → 2001-12-31")).toBeTruthy();
-    // The strip is "Start from, Reproduce": none of the editing steps, and no Edit links.
-    const strip = screen.getByRole("navigation", { name: "Steps" });
-    expect(within(strip).queryByRole("link")).toBeNull();
-    expect(strip.textContent).toContain("Reproduce");
-    expect(strip.textContent).not.toContain("Region and period");
-    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Submit to Anvil" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Change settings and run" })).toBeTruthy();
+  it("runs the snapshot as it is: no Reproduce screen, no steps, an unnamed draft with the Run panel beside it", () => {
+    wizard({ step: null });
+    expect(h1()).toBe("New snapshot");
+    expect(nameInput().value).toBe("");
+    expect(screen.queryByRole("button", { name: "Change settings and run" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back to reproduce" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Steps" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(saveButtons()).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Based on Fake Snapshot" })).toBeTruthy();
   });
 
-  it("is where an address without a step opens, and what the prefilled name is measured against: nothing to lose", () => {
-    wizard({ step: "reproduce" });
+  it("has nothing to lose when nothing was changed: leaving asks nothing", () => {
+    wizard({ step: null });
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(false);
     expect(click(outsideLink("/workspace"))).toBe(false);
   });
 
-  it("keeps a long snapshot title inside the name limit", () => {
-    wizard({ step: "reproduce", job: { ...PREVIEW, dataset_title: "A very long snapshot title ".repeat(8) }, ctx: { dataset: null, snapshotState: "unavailable" } });
-    expect(nameInput().value.length).toBeLessThanOrEqual(100);
-    expect(nameInput().value.startsWith("Reproduce A very long")).toBe(true);
-    expect(nameInput().value.endsWith("…")).toBe(true);
-  });
-
-  it("goes on to Region and period with Change settings and run, keeping the name and description typed, and back with Back to reproduce", () => {
-    wizard({ step: "reproduce" });
+  it("keeps a typed name and description when the Changes tab is opened and closed", () => {
+    wizard({ step: null });
     type("Colorado baseline");
     fireEvent.change(screen.getByLabelText(/Description/), { target: { value: "for the paper" } });
-    fireEvent.click(screen.getByRole("button", { name: "Change settings and run" }));
-    expect(window.location.search).toBe("?step=region_period");
-    expect(heading()).toBe("Region and period");
+    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
     expect(h1()).toBe("Colorado baseline");
-    fireEvent.click(screen.getByRole("button", { name: "Back to reproduce" }));
-    expect(window.location.search).toBe("?step=reproduce");
-    expect(heading()).toBe("Reproduce");
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
     expect(nameInput().value).toBe("Colorado baseline");
     expect((screen.getByLabelText(/Description/) as HTMLTextAreaElement).value).toBe("for the paper");
   });
 
-  it("has no Back to reproduce on the other steps", () => {
-    wizard({ step: "region_period" });
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.queryByRole("button", { name: "Back to reproduce" })).toBeNull();
-  });
-
-  it("submits like Review does: creates the draft with its name, confirms, submits, opens the simulation", async () => {
+  it("submits: creates the draft (without a name patch when none was typed), confirms, submits, opens the simulation", async () => {
     submitDraft.mockResolvedValue({ ok: true, data: SUBMITTED });
-    wizard({ step: "reproduce" });
-    fireEvent.click(screen.getByRole("button", { name: "Submit to Anvil" }));
+    wizard({ step: null });
+    fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(deriveDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("new-1", {
-      about: { name: "Reproduce Fake Snapshot", description: null },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Submit to Anvil" }));
+    expect(updateDraft).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1"));
     expect(submitDraft).toHaveBeenCalledWith("new-1");
   });
 
-  it("saves as a draft and opens it on Review", async () => {
-    wizard({ step: "reproduce" });
+  it("saves as a draft and opens it at the top of its page", async () => {
+    wizard({ step: null });
     fireEvent.click(saveButtons()[1]);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=review"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1"));
     expect(submitDraft).not.toHaveBeenCalled();
   });
 });

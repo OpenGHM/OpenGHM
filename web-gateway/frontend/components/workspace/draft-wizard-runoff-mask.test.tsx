@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 
@@ -112,32 +112,40 @@ afterEach(() => {
 const POLYGON_ID = "Polygon ID raster";
 const POLYGON_TABLE = "Polygon attribute file";
 
+/** Source water tracking is a process wherever the tree puts it (here under Outputs): Add a process lists it. */
 async function openRunoffMask() {
-  window.history.replaceState(null, "", "/workspace/job-1?step=outputs");
-  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="outputs" />);
-  fireEvent.click(await screen.findByRole("switch", { name: "Source water tracking by land area" }));
+  window.history.replaceState(null, "", "/workspace/job-1?step=rivers_groundwater");
+  render(<DraftWizard job={STORED} ctx={CTX} blockedReason={null} initialStep="rivers_groundwater" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add a process" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add Source water tracking by land area" }));
+  return screen.findByRole("group", { name: "Source water tracking by land area" });
 }
 
-const optionsOf = (label: string) =>
-  Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.textContent);
+const addButton = () => screen.getByRole("button", { name: "Add source water tracking by land area" }) as HTMLButtonElement;
+const optionsOf = (card: HTMLElement, label: string) =>
+  Array.from((within(card).getByLabelText(label) as HTMLSelectElement).options).map((o) => o.textContent);
 
-describe("a new snapshot draft that switches on source water tracking by land area", () => {
+describe("a new snapshot draft that adds source water tracking by land area", () => {
   it("chooses the polygons once, then the ID and name columns from the header of their table", async () => {
-    await openRunoffMask();
+    const card = await openRunoffMask();
     // the columns come from the table, which is not chosen yet
-    const idColumn = screen.getByLabelText("ID column") as HTMLSelectElement;
+    const idColumn = within(card).getByLabelText("ID column") as HTMLSelectElement;
     expect(idColumn.disabled).toBe(true);
-    expect(optionsOf("ID column")).toEqual(["Choose the polygons first"]);
-    expect(screen.getAllByText(/Choose the polygons first: the columns are those of the polygon attribute table/).length).toBe(2);
+    expect(optionsOf(card, "ID column")).toEqual(["Choose the polygons first"]);
+    expect(addButton().disabled).toBe(true);
 
     // one choice of the pair sets the other
-    fireEvent.change(screen.getByLabelText(POLYGON_ID), { target: { value: MASK_STATE } });
-    expect((screen.getByLabelText(POLYGON_TABLE) as HTMLSelectElement).value).toBe(TABLE_STATE);
-    expect((screen.getByLabelText("ID column") as HTMLSelectElement).disabled).toBe(false);
-    expect(optionsOf("ID column")).toEqual(["Choose a column…", "Min", "Max", "red", "green", "blue", "name"]);
-    expect(optionsOf("Name column")).toContain("name");
-    fireEvent.change(screen.getByLabelText("ID column"), { target: { value: "Min" } });
-    fireEvent.change(screen.getByLabelText("Name column"), { target: { value: "name" } });
+    fireEvent.change(within(card).getByLabelText(POLYGON_ID), { target: { value: MASK_STATE } });
+    expect((within(card).getByLabelText(POLYGON_TABLE) as HTMLSelectElement).value).toBe(TABLE_STATE);
+    expect((within(card).getByLabelText("ID column") as HTMLSelectElement).disabled).toBe(false);
+    expect(optionsOf(card, "ID column")).toEqual(["Choose a column…", "Min", "Max", "red", "green", "blue", "name"]);
+    expect(optionsOf(card, "Name column")).toContain("name");
+    // Add waits for the columns
+    expect(addButton().disabled).toBe(true);
+    fireEvent.change(within(card).getByLabelText("ID column"), { target: { value: "Min" } });
+    fireEvent.change(within(card).getByLabelText("Name column"), { target: { value: "name" } });
+    expect(addButton().disabled).toBe(false);
+    fireEvent.click(addButton());
 
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
@@ -152,19 +160,21 @@ describe("a new snapshot draft that switches on source water tracking by land ar
   });
 
   it("leaves the columns of the old table behind when other polygons are chosen", async () => {
-    await openRunoffMask();
-    fireEvent.change(screen.getByLabelText(POLYGON_ID), { target: { value: MASK_STATE } });
-    fireEvent.change(screen.getByLabelText("ID column"), { target: { value: "Min" } });
-    fireEvent.change(screen.getByLabelText("Name column"), { target: { value: "name" } });
+    const card = await openRunoffMask();
+    fireEvent.change(within(card).getByLabelText(POLYGON_ID), { target: { value: MASK_STATE } });
+    fireEvent.change(within(card).getByLabelText("ID column"), { target: { value: "Min" } });
+    fireEvent.change(within(card).getByLabelText("Name column"), { target: { value: "name" } });
 
-    fireEvent.change(screen.getByLabelText(POLYGON_TABLE), { target: { value: TABLE_OTHER } });
-    expect((screen.getByLabelText(POLYGON_ID) as HTMLSelectElement).value).toBe(MASK_OTHER);
-    expect(optionsOf("ID column")).toEqual(["Choose a column…", "ID", "label"]);
-    expect((screen.getByLabelText("ID column") as HTMLSelectElement).value).toBe("");
-    expect((screen.getByLabelText("Name column") as HTMLSelectElement).value).toBe("");
+    fireEvent.change(within(card).getByLabelText(POLYGON_TABLE), { target: { value: TABLE_OTHER } });
+    expect((within(card).getByLabelText(POLYGON_ID) as HTMLSelectElement).value).toBe(MASK_OTHER);
+    expect(optionsOf(card, "ID column")).toEqual(["Choose a column…", "ID", "label"]);
+    expect((within(card).getByLabelText("ID column") as HTMLSelectElement).value).toBe("");
+    expect((within(card).getByLabelText("Name column") as HTMLSelectElement).value).toBe("");
+    expect(addButton().disabled).toBe(true);
 
-    fireEvent.change(screen.getByLabelText("ID column"), { target: { value: "ID" } });
-    fireEvent.change(screen.getByLabelText("Name column"), { target: { value: "label" } });
+    fireEvent.change(within(card).getByLabelText("ID column"), { target: { value: "ID" } });
+    fireEvent.change(within(card).getByLabelText("Name column"), { target: { value: "label" } });
+    fireEvent.click(addButton());
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
     expect(updateDraft.mock.calls[0][1].parameters.custom_params).toEqual({
@@ -175,18 +185,15 @@ describe("a new snapshot draft that switches on source water tracking by land ar
     });
   });
 
-  it("keeps the polygons chosen on the process's card through the other steps, and Review lists them under Outputs", async () => {
-    await openRunoffMask();
-    fireEvent.change(screen.getByLabelText(POLYGON_ID), { target: { value: MASK_OTHER } });
-    // away to another step and back: the one choice of the pair is still there
-    fireEvent.click(screen.getByRole("link", { name: /Climate/ }));
-    await screen.findByRole("heading", { level: 2, name: "Climate" });
-    fireEvent.click(screen.getByRole("link", { name: /Outputs/ }));
-    await screen.findByRole("heading", { level: 2, name: "Outputs" });
-    // the card opens by itself: it holds a change
-    expect((screen.getByLabelText(POLYGON_ID) as HTMLSelectElement).value).toBe(MASK_OTHER);
-    expect((screen.getByLabelText(POLYGON_TABLE) as HTMLSelectElement).value).toBe(TABLE_OTHER);
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
+  it("writes nothing until Add: the choices are staged on the card, and the Changes tab lists them under Outputs once added", async () => {
+    const card = await openRunoffMask();
+    fireEvent.change(within(card).getByLabelText(POLYGON_ID), { target: { value: MASK_OTHER } });
+    fireEvent.change(within(card).getByLabelText("ID column"), { target: { value: "ID" } });
+    fireEvent.change(within(card).getByLabelText("Name column"), { target: { value: "label" } });
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    fireEvent.click(addButton());
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
     const dt = await screen.findByText("Outputs", { selector: "dt" });
     expect((dt.parentElement as HTMLElement).textContent).toContain("Other mask");
   });

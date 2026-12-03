@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { JobParameters } from "@/lib/jobs/types";
 
 import { DraftRegionStep } from "@/components/workspace/draft-region-step";
+import { ShowAdvancedProvider } from "@/components/workspace/settings-advanced";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 import { fakeDataset, fakeParamField } from "@/lib/workspace/fixtures";
 import type { ModelParameters, ParamGroup } from "@/lib/workspace/model-parameters";
@@ -86,26 +87,34 @@ const PARAMETERS: JobParameters = {
   custom_params: null,
 };
 
-function step(props: Partial<React.ComponentProps<typeof DraftRegionStep>> = {}) {
+/** `advanced` is the page's Show advanced, which the step reads (`useShowAdvanced`). */
+function step(props: Partial<React.ComponentProps<typeof DraftRegionStep>> = {}, advanced = false) {
   const onParametersChange = vi.fn();
   const view = render(
-    <DraftRegionStep
-      datasetId="snap-1"
-      datasetTitle="Kept title"
-      modelInputIds={null}
-      ctx={FOUND}
-      parameters={PARAMETERS}
-      serverErrors={{}}
-      startRefusal={null}
-      onParametersChange={onParametersChange}
-      {...props}
-    />
+    <ShowAdvancedProvider value={{ showAdvanced: advanced, setShowAdvanced: () => {} }}>
+      <DraftRegionStep
+        datasetId="snap-1"
+        modelInputIds={null}
+        ctx={FOUND}
+        parameters={PARAMETERS}
+        serverErrors={{}}
+        startRefusal={null}
+        onParametersChange={onParametersChange}
+        {...props}
+      />
+    </ShowAdvancedProvider>
   );
   return { onParametersChange, ...view };
 }
 
+/** The run period is a row; its dates are in the drawer the row's Edit opens, and are written by Apply. */
+const openPeriod = () => fireEvent.click(screen.getByRole("button", { name: "Edit Run period" }));
+const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 const start = () => screen.getByLabelText("Start") as HTMLInputElement;
 const end = () => screen.getByLabelText("End") as HTMLInputElement;
+/** The row's own lines, the saved dates and what is wrong with them. */
+const inDrawer = () => within(screen.getByRole("dialog"));
+const periodRow = () => screen.getByRole("button", { name: "Edit Run period" }).closest("li")!;
 
 describe("the draft region step: dates", () => {
   it("has a focusable heading for the wizard to move focus to", () => {
@@ -115,8 +124,17 @@ describe("the draft region step: dates", () => {
     expect(heading.getAttribute("tabindex")).toBe("-1");
   });
 
+  it("is a row with the saved dates, how long that is and what the snapshot covers", () => {
+    step();
+    const row = periodRow();
+    expect(within(row).getByText("2001-01-01 → 2001-12-31")).toBeTruthy();
+    expect(row.textContent).toContain("1 year · the snapshot covers 2001");
+    expect(screen.queryByLabelText("Start")).toBeNull();
+  });
+
   it("bounds the dates by the snapshot's coverage and states the rule", () => {
     step();
+    openPeriod();
     expect(start().min).toBe("2001-01-01");
     expect(start().max).toBe("2001-12-31");
     expect(end().min).toBe("2001-01-01");
@@ -127,20 +145,45 @@ describe("the draft region step: dates", () => {
     expect(start().getAttribute("aria-describedby")).toBe(end().getAttribute("aria-describedby"));
   });
 
-  it("passes an edited date on, and nothing else of the parameters", () => {
+  it("stages an edited date and passes it on with Apply, and nothing else of the parameters", () => {
     const { onParametersChange } = step();
+    openPeriod();
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(end(), { target: { value: "2001-06-30" } });
+    expect(onParametersChange).not.toHaveBeenCalled();
+    apply();
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, temporal_range_end: "2001-06-30" });
+    // closing applied nothing more
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("discards the dates with Cancel and with Escape, and gives focus back to the row's button", async () => {
+    const { onParametersChange } = step();
+    openPeriod();
+    fireEvent.change(end(), { target: { value: "2001-06-30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Run period" })));
+    openPeriod();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onParametersChange).not.toHaveBeenCalled();
+    openPeriod();
+    expect(end().value).toBe("2001-12-31");
   });
 
   it("flags a start the rule forbids and offers the fix", () => {
     const { onParametersChange } = step({
       parameters: { ...PARAMETERS, temporal_range_start: "2001-03-15" },
     });
+    // the row says it too, in red
+    expect(periodRow().textContent).toContain("Start on January 1.");
+    openPeriod();
     expect(start().getAttribute("aria-invalid")).toBe("true");
     const error = document.getElementById(start().getAttribute("aria-describedby")!.split(" ")[1]);
     expect(error?.textContent).toContain("Start on January 1.");
     fireEvent.click(screen.getByRole("button", { name: "Use 2001-01-01" }));
+    apply();
     expect(onParametersChange).toHaveBeenCalledWith({
       ...PARAMETERS,
       temporal_range_start: "2001-01-01",
@@ -157,8 +200,9 @@ describe("the draft region step: dates", () => {
       startRefusal: { message, suggestion: "2001-01-01" },
       serverErrors: { start: message },
     });
+    openPeriod();
     expect(start().getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText("This model's runs start on January 1.")).toBeTruthy();
+    expect(inDrawer().getByText("This model's runs start on January 1.")).toBeTruthy();
     expect(screen.queryAllByText(/Start on 2001-01-01 instead/)).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Use 2001-01-01" })).toBeTruthy();
   });
@@ -168,7 +212,8 @@ describe("the draft region step: dates", () => {
       ctx: NO_SNAPSHOT,
       startRefusal: { message: "Not a valid start.", suggestion: null },
     });
-    expect(screen.getByText("Not a valid start.")).toBeTruthy();
+    openPeriod();
+    expect(inDrawer().getByText("Not a valid start.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
   });
 
@@ -184,6 +229,7 @@ describe("the draft region step: dates", () => {
       ctx: { dataset: narrow, snapshotState: "found" },
       parameters: { ...PARAMETERS, temporal_range_start: "2001-05-01" },
     });
+    openPeriod();
     expect(start().getAttribute("aria-invalid")).toBe("true");
     expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
   });
@@ -193,6 +239,7 @@ describe("the draft region step: dates", () => {
       ctx: { dataset: fakeDataset({ runStartAlignment: null }), snapshotState: "found" },
       parameters: { ...PARAMETERS, temporal_range_start: "2001-03-01" },
     });
+    openPeriod();
     expect(screen.getByText(/Couldn.t read the model.s date rules just now/)).toBeTruthy();
     expect(start().getAttribute("aria-invalid")).toBeNull();
   });
@@ -202,6 +249,7 @@ describe("the draft region step: dates", () => {
       ctx: { dataset: fakeDataset({ runStartAlignment: "none" }), snapshotState: "found" },
       parameters: { ...PARAMETERS, temporal_range_start: "2001-03-01" },
     });
+    openPeriod();
     expect(screen.queryByText(/Couldn.t read the model/)).toBeNull();
     expect(screen.queryByText(/Start on/)).toBeNull();
     expect(start().getAttribute("aria-invalid")).toBeNull();
@@ -221,11 +269,12 @@ describe("the draft region step: dates", () => {
       ctx: { dataset: aggregated, snapshotState: "found" },
       parameters: { ...PARAMETERS, temporal_range_start: "2000-01-01", temporal_range_end: "2000-12-31" },
     });
+    openPeriod();
     expect(end().getAttribute("aria-invalid")).toBe("true");
     // Red under the field, short; the line under the dates says the limit once.
     const message = document.getElementById(end().getAttribute("aria-describedby")!.split(" ")[1])?.textContent;
     expect(message).toBe("End on 2001-12-31.");
-    expect(screen.getByText("Start on January 1 · End on 2001-12-31 · Coverage 2000-01-01 → 2001-12-31")).toBeTruthy();
+    expect(inDrawer().getByText("Start on January 1 · End on 2001-12-31 · Coverage 2000-01-01 → 2001-12-31")).toBeTruthy();
     expect(screen.queryByText(/allowed:/)).toBeNull();
     expect(start().getAttribute("aria-invalid")).toBeNull();
   });
@@ -244,30 +293,36 @@ describe("the draft region step: dates", () => {
       ctx,
       parameters: { ...PARAMETERS, temporal_range_start: "2002-01-01", temporal_range_end: "2003-12-31" },
     });
+    openPeriod();
     expect(start().getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText("Start no later than 2001-12-31.")).toBeTruthy();
+    expect(inDrawer().getByText("Start no later than 2001-12-31.")).toBeTruthy();
     unmount();
     step({
       ctx,
       parameters: { ...PARAMETERS, temporal_range_start: "2001-01-01", temporal_range_end: "2003-12-31" },
     });
+    openPeriod();
     expect(start().getAttribute("aria-invalid")).toBeNull();
     expect(end().getAttribute("aria-invalid")).toBeNull();
   });
 
   it("says a date that does not exist and an end before the start", () => {
     step({ parameters: { ...PARAMETERS, temporal_range_start: "", temporal_range_end: "2000-01-01" } });
-    expect(screen.getByText("Choose a start date that exists.")).toBeTruthy();
+    expect(periodRow().textContent).toContain("Not set");
+    expect(periodRow().textContent).toContain("Choose a start date that exists.");
+    openPeriod();
     expect(start().getAttribute("aria-invalid")).toBe("true");
-    const { unmount } = step({ parameters: { ...PARAMETERS, temporal_range_end: "2000-12-31" } });
-    expect(screen.getByText("The end date is before the start date.")).toBeTruthy();
-    unmount();
+    cleanup();
+    step({ parameters: { ...PARAMETERS, temporal_range_end: "2000-12-31" } });
+    expect(periodRow().textContent).toContain("The end date is before the start date.");
   });
 
   it("shows what the server said about a date it refused for another reason", () => {
     step({ serverErrors: { start: "Start is not a date.", end: "End is too late." } });
-    expect(screen.getByText("Start is not a date.")).toBeTruthy();
-    expect(screen.getByText("End is too late.")).toBeTruthy();
+    expect(periodRow().textContent).toContain("Start is not a date. End is too late.");
+    openPeriod();
+    expect(inDrawer().getByText("Start is not a date.")).toBeTruthy();
+    expect(inDrawer().getByText("End is too late.")).toBeTruthy();
     expect(end().getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(end().getAttribute("aria-describedby")!.split(" ")[1])?.textContent).toBe(
       "End is too late."
@@ -276,44 +331,10 @@ describe("the draft region step: dates", () => {
 });
 
 
-describe("the draft region step: what the draft is based on", () => {
-  it("is one small card: map, the snapshot's title, one line of facts, and a link", () => {
-    step();
-    // The title is the headline, whole in the page, cut to two lines by CSS, and on hover.
-    const name = screen.getByText("Fake Snapshot");
-    expect(name.getAttribute("title")).toBe("Fake Snapshot");
-    expect(name.className).toContain("line-clamp-2");
-    expect(screen.getByRole("img", { name: /^Coverage: north 10°/ })).toBeTruthy();
-    expect(
-      screen.getByText((_, el) => el?.tagName === "P" && /^WBM 23\.9\.0 · 2001 · 0\.5°$/.test(el.textContent ?? ""))
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: /View in repository/ }).getAttribute("href")).toBe("/repository/snap-1");
-  });
-
-  it("does not list the model inputs: that is for Review", () => {
-    step();
-    expect(screen.queryByText(/Model inputs?: /)).toBeNull();
-    expect(screen.queryByText(/checking/)).toBeNull();
-  });
-
-  it("says a snapshot that left the repository is gone, and keeps its title", () => {
-    step({ ctx: { dataset: null, snapshotState: "gone" } });
-    expect(screen.getByText("Kept title")).toBeTruthy();
-    expect(screen.getByText(/no longer in the repository/)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /View in repository/ })).toBeNull();
-  });
-
-  it("says it could not load a snapshot it could not fetch, and links to it", () => {
-    step({ ctx: NO_SNAPSHOT });
-    expect(screen.getByText(/couldn't load this model snapshot/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /View in repository/ })).toBeTruthy();
-  });
-});
-
-
 describe("the draft region step: without a snapshot", () => {
   it("sets no min or max, and says why", () => {
     step({ ctx: NO_SNAPSHOT });
+    openPeriod();
     expect(start().min).toBe("");
     expect(start().max).toBe("");
     expect(end().max).toBe("");
@@ -323,16 +344,15 @@ describe("the draft region step: without a snapshot", () => {
 
 
 describe("the draft region step: the parts, in order", () => {
-  it("opens with the basis card, then the run period and the spin-up", () => {
+  it("opens with the run period and the spin-up as rows of one card, under the section's own title", () => {
     step({ modelParameters: TREE });
-    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Run period", "Spin-up"]);
-    // the dates are the lead of the tree's period group, so they sit in that card
-    const period = screen.getByRole("heading", { level: 3, name: "Run period" }).closest("section")!;
-    expect(within(period).getByLabelText("Start")).toBeTruthy();
-    // The basis card is the step's first thing, and carries the Help button; the step's own title stays for a screen reader.
-    const heading = screen.getByRole("heading", { level: 2, name: "Region and period" });
-    expect(heading.closest("div")?.className).toContain("sr-only");
-    expect(screen.getByText("Fake Snapshot")).toBeTruthy();
+    const card = screen.getByRole("list", { name: "Where and when settings" });
+    expect(within(card).getAllByRole("listitem").map((row) => row.getAttribute("data-setting-row"))).toEqual(["period", "spinup"]);
+    expect(within(card).getByRole("button", { name: "Edit Run period" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Edit Spin-up" })).toBeTruthy();
+    // On its own the step has the title of a step; on the settings page it is the section's.
+    expect(screen.getByRole("heading", { level: 2, name: "Region and period" })).toBeTruthy();
+    expect(screen.queryByText("Fake Snapshot")).toBeNull();
   });
 
   it("has no name, no region, no datasets and no cores: they are on other steps", () => {
@@ -344,60 +364,89 @@ describe("the draft region step: the parts, in order", () => {
 });
 
 describe("the draft region step: the spin-up", () => {
+  const openSpinup = () => fireEvent.click(screen.getByRole("button", { name: "Edit Spin-up" }));
+  const spinupRow = () => screen.getByRole("button", { name: "Edit Spin-up" }).closest("li")!;
   const loops = () => screen.getByLabelText("Spin-up loops") as HTMLInputElement;
+  const moreSettings = () => fireEvent.click(screen.getByRole("button", { name: "More settings in this section" }));
 
-  it("shows the tree's own spin-up fields, with the snapshot's values", () => {
+  it("is a row that says what the spin-up is; its drawer has the tree's own fields, with the snapshot's values", () => {
     step({ modelParameters: TREE });
-    const section = screen.getByRole("heading", { level: 3, name: "Spin-up" }).closest("section")!;
-    expect(within(section).getByLabelText("Spin-up loops")).toBeTruthy();
+    expect(spinupRow().textContent).toContain("No spin-up");
+    expect(spinupRow().textContent).toContain("Settles soil moisture and groundwater before the run starts");
+    expect(screen.queryByLabelText("Spin-up loops")).toBeNull();
+    openSpinup();
+    expect(inDrawer().getByRole("heading", { name: "Spin-up" })).toBeTruthy();
     expect(loops().value).toBe("0");
     // the dates apply only while there are loops (the tree's `show_if: loops > 0`): not laid out for none
     expect(screen.queryByLabelText("Spin-up start")).toBeNull();
     expect(screen.queryByLabelText("Spin-up end")).toBeNull();
-    // Save_Vars is advanced: it shows with Show advanced, because this tree has it.
-    fireEvent.click(screen.getByRole("switch"));
-    expect(screen.getByLabelText("Save spin-up aggregates")).toBeTruthy();
+    // Save_Vars is advanced and is no row: it is under More settings, with Show advanced, because this tree has it.
+    expect(screen.queryByLabelText("Save spin-up aggregates")).toBeNull();
   });
 
-  it("lays out the spin-up dates once the draft has loops, with the snapshot's start", () => {
+  it("lays out the spin-up dates once the draft has loops, with the snapshot's start, and says it in the row", () => {
     step({ modelParameters: TREE, parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } } });
+    expect(spinupRow().textContent).toContain("2 loops");
+    expect(within(spinupRow()).getByText("was No spin-up")).toBeTruthy();
+    openSpinup();
     expect((screen.getByLabelText("Spin-up start") as HTMLInputElement).value).toBe("2001-01-01");
     expect(screen.getByLabelText("Spin-up end")).toBeTruthy();
   });
 
-  it("offers Save_Vars only where the tree has it", () => {
-    step({ modelParameters: { status: "ready", tree: regionTree(false) } });
+  it("keeps Save_Vars, the advanced field, under More settings, only where the tree has it", () => {
+    step({ modelParameters: TREE }, true);
     expect(screen.queryByLabelText("Save spin-up aggregates")).toBeNull();
+    moreSettings();
+    expect(screen.getByLabelText("Save spin-up aggregates")).toBeTruthy();
+    cleanup();
+    step({ modelParameters: { status: "ready", tree: regionTree(false) } }, true);
+    // the calendar is still advanced and still there, so the disclosure is: Save_Vars is not in it
+    moreSettings();
+    expect(screen.queryByLabelText("Save spin-up aggregates")).toBeNull();
+    openSpinup();
     expect(loops()).toBeTruthy();
   });
 
-  it("writes the same custom_params keys as the tree does, whole with the rest of the parameters", () => {
+  it("writes the same custom_params keys as the tree does, whole with the rest of the parameters, on Apply", () => {
     const { onParametersChange } = step({ modelParameters: TREE });
+    openSpinup();
     fireEvent.change(loops(), { target: { value: "2" } });
+    expect(onParametersChange).not.toHaveBeenCalled();
+    apply();
     expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } });
     cleanup();
     const withLoops = { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } };
     const again = step({ modelParameters: TREE, parameters: withLoops });
+    openSpinup();
     fireEvent.change(screen.getByLabelText("Spin-up start"), { target: { value: "1990-01-01" } });
-    expect(again.onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Loops": "2", "Spinup.Start": "1990-01-01" } });
     fireEvent.change(screen.getByLabelText("Spin-up end"), { target: { value: "1995-12-31" } });
-    expect(again.onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Loops": "2", "Spinup.End": "1995-12-31" } });
-    fireEvent.click(screen.getByRole("switch")); // Show advanced
-    fireEvent.change(screen.getByLabelText("Save spin-up aggregates"), { target: { value: "1" } });
+    apply();
     expect(again.onParametersChange).toHaveBeenLastCalledWith({
       ...PARAMETERS,
-      custom_params: { "Spinup.Loops": "2", "Spinup.Save_Vars": "1" },
+      custom_params: { "Spinup.Loops": "2", "Spinup.Start": "1990-01-01", "Spinup.End": "1995-12-31" },
     });
+  });
+
+  it("writes Save_Vars from its field under More settings, at once like any field of the tree", () => {
+    const { onParametersChange } = step({ modelParameters: TREE }, true);
+    moreSettings();
+    fireEvent.change(screen.getByLabelText("Save spin-up aggregates"), { target: { value: "1" } });
+    expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Spinup.Save_Vars": "1" } });
   });
 
   it("drops a key whose value is the snapshot's, and resets one the draft changed", () => {
     const first = step({ modelParameters: TREE, parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } } });
+    openSpinup();
     expect(loops().value).toBe("2");
     fireEvent.click(screen.getByRole("button", { name: "Reset Spin-up loops" }));
+    expect(loops().value).toBe("0");
+    apply();
     expect(first.onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: null });
     first.unmount();
     const second = step({ modelParameters: TREE, parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } } });
+    openSpinup();
     fireEvent.change(loops(), { target: { value: "0" } });
+    apply();
     expect(second.onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: null });
   });
 
@@ -406,27 +455,35 @@ describe("the draft region step: the spin-up", () => {
       modelParameters: TREE,
       parameters: { ...PARAMETERS, custom_params: { "wbmParam.alpha": "7" } },
     });
+    openSpinup();
     fireEvent.change(loops(), { target: { value: "3" } });
+    apply();
     expect(onParametersChange).toHaveBeenCalledWith({
       ...PARAMETERS,
       custom_params: { "wbmParam.alpha": "7", "Spinup.Loops": "3" },
     });
   });
 
-  it("shows the backend's message at the field, and is marked for an Edit link to focus", () => {
+  it("shows the backend's message on the row and at the field, and the row's button opens the drawer for an Edit link", () => {
     step({
       modelParameters: TREE,
       parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "x" } },
       customErrors: { "Spinup.Loops": "Enter a whole number." },
     });
-    expect(screen.getByText("Enter a whole number.")).toBeTruthy();
+    expect(spinupRow().textContent).toContain("Enter a whole number.");
+    const button = screen.getByRole("button", { name: "Edit Spin-up" });
+    expect(button.getAttribute("data-draft-reveals")).toBe("custom");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(inDrawer().getByText("Enter a whole number.")).toBeTruthy();
     expect(loops().getAttribute("aria-invalid")).toBe("true");
-    expect(loops().closest("[data-draft-field]")?.getAttribute("data-draft-field")).toBe("custom");
   });
 
   it("is a skeleton while the tree loads, with the dates already there", () => {
     step({ modelParameters: { status: "loading" } });
     expect(screen.getByText("Loading the parameters…")).toBeTruthy();
+    openPeriod();
     expect(start()).toBeTruthy();
   });
 
@@ -439,32 +496,64 @@ describe("the draft region step: the spin-up", () => {
     expect(screen.getByText("Could not load.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
+    openPeriod();
     fireEvent.change(end(), { target: { value: "2001-06-30" } });
+    apply();
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, temporal_range_end: "2001-06-30" });
   });
 
   it("says a snapshot whose init could not be read has no spin-up to show", () => {
     step({ modelParameters: { status: "unavailable" } });
     expect(screen.getByText(/parameters can't be shown right now/)).toBeTruthy();
+    openPeriod();
     expect(start()).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("draws nothing for it when no tree was given, or the tree has no spin-up", () => {
     step();
-    expect(screen.queryByRole("heading", { name: "Spin-up" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit Spin-up" })).toBeNull();
     cleanup();
     step({ modelParameters: { status: "ready", tree: { code_version: "23.9.0", groups: [] } } });
-    // A tree with no region_period group: no spin-up section, and the dates still stand alone.
-    expect(screen.queryByRole("heading", { name: "Spin-up" })).toBeNull();
+    // A tree with no region_period group: no spin-up section, and the run period still stands alone.
+    expect(screen.queryByRole("button", { name: "Edit Spin-up" })).toBeNull();
+    openPeriod();
     expect(start()).toBeTruthy();
   });
 
   it("switches its controls off while a submit is under way", () => {
     step({ disabled: true, modelParameters: TREE });
-    expect(loops().matches(":disabled")).toBe(true);
-    expect(start().matches(":disabled")).toBe(true);
-    expect(end().matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Edit Spin-up" }).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Edit Run period" }).matches(":disabled")).toBe(true);
+  });
+});
+
+describe("the draft region step: a draft from a code version, before the climate data is chosen", () => {
+  const CODE: DraftContext = {
+    dataset: null,
+    snapshotState: "found",
+    code: { name: "wbm", version: "23.9.0", title: "WBM 23.9.0", variables: [] },
+  };
+  const BLANK: JobParameters = { ...PARAMETERS, temporal_range_start: "", temporal_range_end: "" };
+
+  it("locks the run period and the spin-up, with the reason, and offers no button to edit them", () => {
+    step({ ctx: CODE, parameters: BLANK, modelParameters: TREE });
+    const period = document.querySelector<HTMLElement>('[data-setting-row="period"]')!;
+    expect(within(period).getByText("Locked")).toBeTruthy();
+    expect(period.textContent).toContain("Needs the climate data first");
+    // the reason is enough: no red line about dates that cannot be set yet
+    expect(period.textContent).not.toContain("Choose a start date that exists.");
+    expect(screen.queryByRole("button", { name: "Edit Run period" })).toBeNull();
+    const spinup = screen.getByText("Spin-up").closest("li")!;
+    expect(within(spinup).getByText("Locked")).toBeTruthy();
+    expect(spinup.textContent).toContain("Set with the run period.");
+    expect(screen.queryByRole("button", { name: "Edit Spin-up" })).toBeNull();
+  });
+
+  it("does not lock them while the tree is not there to say what the forcing covers", () => {
+    step({ ctx: CODE, parameters: BLANK, modelParameters: { status: "loading" } });
+    expect(screen.getByRole("button", { name: "Edit Run period" })).toBeTruthy();
+    expect(screen.queryByText("Locked")).toBeNull();
   });
 });
 

@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { JobParameters } from "@/lib/jobs/types";
 
 import { DraftTreeStep } from "@/components/workspace/draft-tree-step";
+import { ShowAdvancedProvider } from "@/components/workspace/settings-advanced";
+import { RevealProvider, type RevealRequest } from "@/components/workspace/settings-reveal";
 import type { DraftContext } from "@/lib/workspace/draft-state";
 import {
   CLIMATE_A,
@@ -32,24 +34,44 @@ const PARAMETERS: JobParameters = {
   custom_params: null,
 };
 
-function step(props: Partial<React.ComponentProps<typeof DraftTreeStep>> = {}) {
-  const onParametersChange = vi.fn();
-  const view = render(
-    <DraftTreeStep
-      step="land"
-      ctx={CTX}
-      datasetId="snap-1"
-      parameters={PARAMETERS}
-      modelInputIds={null}
-      onParametersChange={onParametersChange}
-      {...props}
-    />
+/** The page's own state, which the step reads: Show advanced (`useShowAdvanced`) and the latest request to bring a key
+ *  into view (`useRevealRequest`). */
+interface Page {
+  advanced?: boolean;
+  reveal?: RevealRequest | null;
+}
+
+function onPage(page: Page, node: React.ReactNode) {
+  return (
+    <ShowAdvancedProvider value={{ showAdvanced: page.advanced ?? false, setShowAdvanced: () => {} }}>
+      <RevealProvider value={page.reveal ?? null}>{node}</RevealProvider>
+    </ShowAdvancedProvider>
   );
-  return { onParametersChange, ...view };
+}
+
+function step(props: Partial<React.ComponentProps<typeof DraftTreeStep>> = {}, page: Page = {}) {
+  const onParametersChange = vi.fn();
+  const draw = (p: Page) =>
+    onPage(
+      p,
+      <DraftTreeStep
+        step="land"
+        ctx={CTX}
+        datasetId="snap-1"
+        parameters={PARAMETERS}
+        modelInputIds={null}
+        onParametersChange={onParametersChange}
+        {...props}
+      />
+    );
+  const view = render(draw(page));
+  return { onParametersChange, ...view, onPageChange: (next: Page) => view.rerender(draw(next)) };
 }
 
 const marked = (field: string) => document.querySelector(`[data-draft-field="${field}"]`) as HTMLElement | null;
-const showAdvanced = () => fireEvent.click(screen.getByRole("switch", { name: /^Show advanced/ }));
+/** What the section does not draw as a row is behind "More settings in this section". */
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More settings in this section" }));
+const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
 describe("a draft step that is a tree group: what is on it", () => {
   it("has the heading of the step, and nothing of the other steps", () => {
@@ -62,8 +84,64 @@ describe("a draft step that is a tree group: what is on it", () => {
     expect(screen.queryByRole("heading", { name: "Output variables" })).toBeNull();
   });
 
+  it("draws the parameters a researcher looks for first as rows, and the rest as cards under More settings", () => {
+    step({ modelParameters: PARAMETER_TREE });
+    const rows = screen.getByRole("list", { name: "Land surface and soil settings" });
+    expect(within(rows).getByRole("button", { name: "Change Infiltration method" })).toBeTruthy();
+    // closed: nothing of the rest can be tabbed into
+    const more = screen.getByRole("button", { name: "More settings in this section" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByLabelText("Soil moisture drying coefficient")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Runoff from Glaciated Areas" })).toBeNull();
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByLabelText("Soil moisture drying coefficient")).toBeTruthy();
+    // the row is not drawn a second time
+    expect(screen.queryByLabelText("Infiltration method")).toBeNull();
+  });
+
+  it("opens More settings when the page asks to bring one of its keys into view, once per request", () => {
+    const { onPageChange } = step({ modelParameters: PARAMETER_TREE });
+    const more = () => screen.getByRole("button", { name: "More settings in this section" });
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    // a key that is a row of its own is not in More settings: nothing opens
+    onPageChange({ reveal: { path: "wbmParam.Infiltration", tick: 1 } });
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    onPageChange({ reveal: { path: "wbmParam.alpha", tick: 2 } });
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByLabelText("Soil moisture drying coefficient")).toBeTruthy();
+    // the person's own click decides after that, and the same request does not open it again
+    fireEvent.click(more());
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    onPageChange({ reveal: { path: "wbmParam.alpha", tick: 2 } });
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    // a new request for the same key counts
+    onPageChange({ reveal: { path: "wbmParam.alpha", tick: 3 } });
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("says a row is changed (was ...) once the draft changes it", () => {
+    step({ modelParameters: PARAMETER_TREE, parameters: { ...PARAMETERS, custom_params: { "wbmParam.Infiltration": "HBV" } } });
+    expect(screen.getByRole("button", { name: "Change Infiltration method" })).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Land surface and soil settings" })).getByText(/^was /)).toBeTruthy();
+  });
+
+  it("writes a method from its drawer into custom_params on Apply, and Reset takes it out", () => {
+    const first = step({ modelParameters: PARAMETER_TREE }, { advanced: true });
+    fireEvent.click(screen.getByRole("button", { name: "Change Infiltration method" }));
+    fireEvent.click(screen.getByRole("radio", { name: /HBV/ }));
+    expect(first.onParametersChange).not.toHaveBeenCalled();
+    apply();
+    expect(first.onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: { "wbmParam.Infiltration": "HBV" } });
+    first.unmount();
+    const second = step({ modelParameters: PARAMETER_TREE, parameters: { ...PARAMETERS, custom_params: { "wbmParam.Infiltration": "HBV" } } });
+    fireEvent.click(screen.getByRole("button", { name: "Reset Infiltration method" }));
+    expect(second.onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: null });
+  });
+
   it("draws a card for each group of the step, in the tree's order, with the processes inside", () => {
     step({ modelParameters: PARAMETER_TREE });
+    openMore();
     const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(titles).toEqual(["Soil moisture and runoff", "Glaciers"]);
     const card = screen.getByRole("heading", { level: 3, name: "Glaciers" }).closest("section")!;
@@ -97,15 +175,14 @@ describe("a draft step that is a tree group: what is on it", () => {
 
   it("marks the parameters for an Edit link: the group a Fix link focuses", () => {
     step({ modelParameters: PARAMETER_TREE });
+    openMore();
     expect(marked("custom")).toBeTruthy();
     expect(marked("custom")!.contains(screen.getByLabelText("Soil moisture drying coefficient"))).toBe(true);
   });
 });
 
 describe("a draft step that is a tree group: parameters", () => {
-  const changedCount = () => screen.getByRole("button", { name: /^Changed/ }).textContent;
-
-  it("counts what the draft changes in this step, not the other steps", () => {
+  it("counts what the draft changes in this step for Reset all, not the other steps", () => {
     step({
       modelParameters: PARAMETER_TREE,
       parameters: {
@@ -113,11 +190,13 @@ describe("a draft step that is a tree group: parameters", () => {
         custom_params: { "wbmParam.alpha": "7", Glaciers: "", "Spinup.Loops": "2" },
       },
     });
-    expect(changedCount()).toContain("2");
+    fireEvent.click(screen.getByRole("button", { name: "Reset all" }));
+    expect(within(screen.getByRole("alertdialog")).getByText(/2 changes will be removed/)).toBeTruthy();
   });
 
   it("writes a changed value into custom_params with the rest of the parameters, and a reset takes it out", () => {
     const first = step({ modelParameters: PARAMETER_TREE });
+    openMore();
     fireEvent.change(screen.getByLabelText("Soil moisture drying coefficient"), { target: { value: "7" } });
     expect(first.onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: { "wbmParam.alpha": "7" } });
     first.unmount();
@@ -126,6 +205,8 @@ describe("a draft step that is a tree group: parameters", () => {
       modelParameters: PARAMETER_TREE,
       parameters: { ...PARAMETERS, custom_params: { "wbmParam.alpha": "7" } },
     });
+    // a change opens the disclosure by itself
+    expect(screen.getByRole("button", { name: "More settings in this section" }).getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Reset Soil moisture drying coefficient" }));
     expect(second.onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: null });
   });
@@ -141,6 +222,7 @@ describe("a draft step that is a tree group: parameters", () => {
   });
 
   it("writes a dataset's copy into forks with the rest of the parameters, and a reset takes it out", () => {
+    // a dataset the repository offers no choice for is no row (and with no row in the section, no disclosure)
     const forkTree: ModelParametersState = { status: "ready", tree: fakeForkTree() };
     const first = step({ step: "climate", modelParameters: forkTree });
     fireEvent.click(screen.getByRole("button", { name: "Edit dataset merra2_prectotcorr_d.init" }));
@@ -155,6 +237,7 @@ describe("a draft step that is a tree group: parameters", () => {
   });
 
   it("shows the backend's messages at the fields, and the message for the whole set", () => {
+    // a message opens the disclosure it is in
     step({
       modelParameters: PARAMETER_TREE,
       parameters: { ...PARAMETERS, custom_params: { "wbmParam.alpha": "abc" } },
@@ -192,6 +275,7 @@ describe("a draft step that is a tree group: parameters", () => {
       modelParameters: PARAMETER_TREE,
       parameters: { ...PARAMETERS, custom_params: { "wbmParam.alpha": "7" } },
     });
+    expect(screen.getByRole("button", { name: "Change Infiltration method" }).matches(":disabled")).toBe(true);
     expect(screen.getByRole("switch", { name: "Runoff from Glaciated Areas" }).matches(":disabled")).toBe(true);
     expect(screen.getByLabelText("Soil moisture drying coefficient").matches(":disabled")).toBe(true);
   });
@@ -200,6 +284,7 @@ describe("a draft step that is a tree group: parameters", () => {
 describe("a draft step that is a tree group: processes", () => {
   it("switches a process off with an empty value", () => {
     const { onParametersChange } = step({ modelParameters: PARAMETER_TREE });
+    openMore();
     fireEvent.click(screen.getByRole("switch", { name: "Runoff from Glaciated Areas" }));
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: { Glaciers: "" } });
   });
@@ -224,7 +309,7 @@ describe("a draft step that is a tree group: processes", () => {
   });
 });
 
-// ---- the Water use step: its processes, the unavailable ones in one line, and the natural-flow preset ----------
+// ---- the Water use step: its processes and the unavailable ones in one line ----------------------------------
 
 const mod = (key: string, name: string, path: string, over: Partial<ParamModule> = {}): ParamModule => ({
   kind: "module",
@@ -274,7 +359,7 @@ const WATER_USE_TREE: ModelParameters = {
   ],
 };
 
-function waterUseStep(initial: Partial<JobParameters> = {}) {
+function waterUseStep(initial: Partial<JobParameters> = {}, page: Page = {}) {
   const seen = vi.fn();
   function Harness() {
     const [parameters, setParameters] = useState<JobParameters>({ ...PARAMETERS, variables: ["discharge"], ...initial });
@@ -293,16 +378,17 @@ function waterUseStep(initial: Partial<JobParameters> = {}) {
       />
     );
   }
-  render(<Harness />);
+  render(onPage(page, <Harness />));
   return { seen, section: document.body };
 }
 
 describe("the Water use step lists its processes", () => {
   it("keeps the advanced-tier processes behind Show advanced, with their settings behind Show settings", () => {
-    const { section } = waterUseStep();
-    expect(within(section).getByRole("switch", { name: "Irrigation" })).toBeTruthy();
-    expect(within(section).queryByRole("switch", { name: "Reservoirs" })).toBeNull();
-    showAdvanced();
+    const closed = waterUseStep();
+    expect(within(closed.section).getByRole("switch", { name: "Irrigation" })).toBeTruthy();
+    expect(within(closed.section).queryByRole("switch", { name: "Reservoirs" })).toBeNull();
+    cleanup();
+    const { section } = waterUseStep({}, { advanced: true });
     for (const name of ["Reservoirs", "Water demand"]) expect(within(section).getByRole("switch", { name })).toBeTruthy();
     expect(within(section).queryByLabelText("Search distance")).toBeNull();
     fireEvent.click(within(section).getByRole("button", { name: /^Show settings of Reservoirs/ }));
@@ -310,8 +396,7 @@ describe("the Water use step lists its processes", () => {
   });
 
   it("gathers the processes that cannot be switched on in one line at the end, with the reason of each", () => {
-    const { section } = waterUseStep();
-    showAdvanced();
+    const { section } = waterUseStep({}, { advanced: true });
     const line = within(section).getByRole("button", { name: "2 processes aren't available for this snapshot" });
     // not rows of their own, and no switch
     expect(within(section).queryByRole("switch", { name: "Inter-basin transfers" })).toBeNull();
@@ -327,73 +412,6 @@ describe("the Water use step lists its processes", () => {
   it("does not list the output-variable processes here: they are on Outputs", () => {
     const { section } = waterUseStep({ variables: ["discharge", "streamAge"] });
     expect(section.querySelector("[data-derived-modules]")).toBeNull();
-  });
-});
-
-describe("the natural-flow preset", () => {
-  const preset = () => screen.queryByRole("button", { name: "Switch off human water use" });
-  const last = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)![0] as JobParameters;
-  const sw = (name: string) => screen.getByRole("switch", { name }) as HTMLInputElement;
-
-  it("is hidden when no human water-use process is on", () => {
-    waterUseStep({ custom_params: { Irrigation: "", Reservoirs: "" } });
-    expect(preset()).toBeNull();
-    expect(document.querySelector("[data-natural-flow]")).toBeNull();
-  });
-
-  it("switches off exactly the human processes that are on, with the keys their own switches write", () => {
-    const first = waterUseStep();
-    fireEvent.click(preset()!);
-    const viaPreset = last(first.seen).custom_params;
-    cleanup();
-    const second = waterUseStep();
-    showAdvanced();
-    fireEvent.click(sw("Reservoirs"));
-    fireEvent.click(sw("Irrigation"));
-    expect(viaPreset).toEqual({ Reservoirs: "", Irrigation: "" });
-    expect(last(second.seen).custom_params).toEqual(viaPreset);
-    expect(viaPreset).not.toHaveProperty("WaterDemand");
-    expect(viaPreset).not.toHaveProperty("ConnectivityNetwork");
-  });
-
-  it("drops what was set below a process with it, as its own switch does", () => {
-    const { seen } = waterUseStep({ custom_params: { "Reservoirs.search_dist": "7", "wbmParam.alpha": "3" } });
-    fireEvent.click(preset()!);
-    expect(last(seen).custom_params).toEqual({ "wbmParam.alpha": "3", Reservoirs: "", Irrigation: "" });
-  });
-
-  it("says which processes it switched off, with one Undo that puts them back", () => {
-    const { seen } = waterUseStep({ custom_params: { "Reservoirs.search_dist": "7" } });
-    fireEvent.click(preset()!);
-    expect(screen.getByRole("status").textContent).toContain("Switched off: Reservoirs, Irrigation.");
-    expect(preset()).toBeNull();
-    expect(sw("Irrigation").checked).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(last(seen).custom_params).toEqual({ "Reservoirs.search_dist": "7" });
-    expect(sw("Irrigation").checked).toBe(true);
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    expect(preset()).toBeTruthy();
-  });
-
-  it("lists the output variables that need a process and asks before removing them", () => {
-    const { seen } = waterUseStep({ variables: ["discharge", "irrigationGross"] });
-    fireEvent.click(preset()!);
-    expect(seen).not.toHaveBeenCalled();
-    const confirm = screen.getByRole("group", { name: "Confirm the natural-flow baseline" });
-    expect(confirm.textContent).toContain("irrigationGross");
-    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-    expect(seen).not.toHaveBeenCalled();
-    expect(screen.queryByRole("group", { name: "Confirm the natural-flow baseline" })).toBeNull();
-
-    fireEvent.click(preset()!);
-    fireEvent.click(screen.getByRole("button", { name: "Switch off and remove them" }));
-    expect(last(seen).custom_params).toEqual({ Reservoirs: "", Irrigation: "" });
-    expect(last(seen).variables).toEqual(["discharge"]);
-    expect(screen.getByRole("status").textContent).toContain("Removed from the output: irrigationGross");
-
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(last(seen).custom_params).toBeNull();
-    expect(last(seen).variables).toEqual(["discharge", "irrigationGross"]);
   });
 });
 
@@ -472,7 +490,8 @@ describe("the Climate step of a draft from a WBM code version", () => {
 
   it("marks every empty required input and says what the checklist said about it", () => {
     code({ customErrors: { "MT_Precip.Primary": "Choose a precipitation dataset.", "MT_airT.Primary": "Choose an air temperature dataset." } });
-    expect(screen.getAllByText("Required")).toHaveLength(1);
+    // the precipitation is required by the tree, the air temperature by what the checklist said
+    expect(screen.getAllByText("Required")).toHaveLength(2);
     expect(screen.getByText("Choose a precipitation dataset.")).toBeTruthy();
     expect(screen.getByText("Choose an air temperature dataset.")).toBeTruthy();
     expect(screen.getByText("Daily or monthly, in mm.")).toBeTruthy();
@@ -481,7 +500,9 @@ describe("the Climate step of a draft from a WBM code version", () => {
   it("writes the chosen dataset under the input's init key, with the picker", () => {
     const { onParametersChange } = code();
     fireEvent.click(screen.getByRole("button", { name: "Choose Precipitation" }));
-    fireEvent.click(screen.getByRole("button", { name: /Precipitation A/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Precipitation A/ }));
+    expect(onParametersChange).not.toHaveBeenCalled();
+    apply();
     expect(onParametersChange).toHaveBeenCalledOnce();
     expect(onParametersChange.mock.calls[0][0].custom_params).toEqual({ "MT_Precip.Primary": "/wbm/data/MT_Precip.Primary.init" });
   });
@@ -497,7 +518,7 @@ describe("the Climate step of a draft from a WBM code version", () => {
     code();
     expect((screen.getByRole("button", { name: "Minimum & maximum" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/publishes no minimum or maximum/)).toBeTruthy();
-    expect(screen.queryByText("Minimum temperature dataset")).toBeNull();
-    expect(screen.getByText("Mean daily air temperature")).toBeTruthy();
+    expect(screen.queryByText("Minimum air temperature")).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose Air temperature" })).toBeTruthy();
   });
 });

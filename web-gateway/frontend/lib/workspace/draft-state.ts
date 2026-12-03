@@ -33,7 +33,7 @@ import {
   FIELD_STEP,
   FIRST_STEP,
   type DraftField,
-  type DraftStep,
+  type Anchor,
 } from "@/lib/workspace/draft-wizard";
 import type { Dataset } from "@/lib/repository/types";
 import { sameInputs } from "@/lib/workspace/dataset-choices";
@@ -517,7 +517,7 @@ export interface SubmitProblem {
   /** The field to put focus on; absent for a problem of the whole draft. */
   field?: DraftField;
   /** Where its Edit link goes. */
-  step: DraftStep;
+  step: Anchor;
   message: string;
 }
 

@@ -1,7 +1,7 @@
 /**
  * How the wizard presents the dataset rows (`datasetRows`): a researcher thinks of where (a region) and which
  * climate forcing. Pure rules, no React: which fields are rows of their own (the river network and the climate
- * datasets), what Review says of the data, the region's name, and how a dataset's temporal coverage sits against
+ * datasets), the region's name, and how a dataset's temporal coverage sits against
  * the draft's run period.
  */
 import { resolutionText } from "@/lib/repository/catalogue-format";
@@ -42,15 +42,6 @@ export function rowTitle(field: ParamField): string {
 export function rowName(row: DatasetRow): string {
   const name = row.candidate?.name ?? initName(row.value);
   return row.field.path === NETWORK_PATH ? regionName(name) : name;
-}
-
-/** The file a dataset row reads, for a row whose name is not already that file's: Review shows it beside the
- *  name, because datasets of one input can share a name (the glacier area files). A network and a file
- *  field name what they are. null when there is nothing to add. */
-export function rowFile(row: DatasetRow): string | null {
-  if (!row.value || !row.candidate || isFileField(row.field)) return null;
-  const file = initName(row.value);
-  return file === row.candidate.name ? null : file;
 }
 
 // ─── Coverage against the run period ─────────────────────────────────────────
@@ -210,6 +201,25 @@ export function describeMeta(candidate: DatasetCandidate | null, fallbackUnit: s
     .join(" · ");
 }
 
+/** The line under a row's dataset on the settings page: "Daily · mm/day · covers 2000–2015"; a river network says what it
+ *  states of itself; a dataset the repository does not list says it is the snapshot's own file. */
+export function describeCoverageMeta(candidate: DatasetCandidate | null, fallbackUnit: string | null = null): string {
+  if (candidate?.kind !== undefined) return networkFacts(candidate);
+  if (!candidate) return [(fallbackUnit ?? "").trim(), "the snapshot's own file"].filter((p) => p !== "").join(" · ");
+  const step = isClimatology(candidate) ? "Climatology" : capitalised(candidate.time_series.trim().replace(/_/g, " "));
+  const years = coverageYears(candidate.temporal_coverage);
+  return [step, candidate.unit.trim(), years ? `covers ${years}` : ""].filter((part) => part !== "").join(" · ");
+}
+
+/** Whether `candidate` declares a longer period than `own`, the dataset the snapshot reads, under the same name: the two
+ *  descriptors of one product that differ in the years they declare. */
+export function declaresLonger(candidate: DatasetCandidate, own: DatasetCandidate | null | undefined): boolean {
+  const a = candidate.temporal_coverage;
+  const b = own?.temporal_coverage;
+  if (!own || !a || !b || candidate.name !== own.name || candidate.value === own.value) return false;
+  return a.start <= b.start && a.end >= b.end && (a.start < b.start || a.end > b.end);
+}
+
 // ─── Grouping the rows ───────────────────────────────────────────────────────
 
 /** The category a row is listed under when it is not one of the step's own: the category of the model
@@ -222,15 +232,6 @@ export function rowCategory(row: DatasetRow): string {
     (row.field.candidates ?? []).find((c) => c.model_input !== undefined)?.model_input?.category ??
     "Other"
   );
-}
-
-export interface DataView {
-  /** The river network, presented as the region. */
-  region: DatasetRow | null;
-  /** The climate forcing: precipitation, air temperature. */
-  climate: DatasetRow[];
-  /** Everything else, by category in the order they first appear. */
-  others: { category: string; rows: DatasetRow[] }[];
 }
 
 const isClimate = (category: string): boolean => category.trim().toLowerCase() === "climate";
@@ -249,22 +250,4 @@ export function presentedAsRow(field: ParamField, row?: DatasetRow): boolean {
   if (isFileField(field)) return false;
   if (row) return isClimateRow(row);
   return isClimate((field.candidates ?? []).find((c) => c.model_input !== undefined)?.model_input?.category ?? "");
-}
-
-/** Sort the rows of `datasetRows` into what Review and Reproduce say of the data: the region, the climate forcing
- *  and the rest by category. Each row is in exactly one place. */
-export function viewRows(rows: readonly DatasetRow[]): DataView {
-  const view: DataView = { region: null, climate: [], others: [] };
-  for (const row of rows) {
-    const path = row.field.path;
-    if (path === NETWORK_PATH) view.region = row;
-    else if (isClimateRow(row)) view.climate.push(row);
-    else {
-      const category = rowCategory(row);
-      const group = view.others.find((g) => g.category === category);
-      if (group) group.rows.push(row);
-      else view.others.push({ category, rows: [row] });
-    }
-  }
-  return view;
 }

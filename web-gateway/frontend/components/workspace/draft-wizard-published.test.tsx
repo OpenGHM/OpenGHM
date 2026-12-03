@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job, PublishedAnswer } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
+import type { DraftStep } from "@/lib/workspace/draft-wizard";
 
 const { deriveDraft, updateDraft, fetchJob, submitDraft, publishedAnswer, draftChecks, push, replace, refresh, toast } =
   vi.hoisted(() => ({
@@ -44,6 +45,8 @@ import { clearDraftCache } from "@/lib/workspace/draft-cache";
 import { fakeDataset, fakeDraft } from "@/lib/workspace/fixtures";
 
 beforeAll(() => {
+  // jsdom does not scroll.
+  Element.prototype.scrollIntoView = vi.fn();
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
@@ -97,8 +100,8 @@ const stored = (props: Partial<React.ComponentProps<typeof DraftWizard>> = {}) =
   window.history.replaceState(null, "", "/workspace/job-1?step=review");
   return render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="review" {...props} />);
 };
-const fresh = (step: "region_period" | "review" | "reproduce" = "review") => {
-  window.history.replaceState(null, "", `/workspace/new/${dataset.id}?step=${step}`);
+const fresh = (step: DraftStep | null = "review") => {
+  window.history.replaceState(null, "", `/workspace/new/${dataset.id}${step === null ? "" : `?step=${step}`}`);
   return render(
     <DraftWizard
       job={PREVIEW}
@@ -127,11 +130,11 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-const submitButton = () => screen.queryByRole("button", { name: "Submit to Anvil" });
-const runAnyway = () => screen.getByRole("button", { name: "Run anyway" });
+const submitButton = () => screen.queryByRole("button", { name: "Run simulation" });
+const runSimulation = () => screen.getByRole("button", { name: "Run simulation" });
 const resultsCard = () => screen.queryByRole("heading", { name: "This simulation has already been run" });
 
-describe("Review, for a stored draft", () => {
+describe("the Run panel, for a stored draft", () => {
   it("asks about the parameters on screen, once, and shows the results card instead of the submit card", async () => {
     stored();
     // Looking up: a skeleton, and nothing to submit yet.
@@ -140,22 +143,27 @@ describe("Review, for a stored draft", () => {
     expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
     expect(publishedAnswer).toHaveBeenCalledWith(dataset.id, PARAMETERS, null);
-    expect(submitButton()).toBeNull();
+    // The card in the panel is the rerun one: it asks before anything is saved.
+    expect(screen.queryByText(/Submitting saves your changes first/)).toBeNull();
+    const panel = within(screen.getByRole("region", { name: "Run" }));
+    expect(panel.getByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Show files" }));
     expect(screen.getByRole("link", { name: "Download daily 2001" }).getAttribute("href")).toBe("https://s3.example.org/d.nc");
     expect(screen.getByText("WBM_test")).toBeTruthy();
   });
 
-  it("keeps Save draft in the header, off until there is something to save", async () => {
+  it("keeps Save draft in the hero and the Run panel, off until there is something to save", async () => {
     stored();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    const save = screen.getByRole("button", { name: "Save draft" }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
+    const saves = screen.getAllByRole("button", { name: "Save draft" }) as HTMLButtonElement[];
+    expect(saves).toHaveLength(2);
+    expect(saves.every((save) => save.disabled)).toBe(true);
   });
 
   it("shows the submit card as today when the draft is not answered, with no extra line", async () => {
     publishedAnswer.mockResolvedValue({ ok: true, data: NOT_ANSWERED });
     stored();
-    expect(await screen.findByRole("button", { name: "Submit to Anvil" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(resultsCard()).toBeNull();
     expect(screen.queryByRole("button", { name: "Run anyway" })).toBeNull();
     expect(screen.queryByText(/couldn't check/)).toBeNull();
@@ -172,20 +180,20 @@ describe("Review, for a stored draft", () => {
     });
     submitDraft.mockResolvedValue({ ok: true, data: { ...STORED, status: "PENDING" } });
     stored();
-    expect(await screen.findByRole("button", { name: "Submit to Anvil" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(screen.getByText(/couldn't check whether this is already published/)).toBeTruthy();
     expect(resultsCard()).toBeNull();
 
     fireEvent.click(submitButton()!);
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(submitDraft).toHaveBeenCalledWith("job-1"));
   });
 
   it("treats a network failure like a failed check", async () => {
     publishedAnswer.mockRejectedValue(new Error("fetch failed"));
     stored();
-    expect(await screen.findByRole("button", { name: "Submit to Anvil" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(screen.getByText(/couldn't check/)).toBeTruthy();
   });
 
@@ -202,18 +210,18 @@ describe("Review, for a stored draft", () => {
     expect(screen.queryByText(/whose spinup began earlier/)).toBeNull();
   });
 
-  it("Run anyway saves, confirms with copy about rerunning and allocation, and submits with rerun: true", async () => {
+  it("Run simulation asks first (nothing is saved), then Run anyway submits with rerun: true and no second confirmation", async () => {
     submitDraft.mockResolvedValue({ ok: true, data: { ...STORED, status: "PENDING" } });
     stored();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    fireEvent.click(runAnyway());
+    fireEvent.click(runSimulation());
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByRole("heading", { name: "Run it again anyway?" })).toBeTruthy();
-    expect(dialog.textContent).toContain("already published");
-    expect(dialog.textContent).toContain("compute time");
+    expect(within(dialog).getByRole("heading", { name: "Nothing has changed" })).toBeTruthy();
+    expect(dialog.textContent).toContain("the same as the published snapshot");
     expect(submitDraft).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Run anyway" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/job-1"));
+    expect(screen.queryByRole("heading", { name: "Run it again anyway?" })).toBeNull();
     expect(submitDraft).toHaveBeenCalledTimes(1);
     expect(submitDraft).toHaveBeenCalledWith("job-1", { rerun: true });
   });
@@ -221,7 +229,7 @@ describe("Review, for a stored draft", () => {
   it("Cancel in that dialog runs nothing", async () => {
     stored();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    fireEvent.click(runAnyway());
+    fireEvent.click(runSimulation());
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -239,29 +247,35 @@ describe("Review, for a stored draft", () => {
       message: "The published results answer this draft.",
     });
     stored();
-    fireEvent.click(await screen.findByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run simulation" }));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
     expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledTimes(2);
     expect(submitDraft).toHaveBeenCalledWith("job-1");
-    expect(screen.getByRole("button", { name: "Run anyway" })).toBeTruthy();
-    expect(submitButton()).toBeNull();
+    expect(screen.getByRole("button", { name: "Run simulation" })).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("asks again after the period is edited on Region and period, and not when nothing changed", async () => {
+  it("asks again after the run period is edited, and not when nothing changed", async () => {
     stored();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    // Out to Region and period and back with nothing changed: no new question.
-    fireEvent.click(screen.getByRole("button", { name: "Edit run period" }));
-    await screen.findByRole("heading", { level: 2, name: "Region and period" });
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
+    // To the Changes tab and back with nothing changed: no new question.
+    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    await Promise.resolve();
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Run period" }));
+    fireEvent.change(screen.getByLabelText("Start"), { target: { value: "2001-02-01" } });
+    // the dates are staged in the drawer: nothing is asked until Apply
+    expect(publishedAnswer).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(publishedAnswer).toHaveBeenCalledTimes(2));
+    expect(publishedAnswer.mock.calls[1][1]).toMatchObject({ temporal_range_start: "2001-02-01" });
   });
 });
 
-describe("Review, for a new snapshot draft that is not saved", () => {
+describe("the Run panel, for a new snapshot draft that is not saved", () => {
   it("asks with the preview's parameters and shows the results card; nothing is saved by looking", async () => {
     fresh();
     expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
@@ -286,10 +300,10 @@ describe("Review, for a new snapshot draft that is not saved", () => {
     submitDraft.mockResolvedValue({ ok: true, data: { ...CREATED, status: "PENDING" } });
     fresh();
     await screen.findByRole("heading", { name: "This simulation has already been run" });
-    fireEvent.click(runAnyway());
+    fireEvent.click(runSimulation());
     const dialog = await screen.findByRole("alertdialog");
-    // The draft was created for the confirmation, not before the click.
-    expect(deriveDraft).toHaveBeenCalledTimes(1);
+    // Nothing is created for the question, only after "Run anyway".
+    expect(deriveDraft).not.toHaveBeenCalled();
     expect(submitDraft).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Run anyway" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1"));
@@ -300,20 +314,17 @@ describe("Review, for a new snapshot draft that is not saved", () => {
   it("shows the submit card, with a note, when the check fails", async () => {
     publishedAnswer.mockResolvedValue({ ok: false, reason: "error", message: "m", status: 502 });
     fresh();
-    expect(await screen.findByRole("button", { name: "Submit to Anvil" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(screen.getByText(/couldn't check whether this is already published/)).toBeTruthy();
   });
 
-  it("asks nothing while Region and period is showing, and when Review opens", async () => {
+  it("asks once when the page opens, wherever it opens at", async () => {
     fresh("region_period");
-    await Promise.resolve();
-    expect(publishedAnswer).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("link", { name: /Review/ }));
     expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
   });
 
-  it("a submit refused as answered saves the draft and opens it on Review, where the answer shows", async () => {
+  it("a submit refused as answered saves the draft and opens it at Compute, where the answer shows in the Run panel", async () => {
     publishedAnswer.mockResolvedValueOnce({ ok: true, data: NOT_ANSWERED });
     submitDraft.mockResolvedValue({
       ok: false,
@@ -323,9 +334,9 @@ describe("Review, for a new snapshot draft that is not saved", () => {
       message: "The published results answer this draft.",
     });
     fresh();
-    fireEvent.click(await screen.findByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run simulation" }));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Submit to Anvil" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=review"));
     expect(toast.error).toHaveBeenCalledWith(
       expect.stringContaining("Your snapshot draft was saved, but it was not submitted. The model snapshot already publishes these results")
@@ -333,9 +344,9 @@ describe("Review, for a new snapshot draft that is not saved", () => {
   });
 });
 
-describe("Reproduce, with published results", () => {
+describe("the published results in the Run panel", () => {
   it("shows the card compact: a line per time step folder, the files behind Show files", async () => {
-    fresh("reproduce");
+    stored();
     await screen.findByRole("heading", { name: "Published results" });
     expect(screen.getByText(/^Daily · 1 file · /)).toBeTruthy();
     expect(screen.getByText(/^Monthly · 1 file · /)).toBeTruthy();
@@ -345,19 +356,16 @@ describe("Reproduce, with published results", () => {
     expect(screen.getByRole("link", { name: "Download daily 2001" })).toBeTruthy();
   });
 
-  it("keeps Review's card whole: every file at once", async () => {
-    stored();
+  it("is the same for a new snapshot draft that opens at the top", async () => {
+    fresh(null);
     await screen.findByRole("heading", { name: "Published results" });
-    expect(screen.getByRole("link", { name: "Download daily 2001" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show files" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show files" })).toBeTruthy();
   });
 
-  it("says the cores and the estimated run time once, in Compute, not under What will run", async () => {
-    fresh("reproduce");
-    const will = screen.getByRole("heading", { name: "What will run" }).closest("section")!;
-    expect(within(will).queryByText("Cores")).toBeNull();
-    expect(within(will).queryByText("Estimated run time")).toBeNull();
-    expect(screen.getAllByText("Cores")).toHaveLength(1);
-    expect(screen.getByLabelText("Cores")).toBeTruthy();
+  it("says the cores in the Run panel and has the one Cores field in Compute", async () => {
+    fresh(null);
+    const panel = within(screen.getByRole("region", { name: "Run" }));
+    expect(panel.getByText("Cores")).toBeTruthy();
+    expect(screen.getAllByLabelText("Cores")).toHaveLength(1);
   });
 });

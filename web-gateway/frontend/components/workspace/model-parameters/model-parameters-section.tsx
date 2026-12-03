@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { ChevronRight, Info, RotateCcw, Search, X } from "lucide-react";
+import { ChevronRight, Info, RotateCcw } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,17 +13,25 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DatasetRowItem, EmptyDatasetRow } from "@/components/workspace/dataset-row";
 import { draftField } from "@/components/workspace/draft-field";
 import { DraftSection } from "@/components/workspace/draft-section";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
-import { describeShowIf, showIfHolds, type ShowIfScope } from "@/lib/workspace/show-if";
-import { NaturalFlowPreset } from "@/components/workspace/model-parameters/natural-flow-preset";
+import { describeShowIf } from "@/lib/workspace/show-if";
+import { FORMS, formOf, formUnset, pruneInapplicable, scopeOf, type FormSpec, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
 import { ParamFieldRow } from "@/components/workspace/model-parameters/registry";
 import { useDatasetPicker } from "@/components/workspace/use-dataset-picker";
+import { MoreSettings } from "@/components/workspace/more-settings";
+import { SwitchBox } from "@/components/workspace/switch-box";
+import { useShowAdvanced } from "@/components/workspace/settings-advanced";
+import { SettingsCard } from "@/components/workspace/setting-row";
+import { drawnPaths, rowHelp, stepRowItems, type RowsContext } from "@/components/workspace/step-rows";
+import { SETTINGS_SECTIONS, sectionOfStep, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { withoutPaths } from "@/lib/workspace/placement";
+import { ownDatasetField } from "@/lib/workspace/process-list";
+import { hasRows, rowLeads } from "@/lib/workspace/setting-rows";
 import { isCodeRef } from "@/lib/jobs/basis";
 import { SLOT_HINTS } from "@/lib/workspace/code-basis";
 import type { ComputeEstimate } from "@/lib/jobs/types";
@@ -60,10 +68,8 @@ import {
   isSwitchedOn,
   moduleIsOn,
   allFields,
-  allModules,
   effectiveValue,
   hasCandidates,
-  naturalFlowModules,
   pathsBelow,
   resetModule,
   resetPath,
@@ -83,10 +89,10 @@ import {
   analyzeTree,
   canToggleModule,
   isUnavailableModule,
-  treeTotals,
+  isFieldChanged,
+  isModuleChanged,
   type FilterInput,
   type NodeInfo,
-  type ParamFilter,
 } from "@/lib/workspace/param-filter";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
@@ -108,145 +114,22 @@ interface Ctx {
    *  on in the draft by what it sets, so these are on only while the section is. */
   opened: ReadonlySet<string>;
   setOpened: (path: string, on: boolean) => void;
-  /** What the search, the filter and "Show advanced" leave of every node. */
+  /** What "Show advanced" leaves of every node. */
   info: ReadonlyMap<ParamNode, NodeInfo>;
   /** What `info` was made from. */
   input: FilterInput;
-  /** The search text, trimmed: what a field row marks in its label. */
-  query: string;
-  /** The search or a filter is on: the processes stay open, whatever was clicked. */
-  narrowed: boolean;
-  setShowAdvanced: (on: boolean) => void;
   /** The processes of the step that are off and cannot be switched on: the step lists them once, at its end. */
   unavailable: ReadonlySet<ParamNode>;
   /** The datasets the step shows as rows of their own (`presentedAsRow`). */
   datasets: DatasetRows;
+  /** The init key paths the section draws as rows of its own (ADR 0054): not drawn again in the cards. */
+  skip: ReadonlySet<string>;
   /** What a group of the step opens with, by the group's key (the run period's dates above its calendar). */
   leads: Readonly<Record<string, ReactNode>>;
   /** Show advanced is on: the init keys and the tree's own expressions are shown too. */
   showKeys: boolean;
   /** When a field applies, for its row: in words, or (with the init keys shown) the expression; null for nothing. */
   when: (field: ParamField, siblings: readonly ParamNode[], parent: string) => string | null;
-}
-
-/** The forms of a block that the tree writes as an `input_form` (or `mask_type`) choice that is no init key: which
- *  keys each form is given in. The choice is derived from what is set; the person makes it only while nothing is. */
-interface FormSpec {
-  /** The key the tree's expressions name. */
-  key: string;
-  label: string;
-  options: { value: string; label: string; paths: readonly string[] }[];
-}
-const FORMS: Readonly<Record<string, FormSpec>> = {
-  soil_water: {
-    key: "input_form",
-    label: "Soil water given as",
-    options: [
-      { value: "awc", label: "Available water capacity", paths: ["soilAWCapacity"] },
-      { value: "fc_wp", label: "Field capacity and wilting point", paths: ["FieldCap", "WiltingPoint"] },
-    ],
-  },
-  air_temp: {
-    key: "input_form",
-    label: "Air temperature given as",
-    options: [
-      { value: "mean", label: "A mean", paths: ["MT_airT.Primary", "MT_airT.Secondary"] },
-      { value: "min_max", label: "A minimum and a maximum", paths: ["MT_airT.airTmin", "MT_airT.airTmax"] },
-    ],
-  },
-  source_water_by_land_area: {
-    key: "mask_type",
-    label: "Masks given as",
-    options: [
-      { value: "polygon", label: "Polygons", paths: ["Runoff_mask.maskFile", "Runoff_mask.attFile", "Runoff_mask.basinIDFile"] },
-      { value: "sub_pixel", label: "Sub-pixel fractions", paths: ["Runoff_mask.maskList"] },
-    ],
-  },
-};
-
-interface ShowEnv {
-  tree: ModelParameters | null;
-  custom: CustomParams | null;
-  opened: ReadonlySet<string>;
-  /** The form the person chose for a block that has none set, by the block's key. */
-  chosen: Readonly<Record<string, string>>;
-}
-
-const isSet = (v: string | null): boolean => v !== null && v.trim() !== "";
-
-/** A field's value as the expressions read it: the draft's, else the snapshot's, else WBM's default. */
-function readValue(field: ParamField, custom: CustomParams | null): string {
-  const v = effectiveValue(field, custom);
-  if (v !== null) return v;
-  return field.default === null || field.default === undefined ? "" : String(field.default);
-}
-
-/** The form of the block `parent` as it stands: the one that has a key set, else the person's choice, else the first. */
-function formOf(spec: FormSpec, env: ShowEnv, parent: string): string {
-  const fields = env.tree ? allFields(env.tree.groups) : [];
-  for (const o of spec.options) {
-    if (o.paths.some((p) => isSet(fields.find((f) => f.path === p) ? effectiveValue(fields.find((f) => f.path === p)!, env.custom) : null))) {
-      return o.value;
-    }
-  }
-  return env.chosen[parent] ?? spec.options[0].value;
-}
-
-/** Whether no form of the block has anything set: only then is there a choice to make. */
-function formUnset(spec: FormSpec, env: ShowEnv): boolean {
-  const fields = env.tree ? allFields(env.tree.groups) : [];
-  return spec.options.every((o) =>
-    o.paths.every((p) => {
-      const f = fields.find((x) => x.path === p);
-      return !f || !isSet(effectiveValue(f, env.custom));
-    })
-  );
-}
-
-/** What the tree's expressions are read against in the block `parent` whose nodes are `siblings`. */
-function scopeOf(siblings: readonly ParamNode[], env: ShowEnv, parent: string): ShowIfScope {
-  const spec = FORMS[parent];
-  const global = env.tree ? allFields(env.tree.groups) : [];
-  const find = (key: string): ParamField | undefined =>
-    siblings.find((n): n is ParamField => n.kind === "field" && n.key === key) ?? global.find((f) => f.key === key);
-  const modules = env.tree ? allModules(env.tree.groups) : [];
-  return {
-    value: (key) => {
-      if (spec && key === spec.key) return formOf(spec, env, parent);
-      const f = find(key);
-      return f ? readValue(f, env.custom) : null;
-    },
-    label: (key) => (spec && key === spec.key ? spec.label : (find(key)?.label ?? null)),
-    optionLabel: (key, value) => {
-      if (spec && key === spec.key) return spec.options.find((o) => o.value === value)?.label.toLowerCase() ?? value;
-      return find(key)?.options?.find((o) => o.value === value)?.label ?? value;
-    },
-    moduleOn: (key) => {
-      const m = modules.find((x) => x.key === key);
-      return m ? moduleIsOn(m, env.custom, env.opened) : null;
-    },
-  };
-}
-
-/** The nodes without the fields that do not apply to the draft's current choices (the tree's `show_if`): a field the
- *  draft holds a value for, or has a message about, stays. A process's settings are read against the process. */
-function pruneInapplicable(
-  nodes: readonly ParamNode[],
-  env: ShowEnv,
-  errors: Record<string, string>,
-  parent: string
-): ParamNode[] {
-  const scope = scopeOf(nodes, env, parent);
-  return nodes.flatMap((node): ParamNode[] => {
-    if (node.kind === "field") {
-      if (!node.show_if || showIfHolds(node.show_if, scope)) return [node];
-      const held = env.custom != null && node.path in env.custom;
-      return held || node.path in errors ? [node] : [];
-    }
-    const children = pruneInapplicable(node.children, env, errors, node.kind === "group" ? node.key : node.key);
-    const same = children.length === node.children.length && children.every((c, i) => c === node.children[i]);
-    return same ? [node] : [{ ...node, children }];
-  });
 }
 
 /** The choice between the forms of a block, as a small selector: shown only while nothing of the block is set. */
@@ -299,43 +182,6 @@ const FOCUS_RING = "outline-none focus-visible:ring-[3px] focus-visible:ring-rin
 /** Whether anything below `node` has a message from the backend. */
 const hasErrorBelow = (node: ParamNode, errors: Record<string, string>) =>
   pathsBelow(node).some((path) => path in errors);
-
-/**
- * A switch: the checkbox is the switch itself, laid transparent over its own track (as in the
- * 0/1 flags of a field row), so it keeps its role, focus and label. The checkbox is 40 px tall
- * so it can be tapped; the track is 24.
- */
-function SwitchBox({
-  checked,
-  disabled,
-  onChange,
-  ...aria
-}: {
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-  "aria-label"?: string;
-}) {
-  return (
-    <span className="relative h-6 w-10 shrink-0">
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-        className="peer absolute -top-2 left-0 z-10 m-0 h-10 w-10 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-        {...aria}
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-full bg-input transition-colors peer-checked:bg-primary peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 peer-disabled:opacity-50 peer-checked:[&>span]:translate-x-4"
-      >
-        <span className="absolute top-[3px] left-[3px] size-[18px] rounded-full bg-white shadow-xs transition-transform motion-reduce:transition-none" />
-      </span>
-    </span>
-  );
-}
 
 /**
  * A level of the tree: its visible nodes in order, the fields of a run in one list divided by
@@ -543,7 +389,6 @@ function FieldView({
       datasetId={ctx.datasetId}
       error={ctx.errors[field.path]}
       warning={row?.orphan ? orphanText(row) : undefined}
-      highlight={ctx.query || undefined}
       advanced={ctx.info.get(field)?.advanced || undefined}
       showKeys={ctx.showKeys}
       when={ctx.when(field, siblings, parent)}
@@ -583,6 +428,7 @@ function SubGroup({ group, ctx, depth }: { group: ParamGroup; ctx: Ctx; depth: n
  *  gathers at its end. */
 function hasContent(node: ParamNode, ctx: Ctx): boolean {
   if (!ctx.info.get(node)?.visible || ctx.unavailable.has(node)) return false;
+  if (node.kind === "field" && ctx.skip.has(node.path)) return false;
   return node.kind === "group" ? node.children.some((child) => hasContent(child, ctx)) : true;
 }
 
@@ -608,38 +454,6 @@ function StepCard({ node, ctx, help }: { node: ParamNode; ctx: Ctx; help?: HelpS
       <Level nodes={node.children} ctx={ctx} depth={1} parent={node.key} />
     </DraftSection>
   );
-}
-
-/** The one field of a module that is itself a dataset (`Impervious`): the module's own key, a
- *  choice among its candidates and, where it takes a number, a constant. */
-function ownDatasetField(mod: ParamModule): ParamField | null {
-  const candidates = mod.candidates ?? [];
-  if (candidates.length === 0 && mod.edit_as !== "number") return null;
-  return {
-    kind: "field",
-    key: mod.key,
-    // a module whose key holds the path of a descriptor (`Reservoirs`) is given one, not a dataset
-    label: candidates[0]?.kind === "block" ? `${mod.name} data` : "Dataset",
-    doc: null,
-    tier: mod.tier,
-    path: mod.path,
-    type: "dataset",
-    editable: true,
-    required: true,
-    forkable: mod.forkable === true,
-    edit_as: mod.edit_as ?? null,
-    candidates,
-    // a module the snapshot has on reads this now; one the draft switches on reads nothing yet
-    current: mod.state === "on" ? (mod.current ?? null) : null,
-    default: null,
-    unit: null,
-    options: null,
-    min: null,
-    max: null,
-    calibration: null,
-    calibration_source: null,
-    show_if: null,
-  };
 }
 
 /** A process's help: the first sentence, which says what it simulates, and the rest (the WBM details) behind More. */
@@ -712,7 +526,7 @@ function ModuleRow({
   const expandable = Boolean(own) || hasSettings;
   // Settings start closed; the draft's changes, a message from the backend, a module just switched on
   // and a search that finds something inside open them, and after that the person's own clicks decide.
-  const open = expandable && (failed || ctx.narrowed || (chosen ?? (initiallyOpen || switchedOn)));
+  const open = expandable && (failed || (chosen ?? (initiallyOpen || switchedOn)));
   const settingCount = (ctx.info.get(mod)?.fields ?? 0) + (own ? 1 : 0);
   const summary = [count(settingCount, "setting"), changedCount > 0 ? `${changedCount} changed` : null]
     .filter(Boolean)
@@ -861,13 +675,12 @@ function DerivedProcesses({ derived, variables }: { derived: readonly DerivedMod
 
 /**
  * The processes of a step that are off and cannot be switched on here, in one quiet disclosure ("2 processes
- * aren't available for this snapshot"). Opened, each is one line: its name and the reason the backend gives. A
- * search that finds one opens the list.
+ * aren't available for this snapshot"). Opened, each is one line: its name and the reason the backend gives.
  */
-function UnavailableProcesses({ modules, ctx }: { modules: readonly ParamModule[]; ctx: Ctx }) {
+function UnavailableProcesses({ modules }: { modules: readonly ParamModule[] }) {
   const panelId = useId();
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? ctx.query !== "";
+  const open = chosen ?? false;
   return (
     <div>
       <button
@@ -962,135 +775,35 @@ function ExtraEntries({
   );
 }
 
-const FILTERS: readonly { value: ParamFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "editable", label: "Editable" },
-  { value: "changed", label: "Changed" },
-];
-
 /**
- * What sits above the groups: a search box (Escape or the X clears it), the All / Editable /
- * Changed filter, the "Show advanced" switch with how many advanced parameters there are, and,
- * once the draft changes anything, "Reset all", which asks first. It wraps on a narrow screen;
- * the filter then takes the full width.
+ * "Reset all" for the section's own changes, above the cards: a small outline button at the right, which asks first.
+ * Not drawn at all while the section has no change.
  */
-function ParamToolbar({
-  query,
-  onQuery,
-  filter,
-  onFilter,
+function ResetAll({
   changed,
-  showAdvanced,
-  onShowAdvanced,
-  advancedTotal,
   onResetAll,
   fromCode = false,
 }: {
-  query: string;
-  onQuery: (query: string) => void;
-  filter: ParamFilter;
-  onFilter: (filter: ParamFilter) => void;
   /** How many parameters the draft changes. */
   changed: number;
-  showAdvanced: boolean;
-  onShowAdvanced: (on: boolean) => void;
-  advancedTotal: number;
   onResetAll: () => void;
   /** The draft starts from a WBM code version: nothing of a snapshot to go back to. */
   fromCode?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
+  if (changed === 0) return null;
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 basis-60">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={query}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Search parameters or init keys"
-            aria-label="Search model parameters"
-            className="h-10 rounded-lg pr-10 pl-9 [&::-webkit-search-cancel-button]:hidden"
-            onChange={(e) => onQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query !== "") {
-                e.preventDefault();
-                onQuery("");
-              }
-            }}
-          />
-          {query !== "" && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={() => onQuery("")}
-              className={cn(
-                "absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
-                FOCUS_RING
-              )}
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        {changed > 0 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-10 sm:min-h-8"
-            onClick={() => setConfirming(true)}
-          >
-            <RotateCcw aria-hidden="true" />
-            Reset all
-          </Button>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div role="group" aria-label="Show parameters" className="flex w-full rounded-lg bg-muted p-0.5 sm:w-auto">
-          {FILTERS.map(({ value, label }) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={filter === value}
-              onClick={() => onFilter(value)}
-              className={cn(
-                "inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-md px-3.5 text-[13px] font-medium transition-colors motion-reduce:transition-none sm:min-h-8 sm:flex-none",
-                FOCUS_RING,
-                filter === value ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {label}
-              {value === "changed" && (
-                <>
-                  {" "}
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 text-[12px] font-semibold tabular-nums",
-                      changed > 0 ? "bg-primary/10 text-primary" : "text-muted-foreground"
-                    )}
-                  >
-                    {changed}
-                  </span>
-                </>
-              )}
-            </button>
-          ))}
-        </div>
-        {advancedTotal > 0 && (
-          <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[13px] font-medium text-foreground sm:min-h-8">
-            <SwitchBox checked={showAdvanced} onChange={onShowAdvanced} />
-            <span>
-              Show advanced <span className="font-normal text-muted-foreground tabular-nums">· {advancedTotal}</span>
-            </span>
-          </label>
-        )}
-      </div>
+    <div className="flex justify-end">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-h-10 sm:min-h-8"
+        onClick={() => setConfirming(true)}
+      >
+        <RotateCcw aria-hidden="true" />
+        Reset all
+      </Button>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1115,51 +828,6 @@ function ParamToolbar({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-  );
-}
-
-/** What the section says when the search and the filter leave nothing: why, and a button that
- *  clears them (or, when everything left is advanced, shows it). */
-function EmptyResult({
-  query,
-  filter,
-  hiddenAdvanced,
-  onClear,
-  onShowAdvanced,
-}: {
-  query: string;
-  filter: ParamFilter;
-  hiddenAdvanced: number;
-  onClear: () => void;
-  onShowAdvanced: () => void;
-}) {
-  let message: string;
-  let action: { label: string; run: () => void };
-  if (query !== "") {
-    message = `No parameters match “${query}”.`;
-    action = {
-      label: filter === "all" ? "Clear search" : "Clear search and filter",
-      run: onClear,
-    };
-  } else if (filter === "changed") {
-    message = "No changed parameters yet.";
-    action = { label: "Show all", run: onClear };
-  } else if (filter === "editable") {
-    message = "No editable parameters here.";
-    action = { label: "Show all", run: onClear };
-  } else if (hiddenAdvanced > 0) {
-    message = "Everything here is advanced.";
-    action = { label: `Show ${hiddenAdvanced} advanced`, run: onShowAdvanced };
-  } else {
-    return null;
-  }
-  return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border/70 px-4 py-8 text-center">
-      <p className="text-[13px] text-muted-foreground">{message}</p>
-      <Button type="button" variant="outline" size="sm" className="min-h-10 sm:min-h-8" onClick={action.run}>
-        {action.label}
-      </Button>
     </div>
   );
 }
@@ -1236,10 +904,10 @@ function unavailableIn(
 
 /**
  * The tree's group for one step of the wizard (ADR 0052), drawn: a card for each group of the step, in the tree's
- * order, with its parameters, its datasets and its processes. Above the cards a toolbar (search, All / Editable /
- * Changed, Show advanced, Reset all, which asks first); at the end the processes that cannot be switched on, in one
- * line. Advanced parameters are hidden until "Show advanced" is on, unless they hold a change, a copy or a
- * message, or a search is on.
+ * order, with its parameters, its datasets and its processes. Above the cards "Reset all" while the section has a
+ * change (it asks first); at the end the processes that cannot be switched on, in one line. Advanced parameters are
+ * hidden until the page's "Show advanced" is on (`useShowAdvanced`, ADR 0056), unless they hold a change, a copy or
+ * a message. What is drawn under "More settings in this section" opens when the page asks to reveal one of its keys.
  *
  * Every change is `custom_params[init key path] = text` (`onChange` gets the new whole object, or null for none): a
  * field's value, `""` for a process switched off. A value that equals the snapshot's is not kept. Reset takes a key
@@ -1263,14 +931,15 @@ export function ModelParametersSection({
   onChange,
   onRetry,
   variables,
-  onModulesChange,
   listed = [],
   period = null,
   estimate = null,
   leads,
   hidden,
   help,
-  toolbar = true,
+  rows: rowsRequested = false,
+  slots,
+  locked,
 }: {
   state: ModelParametersState;
   /** The key of the top-level group this draws: a step of the wizard. */
@@ -1286,12 +955,8 @@ export function ModelParametersSection({
    *  dataset's copy is made, kept or dropped), else `undefined` and the forks stay. */
   onChange: (custom: CustomParams | null, forks?: DatasetFork[] | null) => void;
   onRetry?: () => void;
-  /** The draft's output variables: the derived processes they turn on (Outputs), and the outputs the natural-flow
-   *  preset (Water use) takes out with the processes that unlock them. */
+  /** The draft's output variables: the derived processes they turn on (Outputs). */
   variables?: readonly string[];
-  /** The preset's change of `custom_params`, forks and output variables in one call; without it the preset
-   *  changes the first two through `onChange` and leaves the variables alone. */
-  onModulesChange?: (custom: CustomParams | null, forks: DatasetFork[] | null, variables?: string[]) => void;
   /** The run's list of model inputs now, for the datasets that are rows. */
   listed?: readonly string[];
   /** The draft's run period, for the coverage of a dataset row. */
@@ -1302,24 +967,27 @@ export function ModelParametersSection({
   hidden?: ReadonlySet<string>;
   /** The step's help section, for the first card. */
   help?: HelpSection;
-  /** The search, the filter and Reset all above the cards; Review's few fields go without. */
-  toolbar?: boolean;
+  /** Draw the parameters a researcher looks for first as rows with drawers (ADR 0054), and the rest of the section's
+   *  parameters behind "More settings in this section". Only the steps `STEP_ROWS` names have rows. */
+  rows?: boolean;
+  /** Rows the step draws itself, by id (the run period), placed where `STEP_ROWS` puts them. */
+  slots?: Readonly<Record<string, ReactNode>>;
+  /** Rows that cannot be edited yet, by id, with the reason. */
+  locked?: Readonly<Record<string, string>>;
 }) {
   const tree = state.status === "ready" ? state.tree : null;
   const group = tree ? stepGroup(tree.groups, step) : null;
   const [chosenForms, setChosenForms] = useState<Readonly<Record<string, string>>>({});
   const [opened, setOpenedSet] = useState<ReadonlySet<string>>(new Set());
   const showEnv: ShowEnv = { tree, custom, opened, chosen: chosenForms };
-  const nodes: ParamNode[] = group
-    ? pruneInapplicable(withoutHidden(group.children, hidden), showEnv, errors, group.key)
-    : [];
-  const ownPaths = new Set(group ? pathsBelow(group) : []);
+  const kept = group ? withoutPaths(group.children, hidden) : [];
+  const nodes: ParamNode[] = group ? pruneInapplicable(kept, showEnv, errors, group.key) : [];
+  // the keys this section answers for: its group's, less what the page draws elsewhere (`hidden`)
+  const ownPaths = new Set(kept.flatMap(pathsBelow));
   /** Whether a key of the draft belongs to this step. */
   const owns = (path: string) => ownPaths.has(path);
   const changed = new Set([...Object.keys(custom ?? {}), ...forkPaths(forks)].filter(owns)).size;
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<ParamFilter>("all");
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const { showAdvanced } = useShowAdvanced();
   const setOpened = (path: string, on: boolean) =>
     setOpenedSet((prev) => {
       const next = new Set(prev);
@@ -1327,10 +995,9 @@ export function ModelParametersSection({
       else next.delete(path);
       return next;
     });
-  const trimmed = query.trim();
   const input: FilterInput = {
-    query: trimmed,
-    filter,
+    query: "",
+    filter: "all",
     showAdvanced,
     custom,
     forks,
@@ -1338,7 +1005,6 @@ export function ModelParametersSection({
     opened,
   };
   const info = analyzeTree(nodes, input);
-  const totals = treeTotals(nodes, info);
   const unavailable = unavailableIn(nodes, info, input);
 
   // The datasets the step shows as rows of their own: the river network and the climate forcing.
@@ -1351,6 +1017,9 @@ export function ModelParametersSection({
     custom,
     forks,
     period,
+    datasetId,
+    eyebrow: SETTINGS_SECTIONS.find((section) => section.id === sectionOfStep(step as DraftStep))?.label,
+    helpOf: (field) => rowHelp(step, field.path),
     // a draft from a WBM code version has nothing of a snapshot to go back to: a choice is a choice, not a change
     changedOf: fromCode ? () => false : undefined,
     onChange: ({ custom: next, forks: nextForks }) => onChange(next, nextForks),
@@ -1383,6 +1052,10 @@ export function ModelParametersSection({
   };
   walkForms(nodes);
 
+  const rowsOn = rowsRequested && hasRows(step);
+  const fieldMap = new Map(allFields(nodes).map((field) => [field.path, field]));
+  const consumedLeads = rowsOn ? rowLeads(step) : new Set<string>();
+  const allLeads = { ...formLeads, ...leads };
   const ctx: Ctx = {
     tree,
     custom,
@@ -1394,9 +1067,6 @@ export function ModelParametersSection({
     setOpened,
     info,
     input,
-    query: trimmed,
-    narrowed: trimmed !== "" || filter !== "all",
-    setShowAdvanced,
     unavailable: new Set(unavailable),
     datasets: {
       rows: new Map(rows.map((r) => [r.field.path, r])),
@@ -1406,7 +1076,8 @@ export function ModelParametersSection({
       pick,
       reset,
     },
-    leads: { ...formLeads, ...leads },
+    skip: rowsOn ? drawnPaths(step, fieldMap) : new Set<string>(),
+    leads: Object.fromEntries(Object.entries(allLeads).filter(([key]) => !consumedLeads.has(key))),
     showKeys: showAdvanced,
     when: (field, siblings, parent) => {
       if (!field.show_if) return null;
@@ -1414,16 +1085,33 @@ export function ModelParametersSection({
       return showAdvanced ? `Applies when ${field.show_if}` : describeShowIf(field.show_if, scope);
     },
   };
+  const eyebrow = SETTINGS_SECTIONS.find((section) => section.id === sectionOfStep(step as DraftStep))?.label ?? "";
+  const rowItems = rowsOn
+    ? stepRowItems({
+        step,
+        eyebrow,
+        tree,
+        custom,
+        forks,
+        datasetId,
+        errors,
+        update: onChange,
+        showEnv,
+        fields: fieldMap,
+        visible: (field) => info.get(field)?.visible === true,
+        narrowed: false,
+        datasets: { ...ctx.datasets },
+        leads: allLeads,
+        slots,
+        locked,
+      } satisfies RowsContext)
+    : [];
   const resetAll = () => {
     setOpenedSet(new Set());
     // Only this step's keys: the other steps' are not its to reset.
     const kept = Object.fromEntries(Object.entries(custom ?? {}).filter(([path]) => !owns(path)));
     const keptForks = (forks ?? []).filter((fork) => !owns(fork.path));
     onChange(Object.keys(kept).length > 0 ? kept : null, keptForks.length > 0 ? keptForks : null);
-  };
-  const clearFilters = () => {
-    setQuery("");
-    setFilter("all");
   };
 
   if (state.status === "loading") {
@@ -1458,34 +1146,27 @@ export function ModelParametersSection({
   }
   if (!group) return null;
 
-  const shown = totals.fields + totals.modules;
-  const hasPreset = step === "water_use";
+  const cards = nodes.map((node) => (
+    <StepCard
+      key={node.kind === "group" ? node.key : node.path}
+      node={node}
+      ctx={ctx}
+      help={(node.kind === "group" ? GROUP_HELP[node.key] : undefined) ?? STEP_HELP[step]}
+    />
+  ));
   const derived = state.tree.derived_modules ?? [];
+  // what the cards under "More settings" draw (not the rows, which are drawn above it): a reveal request for one of
+  // these keys opens it
+  const morePaths = new Set(
+    nodes.flatMap((node) => (hasContent(node, ctx) ? pathsBelow(node) : [])).filter((path) => !ctx.skip.has(path))
+  );
+  const hasHeader = error || mixed;
   return (
     <>
       <div {...draftField("custom")} className="space-y-4">
-        {(toolbar || error || mixed || hasPreset) && (
+        {hasHeader && (
           <DraftSection help={help}>
-            {toolbar && (
-              <ParamToolbar
-                query={query}
-                onQuery={setQuery}
-                filter={filter}
-                onFilter={setFilter}
-                changed={changed}
-                showAdvanced={showAdvanced}
-                onShowAdvanced={setShowAdvanced}
-                advancedTotal={totals.advancedTotal}
-                onResetAll={resetAll}
-                fromCode={fromCode}
-              />
-            )}
             {error && <p className="text-xs text-destructive">{error}</p>}
-            {ctx.narrowed && (
-              <p role="status" className="sr-only">
-                {shown === 0 ? "Nothing matches" : `${count(shown, "item")} shown`}
-              </p>
-            )}
             {mixed && (
               <p role="status" className="flex items-start gap-1.5 text-xs text-muted-foreground">
                 <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -1495,38 +1176,19 @@ export function ModelParametersSection({
                 </span>
               </p>
             )}
-            {hasPreset && (
-              <NaturalFlowPreset
-                mods={naturalFlowModules(nodes, custom, opened)}
-                custom={custom}
-                forks={forks}
-                variables={variables}
-                opened={opened}
-                onApply={(next, nextForks, nextVariables) =>
-                  onModulesChange ? onModulesChange(next, nextForks, nextVariables) : onChange(next, nextForks)
-                }
-                onOpenedChange={setOpened}
-              />
-            )}
-            {toolbar && shown === 0 && Object.keys(leads ?? {}).length === 0 && (
-              <EmptyResult
-                query={trimmed}
-                filter={filter}
-                hiddenAdvanced={totals.hiddenAdvanced}
-                onClear={clearFilters}
-                onShowAdvanced={() => setShowAdvanced(true)}
-              />
-            )}
           </DraftSection>
         )}
-        {nodes.map((node) => (
-          <StepCard
-            key={node.kind === "group" ? node.key : node.path}
-            node={node}
-            ctx={ctx}
-            help={(node.kind === "group" ? GROUP_HELP[node.key] : undefined) ?? STEP_HELP[step]}
-          />
-        ))}
+        <ResetAll changed={changed} onResetAll={resetAll} fromCode={fromCode} />
+        {rowItems.length > 0 && <SettingsCard label={`${eyebrow} settings`}>{rowItems}</SettingsCard>}
+        {rowItems.length > 0 ? (
+          nodes.some((node) => hasContent(node, ctx)) && (
+            <MoreSettings attention={needsLook(nodes, ctx)} paths={morePaths}>
+              {cards}
+            </MoreSettings>
+          )
+        ) : (
+          cards
+        )}
         {step === "outputs" && derived.length > 0 && variables !== undefined && (
           <DraftSection>
             <DerivedProcesses derived={derived} variables={variables} />
@@ -1534,7 +1196,7 @@ export function ModelParametersSection({
         )}
         {unavailable.length > 0 && (
           <DraftSection>
-            <UnavailableProcesses modules={unavailable as ParamModule[]} ctx={ctx} />
+            <UnavailableProcesses modules={unavailable as ParamModule[]} />
           </DraftSection>
         )}
       </div>
@@ -1543,13 +1205,20 @@ export function ModelParametersSection({
   );
 }
 
-/** The nodes without the fields whose init key path is `hidden` (a group left with nothing goes too). */
-function withoutHidden(nodes: readonly ParamNode[], hidden: ReadonlySet<string> | undefined): ParamNode[] {
-  if (!hidden || hidden.size === 0) return [...nodes];
-  return nodes.flatMap((node): ParamNode[] => {
-    if (node.kind === "field") return hidden.has(node.path) ? [] : [node];
-    const children = withoutHidden(node.children, hidden);
-    const same = children.length === node.children.length && children.every((child, k) => child === node.children[k]);
-    return same ? [node] : [{ ...node, children }];
+/** Whether something drawn under `nodes` has a change, a message from the backend or an input still to choose: the
+ *  reason "More settings in this section" opens by itself. */
+function needsLook(nodes: readonly ParamNode[], ctx: Ctx): boolean {
+  return nodes.some((node) => {
+    if (!hasContent(node, ctx)) return false;
+    if (node.kind === "group") return needsLook(node.children, ctx);
+    if (node.kind === "module") {
+      return isModuleChanged(node, ctx.custom, ctx.forks, ctx.opened) || hasErrorBelow(node, ctx.errors);
+    }
+    const empty = (effectiveValue(node, ctx.custom) ?? "").trim() === "";
+    return (
+      isFieldChanged(node, ctx.custom, ctx.forks) ||
+      node.path in ctx.errors ||
+      (node.required === true && hasCandidates(node) && empty)
+    );
   });
 }
