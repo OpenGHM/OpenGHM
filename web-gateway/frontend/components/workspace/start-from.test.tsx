@@ -1,162 +1,105 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
-const { deriveDraft, duplicateDraft, fetchJobs, fetchSnapshots, fetchModelInputIds, push } = vi.hoisted(() => ({
-  deriveDraft: vi.fn(),
-  duplicateDraft: vi.fn(),
-  fetchJobs: vi.fn(),
-  fetchSnapshots: vi.fn(),
-  fetchModelInputIds: vi.fn(),
-  push: vi.fn(),
-}));
-vi.mock("@/lib/jobs/actions", () => ({ deriveDraft, duplicateDraft, fetchJobs }));
-vi.mock("@/lib/repository/actions", () => ({ fetchSnapshots, fetchModelInputIds }));
-// The address bar is the router: what a test pushes is what `useSearchParams` reads.
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => window.location.pathname,
-  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
-import { filters as catalogueFilters, response } from "@/components/repository/catalogue.fixtures";
-import { StartFrom, type PickerSeed } from "@/components/workspace/start-from";
-import { fakeDataset } from "@/lib/workspace/fixtures";
+import { StartFrom } from "@/components/workspace/start-from";
+import type { StartExample } from "@/components/workspace/start-cards";
+import type { WbmCodeResponse, WbmCodeVersion } from "@/lib/repository/types";
 
-beforeAll(() => {
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-});
 afterEach(cleanup);
+beforeEach(() => push.mockReset());
 
-const snap = (id: string, name: string, version: string) => ({
-  ...fakeDataset({
-    id,
-    about: { ...fakeDataset().about, name },
-    uses: { ...fakeDataset().uses, modelCode: { ...fakeDataset().uses.modelCode, version } },
-  }),
-  kind: "snapshot" as const,
-});
-const USED = snap("snap-used", "Used Snapshot", "22.1.1");
-const LISTED = snap("snap-listed", "Listed Snapshot", "23.9.0");
-const SEED: PickerSeed = {
-  filters: catalogueFilters(),
-  data: response([LISTED, USED]),
-  modelInputIds: new Set(),
-};
+const version = (v: string, over: Partial<WbmCodeVersion> = {}): WbmCodeVersion =>
+  ({
+    version: v,
+    status: "current",
+    published: `2026-0${v.endsWith(".1") ? 1 : 2}-01T00:00:00Z`,
+    container: { image: "x", digest: "sha256:1" },
+    ...over,
+  }) as unknown as WbmCodeVersion;
 
-function start(over: Partial<React.ComponentProps<typeof StartFrom>> = {}) {
-  return render(<StartFrom usedIds={["snap-used"]} picker={SEED} {...over} />);
-}
+const code = (versions: WbmCodeVersion[], startable: string[]): WbmCodeResponse =>
+  ({ readable: true, versions, startable }) as unknown as WbmCodeResponse;
 
-/** A snapshot card's one control, by the snapshot's title. */
-const snapshotButton = (title: string) => screen.getByRole("button", { name: title });
+const BOX = { north: 50, south: 30, east: -80, west: -100 };
+const EXAMPLES: StartExample[] = [
+  { id: "a", title: "Wyoming water tracking, 2000–2009", box: BOX },
+  { id: "b", title: "Global water tracking, 2000–2009", box: BOX },
+  { id: "c", title: "CONUS tutorial, 2000–2001", box: BOX },
+];
 
-beforeEach(() => {
-  for (const m of [deriveDraft, duplicateDraft, fetchJobs, fetchSnapshots, fetchModelInputIds, push]) m.mockReset();
-  fetchModelInputIds.mockResolvedValue(new Set());
-  window.history.replaceState(null, "", "/workspace/new");
-});
-
-describe("Start from", () => {
-  it("is one step: Choose where to start, with the snapshot grid", () => {
-    start();
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Choose where to start");
-    expect(screen.getByRole("list", { name: "Model snapshots" })).toBeTruthy();
-    expect(window.location.search).toBe("");
+describe("the start screen", () => {
+  it("has two ways in, named as the board says, and a way to the person's own work", () => {
+    render(<StartFrom examples={EXAMPLES} code={code([version("26.10.0")], ["26.10.0"])} />);
+    expect(screen.getByRole("heading", { level: 2, name: "Build on a published snapshot" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Start from scratch" })).toBeTruthy();
+    expect(screen.getByText("Recommended")).toBeTruthy();
+    expect(screen.getByText("Region and data chosen")).toBeTruthy();
+    expect(screen.getByText("Tells you when results already exist")).toBeTruthy();
+    // Neither card begins with "Start from", and the old wording is gone.
+    expect(screen.queryByText(/Change a published snapshot/)).toBeNull();
+    const link = screen.getByRole("link", { name: /My snapshot drafts/ });
+    expect(link.getAttribute("href")).toBe("/workspace");
+    expect(screen.getByText("Continue from your own work")).toBeTruthy();
   });
 
-  it("does not offer to copy a snapshot draft: that is done from the snapshot draft's own page", () => {
-    start();
-    expect(screen.queryByText(/Copy a snapshot draft/)).toBeNull();
-    expect(screen.queryByRole("navigation", { name: "Where to start from" })).toBeNull();
-    expect(screen.queryByRole("list", { name: "Your snapshot drafts" })).toBeNull();
-    expect(fetchJobs).not.toHaveBeenCalled();
-    expect(duplicateDraft).not.toHaveBeenCalled();
+  it("shows a few snapshot titles as examples on the first card", () => {
+    render(<StartFrom examples={EXAMPLES} code={null} />);
+    expect(screen.getByText("Wyoming water tracking, 2000–2009")).toBeTruthy();
+    expect(screen.getByText("CONUS tutorial, 2000–2001")).toBeTruthy();
   });
 
-  it("ignores ?from=copy: the snapshot grid is what there is", () => {
-    window.history.replaceState(null, "", "/workspace/new?from=copy");
-    start();
-    expect(screen.getByRole("list", { name: "Model snapshots" })).toBeTruthy();
-    expect(screen.queryByText(/Copy a snapshot draft/)).toBeNull();
-  });
-
-  it("offers no model input mode: nothing that cannot be chosen is shown", () => {
-    start();
-    expect(screen.queryByText(/Start from a published model input/)).toBeNull();
-    expect(screen.queryByText(/Coming soon/)).toBeNull();
-    expect(screen.queryByText(/Not available yet/)).toBeNull();
-  });
-});
-
-describe("the snapshot grid", () => {
-  it("names each snapshot by its title, marks the one the user has used and lists it first", () => {
-    start();
-    const items = within(screen.getByRole("list", { name: "Model snapshots" })).getAllByRole("listitem");
-    expect(items).toHaveLength(2);
-    // The server's order was Listed, Used.
-    expect(within(items[0]).getByRole("heading", { level: 3 }).textContent).toBe("Used Snapshot");
-    expect(items[0].textContent).toContain("Used before");
-    expect(within(items[1]).getByRole("heading", { level: 3 }).textContent).toBe("Listed Snapshot");
-    expect(items[1].textContent).not.toContain("Used before");
-  });
-
-  it("has the search, the Filters and the count even for two snapshots, and uses the server's result", () => {
-    start();
-    expect(fetchSnapshots).not.toHaveBeenCalled();
-    expect(screen.getByRole("searchbox", { name: "Search model snapshots" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Filters/ })).toBeTruthy();
-    expect(screen.getByText("2", { selector: "strong" }).parentElement?.textContent).toBe("2 model snapshots");
-  });
-
-  it("starts in the error state, with its own Retry, when the server could not read the snapshots", () => {
-    start({ picker: { ...SEED, data: null } });
-    expect(screen.getByRole("alert").textContent).toContain("Model snapshots could not be loaded");
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-  });
-
-  it("opens with the search and filters of the URL, which the server read for", () => {
-    window.history.replaceState(null, "", "/workspace/new?q=wbm&tag=tutorial");
-    start({ picker: { ...SEED, filters: catalogueFilters({ searchQuery: "wbm", tag: ["tutorial"] }) } });
-    expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("wbm");
-    expect(screen.getByRole("button", { name: "Remove filter: Tag: Tutorial" })).toBeTruthy();
-  });
-});
-
-describe("a model snapshot", () => {
-  it("opens Period & spin-up of a new snapshot draft from a click on its card, and creates nothing", () => {
-    start();
-    fireEvent.click(snapshotButton("Used Snapshot"));
-    expect(push).toHaveBeenCalledWith("/workspace/new/snap-used?step=reproduce");
+  it("opens the snapshot chooser from the first card, and creates nothing", () => {
+    render(<StartFrom examples={[]} code={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Build on a published snapshot" }));
+    expect(push).toHaveBeenCalledWith("/workspace/new/snapshots");
     expect(push).toHaveBeenCalledTimes(1);
-    expect(deriveDraft).not.toHaveBeenCalled();
-    expect(duplicateDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe("start from scratch", () => {
+  it("runs on the latest startable WBM version by default and opens the settings page on it", () => {
+    render(<StartFrom code={code([version("23.9.0"), version("26.10.0")], ["23.9.0", "26.10.0"])} />);
+    expect(screen.getByText("Runs on WBM 26.10.0, the latest")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start from scratch" }));
+    expect(push).toHaveBeenCalledWith("/workspace/new/code/wbm/26.10.0?step=region_period");
   });
 
-  it("opens the same from the Select in a snapshot's Details sheet, which closes first", async () => {
-    start();
-    fireEvent.click(screen.getByRole("button", { name: /^Details: Listed Snapshot/ }));
-    const sheet = await screen.findByRole("dialog");
-    fireEvent.click(within(sheet).getByRole("button", { name: /select/i }));
-    expect(push).toHaveBeenCalledWith("/workspace/new/snap-listed?step=reproduce");
-    expect(deriveDraft).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  it("lets the person choose another version that can start a draft", () => {
+    render(<StartFrom code={code([version("23.9.0"), version("26.10.0")], ["23.9.0", "26.10.0"])} />);
+    const select = screen.getByRole("combobox", { name: "WBM version" }) as HTMLSelectElement;
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["WBM 26.10.0 (latest)", "WBM 23.9.0"]);
+    fireEvent.change(select, { target: { value: "23.9.0" } });
+    expect(screen.getByText("Runs on WBM 23.9.0")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start from scratch" }));
+    expect(push).toHaveBeenCalledWith("/workspace/new/code/wbm/23.9.0?step=region_period");
   });
 
-  it("encodes a snapshot id that is not a plain path segment", () => {
-    const odd = snap("a/b c", "Odd Snapshot", "22.1.1");
-    start({ picker: { ...SEED, data: response([odd]) } });
-    fireEvent.click(snapshotButton("Odd Snapshot"));
-    expect(push).toHaveBeenCalledWith("/workspace/new/a%2Fb%20c?step=reproduce");
+  it("offers no choice for one version, and says why the others cannot start a draft", () => {
+    render(
+      <StartFrom
+        code={code([version("26.10.0"), version("22.1.1", { status: "legacy" })], ["26.10.0"])}
+      />
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+    const list = screen.getByRole("list", { name: "WBM versions that cannot start a snapshot" });
+    expect(list.textContent).toContain("WBM 22.1.1");
+    expect(list.textContent).toContain("Legacy");
   });
 
-  it("shows no error or banner of its own: a snapshot that is gone is the next page's not-found", () => {
-    start();
-    fireEvent.click(snapshotButton("Used Snapshot"));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText("Your session has expired.")).toBeNull();
+  it("says so, and cannot start, when the versions could not be read", () => {
+    render(<StartFrom code={null} />);
+    expect(screen.getByRole("status").textContent).toContain("could not be read");
+    expect((screen.getByRole("button", { name: "Start from scratch" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says so when no version can start a draft", () => {
+    render(<StartFrom code={code([version("22.1.1", { status: "legacy" })], [])} />);
+    expect(screen.getByRole("status").textContent).toContain("No WBM version can start a new snapshot yet.");
+    expect((screen.getByRole("button", { name: "Start from scratch" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

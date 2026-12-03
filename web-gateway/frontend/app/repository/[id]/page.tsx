@@ -29,7 +29,7 @@ import { OutputCard } from "@/components/output/output-card";
 import { ExecutionCard } from "@/components/repository/execution-card";
 import { OutputVariablesTable } from "@/components/repository/output-variables-table";
 import { OutputSkeleton } from "@/components/output/output-skeleton";
-import { REPRODUCE_STEP, newStepHref } from "@/lib/workspace/draft-wizard";
+import { newWizardPath } from "@/lib/workspace/draft-wizard";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -110,7 +110,7 @@ export default async function DatasetDetailPage({
                   asChild
                   className="h-auto flex-col items-start justify-center gap-px py-2 shadow-float"
                 >
-                  <Link href={newStepHref(dataset.id, REPRODUCE_STEP)}>
+                  <Link href={newWizardPath(dataset.id)}>
                     <span className="text-[11.5px] font-normal text-white/80">
                       Start a new snapshot draft from it
                     </span>

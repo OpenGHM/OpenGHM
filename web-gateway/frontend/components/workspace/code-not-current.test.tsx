@@ -20,7 +20,7 @@ describe("CodeNotCurrent", () => {
 
   it("leads back to the snapshot choice, and to the snapshot itself", () => {
     render(<CodeNotCurrent datasetId="snap/1" message={MESSAGE} />);
-    expect(screen.getByRole("link", { name: "Choose another model snapshot" }).getAttribute("href")).toBe("/workspace/new");
+    expect(screen.getByRole("link", { name: "Choose another model snapshot" }).getAttribute("href")).toBe("/workspace/new/snapshots");
     expect(screen.getByRole("link", { name: "View this model snapshot" }).getAttribute("href")).toBe("/repository/snap%2F1");
   });
 });

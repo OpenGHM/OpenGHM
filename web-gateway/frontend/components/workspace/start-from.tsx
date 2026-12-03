@@ -1,101 +1,87 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CodeStartCard } from "@/components/workspace/code-start-card";
-import { STEP_TITLE, StepHeaderCard } from "@/components/workspace/draft-step-heading";
-import { SnapshotPicker } from "@/components/workspace/snapshot-picker";
-import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
-import { EMPTY_CATALOGUE } from "@/lib/repository/catalogue";
-import type { CatalogueFilterState, CatalogueResponse, Dataset, WbmCodeResponse } from "@/lib/repository/types";
+import { ArrowRight, FolderOpen } from "lucide-react";
+import { ScratchStartCard, SnapshotStartCard, type StartExample } from "@/components/workspace/start-cards";
+import type { WbmCodeResponse } from "@/lib/repository/types";
 import { codeOptions } from "@/lib/workspace/code-start";
-import { FIRST_STEP, REPRODUCE_STEP, newCodeStepHref, newStepHref } from "@/lib/workspace/draft-wizard";
+import { FIRST_STEP, newCodeStepHref } from "@/lib/workspace/draft-wizard";
 
-/** What the server read for the picker: the URL's filters, the answer to them
- *  (`null` when it could not be read), and which model inputs exist. */
-export interface PickerSeed {
-  filters: CatalogueFilterState;
-  data: CatalogueResponse | null;
-  modelInputIds: Set<string> | null;
-}
+/** Where the snapshot chooser lives: the first of the two ways in. */
+export const SNAPSHOT_CHOOSER_PATH = "/workspace/new/snapshots";
 
 /**
- * Step 1 of the draft wizard (ADR 0028): choose a model snapshot. A grid of the
- * repository's snapshots under the repository's search and filters
- * (`SnapshotPicker`); choosing one opens Reproduce for a new snapshot draft
- * (`/workspace/new/<snapshot id>?step=reproduce`), which runs it as it is; "Change settings
- * and run" there goes on to Region and period. Nothing is created or saved by
- * choosing: the snapshot draft exists only in the browser until "Save as draft" or
- * Submit. There is no other way in: copying a snapshot draft is done from its own
- * page ("Duplicate", or "Try again with these settings"), where the snapshot draft
- * is, not from here.
+ * The start screen of a new snapshot draft (`/workspace/new`): two ways in, side by side, and a way
+ * back to the person's own work.
  *
- * Beside the search, "New snapshot from WBM code" (ADR 0050, `CodeStartCard`) starts a draft with no
- * snapshot behind it: choosing a WBM version opens the wizard at Data
- * (`/workspace/new/code/wbm/<version>`), also with nothing stored.
+ * - "Build on a published snapshot" (recommended) opens the snapshot chooser
+ *   (`SNAPSHOT_CHOOSER_PATH`, ADR 0028): the settings page of the snapshot they pick starts as it was
+ *   published.
+ * - "Start from scratch" (ADR 0050) starts a draft with no snapshot behind it on the WBM version
+ *   chosen in the card (the latest one that can start a draft, unless they pick another), also
+ *   opening the settings page (`/workspace/new/code/wbm/<version>`).
+ *
+ * Nothing is created or saved by either: the draft exists only in the browser until "Save as draft" or
+ * Submit. Copying a snapshot draft is done from its own page, so this screen only links to the list.
  */
 export function StartFrom({
-  usedIds,
-  picker,
+  examples = [],
   code = null,
 }: {
-  usedIds: readonly string[];
-  picker: PickerSeed;
+  /** A few published snapshots, for the first card's picture; empty when they could not be read. */
+  examples?: readonly StartExample[];
   /** `GET /wbm-code` as the server read it; null when it could not be read. */
   code?: WbmCodeResponse | null;
 }) {
   const router = useRouter();
-  const used = useMemo(() => new Set(usedIds), [usedIds]);
-  // Pending until the next page has rendered (it reads the snapshot's defaults
-  // first), so a second click cannot start a second navigation.
+  // Pending until the next page has rendered (it reads the draft's defaults first), so a second
+  // click cannot start a second navigation.
   const [pending, startTransition] = useTransition();
-  // The snapshot asked for last, for its card to say it is opening.
-  const [attempt, setAttempt] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState<"snapshot" | "scratch" | null>(null);
   const options = useMemo(() => codeOptions(code), [code]);
 
-  const startFromSnapshot = (dataset: Dataset) => {
+  const open = (kind: "snapshot" | "scratch", href: string) => {
     if (pending) return;
-    setAttempt(dataset.id);
-    startTransition(() => router.push(newStepHref(dataset.id, REPRODUCE_STEP)));
-  };
-
-  const startFromCode = (version: string) => {
-    if (pending) return;
-    setAttempt(`code:${version}`);
-    startTransition(() => router.push(newCodeStepHref("wbm", version, FIRST_STEP)));
+    setAttempt(kind);
+    startTransition(() => router.push(href));
   };
 
   return (
-    <div className="space-y-4">
-      <StepHeaderCard>
-        <div className="flex items-center justify-between gap-3">
-          <h2 className={STEP_TITLE}>Choose where to start</h2>
-          <WizardHelpButton />
+    <div className="space-y-5">
+      <div className="grid gap-5 md:grid-cols-2">
+        <SnapshotStartCard
+          examples={examples}
+          opening={pending && attempt === "snapshot"}
+          disabled={pending}
+          onStart={() => open("snapshot", SNAPSHOT_CHOOSER_PATH)}
+        />
+        <ScratchStartCard
+          options={options}
+          readable={code?.readable === true}
+          opening={pending && attempt === "scratch"}
+          disabled={pending}
+          onStart={(version) => open("scratch", newCodeStepHref("wbm", version, FIRST_STEP))}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[18px] border border-dashed border-input bg-card/60 px-5 py-4">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-foreground">
+          <FolderOpen aria-hidden="true" className="size-5" />
+        </span>
+        <div className="min-w-[16rem] flex-1">
+          <p className="text-[14px] font-semibold text-foreground">Continue from your own work</p>
+          <p className="text-[13px] text-muted-foreground">Open one of your snapshot drafts or runs and duplicate it.</p>
         </div>
-        <p className="text-sm text-muted-foreground">
-          From a published model snapshot, to reproduce it as it is or change its settings first, or from a WBM
-          version alone, to choose every input yourself.
-        </p>
-      </StepHeaderCard>
-
-      <CodeStartCard
-        options={options}
-        readable={code?.readable === true}
-        pendingVersion={pending && attempt?.startsWith("code:") ? attempt.slice("code:".length) : null}
-        disabled={pending}
-        onStart={startFromCode}
-      />
-
-      <SnapshotPicker
-        initialFilters={picker.filters}
-        initialData={picker.data ?? EMPTY_CATALOGUE}
-        initialError={picker.data === null}
-        initialModelInputIds={picker.modelInputIds}
-        usedIds={used}
-        onSelect={startFromSnapshot}
-        pendingId={pending ? attempt : null}
-        disabled={pending}
-      />
+        <Link
+          href="/workspace"
+          className="inline-flex min-h-10 items-center gap-1.5 text-[14px] font-semibold text-primary hover:underline"
+        >
+          My snapshot drafts
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </Link>
+      </div>
     </div>
   );
 }

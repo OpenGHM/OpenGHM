@@ -34,7 +34,7 @@ export function CodeNotCurrent({ datasetId, message }: { datasetId: string; mess
               {message}
             </p>
             <Button asChild size="lg" className="mt-2">
-              <Link href="/workspace/new">Choose another model snapshot</Link>
+              <Link href="/workspace/new/snapshots">Choose another model snapshot</Link>
             </Button>
             <Button asChild variant="link" size="sm" className="min-h-10 text-muted-foreground">
               <Link href={`/repository/${encodeURIComponent(datasetId)}`}>View this model snapshot</Link>
