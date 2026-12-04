@@ -383,6 +383,11 @@ built too, as its subsection marks. None of it was in the mission that built sec
 
 ### Dataset choices
 
+At startup the gateway reads every snapshot's parameters and choices once in the background, one snapshot
+after another (`main._warm_model_parameters`, off with `MODEL_PARAMETERS_WARMUP=false`), so the first
+request does not wait for the bucket. The bucket reads share one keep-alive client
+(`tree_browse._shared_client`) and `model_input.gather` runs 24 at a time.
+
 Built for a module being switched on (next subsection): the candidates are the entries of the model
 input's `datasets[]`, read once and kept (`web-gateway/backend/app/services/model_parameters.py`,
 `web-gateway/backend/app/wbm_init/choices.py`), and an entry is usable when its init is in a linked model input, WBM can

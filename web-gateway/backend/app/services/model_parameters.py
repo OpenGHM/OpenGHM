@@ -17,6 +17,7 @@ fields the tree marks `subcategory` (ADR 0046).
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import logging
 from dataclasses import dataclass
@@ -403,10 +404,12 @@ async def read_choices(
             logger.warning("Could not read the files of the model inputs of %s: %s", snapshot_id, exc)
             return None
         files = tuple(c for found in found_files for c in found)
-    others = await _read_catalogue_datasets(snapshot_id, version, source.model_input_ids, catalogue or ())
-    return choices_mod.Choices(linked, others, files + await _read_catalogue_files(
-        snapshot_id, version, source.model_input_ids, catalogue or ()
-    ))
+    # The two catalogue reads are independent of each other.
+    others, catalogue_files = await asyncio.gather(
+        _read_catalogue_datasets(snapshot_id, version, source.model_input_ids, catalogue or ()),
+        _read_catalogue_files(snapshot_id, version, source.model_input_ids, catalogue or ()),
+    )
+    return choices_mod.Choices(linked, others, files + catalogue_files)
 
 
 async def _read_catalogue_datasets(
@@ -414,16 +417,13 @@ async def _read_catalogue_datasets(
 ) -> tuple[choices_mod.Candidate, ...]:
     """The datasets of the catalogue's inputs the snapshot does not link, of the subcategories the tree
     marks for `version`. Each input is read on its own (its own files), so one that fails is skipped."""
-    out: list[choices_mod.Candidate] = []
-    for mi_id, doc in catalogue:
-        if mi_id in linked:
-            continue
+    async def one(mi_id: str, doc: dict) -> list[choices_mod.Candidate]:
         entries = [
             e for e in (doc.get("datasets") or [])
             if isinstance(e, dict) and tree.wants_dataset(version, *_kind_of(e))
         ]
         if not entries:
-            continue
+            return []
         source = model_input.Source(snapshot_id, (mi_id,))
         try:
             found = await model_input.gather(
@@ -431,9 +431,11 @@ async def _read_catalogue_datasets(
             )
         except model_input.ModelInputError as exc:
             logger.warning("Could not read the datasets of model input %s: %s", mi_id[:8], exc)
-            continue
-        out.extend(c for c in found if c is not None)
-    return tuple(out)
+            return []
+        return [c for c in found if c is not None]
+
+    results = await asyncio.gather(*(one(i, d) for i, d in catalogue if i not in linked))
+    return tuple(c for found in results for c in found)
 
 
 async def _read_catalogue_files(
@@ -441,22 +443,21 @@ async def _read_catalogue_files(
 ) -> tuple[choices_mod.Candidate, ...]:
     """The file candidates of the catalogue's inputs the snapshot does not link, for the labels the file fields of
     the tree for `version` are marked with. An input that cannot be read is skipped, as for its datasets."""
-    out: list[choices_mod.Candidate] = []
-    for mi_id, doc in catalogue:
-        if mi_id in linked:
-            continue
+    async def one(mi_id: str, doc: dict) -> list[choices_mod.Candidate]:
         entries = [e for e in (doc.get("datasets") or []) if isinstance(e, dict) and tree.wants_file(version, *_kind_of(e))]
         if not entries:
-            continue
+            return []
         try:
             found = await model_input.gather(
                 _file_candidates(snapshot_id, mi_id, e, _described(doc), False, doc.get("networks"), version) for e in entries
             )
         except model_input.ModelInputError as exc:
             logger.warning("Could not read the files of model input %s: %s", mi_id[:8], exc)
-            continue
-        out.extend(c for f in found for c in f)
-    return tuple(out)
+            return []
+        return [c for f in found for c in f]
+
+    results = await asyncio.gather(*(one(i, d) for i, d in catalogue if i not in linked))
+    return tuple(c for found in results for c in found)
 
 
 async def with_choices(

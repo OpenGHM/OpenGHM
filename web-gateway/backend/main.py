@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -20,7 +21,7 @@ from app.core import account_startup, login_throttle, pending_sso, sessions
 from app.core.config import settings
 from app.core.database import close_db, get_client, get_db
 from app.core.roles import Role
-from app.services import anvil_files
+from app.services import anvil_files, model_parameters, tree_browse
 from app.services.background_sync import run_background_sync
 from app.services.slurm import (
     close_slurm_client,
@@ -39,6 +40,33 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def _warm_model_parameters() -> None:
+    """Read each snapshot's model parameters and choices once, one snapshot after another, so
+    what GET /datasets/{id}/model-parameters reads from the bucket is already kept. Never raises."""
+    try:
+        db = get_db()
+        docs = await db["datasets"].find({}).to_list(length=None)
+        catalogue = await model_parameters.read_catalogue(db)
+    except Exception:  # noqa: BLE001
+        logger.warning("model-parameters warm-up: could not list the snapshots", exc_info=True)
+        return
+    started = time.monotonic()
+    done = 0
+    for doc in docs:
+        snapshot_id = doc.get("_id")
+        try:
+            loaded = await model_parameters.load(doc["document"], snapshot_id)
+            await model_parameters.with_choices(doc["document"], snapshot_id, loaded, catalogue, None)
+            done += 1
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.info("model-parameters warm-up: skipped %s: %s", snapshot_id, exc)
+    logger.info(
+        "model-parameters warm-up: %d of %d snapshots in %.1f s", done, len(docs), time.monotonic() - started
+    )
 
 
 @asynccontextmanager
@@ -198,7 +226,18 @@ async def lifespan(app: FastAPI):
     sync_task = asyncio.create_task(run_background_sync())
     app.state.background_sync_task = sync_task
 
+    warmup_task = (
+        asyncio.create_task(_warm_model_parameters()) if settings.MODEL_PARAMETERS_WARMUP else None
+    )
+
     yield
+
+    if warmup_task is not None and not warmup_task.done():
+        warmup_task.cancel()
+        try:
+            await warmup_task
+        except asyncio.CancelledError:
+            pass
 
     # Shutdown: cancel background sync
     if not sync_task.done():
@@ -209,7 +248,7 @@ async def lifespan(app: FastAPI):
             pass
 
     # One close failing must not skip the others.
-    for close in (anvil_files.close, close_slurm_client):
+    for close in (anvil_files.close, close_slurm_client, tree_browse.close_client):
         try:
             await close()
         except Exception:  # noqa: BLE001

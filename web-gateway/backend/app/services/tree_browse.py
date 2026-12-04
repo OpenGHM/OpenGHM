@@ -47,8 +47,10 @@ logger = logging.getLogger(__name__)
 
 Kind = Literal["snapshots", "model-inputs"]
 
-_TIMEOUT = 10.0
-_SIZE_TIMEOUT = 3.0
+# `pool=None`: a request waiting for one of the shared client's connections is not timed out
+# for waiting (the connect/read limits start once it has one).
+_TIMEOUT = httpx.Timeout(10.0, pool=None)
+_SIZE_TIMEOUT = httpx.Timeout(3.0, pool=None)
 _MAX_KEYS = "1000"
 #: `output_folders` reads at most this many listing pages (objects / 1000).
 _OUTPUT_MAX_PAGES = 20
@@ -168,22 +170,47 @@ def _object_url(key: str) -> str:
     return s3_url(settings.S3_PUBLIC_BASE_URL, settings.S3_BUCKET, quote(key))
 
 
+_client: httpx.AsyncClient | None = None
+_client_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _shared_client() -> httpx.AsyncClient:
+    """One keep-alive client for every read of the bucket: a new client per request pays a new
+    connection and TLS handshake each time. A client belongs to the event loop it first ran on, so
+    one made on another (or a closed) loop is dropped and replaced."""
+    global _client, _client_loop
+    loop = asyncio.get_running_loop()
+    if _client is None or _client_loop is not loop or _client.is_closed:
+        _client = httpx.AsyncClient(
+            follow_redirects=True,
+            limits=httpx.Limits(max_connections=32, max_keepalive_connections=32),
+        )
+        _client_loop = loop
+    return _client
+
+
+async def close_client() -> None:
+    """Close the shared client (app shutdown)."""
+    global _client, _client_loop
+    client, _client, _client_loop = _client, None, None
+    if client is not None and not client.is_closed:
+        await client.aclose()
+
+
 async def _get(url: str, *, params: dict[str, str]) -> httpx.Response:
-    async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=True) as client:
-        return await client.get(url, params=params)
+    return await _shared_client().get(url, params=params, timeout=_TIMEOUT)
 
 
 async def _get_head(url: str, *, headers: dict[str, str]) -> tuple[int, httpx.Headers, bytes]:
     """A `GET`'s status, headers and at most `PREVIEW_BYTES` of its body: a
     bucket that ignores the `Range` is not read past what the preview needs."""
-    async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=True) as client:
-        async with client.stream("GET", url, headers=headers) as response:
-            data = bytearray()
-            async for chunk in response.aiter_raw():
-                data += chunk
-                if len(data) >= PREVIEW_BYTES:
-                    break
-            return response.status_code, response.headers, bytes(data[:PREVIEW_BYTES])
+    async with _shared_client().stream("GET", url, headers=headers, timeout=_TIMEOUT) as response:
+        data = bytearray()
+        async for chunk in response.aiter_raw():
+            data += chunk
+            if len(data) >= PREVIEW_BYTES:
+                break
+        return response.status_code, response.headers, bytes(data[:PREVIEW_BYTES])
 
 
 def _parse_page(
@@ -282,9 +309,8 @@ def _size_of(status: int, headers: httpx.Headers, data: bytes) -> int:
 
 
 async def _head(url: str) -> tuple[int, httpx.Headers]:
-    async with httpx.AsyncClient(timeout=_SIZE_TIMEOUT, follow_redirects=True) as client:
-        response = await client.head(url)
-        return response.status_code, response.headers
+    response = await _shared_client().head(url, timeout=_SIZE_TIMEOUT)
+    return response.status_code, response.headers
 
 
 async def _head_size(url: str) -> int | None:

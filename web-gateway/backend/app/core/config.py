@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     # drafts that exist still work. The frontend reads the same variable.
     WORKSPACE_ENABLED: bool = True
 
+    # Read every snapshot's model parameters (and the choices they offer) once in the
+    # background at startup, so the first request for one does not wait for the bucket.
+    MODEL_PARAMETERS_WARMUP: bool = True
+
     # Object storage (Anvil/RCAC S3). The backend never talks to S3 directly —
     # Slurm job scripts upload outputs from Anvil compute nodes using their own
     # credentials, and datasets/outputs are served as plain public HTTPS links.

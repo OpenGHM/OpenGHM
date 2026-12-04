@@ -58,9 +58,9 @@ _CACHE_SIZE = 2048
 #: A listing is read to its end, at most this many pages (1000 names each): a folder of more
 #: names than that is not listed to its end for a yes or no.
 _MAX_PAGES = 20
-#: Requests in flight at once for `gather`: the bucket answers many, a small limit keeps one
-#: check from taking all the sockets.
-PARALLEL = 8
+#: Requests in flight at once for `gather`: the bucket answers many (24 at once finish in under a
+#: second), and the limit keeps one check from taking all of the shared client's connections.
+PARALLEL = 24
 
 
 class ModelInputError(Exception):
