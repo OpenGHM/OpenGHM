@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ScrollX } from "@/components/ui/scroll-x";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, InlineError } from "@/components/admin/admin-states";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
@@ -234,7 +235,7 @@ function CacheSection({ data }: { data: AnvilScratchResponse }) {
           Nothing is held on scratch. A simulation that needs forcing data fills it again.
         </EmptyState>
       ) : (
-        <div className="rounded-lg border">
+        <ScrollX className="overflow-hidden rounded-lg border" fadeClassName="from-card">
           <Table className="min-w-[48rem]">
             <TableHeader>
               <TableRow>
@@ -255,7 +256,7 @@ function CacheSection({ data }: { data: AnvilScratchResponse }) {
               ))}
             </TableBody>
           </Table>
-        </div>
+        </ScrollX>
       )}
     </div>
   );

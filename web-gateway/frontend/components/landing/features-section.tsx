@@ -37,9 +37,9 @@ export function FeaturesSection() {
     <section className="relative overflow-hidden rounded-panel bg-hero px-6 pt-12 pb-6 text-white sm:px-12 sm:pt-16 sm:pb-8">
       <PanelDots alpha={0.06} fade />
       <div className="relative flex flex-wrap gap-x-16 gap-y-10">
-        <div className="flex max-w-[420px] flex-[1_1_320px] flex-col gap-[18px]">
+        <div className="flex max-w-[480px] flex-[1_1_320px] flex-col gap-[18px]">
           <SectionEyebrow tone="dark">Core Capabilities</SectionEyebrow>
-          <SectionTitle>A Comprehensive Platform for Hydrology</SectionTitle>
+          <SectionTitle className="text-[clamp(30px,3vw,38px)]">A Comprehensive Platform for Hydrology</SectionTitle>
           <p className="text-base leading-[1.6] text-pretty text-hero-foreground-muted">
             Everything you need to conduct state-of-the-art water research in
             one place, powered by NSF Anvil Cyberinfrastructure.

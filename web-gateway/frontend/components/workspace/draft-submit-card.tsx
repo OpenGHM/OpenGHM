@@ -234,7 +234,7 @@ export function DraftSubmitCard({
       // A thrown error is the request itself failing (for example the 60 s
       // timeout), not an answer from the backend: say what is known.
       console.error("Submitting a snapshot draft failed", err);
-      message = "Could not confirm the submit. Check My snapshot drafts before trying again.";
+      message = "Could not confirm the submit. Check the Snapshot drafts list before trying again.";
     }
     setError(message);
     if (thrown && checkSubmitted) {
@@ -286,7 +286,7 @@ export function DraftSubmitCard({
                 <p className="flex min-w-0 items-start gap-2 text-warning">
                   <AlertTriangle className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 break-words">
-                    {problem.field && <span className="font-medium">{FIELD_LABELS[problem.field]}: </span>}
+                    {problem.field && <span className="font-medium">{problem.label ?? FIELD_LABELS[problem.field]}: </span>}
                     {problem.message}
                   </span>
                 </p>
@@ -295,7 +295,7 @@ export function DraftSubmitCard({
                     type="button"
                     variant="link"
                     onClick={() => onFix(problem.step, problem.field)}
-                    aria-label={`Fix ${FIELD_LABELS[problem.field].toLowerCase()}`}
+                    aria-label={`Fix ${(problem.label ?? FIELD_LABELS[problem.field]).toLowerCase()}`}
                     className="ml-5 h-auto min-h-10 shrink-0 justify-start p-0 text-sm sm:ml-0 sm:min-h-8"
                   >
                     Fix

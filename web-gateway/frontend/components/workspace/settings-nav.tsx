@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SwitchBox } from "@/components/workspace/switch-box";
 import { cn } from "@/lib/utils";
 import type { SectionBadge } from "@/lib/workspace/section-badges";
@@ -32,13 +33,46 @@ export function SettingsNav({
   /** The page's "Show advanced" switch: the advanced parameters of every section, shown or hidden together. */
   advanced?: { checked: boolean; onChange: (on: boolean) => void };
 }) {
+  const list = useRef<HTMLOListElement>(null);
+  // Below `lg` the row scrolls sideways: a fade on each side that has more says so.
+  const [more, setMore] = useState({ start: false, end: false });
+  const measure = useCallback(() => {
+    const el = list.current;
+    if (!el) return;
+    const start = el.scrollLeft > 4;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setMore((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+  }, []);
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [measure, badges]);
+  // The section being read stays in view in the row (the row's own scroll only, never the page's).
+  useEffect(() => {
+    const el = list.current;
+    const link = el?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!el || !link || el.scrollWidth <= el.clientWidth) return;
+    const target = link.offsetLeft - (el.clientWidth - link.offsetWidth) / 2;
+    const left = Math.max(0, target);
+    if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior: "smooth" });
+    else el.scrollLeft = left;
+  }, [active]);
+
   return (
     <div className="min-w-0 space-y-3">
-      <nav aria-label="Settings sections" className="min-w-0">
+      <nav aria-label="Settings sections" className="relative min-w-0">
         <p className="hidden px-2.5 pb-2 text-[12.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase lg:block">
           Settings
         </p>
-        <ol className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
+        <ol
+          ref={list}
+          onScroll={measure}
+          className="relative flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden"
+        >
           {SETTINGS_SECTIONS.map((section) => {
             const step = section.anchor;
             const badge = badges[section.id];
@@ -67,6 +101,12 @@ export function SettingsNav({
             );
           })}
         </ol>
+        {more.start && (
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-background to-transparent lg:hidden" />
+        )}
+        {more.end && (
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent lg:hidden" />
+        )}
       </nav>
       {advanced && (
         <label className="flex min-h-10 cursor-pointer items-center gap-2.5 px-2.5 text-[14px] font-medium text-foreground">
@@ -88,12 +128,12 @@ function NavBadge({ badge }: { badge: SectionBadge }) {
   const dots = parts.filter((part) => /\b(changed|set)$/.test(part));
   const words = parts.filter((part) => !/\b(changed|set)$/.test(part));
   return (
-    <span className="ml-auto flex items-center gap-2">
+    <span className="ml-auto flex shrink-0 items-center gap-2">
       {words.map((word) => (
         <span
           key={word}
           className={cn(
-            "text-[12.5px] font-semibold",
+            "text-[12.5px] font-semibold whitespace-nowrap",
             badge.tone === "attention" ? "text-warning" : "text-muted-foreground"
           )}
         >

@@ -152,11 +152,11 @@ def test_read_back_through_the_response_model_matches_the_source_file(monkeypatc
     byte-identical to the file. `ModelInputResponse.from_metadata_json` is
     what `GET .../model-inputs/{id}` uses to build that response; its own
     always-present `null`s for genuinely absent fields (a response *shape*
-    decision, not a storage one) are excluded the same way, plus the one
-    field that is never in the source file at all: the derived `licenseUrl`."""
+    decision, not a storage one) are excluded the same way, plus the two
+    fields that are never in the source file at all: the derived `licenseUrl` and `subcategories`."""
     envelope, data = _write_model_input_via_route(monkeypatch)
     m = ModelInputResponse.from_metadata_json(envelope)
-    dumped = m.model_dump(by_alias=True, mode="json", exclude={"licenseUrl"}, exclude_none=True)
+    dumped = m.model_dump(by_alias=True, mode="json", exclude={"licenseUrl", "subcategories"}, exclude_none=True)
     assert dumped == data
 
 

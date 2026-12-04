@@ -265,8 +265,8 @@ export function PostProcessingBody({
                 </p>
                 {climatologyOff && (
                   <p>
-                    WBM&apos;s post-processing time grows with a snapshot&apos;s size and period, and the
-                    gateway does not plan for it yet.
+                    WBM&apos;s post-processing time grows with a snapshot&apos;s size and period, so the
+                    gateway can&apos;t estimate it yet.
                   </p>
                 )}
                 {!climatologyOff && compute?.postProcessingWalltime && (

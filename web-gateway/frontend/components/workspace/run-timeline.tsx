@@ -43,15 +43,35 @@ export function RunDay({ iso }: { iso: string }) {
   );
 }
 
-/** One end of the timeline: its time in mono over what happened. */
-function Stop({ iso, align = "left", children }: { iso: string; align?: "left" | "right"; children: ReactNode }) {
+/** One end of the timeline: its time in mono and what happened. Stacked, the
+ *  two share a line; beside the bar they are one over the other. */
+function Stop({
+  iso,
+  align = "left",
+  stacked,
+  children,
+}: {
+  iso: string;
+  align?: "left" | "right";
+  stacked: boolean;
+  children: ReactNode;
+}) {
+  const layout = stacked
+    ? "flex-row items-baseline gap-2.5"
+    : `flex-row items-baseline gap-2.5 sm:flex-col sm:gap-0.5 ${align === "right" ? "sm:text-right" : ""}`;
   return (
-    <div className={`flex min-w-0 flex-col gap-0.5 ${align === "right" ? "text-right" : ""}`}>
-      <ClockTime iso={iso} className="font-mono text-foreground" />
+    <div className={`flex min-w-0 ${layout}`}>
+      <ClockTime iso={iso} className="shrink-0 font-mono text-foreground" />
       <span>{children}</span>
     </div>
   );
 }
+
+/** The smallest share of the bar a segment needs for its label to sit under
+ *  it: the queued label ("Resubmitted · queued 5 min") and the ran one with
+ *  "Ended" beside it are about 200 px wide, the bar at its narrowest about
+ *  700. A shorter segment puts the labels in rows instead. */
+const MIN_LABEL_SHARE = 0.3;
 
 /**
  * A finished run on one line: a bar of the time it waited in the queue (striped)
@@ -75,6 +95,11 @@ export function RunTimeline() {
   const continued = view.previous_jobs.length > 0;
   const submitted = waitingSince(view.previous_jobs, submittedAt);
   const queued = submitted ? secondsBetween(submitted, started) : null;
+  // Beside the bar (from `sm`) only while both segments are long enough for
+  // their labels; otherwise, and always on a phone, the labels are rows.
+  const total = (queued ?? 0) + ran;
+  const stacked =
+    queued !== null && (Math.max(queued, 1) / Math.max(total, 1) < MIN_LABEL_SHARE || Math.max(ran, 1) / Math.max(total, 1) < MIN_LABEL_SHARE);
 
   return (
     <div className="mt-6 space-y-2">
@@ -93,19 +118,25 @@ export function RunTimeline() {
         />
       </div>
       <div
-        className="grid text-[13.5px] text-muted-foreground"
-        style={{
-          gridTemplateColumns: queued !== null ? `${Math.max(queued, 1)}fr ${Math.max(ran, 1)}fr` : "1fr",
-        }}
+        data-testid="timeline-labels"
+        data-layout={stacked ? "rows" : "beside"}
+        className={`flex flex-col gap-1 text-[13.5px] text-muted-foreground ${stacked ? "" : "sm:grid sm:gap-0"}`}
+        style={
+          stacked
+            ? undefined
+            : { gridTemplateColumns: queued !== null ? `${Math.max(queued, 1)}fr ${Math.max(ran, 1)}fr` : "1fr" }
+        }
       >
         {queued !== null && submitted && (
-          <Stop iso={submitted}>
+          <Stop iso={submitted} stacked={stacked}>
             {continued ? "Resubmitted" : "Submitted"} · queued {shortDuration(queued)}
           </Stop>
         )}
-        <div className="flex justify-between gap-3">
-          <Stop iso={started}>Started · ran {shortDuration(ran)}</Stop>
-          <Stop iso={ended} align="right">
+        <div className={`flex flex-col gap-1 ${stacked ? "" : "sm:flex-row sm:justify-between sm:gap-3"}`}>
+          <Stop iso={started} stacked={stacked}>
+            Started · ran {shortDuration(ran)}
+          </Stop>
+          <Stop iso={ended} align="right" stacked={stacked}>
             Ended
           </Stop>
         </div>

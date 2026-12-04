@@ -193,7 +193,7 @@ export function DraftHero({
           items={
             isNew
               ? [
-                  { label: "My snapshot drafts", href: "/workspace" },
+                  { label: "Snapshot drafts", href: "/workspace" },
                   { label: "New snapshot", href: "/workspace/new" },
                   { label: source.kind === "code" ? "Start from scratch" : "From a published snapshot" },
                 ]

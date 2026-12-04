@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { WORLD_LAND_PATH } from "@/lib/repository/world-land";
 
@@ -116,11 +119,15 @@ function placeWindow(middle: number, size: number, limit: number): number {
  * window's shape crops the long axis slightly and the box stays in view. The
  * whole grid is drawn with "meet" instead, so the world is never cropped.
  */
-export function viewWindow(box: CoverageBox, aspect: ThumbnailAspect = "wide"): ViewWindow {
+export function viewWindow(box: CoverageBox, aspect: ThumbnailAspect | number = "wide"): ViewWindow {
+  const ratio = typeof aspect === "number" ? aspect : ASPECT_RATIO[aspect];
   if (coverageLabel(box) === "Global" || box.west > box.east) {
-    return { x: 0, y: 0, width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT };
+    // The whole height of the world, as wide as the panel needs (cropped at the
+    // sides on a tall panel); a panel wider than the world shows it whole.
+    const width = Math.min(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT * ratio);
+    const height = width / ratio;
+    return { x: (THUMBNAIL_WIDTH - width) / 2, y: (THUMBNAIL_HEIGHT - height) / 2, width, height };
   }
-  const ratio = ASPECT_RATIO[aspect];
   const boxWidth = box.east - box.west;
   const boxHeight = Math.abs(box.north - box.south);
   const width = Math.max(boxWidth * WINDOW_PADDING, boxHeight * WINDOW_PADDING * ratio, MIN_WINDOW_WIDTH);
@@ -167,12 +174,37 @@ export function CoverageThumbnail({
   showLabel?: boolean;
 }) {
   const label = coverageLabel(box);
-  const rects = boxRects(box);
-  const window = viewWindow(box, aspect);
-  const whole = window.width === THUMBNAIL_WIDTH && window.height === THUMBNAIL_HEIGHT;
+  const frame = useRef<HTMLDivElement>(null);
+  // The panel's real shape, so the window fills it; the nominal shape of
+  // `aspect` until it has been measured (and where nothing can measure).
+  const [ratio, setRatio] = useState<number | null>(null);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const { width, height } = el.getBoundingClientRect();
+      setRatio(width > 0 && height > 0 ? width / height : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const window = viewWindow(box, ratio ?? aspect);
+  // A box that reaches the edge of the window is drawn just inside it, so its
+  // outline is never cut off or doubled by the frame.
+  const inset = window.width / 150;
+  const rects = boxRects(box).map((r) => {
+    const x0 = clamp(r.x, window.x + inset, window.x + window.width - inset);
+    const x1 = clamp(r.x + r.width, window.x + inset, window.x + window.width - inset);
+    const y0 = clamp(r.y, window.y + inset, window.y + window.height - inset);
+    const y1 = clamp(r.y + r.height, window.y + inset, window.y + window.height - inset);
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  });
 
   return (
     <div
+      ref={frame}
       className={cn(
         "relative aspect-[2/1] overflow-hidden rounded-xl border border-primary/10 bg-accent",
         className
@@ -180,7 +212,7 @@ export function CoverageThumbnail({
     >
       <svg
         viewBox={`${window.x} ${window.y} ${window.width} ${window.height}`}
-        preserveAspectRatio={whole ? "xMidYMid meet" : "xMidYMid slice"}
+        preserveAspectRatio="xMidYMid slice"
         role="img"
         aria-label={`Coverage: north ${box.north}°, south ${box.south}°, east ${box.east}°, west ${box.west}° (${label})`}
         className="absolute inset-0 size-full origin-center transition-transform duration-700 ease-out motion-safe:group-hover/card:scale-[1.06] motion-safe:group-has-[a:focus-visible]/card:scale-[1.06]"

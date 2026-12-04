@@ -97,6 +97,7 @@ export function CatalogueResults({
   onRetry,
   onToggleTag,
   onToggleKeyword,
+  onToggleSubcategory,
 }: {
   result: CatalogueResponse;
   filters: CatalogueFilterState;
@@ -111,6 +112,7 @@ export function CatalogueResults({
   onToggleTag: (tag: string) => void;
   /** A card's keyword chip: add the keyword to the filter, or take it off. */
   onToggleKeyword: (keyword: string) => void;
+  onToggleSubcategory: (subcategory: string) => void;
 }) {
   const countRef = useRef<HTMLDivElement>(null);
   const filtered = hasActiveFilters(filters);
@@ -201,6 +203,7 @@ export function CatalogueResults({
                   view={filters.view}
                   selectedTags={filters.tag}
                   selectedKeywords={filters.keyword}
+                  selectedSubcategories={filters.subcategory}
                   onToggleTag={(tag) => {
                     onToggleTag(tag);
                     // Same as a keyword chip: keep the focus on the result count.
@@ -210,6 +213,10 @@ export function CatalogueResults({
                     onToggleKeyword(keyword);
                     // The new results replace the list, which would drop the focus
                     // of the chip that was pressed; keep it on the result count.
+                    countRef.current?.focus({ preventScroll: true });
+                  }}
+                  onToggleSubcategory={(subcategory) => {
+                    onToggleSubcategory(subcategory);
                     countRef.current?.focus({ preventScroll: true });
                   }}
                 />

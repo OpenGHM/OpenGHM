@@ -99,12 +99,13 @@ describe("the snapshot draft list", () => {
     expect(within(items()[1]).queryByText(/^v\d/)).toBeNull();
   });
 
-  it("keeps a long draft name to one line and puts the whole name on hover", () => {
+  it("keeps a long draft name to two lines on a phone, one in the columns, and puts the whole name on hover", () => {
     const name = "A draft named like a paper title: ".repeat(8).trim();
     render(<DraftTable jobs={[job("a", "COMPLETED", { about: { name } })]} />);
     const link = within(items()[0]).getByRole("link", { name });
     expect(link.getAttribute("title")).toBe(name);
-    expect(link.className).toContain("truncate");
+    expect(link.className).toContain("line-clamp-2");
+    expect(link.className).toContain("lg:line-clamp-1");
     expect(link.className).toContain("min-w-0");
   });
 

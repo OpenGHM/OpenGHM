@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TimeStamp } from "@/components/common/time-stamp";
 import type { UserProfile } from "@/lib/account/types";
 import { updateMe, changePassword } from "@/lib/account/actions";
 import { SignInMethods } from "@/components/dashboard/sign-in-methods";
@@ -199,8 +200,8 @@ export function AccountCard({
                 {profile.created_at && (
                   <div className={DETAIL_ROW}>
                     <dt className={DETAIL_LABEL}>Member since</dt>
-                    <dd className={DETAIL_VALUE} suppressHydrationWarning>
-                      {new Date(profile.created_at).toLocaleDateString()}
+                    <dd className={DETAIL_VALUE}>
+                      <TimeStamp value={profile.created_at} format="date" />
                     </dd>
                   </div>
                 )}

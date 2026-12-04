@@ -75,12 +75,12 @@ describe("the list", () => {
     expect(within(snap).getAllByRole("link")).toHaveLength(1);
   });
 
-  it("shows the title in one line, cut with an ellipsis, with the whole title on hover", () => {
+  it("shows the title in two lines on a phone and one in the columns, cut with an ellipsis, with the whole title on hover", () => {
     render(<MyDataTable items={[SNAP]} />);
     const link = within(rows()[0]).getByRole("link", { name: "Global Storage Run" });
     expect(link.getAttribute("title")).toBe("Global Storage Run");
-    expect(link.className).toContain("truncate");
-    expect(link.className).not.toContain("line-clamp");
+    expect(link.className).toContain("line-clamp-2");
+    expect(link.className).toContain("lg:line-clamp-1");
   });
 
   it("puts the first 8 characters of the id and the coverage in one mono line under the title", () => {

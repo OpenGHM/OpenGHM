@@ -69,13 +69,13 @@ export default async function AdminOverviewPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Jobs submitted (30d)</CardTitle>
+            <CardTitle>Simulations submitted (30d)</CardTitle>
           </CardHeader>
           <CardContent>
             {jobsSeriesResult.status === "rejected" ? (
               <InlineError title="Couldn't load this chart." />
             ) : (
-              <BarChart points={jobsSeries.points} colorVar="var(--chart-2)" />
+              <div className="[&_svg]:overflow-visible"><BarChart points={jobsSeries.points} colorVar="var(--chart-2)" /></div>
             )}
           </CardContent>
         </Card>
@@ -87,7 +87,7 @@ export default async function AdminOverviewPage() {
             {signupsSeriesResult.status === "rejected" ? (
               <InlineError title="Couldn't load this chart." />
             ) : (
-              <BarChart points={signupsSeries.points} colorVar="var(--chart-1)" />
+              <div className="[&_svg]:overflow-visible"><BarChart points={signupsSeries.points} colorVar="var(--chart-1)" /></div>
             )}
           </CardContent>
         </Card>
@@ -95,7 +95,7 @@ export default async function AdminOverviewPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Job status breakdown</CardTitle>
+          <CardTitle>Simulation status breakdown</CardTitle>
         </CardHeader>
         <CardContent>
           {breakdownResult.status === "rejected" ? (
@@ -118,8 +118,8 @@ export default async function AdminOverviewPage() {
         <Link href="/admin/jobs" className={SHORTCUT_LINK}>
           <Card className="transition-shadow hover:shadow-raised">
             <CardContent className="py-4">
-              <p className="font-semibold text-foreground">Site-wide jobs →</p>
-              <p className="text-sm text-muted-foreground">All snapshot drafts across users.</p>
+              <p className="font-semibold text-foreground">Simulations →</p>
+              <p className="text-sm text-muted-foreground">Every snapshot draft and its simulations, across users.</p>
             </CardContent>
           </Card>
         </Link>

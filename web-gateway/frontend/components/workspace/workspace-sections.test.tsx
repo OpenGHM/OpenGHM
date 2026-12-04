@@ -66,7 +66,7 @@ describe("the Workspace header", () => {
   it("says one short line for Snapshots & Inputs, and has no action there", () => {
     render(<WorkspaceHeader section="data" />);
     expect(screen.getByRole("heading", { level: 1, name: "Snapshots & Inputs" })).toBeTruthy();
-    expect(screen.getByText(/What you published/)).toBeTruthy();
+    expect(screen.getByText(/model snapshots and model inputs you have published/)).toBeTruthy();
     expect(screen.queryByRole("link", { name: "New snapshot" })).toBeNull();
     expect(links().find((a) => a.getAttribute("aria-current"))?.textContent).toBe("Snapshots & Inputs");
   });

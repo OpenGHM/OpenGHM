@@ -55,9 +55,10 @@ describe("ModelInputDatasetsTable", () => {
   it("limits rows across groups until Show more", () => {
     const many = Array.from({ length: 10 }, (_, i) => row(`${i}.init`, { subcategory: i < 8 ? "A" : "B" })) as unknown as ModelInput["datasets"];
     render(<ModelInputDatasetsTable datasets={many} />);
-    expect(screen.queryByText("B")).toBeNull();
+    const header = () => screen.queryAllByRole("row").find((r) => r.textContent === "B2");
+    expect(header()).toBeUndefined();
     fireEvent.click(screen.getByRole("button", { name: /Show 2 more/ }));
-    expect(screen.getByText("B")).toBeTruthy();
+    expect(header()).toBeTruthy();
   });
 
   it("counts a group's every dataset while collapsed, and fills the rows in grouped order", () => {
@@ -68,5 +69,32 @@ describe("ModelInputDatasetsTable", () => {
     expect(heads).toEqual(["A6", "B6"]);
     expect(screen.getByText("10.init")).toBeTruthy();
     expect(screen.queryByText("5.init")).toBeNull();
+  });
+
+  it("lists a jump chip per group in table order with counts", () => {
+    render(
+      <ModelInputDatasetsTable
+        datasets={[row("a.init", { subcategory: "Wind" }), row("b.init"), row("c.init", { subcategory: "Precipitation" }), row("d.init", { subcategory: "Wind" })]}
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Jump to a subcategory" });
+    const chips = Array.from(nav.querySelectorAll("a")).map((a) => a.textContent);
+    expect(chips).toEqual(["Wind2", "Precipitation1", "No subcategory1"]);
+    expect(nav.querySelector("a")!.getAttribute("href")).toBe("#subcategory-wind");
+  });
+
+  it("expands the table when a chip of a hidden group is clicked, and focuses its header", () => {
+    const many = Array.from({ length: 10 }, (_, i) => row(`${i}.init`, { subcategory: i < 8 ? "A" : "B" })) as unknown as ModelInput["datasets"];
+    render(<ModelInputDatasetsTable datasets={many} />);
+    expect(document.getElementById("subcategory-b")).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "B2" }));
+    const head = document.getElementById("subcategory-b");
+    expect(head).not.toBeNull();
+    expect(document.activeElement).toBe(head);
+  });
+
+  it("has no jump nav when no dataset has a subcategory", () => {
+    render(<ModelInputDatasetsTable datasets={[row("a.init"), row("b.init")]} />);
+    expect(screen.queryByRole("navigation", { name: "Jump to a subcategory" })).toBeNull();
   });
 });

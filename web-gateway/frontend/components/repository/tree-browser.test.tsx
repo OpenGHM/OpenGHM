@@ -131,7 +131,7 @@ describe("TreeBrowser listing", () => {
     await screen.findByText("metadata.json");
     expect(fetchTreeListing).toHaveBeenCalledWith("snapshot", "snap-1", "");
     const rows = screen.getAllByRole("row").slice(1);
-    expect(rows.map((r) => within(r).getAllByRole("cell")[1].textContent)).toEqual([
+    expect(rows.map((r) => within(r).getAllByRole("cell")[1].firstElementChild?.textContent)).toEqual([
       "wbm_init/",
       "wbm_output/",
       "metadata.json",

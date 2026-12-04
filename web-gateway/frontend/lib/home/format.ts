@@ -20,7 +20,7 @@ export const NEWS_TAGS: { value: NewsTag; label: string }[] = [
 export const KIND_LABEL: Record<FeedKind, string> = {
   news: "News post",
   workshop: "Workshop",
-  dataset: "Dataset",
+  dataset: "Snapshot",
 };
 
 /** The picture of a card that has none of its own. */

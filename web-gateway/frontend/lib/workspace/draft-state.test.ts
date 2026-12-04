@@ -782,10 +782,18 @@ describe("submitProblems", () => {
     expect(problem.message).toMatch(/letters, digits and underscores/);
   });
 
-  it("a date that does not exist, or none", () => {
+  it("both dates missing is one problem, the run period (one essential, not two)", () => {
     const out = problems(edited(ok, { params: { temporal_range_start: "2001-02-30", temporal_range_end: "" } }));
     expect(out).toEqual([
+      { field: "start", step: "region_period", message: "Choose a start and an end date that exist.", label: "Run period" },
+    ]);
+  });
+
+  it("one date that does not exist is its own problem", () => {
+    expect(problems(edited(ok, { params: { temporal_range_start: "2001-02-30" } }))).toEqual([
       { field: "start", step: "region_period", message: "Choose a start date that exists." },
+    ]);
+    expect(problems(edited(ok, { params: { temporal_range_end: "" } }))).toEqual([
       { field: "end", step: "region_period", message: "Choose an end date that exists." },
     ]);
   });

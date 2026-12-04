@@ -90,12 +90,24 @@ export function ProcessTrash({
   );
 }
 
-/** "From an output: streamAge": the badge that says why a process is on. */
+/** The names the badge spells out before "+N more"; the title has them all. */
+const BADGE_NAMES = 2;
+
+/** "From an output: streamAge": the badge that says why a process is on. A long list is cut to a few names and "+N more" (the title has them all), and the badge shrinks and truncates rather than widen the row. */
 function OutputBadge({ names }: { names: readonly string[] }) {
+  const shown = names.slice(0, BADGE_NAMES).join(", ");
+  const rest = names.length - BADGE_NAMES;
+  const full = names.join(", ");
   return (
-    <span className="mt-0.5 inline-flex items-center gap-[5px] rounded-full bg-primary/[0.12] px-2 py-px text-[12px] font-[650] whitespace-nowrap text-secondary-foreground">
-      <FileOutput aria-hidden="true" className="size-[11px]" />
-      From an output: {names.join(", ")}
+    <span
+      title={`From an output: ${full}`}
+      className="mt-0.5 inline-flex max-w-full min-w-0 items-center gap-[5px] rounded-full bg-primary/[0.12] px-2 py-px text-[12px] font-[650] text-secondary-foreground"
+    >
+      <FileOutput aria-hidden="true" className="size-[11px] shrink-0" />
+      <span className="truncate">
+        From an output: {shown}
+        {rest > 0 && ` +${rest} more`}
+      </span>
     </span>
   );
 }

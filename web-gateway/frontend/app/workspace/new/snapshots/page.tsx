@@ -54,7 +54,7 @@ export default async function ChooseSnapshotPage({
     <div className="flex min-h-screen flex-col">
       <PageHeader
         breadcrumb={[
-          { label: "My snapshot drafts", href: "/workspace" },
+          { label: "Snapshot drafts", href: "/workspace" },
           { label: "New snapshot", href: "/workspace/new" },
           { label: "Choose a snapshot" },
         ]}

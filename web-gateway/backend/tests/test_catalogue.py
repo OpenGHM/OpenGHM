@@ -30,6 +30,7 @@ from app.services.catalogue import (
     parse_box,
     relevance_score,
 )
+from app.wbm_init.categories import distinct_subcategories
 
 from model_input_docs import ancillary_v1, ancillary_v2
 
@@ -125,7 +126,7 @@ def _ids(resp) -> list[str]:
 
 def _run(items, *, sort="newest", page=1, page_size=100, **kw):
     selected = {k: tuple(kw.pop(k)) for k in list(kw) if k in
-                ("type", "category", "tag", "keyword", "creator", "license", "output", "forcing", "process", "wbm")}
+                ("type", "category", "subcategory", "tag", "keyword", "creator", "license", "output", "forcing", "process", "wbm")}
     return build_catalogue(items, CatalogueQuery(selected=selected, **kw), sort=sort, page=page, page_size=page_size)
 
 
@@ -180,6 +181,48 @@ def test_category_facet_keeps_only_model_inputs_of_the_selected_categories(items
     assert _facet(_run(items, category=["Climate"]), "category") == {"Climate": 3}
     assert _facet(_run(items, type=["snapshot"]), "category") == {}
     assert _facet(_run(items, category=["Soil"]), "category") == {"Climate": 3, "Soil": 0}
+
+
+def _with_subcategories(doc: dict, *subs: str) -> dict:
+    """The doc with its datasets given these subcategories in turn (the first dataset is copied as needed)."""
+    doc = copy.deepcopy(doc)
+    first = doc["datasets"][0]
+    doc["datasets"] = [{**copy.deepcopy(first), "subcategory": s} if s else {k: v for k, v in first.items() if k != "subcategory"} for s in subs]
+    return doc
+
+
+def test_distinct_subcategories_keep_the_order_of_first_appearance():
+    assert distinct_subcategories([{"subcategory": "B"}, {}, {"subcategory": "A"}, {"subcategory": "B"}, {"subcategory": ""}]) == ["B", "A"]
+    assert distinct_subcategories([{"category": "Climate"}]) == []
+
+
+def test_subcategory_facet_and_filter():
+    # a Climate input with Precipitation and Air temperature, one with Wind speed and Precipitation,
+    # and a Soil input with Root depth; the third snapshot-free item has none.
+    a = _mi(_with_subcategories(ancillary_v1(), "Precipitation", "Air temperature", "Precipitation"))
+    b = _mi(_with_subcategories(_same_name_as_v1(ancillary_v2()), "Wind speed", "Precipitation"))
+    soil_doc = _with_subcategories(_soil_doc(), "Root depth", "")
+    soil_doc["category"] = "Soil"
+    soil = _mi(soil_doc)
+    snap = _snap(_example("snapshot-spec", "wbm_storage_v2.0.0.json"))
+    items = [snap, a, b, soil]
+    assert a.subcategories == ["Precipitation", "Air temperature"]
+    # OR within the group, only model inputs
+    assert set(_ids(_run(items, subcategory=["Air temperature", "Wind speed"]))) == {a.id, b.id}
+    assert _ids(_run(items, subcategory=["Root depth"])) == [soil.id]
+    # AND with category
+    assert _run(items, subcategory=["Root depth"], category=["Climate"]).items == []
+    # the facet: counts items, nests under the category, orders by category then the list
+    resp = _run(items)
+    assert [(o.value, o.category, o.count) for o in resp.facets.subcategory] == [
+        ("Precipitation", "Climate", 2), ("Air temperature", "Climate", 1), ("Wind speed", "Climate", 1),
+        ("Root depth", "Soil", 1),
+    ]
+    # disjunctive: its own selection leaves its counts; another facet's narrows them
+    assert _facet(_run(items, subcategory=["Wind speed"]), "subcategory")["Precipitation"] == 2
+    assert _facet(_run(items, category=["Soil"]), "subcategory") == {"Root depth": 1}
+    assert _facet(_run(items, type=["snapshot"]), "subcategory") == {}
+    assert _facet(_run(items, category=["Soil"], subcategory=["Wind speed"]), "subcategory") == {"Root depth": 1, "Wind speed": 0}
 
 
 def test_keyword_facet_matches_exactly_on_both_kinds(items):
@@ -577,9 +620,9 @@ def test_route_response_shape_and_defaults(http):
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {"items", "totalCount", "totalPages", "page", "facets"}
-    assert set(body["facets"]) == {"type", "category", "tag", "keyword", "creator", "license", "output",
+    assert set(body["facets"]) == {"type", "category", "subcategory", "tag", "keyword", "creator", "license", "output",
                                    "forcing", "process", "wbm", "yearBounds"}
-    assert list(body["facets"])[:3] == ["type", "category", "tag"]
+    assert list(body["facets"])[:3] == ["type", "category", "subcategory"]
     assert body["totalCount"] == 7 and len(body["items"]) == 7  # default page_size 10
     assert {i["kind"] for i in body["items"]} == {"snapshot", "model-input"}
 

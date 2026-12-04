@@ -243,7 +243,7 @@ export function describeCoresBelowRecommended(
   if (!Number.isInteger(recommended.cores) || cores >= recommended.cores) return null;
   return (
     `This model snapshot recommends ${recommended.cores} cores, enough memory for its simulation. ` +
-    `On Anvil's shared partition memory comes with cores, about ${sharedMemoryGb(1)} GB each, ` +
+    `On Anvil's shared partition each core brings about ${sharedMemoryGb(1)} GB of memory, ` +
     `so ${recommended.cores} cores gives about ${sharedMemoryGb(recommended.cores)} GB ` +
     `and ${cores} ${cores === 1 ? "core" : "cores"} only about ${sharedMemoryGb(cores)} GB: ` +
     `the simulation may be stopped for running out of memory.`

@@ -183,7 +183,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
     title: "Name and description",
     blocks: [
       text(
-        "The name is how this snapshot draft is listed in My snapshot drafts and shown at the top of the page. The description is a note, for you, on what it is for. Both are entered here, before the summary of what will run."
+        "The name is how this snapshot draft is listed in Snapshot drafts and shown at the top of the page. The description is a note, for you, on what it is for. Both are entered here, before the summary of what will run."
       ),
       text(
         "A name is not required to submit: an unnamed draft is listed as Untitled with a short id. A name makes it easier to find."
@@ -385,7 +385,7 @@ function outputTopic({ climatologyAvailable = false }: HelpFacts): HelpTopic {
   const availability = climatologyAvailable
     ? text("Running it takes extra time after the simulation, and the estimated run time then includes it.")
     : text(
-        "Post-processing is not available yet: WBM's post-processing time grows with a snapshot's size and period, and the gateway does not plan for it yet."
+        "Post-processing is not available yet: WBM's post-processing time grows with a snapshot's size and period, so the gateway can't estimate it yet."
       );
   return { ...base, blocks: [intro, availability, ...rest] };
 }

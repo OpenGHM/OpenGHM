@@ -8,7 +8,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AuthNotice, AuthShell } from "@/components/auth/auth-shell";
+import { AuthDeadEnd, AuthNotice, AuthShell } from "@/components/auth/auth-shell";
 
 /**
  * Reached only via a redirect from the CILogon sign-in flow, when the
@@ -76,13 +76,15 @@ function CompleteProfileForm() {
 
   if (!token) {
     return (
-      <p className="text-sm text-destructive">
-        This link is missing a completion token.{" "}
-        <Link href="/auth/signin" className="underline">
-          Sign in again
-        </Link>
-        .
-      </p>
+      <AuthDeadEnd
+        actions={[
+          ["Back to sign in", "/auth/signin"],
+          ["Go home", "/"],
+        ]}
+      >
+        This link is missing a completion token. Sign in again with your identity provider to get
+        a new one, then finish this step.
+      </AuthDeadEnd>
     );
   }
 
@@ -112,7 +114,7 @@ function CompleteProfileForm() {
           autoComplete="email"
         />
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <AuthNotice tone="error">{error}</AuthNotice>}
       <Button type="submit" size="xl" className="w-full" disabled={loading}>
         {loading ? "Finishing sign-in..." : "Continue"}
       </Button>

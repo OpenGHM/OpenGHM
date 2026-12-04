@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { publicSiteUrl } from "@/lib/public-url";
 import { fetchModelInputLinks } from "@/lib/repository/actions";
 import { getModelInput } from "@/lib/repository/detail-data";
 import { PageBody } from "@/components/layout/page-hero";
 import { Footer } from "@/components/landing/footer";
 import { Button } from "@/components/ui/button";
 import { CitationCard } from "@/components/repository/citation-card";
+import { BackToCatalogueLink } from "@/components/repository/back-to-catalogue-link";
 import { DetailHero, HeroChip } from "@/components/repository/detail-hero";
 import { DetailSection } from "@/components/repository/detail-section";
 import {
@@ -45,6 +46,7 @@ export default async function ModelInputDetailPage({
   if (!modelInput) notFound();
 
   const { about, category, coverage, datasets, networks } = modelInput;
+  const subcategoryCount = new Set(datasets.map((d) => d.subcategory).filter(Boolean)).size;
   const temporalLabel = coverage.temporalCoverage
     ? `${coverage.temporalCoverage.start} – ${coverage.temporalCoverage.end}`
     : "Climatological (no calendar period)";
@@ -67,10 +69,10 @@ export default async function ModelInputDetailPage({
         }
         actions={
           <Button variant="on-dark" size="xl" asChild>
-            <Link href="/repository">
+            <BackToCatalogueLink>
               <ArrowLeft aria-hidden="true" />
               Back to Data Repository
-            </Link>
+            </BackToCatalogueLink>
           </Button>
         }
       />
@@ -89,7 +91,16 @@ export default async function ModelInputDetailPage({
               projection={coverage.spatialCoverage.projection}
             />
 
-            <DetailSection title={`Datasets (${datasets.length})`}>
+            <DetailSection
+              title={`Datasets (${datasets.length})`}
+              aside={
+                subcategoryCount > 0 && (
+                  <p className="text-[13px] text-muted-foreground">
+                    {subcategoryCount} {subcategoryCount === 1 ? "subcategory" : "subcategories"}. Pick one to jump to its rows.
+                  </p>
+                )
+              }
+            >
               <ModelInputDatasetsTable datasets={datasets} />
             </DetailSection>
 
@@ -118,7 +129,7 @@ export default async function ModelInputDetailPage({
 
             {/* Citation — the catalogue card's Cite link lands here */}
             <div id="cite" className="scroll-mt-24">
-              <CitationCard dataset={modelInput} path={`/repository/model-inputs/${id}`} />
+              <CitationCard dataset={modelInput} path={`/repository/model-inputs/${id}`} siteUrl={publicSiteUrl()} />
             </div>
 
             {/* Download — links from the backend, bytes from Anvil S3 */}

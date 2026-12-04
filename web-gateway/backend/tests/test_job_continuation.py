@@ -987,3 +987,22 @@ def test_a_job_with_no_stored_script_may_use_one_job_and_a_draft_the_limit(clien
     db.jobs.docs["job-2"] = make_job("job-2", OWNER, "DRAFT")
     draft = client.get("/api/v1/jobs/job-2", headers=HEADERS).json()
     assert draft["max_jobs"] == MAX_JOBS_PER_SIMULATION and draft["job_number"] is None
+
+
+def test_a_response_says_what_the_first_submit_asked_for_and_never_the_script(client, db):
+    doc = running(db)
+    doc["submit_script"] = {"body": "#!/bin/bash\nsecret", "cores": 2, "walltime": "17:24", "continuation_walltime": "5:00"}
+    for path in ("/api/v1/jobs/job-1", "/api/v1/jobs/job-1/status"):
+        body = client.get(path, headers=HEADERS).json()
+        assert (body["asked_cores"], body["asked_walltime"], body["asked_continuation_walltime"]) == (2, "17:24", "5:00")
+        assert "secret" not in json.dumps(body)
+
+
+def test_asked_compute_is_null_without_a_stored_script_and_on_a_draft(client, db):
+    doc = running(db)
+    del doc["submit_script"]
+    db.jobs.docs["job-2"] = make_job("job-2", OWNER, "DRAFT")
+    for job_id in ("job-1", "job-2"):
+        body = client.get(f"/api/v1/jobs/{job_id}", headers=HEADERS).json()
+        assert body["asked_cores"] is None and body["asked_walltime"] is None
+        assert body["asked_continuation_walltime"] is None

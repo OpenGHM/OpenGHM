@@ -67,13 +67,31 @@ export function CatalogueFilterBody({
       );
     case "facet": {
       // Type has the two kinds only: a segmented control, not a list.
-      const Control = group.key === "type" ? FacetSegmentedControl : FacetCheckboxList;
+      if (group.key === "type") {
+        return (
+          <FacetSegmentedControl
+            facetKey={group.key}
+            options={facetGroupOptions(group.key, facets)}
+            selected={filters[group.key]}
+            onChange={(next) => onChange({ [group.key]: next })}
+          />
+        );
+      }
       return (
-        <Control
+        <FacetCheckboxList
           facetKey={group.key}
           options={facetGroupOptions(group.key, facets)}
           selected={filters[group.key]}
           onChange={(next) => onChange({ [group.key]: next })}
+          nested={
+            group.key === "category"
+              ? {
+                  options: facets.subcategory,
+                  selected: filters.subcategory,
+                  onChange: (next) => onChange({ subcategory: next }),
+                }
+              : undefined
+          }
         />
       );
     }

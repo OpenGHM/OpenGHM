@@ -111,7 +111,7 @@ describe("what an empty slot says", () => {
 
   it("maps each required_input error to its init key and leaves the period's rules out", () => {
     expect(missingByPath(errors)).toEqual({
-      Network: "Choose a river network: WBM cannot run without one.",
+      Network: "Pick a river network. WBM needs one.",
       soilAWCapacity: "Choose a soil dataset",
     });
   });

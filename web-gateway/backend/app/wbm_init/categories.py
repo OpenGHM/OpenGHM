@@ -45,6 +45,31 @@ def tops_in_order() -> tuple[str, ...]:
 
 
 @functools.lru_cache(maxsize=1)
+def label_order() -> dict[str, int]:
+    """label -> its position in the list read top to bottom, depth first (a category, then what is under it)."""
+    doc = json.loads(CATEGORIES_FILE.read_text(encoding="utf-8"))
+    out: dict[str, int] = {}
+
+    def walk(nodes: list[dict]) -> None:
+        for node in nodes:
+            out.setdefault(node["label"], len(out))
+            walk(node.get("subcategories") or [])
+
+    walk(doc["categories"])
+    return out
+
+
+def distinct_subcategories(datasets: list[dict]) -> list[str]:
+    """The distinct non-empty `subcategory` values of a model input's `datasets[]`, in order of first appearance."""
+    seen: dict[str, None] = {}
+    for entry in datasets:
+        sub = entry.get("subcategory")
+        if sub:
+            seen.setdefault(sub, None)
+    return list(seen)
+
+
+@functools.lru_cache(maxsize=1)
 def _roots() -> dict[str, str]:
     """label -> the top-level label above it (itself for a top-level one)."""
     doc = json.loads(CATEGORIES_FILE.read_text(encoding="utf-8"))

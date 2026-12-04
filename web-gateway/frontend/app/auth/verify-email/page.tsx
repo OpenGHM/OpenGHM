@@ -5,7 +5,7 @@ import { AuthPending } from "@/components/auth/auth-loading";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { AuthNotice, AuthShell } from "@/components/auth/auth-shell";
+import { AuthDeadEnd, AuthNotice, AuthShell } from "@/components/auth/auth-shell";
 import { useTokenRequest } from "@/lib/use-token-request";
 
 function VerifyEmailBody() {
@@ -40,14 +40,19 @@ function VerifyEmailBody() {
   }
 
   return (
-    <p className="text-sm text-destructive">
-      This verification link is invalid or has expired. You can request a
-      new one from your{" "}
-      <Link href="/dashboard/profile" className="underline">
-        profile
-      </Link>{" "}
-      after signing in.
-    </p>
+    <AuthDeadEnd
+      actions={[
+        [
+          "Sign in to request a new link",
+          `/auth/signin?callbackUrl=${encodeURIComponent("/dashboard/profile")}`,
+        ],
+        ["Back to sign in", "/auth/signin"],
+        ["Go home", "/"],
+      ]}
+    >
+      This verification link is invalid or has expired. You can request a new one from your
+      profile after signing in.
+    </AuthDeadEnd>
   );
 }
 

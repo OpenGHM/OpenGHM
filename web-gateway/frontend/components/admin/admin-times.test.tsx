@@ -231,13 +231,13 @@ describe("a user with many sessions", () => {
     current: false,
   }));
 
-  it("shows the 10 most recently used, with a button for the rest", () => {
+  it("shows the 5 most recently used, with a button for the rest", () => {
     render(<UserSessionsTable userId="u1" sessions={many} />);
     expect(screen.getByText("Sessions (25)")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /^Sign out Device/ })).toHaveLength(10);
+    expect(screen.getAllByRole("button", { name: /^Sign out Device/ })).toHaveLength(5);
     expect(screen.getByText("Device 24")).toBeTruthy();
-    expect(screen.getByText("Device 15")).toBeTruthy();
-    expect(screen.queryByText("Device 14")).toBeNull();
+    expect(screen.getByText("Device 20")).toBeTruthy();
+    expect(screen.queryByText("Device 19")).toBeNull();
     expect(screen.getByRole("button", { name: "Sign out all devices" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Show all 25 sessions" }).getAttribute("aria-expanded")).toBe("false");
   });
@@ -246,12 +246,18 @@ describe("a user with many sessions", () => {
     render(<UserSessionsTable userId="u1" sessions={many} />);
     fireEvent.click(screen.getByRole("button", { name: "Show all 25 sessions" }));
     expect(screen.getAllByRole("button", { name: /^Sign out Device/ })).toHaveLength(25);
-    fireEvent.click(screen.getByRole("button", { name: "Show only the 10 most recent" }));
-    expect(screen.getAllByRole("button", { name: /^Sign out Device/ })).toHaveLength(10);
+    fireEvent.click(screen.getByRole("button", { name: "Show only the 5 most recent" }));
+    expect(screen.getAllByRole("button", { name: /^Sign out Device/ })).toHaveLength(5);
   });
 
-  it("has no Show all button for 10 sessions or fewer", () => {
-    render(<UserSessionsTable userId="u1" sessions={many.slice(0, 10)} />);
+  it("labels a real User-Agent as browser and system, keeping the raw string in the title", () => {
+    const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    render(<UserSessionsTable userId="u1" sessions={[{ id: "r", created_at: WHEN, last_used_at: WHEN, user_agent: ua, current: false }]} />);
+    expect(screen.getByText("Chrome on macOS").getAttribute("title")).toBe(ua);
+  });
+
+  it("has no Show all button for 5 sessions or fewer", () => {
+    render(<UserSessionsTable userId="u1" sessions={many.slice(0, 5)} />);
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 });

@@ -1,6 +1,8 @@
+import { TriangleAlert } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
@@ -70,6 +72,7 @@ export function AuthShell({
 const NOTICE_TONES = {
   success: "border-success/25 bg-success/10 text-success",
   neutral: "border-border bg-muted text-foreground",
+  error: "border-destructive/25 bg-destructive/10 text-foreground",
 } as const;
 
 /** A short result message inside the card: a confirmation, or what to do next. */
@@ -86,5 +89,36 @@ export function AuthNotice({
     <p className={cn("rounded-xl border px-3.5 py-3 text-sm leading-[1.55]", NOTICE_TONES[tone], className)}>
       {children}
     </p>
+  );
+}
+
+/**
+ * A page whose link did not work: the reason in a soft callout, then the ways
+ * out. `actions` are `[label, href]` pairs; the first is the primary button.
+ */
+export function AuthDeadEnd({
+  children,
+  actions,
+}: {
+  children: ReactNode;
+  actions: readonly (readonly [label: string, href: string])[];
+}) {
+  return (
+    <div className="space-y-5">
+      <div
+        role="alert"
+        className="flex items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/10 px-3.5 py-3 text-sm leading-[1.55] text-foreground"
+      >
+        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
+        <div className="min-w-0 text-pretty">{children}</div>
+      </div>
+      <div className="flex flex-col gap-2">
+        {actions.map(([label, href], i) => (
+          <Button key={href + label} asChild size="xl" variant={i === 0 ? "default" : "outline"} className="w-full">
+            <Link href={href}>{label}</Link>
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }

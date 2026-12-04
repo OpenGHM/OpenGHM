@@ -125,13 +125,20 @@ export const PERIOD_REQUIRED = "run_period_required";
 export const START_NOT_ALIGNED = "run_start_not_aligned";
 export const PERIOD_OUTSIDE = "run_period_outside_forcing";
 
+/** The checklist names the input and says WBM cannot run without it; the row already carries its title,
+ *  so under an empty row that reads as one short to-do. Other messages (a minimum without its maximum) stay. */
+function tidyMissing(path: string, message: string): string {
+  if (!message.endsWith("WBM cannot run without one.")) return message;
+  return path === NETWORK_PATH ? "Pick a river network. WBM needs one." : "Pick a dataset. WBM needs one.";
+}
+
 /** The messages of the checklist's `required_input` errors by init key: what each empty slot shows
  *  under itself. */
 export function missingByPath(errors: readonly CheckFinding[]): Record<string, string> {
   const found: Record<string, string> = {};
   for (const error of errors) {
     if (error.rule !== REQUIRED_INPUT) continue;
-    for (const path of error.paths) found[path] ??= error.message;
+    for (const path of error.paths) found[path] ??= tidyMissing(path, error.message);
   }
   return found;
 }

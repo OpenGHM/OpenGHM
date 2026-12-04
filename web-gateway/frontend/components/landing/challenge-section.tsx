@@ -6,7 +6,7 @@ import { SectionEyebrow, SectionTitle } from "./section-parts";
 export function ChallengeSection() {
   return (
     <section className="flex flex-wrap gap-3 rounded-panel bg-card p-3 shadow-raised">
-      <div className="flex flex-[999_1_420px] flex-col justify-center gap-[18px] px-5 py-9 sm:px-10 sm:py-11">
+      <div className="flex flex-[999_1_420px] flex-col justify-center gap-[18px] px-5 pt-9 pb-3 sm:px-10 sm:py-11">
         <SectionEyebrow>The Challenge</SectionEyebrow>
         <SectionTitle>Bridging the Gap in Water Science</SectionTitle>
         <p className="max-w-[560px] text-[16.5px] leading-[1.65] text-pretty text-muted-foreground">
@@ -31,7 +31,7 @@ export function ChallengeSection() {
           width={600}
           height={450}
           sizes="(min-width: 1024px) 40vw, 100vw"
-          className="block h-auto w-full"
+          className="block h-auto w-full max-sm:aspect-[16/9] max-sm:object-cover"
         />
       </div>
     </section>

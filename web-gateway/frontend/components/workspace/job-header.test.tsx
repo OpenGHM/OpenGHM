@@ -145,7 +145,7 @@ describe("the header", () => {
     expect(screen.queryByRole("link", { name: /Based on/ })).toBeNull();
     // The one link besides the breadcrumb's and "New from this model snapshot".
     expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "My snapshot drafts",
+      "Snapshot drafts",
       "New from this model snapshot",
     ]);
   });

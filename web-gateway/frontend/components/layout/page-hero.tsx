@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { ElementType, ReactNode } from "react";
+import type { ComponentType, ElementType, ReactNode } from "react";
 import { Header } from "@/components/landing/header";
 import { cn } from "@/lib/utils";
 
@@ -8,6 +8,8 @@ export interface HeroBreadcrumbItem {
   label: string;
   /** Omit on the last item, which is the current page and is not a link. */
   href?: string;
+  /** A link component to render this item's link with instead of `Link` (it gets `href`, `title`, `className`, children). */
+  linkAs?: ComponentType<{ href: string; title?: string; className?: string; children?: ReactNode }>;
 }
 
 export interface PageHeroProps {
@@ -182,6 +184,7 @@ export function HeroBreadcrumb({ items }: { items: HeroBreadcrumbItem[] }) {
       <ol className="flex min-w-0 items-center gap-2">
         {items.map((item, i) => {
           const last = i === items.length - 1;
+          const LinkComponent = item.linkAs ?? Link;
           const keepsWidth = i === 0 && !last && item.label.length <= SHORT_CRUMB;
           return (
             <li
@@ -189,13 +192,13 @@ export function HeroBreadcrumb({ items }: { items: HeroBreadcrumbItem[] }) {
               className={cn("flex items-center gap-2", keepsWidth ? "shrink-0" : last ? "min-w-0" : "min-w-0 shrink-[4]")}
             >
               {item.href && !last ? (
-                <Link
+                <LinkComponent
                   href={item.href}
                   title={item.label}
                   className="min-w-0 truncate text-hero-foreground-muted transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hero-eyebrow"
                 >
                   {item.label}
-                </Link>
+                </LinkComponent>
               ) : (
                 <span
                   aria-current={last ? "page" : undefined}

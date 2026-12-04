@@ -180,8 +180,8 @@ export function DraftTable({
                           href={`/workspace/${job.id}`}
                           title={shown.text}
                           className={cn(
-                            clampClass(1),
-                            "text-base font-[550] tracking-[-0.01em] text-foreground outline-none after:absolute after:inset-0 after:content-['']",
+                            clampClass(2),
+                            "lg:line-clamp-1 text-base font-[550] tracking-[-0.01em] text-foreground outline-none after:absolute after:inset-0 after:content-['']",
                             /^sim-/.test(shown.text) && "font-mono text-[15px] font-medium tracking-normal",
                           )}
                         >

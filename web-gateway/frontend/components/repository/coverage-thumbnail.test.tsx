@@ -92,7 +92,6 @@ describe("land", () => {
 });
 
 describe("viewWindow", () => {
-  const WHOLE = { x: 0, y: 0, width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT };
   const WYOMING = { north: 52.9, south: 28.9, east: -100, west: -112 };
   const CONUS_FULL = { north: 57.17, south: 21.75, east: -59, west: -130 };
   const ratios = { wide: 2.2, tall: 0.7 } as const;
@@ -111,10 +110,17 @@ describe("viewWindow", () => {
     expect(w.width / w.height).toBeCloseTo(ratios[aspect]);
   }
 
-  it("shows the whole grid for a global box or one that crosses the antimeridian", () => {
-    for (const aspect of ["wide", "tall"] as const) {
-      expect(viewWindow(WORLD, aspect)).toEqual(WHOLE);
-      expect(viewWindow(PACIFIC, aspect)).toEqual(WHOLE);
+  it("fills the panel with the world's full height for a global box or one that crosses the antimeridian", () => {
+    for (const box of [WORLD, PACIFIC]) {
+      // A tall panel crops the sides of the world rather than leaving empty bands.
+      const tall = viewWindow(box, "tall");
+      expect(tall.height).toBe(THUMBNAIL_HEIGHT);
+      expect(tall.width / tall.height).toBeCloseTo(0.7);
+      // A panel wider than the world shows all of it, at the panel's shape.
+      const wide = viewWindow(box, "wide");
+      expect(wide.width).toBe(THUMBNAIL_WIDTH);
+      expect(wide.width / wide.height).toBeCloseTo(2.2);
+      expect(viewWindow(box, 1.4).width / viewWindow(box, 1.4).height).toBeCloseTo(1.4);
     }
   });
 

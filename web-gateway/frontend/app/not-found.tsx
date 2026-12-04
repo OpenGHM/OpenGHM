@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { Footer } from "@/components/landing/footer";
-import { PageBody, PageHero } from "@/components/layout/page-hero";
+import { Compass } from "lucide-react";
+import { PageBody } from "@/components/layout/page-hero";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/workspace/page-header";
 import { siteFeatures } from "@/lib/features";
 
 /** Any address the site has no page for. */
@@ -10,23 +13,34 @@ export default function NotFound() {
   const { repository } = siteFeatures();
   return (
     <div className="flex min-h-screen flex-col">
-      <PageHero breadcrumb={[{ label: "Home", href: "/" }]} title="Page not found" />
+      <PageHeader eyebrow="404" title="Page not found" />
       <PageBody className="flex-1">
-        <div className="space-y-4 rounded-card border border-dashed border-border bg-card px-6 py-12 text-center shadow-raised">
-          <p className="text-[15px] text-muted-foreground">
-            There is nothing at this address. The link may be mistyped, or the page may have moved.
-          </p>
-          <div className="flex flex-col justify-center gap-2 sm:flex-row">
-            <Button asChild className="min-h-10">
-              <Link href="/">Go to the home page</Link>
-            </Button>
-            {repository && (
-              <Button asChild variant="outline" className="min-h-10">
-                <Link href="/repository">Browse the Data Repository</Link>
+        <section aria-labelledby="not-found-title">
+          <Card className="items-center gap-3.5 border-0 px-6 py-14 text-center shadow-raised sm:py-16">
+            <span
+              aria-hidden="true"
+              className="grid size-[52px] place-items-center rounded-2xl bg-secondary text-primary [&_svg]:size-5"
+            >
+              <Compass />
+            </span>
+            <h2 id="not-found-title" className="text-xl font-[650] tracking-[-0.01em] text-foreground">
+              There is nothing at this address
+            </h2>
+            <p className="max-w-md text-sm text-muted-foreground text-pretty">
+              The link may be mistyped, or the page may have moved.
+            </p>
+            <div className="mt-2 flex flex-col justify-center gap-2 sm:flex-row">
+              <Button asChild size="lg">
+                <Link href="/">Go to the home page</Link>
               </Button>
-            )}
-          </div>
-        </div>
+              {repository && (
+                <Button asChild size="lg" variant="outline">
+                  <Link href="/repository">Browse the Data Repository</Link>
+                </Button>
+              )}
+            </div>
+          </Card>
+        </section>
       </PageBody>
       <Footer />
     </div>

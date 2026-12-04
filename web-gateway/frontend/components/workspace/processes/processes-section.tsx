@@ -181,7 +181,7 @@ export function ProcessesSection({
           <ul aria-label="Processes that are on" className="contents">
             {listed.length === 0 ? (
               <li className="col-span-full rounded-xl border border-dashed border-border px-4 py-4 text-sm text-muted-foreground">
-                None on yet. Those the published data supports can be added.
+                No processes on yet. Add one the published data supports.
               </li>
             ) : (
               listed.map((entry) => (

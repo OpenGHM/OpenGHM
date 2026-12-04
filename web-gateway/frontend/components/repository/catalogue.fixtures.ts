@@ -97,6 +97,7 @@ export function modelInputItem(overrides: Partial<ModelInput> = {}): CatalogueIt
       { code: "dem", init: "dem.init", category: "Soil", citation: "Doe 2020" },
     ],
     licenseUrl: "https://spdx.org/licenses/CC-BY-4.0.html",
+    subcategories: ["Soil field capacity"],
     ...overrides,
   };
   return { ...base, kind: "model-input" };
@@ -111,6 +112,11 @@ const opt = (value: string, label: string, count: number) => ({ value, label, co
 export const FACETS: CatalogueFacets = {
   type: [opt("snapshot", "Model Snapshot", 2), opt("model-input", "Model Input", 1)],
   category: [opt("Climate", "Climate", 2), opt("Soil", "Soil", 1)],
+  subcategory: [
+    { value: "Precipitation", label: "Precipitation", count: 2, category: "Climate" },
+    { value: "Air temperature", label: "Air temperature", count: 1, category: "Climate" },
+    { value: "Soil field capacity", label: "Soil field capacity", count: 1, category: "Soil" },
+  ],
   tag: [
     opt("publication", "publication", 2),
     opt("climate-forcing", "climate-forcing", 1),

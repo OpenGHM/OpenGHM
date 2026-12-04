@@ -44,6 +44,7 @@ from .generated.model_input import Resolution as ModelInputResolution
 from .generated.snapshot import OpenGHMSnapshotMetadata, Resolution
 from .job import JobParameters, ModelInputId
 from app.services.wbm_code import CodeState, Manifest, code_state
+from app.wbm_init.categories import distinct_subcategories
 
 
 #: Who may find an artifact in the catalogue. Separate from freezing: a
@@ -239,6 +240,9 @@ class ModelInputResponse(OpenGHMModelInputMetadata):
 
     #: derived from ``about.license`` — see :func:`license_url`.
     licenseUrl: str
+    #: the distinct ``datasets[].subcategory`` values, in order of first appearance
+    #: (:func:`app.wbm_init.categories.distinct_subcategories`).
+    subcategories: list[str] = []
 
     @classmethod
     def from_metadata_json(cls, envelope: dict) -> "ModelInputResponse":
@@ -251,6 +255,7 @@ class ModelInputResponse(OpenGHMModelInputMetadata):
         meta = OpenGHMModelInputMetadata.model_validate(doc)
         payload = meta.model_dump(by_alias=True, mode="json")
         payload["licenseUrl"] = license_url(meta.about.license)
+        payload["subcategories"] = distinct_subcategories(payload["datasets"])
         return cls.model_validate(payload)
 
 
@@ -343,6 +348,8 @@ class FacetOption(BaseModel):
     #: what to show; equal to ``value`` unless the facet says otherwise.
     label: str
     count: int
+    #: only the ``subcategory`` facet: the category the option sits under.
+    category: str | None = None
 
 
 class YearBounds(BaseModel):
@@ -357,6 +364,7 @@ class CatalogueFacets(BaseModel):
 
     type: list[FacetOption]
     category: list[FacetOption]
+    subcategory: list[FacetOption]
     tag: list[FacetOption]
     keyword: list[FacetOption]
     creator: list[FacetOption]

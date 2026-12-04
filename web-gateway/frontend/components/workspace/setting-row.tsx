@@ -46,7 +46,7 @@ export function RowPill({ tone, children }: { tone: "required" | "locked" | "cha
     <span
       className={cn(
         PILL,
-        tone === "required" && "bg-warning/10 text-warning",
+        tone === "required" && "bg-muted text-muted-foreground ring-1 ring-inset ring-border",
         tone === "locked" && "inline-flex items-center gap-1 bg-muted text-muted-foreground",
         tone === "changed" && "bg-primary/10 text-primary",
         tone === "was" && "bg-primary/10 text-primary"
@@ -179,7 +179,9 @@ export function SettingRow({
               {note}
             </p>
           )}
-          {error && <p className="text-[13.5px] text-destructive">{error}</p>}
+          {error && (
+            <p className={cn("text-[13.5px]", state === "required" ? "text-muted-foreground" : "text-destructive")}>{error}</p>
+          )}
         </div>
         {(action || onReset || trailing) && (
           <div className="flex items-center gap-1.5 sm:justify-end">

@@ -81,8 +81,7 @@ function MemoryBlock({ neededBytes, cores }: { neededBytes: number; cores: numbe
         </span>
       </p>
       <p className="text-[13.5px] leading-[1.5] text-muted-foreground">
-        On Anvil&apos;s shared partition memory comes with cores. Fewer than recommended may stop the run for lack of memory; more only uses
-        more of your allocation.
+        On Anvil&apos;s shared partition each core brings its own share of memory, so fewer cores than recommended can run out of memory and more cores only use up more of your allocation.
       </p>
     </div>
   );
@@ -126,10 +125,18 @@ export function ComputeSection({
   const coresWarning = describeCoresBelowRecommendedShort(config, recommended);
   const coresWarningId = coresWarning ? `${id}-cores-warning` : undefined;
   const errorId = coresError ? `${id}-cores-error` : undefined;
-  const current = config.cores ?? recommended?.cores ?? null;
+  // What the run is asked for is the estimate's cores (memory with headroom, ADR 0048) when the checks have one, not the
+  // snapshot's recommendation: that one stands for the snapshot's own run. When the draft's cores are below what the
+  // estimate asks the server raises them, so the estimate's figure is the recommendation then too; at or above, the
+  // draft's own cores are what is asked and the snapshot's figure stands.
+  const sized: Recommended | null =
+    estimate && (config.cores === null || estimate.cores > config.cores)
+      ? { walltime: recommended?.walltime ?? "", cores: estimate.cores }
+      : recommended;
+  const current = config.cores ?? sized?.cores ?? null;
   const set = (cores: number | null) => onChange({ ...config, cores });
   const step = (by: number) => set(Math.min(MAX_CORES, Math.max(1, (Number.isInteger(current) ? (current as number) : 1) + by)));
-  const quick = [...new Set(QUICK_CORES)].filter((n) => n !== recommended?.cores);
+  const quick = [...new Set(QUICK_CORES)].filter((n) => n !== sized?.cores);
   const givenCores = estimate?.cores ?? current;
   const chip = (pressed: boolean) =>
     cn(
@@ -170,7 +177,7 @@ export function ComputeSection({
               max={MAX_CORES}
               step={1}
               className="h-12 w-16 rounded-none border-0 bg-card px-0 text-center text-[22px] font-bold tabular-nums shadow-none focus-visible:ring-0 md:text-[22px]"
-              placeholder={recommended ? String(recommended.cores) : "Recommended"}
+              placeholder={sized ? String(sized.cores) : "Auto"}
               value={config.cores ?? ""}
               aria-invalid={coresError !== undefined}
               aria-describedby={[errorId, coresWarningId].filter(Boolean).join(" ") || undefined}
@@ -186,20 +193,25 @@ export function ComputeSection({
               <Plus aria-hidden="true" className="size-4" />
             </button>
           </div>
+          {!sized && config.cores === null && (
+            <p className="max-w-[16rem] text-[13.5px] leading-[1.45] text-muted-foreground">
+              Chosen for you once the run can be sized. Type a number to choose your own.
+            </p>
+          )}
           {coresError && (
             <p id={errorId} className="text-[13.5px] text-destructive">
               {coresError}
             </p>
           )}
           <div role="group" aria-label="Quick choices" className="mt-2.5 flex flex-wrap gap-1.5">
-            {recommended && (
+            {sized && (
               <button
                 type="button"
-                aria-pressed={config.cores === null || config.cores === recommended.cores}
+                aria-pressed={config.cores === null || config.cores === sized.cores}
                 onClick={() => set(null)}
-                className={chip(config.cores === null || config.cores === recommended.cores)}
+                className={chip(config.cores === null || config.cores === sized.cores)}
               >
-                {recommended.cores} · recommended
+                {sized.cores} · recommended
               </button>
             )}
             {quick.map((n) => (

@@ -102,12 +102,12 @@ function AuditFilterBar({
 /** An event's detail as `key: value` pairs; the whole JSON opens when the pairs lose something. */
 function Detail({ detail }: { detail: Record<string, unknown> | null }) {
   const view = detailView(detail);
-  if (!view) return <>—</>;
-  if (!view.expandable) return <span className="break-words">{view.summary}</span>;
+  if (!view) return <span className="text-muted-foreground/60">—</span>;
+  if (!view.expandable) return <span className="block [overflow-wrap:anywhere]">{view.summary}</span>;
   return (
     <details className="group">
       <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <span className="break-words">{view.summary}</span>{" "}
+        <span className="line-clamp-3 block [overflow-wrap:anywhere] group-open:line-clamp-none">{view.summary}</span>
         <span className="whitespace-nowrap text-primary group-open:hidden">Show all</span>
         <span className="hidden whitespace-nowrap text-primary group-open:inline">Hide</span>
       </summary>
@@ -151,7 +151,7 @@ export function AuditLogTable({
               <TableHead>Actor</TableHead>
               <TableHead>Target</TableHead>
               <TableHead>Detail</TableHead>
-              <TableHead>When</TableHead>
+              <TableHead className="sm:w-40">When</TableHead>
             </TableRow>
           </StackedHeader>
           <StackedBody>
@@ -175,13 +175,13 @@ export function AuditLogTable({
                     )}
                   </div>
                 </StackedCell>
-                <StackedCell label="Target" className="text-sm text-muted-foreground">
-                  {e.target_id ? <Person id={e.target_id} labels={people} /> : "—"}
+                <StackedCell label="Target" className={`text-sm text-muted-foreground whitespace-normal [overflow-wrap:anywhere]${e.target_id ? "" : " max-sm:hidden"}`}>
+                  {e.target_id ? <Person id={e.target_id} labels={people} /> : <span className="text-muted-foreground/60">—</span>}
                 </StackedCell>
-                <StackedCell label="Detail" className="text-xs text-muted-foreground sm:max-w-xs">
+                <StackedCell label="Detail" className={`min-w-0 text-xs whitespace-normal text-muted-foreground max-sm:items-start sm:w-64 sm:max-w-64${detailView(e.detail) ? "" : " max-sm:hidden"}`}>
                   <Detail detail={e.detail} />
                 </StackedCell>
-                <StackedCell label="When" className="text-xs text-muted-foreground">
+                <StackedCell label="When" className="text-xs text-muted-foreground sm:w-40 sm:whitespace-nowrap">
                   <TimeStamp value={e.created_at} format="datetime" />
                 </StackedCell>
               </StackedRow>

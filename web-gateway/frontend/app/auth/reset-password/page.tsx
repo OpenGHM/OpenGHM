@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthDeadEnd, AuthNotice, AuthShell } from "@/components/auth/auth-shell";
 
 function ResetPasswordForm() {
   const [password, setPassword] = useState("");
@@ -72,13 +72,16 @@ function ResetPasswordForm() {
 
   if (!token) {
     return (
-      <p className="text-sm text-destructive">
-        This link is missing a reset token.{" "}
-        <Link href="/auth/forgot-password" className="underline">
-          Request a new one
-        </Link>
-        .
-      </p>
+      <AuthDeadEnd
+        actions={[
+          ["Request a new link", "/auth/forgot-password"],
+          ["Back to sign in", "/auth/signin"],
+          ["Go home", "/"],
+        ]}
+      >
+        This link is missing a reset token. Open the link from your email again, or request a new
+        one.
+      </AuthDeadEnd>
     );
   }
 
@@ -114,7 +117,7 @@ function ResetPasswordForm() {
           autoComplete="new-password"
         />
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <AuthNotice tone="error">{error}</AuthNotice>}
       <Button type="submit" size="xl" className="w-full" disabled={loading}>
         {loading ? (setting ? "Setting..." : "Resetting...") : setting ? "Set password" : "Reset password"}
       </Button>

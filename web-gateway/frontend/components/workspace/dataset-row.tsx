@@ -170,14 +170,14 @@ export function EmptyDatasetRow({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm leading-snug font-semibold text-foreground">{title}</span>
             {required && (
-              <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[13px] leading-none font-semibold text-destructive">
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[13px] leading-none font-semibold text-muted-foreground ring-1 ring-inset ring-border">
                 Required
               </span>
             )}
           </div>
           <p className="mt-1 text-sm leading-snug text-muted-foreground">Not chosen</p>
           {hint && <p className={cn(MUTED, "mt-0.5")}>{hint}</p>}
-          {message && <p className="mt-1.5 text-[13px] text-destructive">{message}</p>}
+          {message && <p className={cn("mt-1.5 text-[13px]", required ? "text-muted-foreground" : "text-destructive")}>{message}</p>}
         </div>
         <Button
           type="button"

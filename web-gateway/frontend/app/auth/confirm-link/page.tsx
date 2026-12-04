@@ -5,7 +5,7 @@ import { AuthPending } from "@/components/auth/auth-loading";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { AuthNotice, AuthShell } from "@/components/auth/auth-shell";
+import { AuthDeadEnd, AuthNotice, AuthShell } from "@/components/auth/auth-shell";
 import { useTokenRequest } from "@/lib/use-token-request";
 
 function ConfirmLinkBody() {
@@ -46,10 +46,15 @@ function ConfirmLinkBody() {
   }
 
   return (
-    <p className="text-sm text-destructive">
-      This confirmation link is invalid or has expired. Try registering or
-      signing in again to send a new one.
-    </p>
+    <AuthDeadEnd
+      actions={[
+        ["Back to sign in", "/auth/signin"],
+        ["Go home", "/"],
+      ]}
+    >
+      This confirmation link is invalid or has expired. Try registering or signing in again to
+      send a new one.
+    </AuthDeadEnd>
   );
 }
 

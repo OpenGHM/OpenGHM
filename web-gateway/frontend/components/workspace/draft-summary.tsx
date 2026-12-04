@@ -70,6 +70,13 @@ function Tile({ label, tone, lines, children }: { label: string; tone?: "success
   );
 }
 
+/** Why the estimated time is not known, in a line. A draft from a WBM code version has no measured run: it is sized from the river network's cells and the days (`estimate_from_cells`), so it waits for the network and the run period. A snapshot draft waits for the snapshot's measurement. */
+function notKnownReason(fromCode: boolean): string {
+  return fromCode
+    ? "Estimated once the river network and the run period are chosen."
+    : "This snapshot has no recommended run time on record.";
+}
+
 /**
  * The figures the cores lead to, as tiles (the Compute section): the estimated run time, what SLURM is asked for
  * and whether the spool cache holds the inputs. The estimate is the snapshot's measured run when the checks have
@@ -107,13 +114,18 @@ export function RunComputeTiles({
       ]
     : estimate !== null
       ? [upper(estimatedRunLabel(postProcessingShare(recommended, postProcessing) > 0))]
-      : [];
+      : [notKnownReason(ctx.code !== null && ctx.code !== undefined)];
   const asked = measured ? describeDuration(measured.walltime_seconds) : compute.walltime ? describeSlurmTime(compute.walltime) : null;
   const capped = measured ? measured.capped : compute.walltimeCapped;
-  const askedLines = [
-    "How long SLURM lets the job run: the estimate plus 50%, set by the gateway.",
-    `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job${capped ? "; the run goes on in more than one job" : ""}.`,
-  ];
+  const askedLines = capped
+    ? [
+        `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: the estimate plus 50% is longer.`,
+        "The run goes on in a next job.",
+      ]
+    : [
+        "How long SLURM lets the job run: the estimate plus 50%, set by the gateway.",
+        `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job.`,
+      ];
   const cacheValue =
     cache === "pending"
       ? "Checking…"

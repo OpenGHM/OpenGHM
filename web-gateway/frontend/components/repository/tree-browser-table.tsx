@@ -52,7 +52,7 @@ export function TreeBrowserTable({
 }) {
   const everyName = [...folders.map((f) => `${f.name}/`), ...files.map((f) => f.name)];
   const ticked = selection ? everyName.filter((n) => selection.names.includes(n)).length : 0;
-  const nameCell = selection ? "pl-1" : "pl-6";
+  const nameCell = selection ? "pl-1 max-sm:w-full max-sm:max-w-0 max-sm:whitespace-normal" : "pl-6 max-sm:w-full max-sm:max-w-0 max-sm:whitespace-normal";
   const tick = (name: string, label: string) =>
     selection && (
       <TableCell className="w-10 pl-6 pr-0">
@@ -77,9 +77,9 @@ export function TreeBrowserTable({
             </TableHead>
           )}
           <TableHead className={nameCell}>Name</TableHead>
-          <TableHead className="w-28 text-right">Size</TableHead>
-          <TableHead className="w-32">Modified</TableHead>
-          <TableHead className="w-24 pr-6 text-right">
+          <TableHead className="w-28 text-right max-sm:hidden">Size</TableHead>
+          <TableHead className="w-32 max-sm:hidden">Modified</TableHead>
+          <TableHead className="w-24 text-right sm:pr-6 max-sm:w-px max-sm:pr-2">
             <span className="sr-only">Actions</span>
           </TableHead>
         </TableRow>
@@ -107,9 +107,9 @@ export function TreeBrowserTable({
                   </a>
                 )}
               </TableCell>
-              <TableCell className="text-right text-muted-foreground">—</TableCell>
-              <TableCell className="text-muted-foreground">—</TableCell>
-              <TableCell className="pr-6" />
+              <TableCell className="text-right text-muted-foreground max-sm:hidden">—</TableCell>
+              <TableCell className="text-muted-foreground max-sm:hidden">—</TableCell>
+              <TableCell className="sm:pr-6 max-sm:w-px max-sm:p-0" />
             </TableRow>
           );
         })}
@@ -134,17 +134,20 @@ export function TreeBrowserTable({
                     {f.name}
                   </span>
                 )}
+                <span className="mt-0.5 block pl-6 text-xs tabular-nums text-muted-foreground sm:hidden">
+                  {formatBytes(f.size)} · {formatUtcDate(f.lastModified)}
+                </span>
               </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
+              <TableCell className="text-right tabular-nums text-muted-foreground max-sm:hidden">
                 {formatBytes(f.size)}
               </TableCell>
               <TableCell
-                className="whitespace-nowrap text-muted-foreground"
+                className="whitespace-nowrap text-muted-foreground max-sm:hidden"
                 title={formatUtcDateTime(f.lastModified)}
               >
                 {formatUtcDate(f.lastModified)}
               </TableCell>
-              <TableCell className="pr-6">
+              <TableCell className="sm:pr-6 max-sm:w-px max-sm:pr-2 max-sm:pl-0">
                 <div className="flex justify-end gap-0.5">
                   {source && (
                     <FileDownloadButton kind={source.kind} id={source.id} folder={folder} name={f.name} size={f.size} url={f.url} />

@@ -942,7 +942,7 @@ function WizardBody({
               variant="outline"
               className="min-h-10 shrink-0 border-warning/30 bg-background text-warning hover:bg-warning/10 sm:min-h-8"
             >
-              <Link href="/workspace">Go to My snapshot drafts</Link>
+              <Link href="/workspace">Go to Snapshot drafts</Link>
             </Button>
           </div>
         )}

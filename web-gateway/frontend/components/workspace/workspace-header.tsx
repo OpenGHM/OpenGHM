@@ -12,7 +12,7 @@ const COPY: Record<WorkspaceSection, { title: string; subtitle: string }> = {
   },
   data: {
     title: "Snapshots & Inputs",
-    subtitle: "What you published. Contents never change; a correction is a new version.",
+    subtitle: "The model snapshots and model inputs you have published to the Data Repository.",
   },
 };
 

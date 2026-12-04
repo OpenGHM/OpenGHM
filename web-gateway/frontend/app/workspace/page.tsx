@@ -28,7 +28,7 @@ import {
 } from "@/lib/jobs/filters";
 import { AlertCircle, ArrowUpDown, Play, Plus } from "lucide-react";
 
-export const metadata: Metadata = { title: "My snapshot drafts | OpenGHM" };
+export const metadata: Metadata = { title: "Snapshot drafts | OpenGHM" };
 
 export default async function WorkspacePage({
   searchParams,

@@ -70,7 +70,12 @@ export default async function AdminJobsPage({
       </div>
 
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="space-y-4 pt-6">
+          {jobsResult !== null && (
+            <h2 className="text-base font-semibold text-foreground">
+              {jobData.total_count} {jobData.total_count === 1 ? "simulation" : "simulations"}
+            </h2>
+          )}
           {jobsResult === null ? (
             <InlineError title="Couldn't load simulations." />
           ) : (

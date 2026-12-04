@@ -1,12 +1,15 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { ScrollX } from "@/components/ui/scroll-x";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { buildSources, sourceNumbers } from "@/lib/repository/model-input-sources";
 import type { ModelInput } from "@/lib/repository/types";
 
 const INITIAL_ROWS = 8;
+
+const slug = (label: string) => `subcategory-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x"}`;
 
 export function ModelInputDatasetsTable({
   datasets,
@@ -14,6 +17,19 @@ export function ModelInputDatasetsTable({
   datasets: ModelInput["datasets"];
 }) {
   const [expanded, setExpanded] = useState(false);
+  const pending = useRef<string | null>(null);
+
+  // After a chip expands the table, the header it asked for now exists: bring it into view.
+  useEffect(() => {
+    const id = pending.current;
+    if (!id) return;
+    pending.current = null;
+    const el = document.getElementById(id);
+    if (!el) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    el.focus({ preventScroll: true });
+  }, [expanded]);
 
   const total = datasets.length;
   const hasMore = total > INITIAL_ROWS;
@@ -51,9 +67,57 @@ export function ModelInputDatasetsTable({
     return [{ ...g, rows }];
   });
 
+  // Slugs must be unique even if two labels slug alike.
+  const ids = new Map<string, string>();
+  const used = new Set<string>();
+  for (const g of all) {
+    let id = slug(g.label);
+    while (used.has(id)) id += "-2";
+    used.add(id);
+    ids.set(g.label, id);
+  }
+  const hasSubcategories = all.some((g) => g !== none);
+
+  const jump = (e: React.MouseEvent, g: Group) => {
+    e.preventDefault();
+    const id = ids.get(g.label)!;
+    const visible = groups.find((v) => v.label === g.label)?.rows.length === g.count;
+    if (visible) {
+      pending.current = id;
+      const el = document.getElementById(id);
+      if (el) {
+        const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
+        el.focus({ preventScroll: true });
+        pending.current = null;
+      }
+    } else {
+      pending.current = id;
+      setExpanded(true);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="overflow-hidden rounded-[14px] border border-border/70">
+      {hasSubcategories && (
+        <nav aria-label="Jump to a subcategory">
+          <ul className="flex flex-wrap items-center gap-1.5">
+            {all.map((g) => (
+              <li key={g.label}>
+                <a
+                  href={`#${ids.get(g.label)}`}
+                  onClick={(e) => jump(e, g)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-muted px-2 py-0.5 text-[11.5px] font-medium text-foreground/85 transition-colors outline-none hover:bg-secondary hover:text-secondary-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  {g.label}
+                  <span className="font-mono text-[11px] text-muted-foreground">{g.count}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <ScrollX className="overflow-hidden rounded-[14px] border border-border/70" fadeClassName="from-card">
         <Table className="min-w-[760px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -67,7 +131,7 @@ export function ModelInputDatasetsTable({
           <TableBody>
             {groups.map((g) => (
               <Fragment key={g.label}>
-                <TableRow className="bg-muted/60 hover:bg-muted/60">
+                <TableRow id={ids.get(g.label)} tabIndex={-1} className="scroll-mt-24 bg-muted/60 outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50">
                   <TableCell colSpan={5} className="py-2">
                     <span className="inline-flex items-center gap-2 text-[13px] font-semibold">
                       {g.label}
@@ -119,7 +183,7 @@ export function ModelInputDatasetsTable({
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ScrollX>
 
       {hasMore && (
         <button

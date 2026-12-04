@@ -320,6 +320,16 @@ describe("a completed job", () => {
     expect(container.querySelectorAll("section[aria-label=Status] time[datetime]").length).toBeGreaterThanOrEqual(4);
   });
 
+  it("puts the labels beside the bar when both segments are long, and in rows when one is short", () => {
+    // Queued 1 h, ran 1 h: each segment is half the bar.
+    const even = render(summary(previewDraftJob("completed")));
+    expect(even.container.querySelector("[data-testid=timeline-labels]")!.getAttribute("data-layout")).toBe("beside");
+    even.unmount();
+    // Queued 5 min before 1 h 15 min: the queued segment is too short for its label.
+    const short = render(summary(previewDraftJob("completed:continued")));
+    expect(short.container.querySelector("[data-testid=timeline-labels]")!.getAttribute("data-layout")).toBe("rows");
+  });
+
   it("says the day it ended, with the zone, on the right of the heading", () => {
     const job = previewDraftJob("completed");
     const { container } = render(summary(job));
@@ -474,7 +484,7 @@ describe("every preview", () => {
 
 
 describe("a snapshot draft that was deleted while its page was open", () => {
-  it("says it no longer exists, links to My snapshot drafts, and offers neither Cancel nor Refresh", async () => {
+  it("says it no longer exists, links to Snapshot drafts, and offers neither Cancel nor Refresh", async () => {
     vi.mocked(pollJobStatus).mockResolvedValue({ ok: false, reason: "not_found" });
     const job = live("RUNNING");
     render(
@@ -486,7 +496,7 @@ describe("a snapshot draft that was deleted while its page was open", () => {
     expect(screen.getByRole("button", { name: "Cancel simulation" })).toBeTruthy();
 
     expect(await screen.findByText("This snapshot draft no longer exists.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "My snapshot drafts" }).getAttribute("href")).toBe("/workspace");
+    expect(screen.getByRole("link", { name: "Snapshot drafts" }).getAttribute("href")).toBe("/workspace");
     expect(screen.queryByRole("button", { name: "Cancel simulation" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Refresh|Retry now/ })).toBeNull();
     expect(screen.queryByText(/Checking with SLURM|Checked with SLURM/)).toBeNull();

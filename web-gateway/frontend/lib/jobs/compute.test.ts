@@ -287,7 +287,7 @@ describe("describeCoresBelowRecommended", () => {
   it("warns, with the numbers, when cores are below the recommended count", () => {
     expect(describeCoresBelowRecommended(cores(1), rec)).toBe(
       "This model snapshot recommends 64 cores, enough memory for its simulation. " +
-        "On Anvil's shared partition memory comes with cores, about 1.9 GB each, " +
+        "On Anvil's shared partition each core brings about 1.9 GB of memory, " +
         "so 64 cores gives about 121.3 GB and 1 core only about 1.9 GB: " +
         "the simulation may be stopped for running out of memory."
     );

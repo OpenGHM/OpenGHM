@@ -225,7 +225,7 @@ describe("the selection bar", () => {
     expect(download().disabled).toBe(true);
     answer({ "d/deep/": summary(2048) });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await screen.findByText(/2\.0 KB/);
+    await screen.findAllByText(/2\.0 KB/);
     expect(download().disabled).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

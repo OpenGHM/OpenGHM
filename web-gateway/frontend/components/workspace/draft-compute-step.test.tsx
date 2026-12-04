@@ -140,7 +140,7 @@ describe("DraftComputeStep: cores", () => {
     expect(screen.getAllByText(/1 core is below the recommended 64/).length).toBeGreaterThan(0);
     expect(cores().getAttribute("aria-invalid")).not.toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Why?" }));
-    expect(screen.getByText(/On Anvil's shared partition memory comes with cores/)).toBeTruthy();
+    expect(screen.getByText(/On Anvil's shared partition each core brings about/)).toBeTruthy();
   });
 
   it("says the low-cores warning once, in the warning colour, and only then", () => {
@@ -162,6 +162,23 @@ describe("DraftComputeStep: cores", () => {
     compute({ recommended: { cores: 16, walltime: "111:30:00" } });
     expect(screen.queryByText(/\d+ jobs/)).toBeNull();
     expect(screen.queryByText(/limit for one job|reference simulation took/)).toBeNull();
+  });
+
+  it("shows a short placeholder and says why when no run can be sized yet", () => {
+    compute({ recommended: null, local: { ...LOCAL, slurm: { cores: null } } });
+    expect(cores().placeholder).toBe("Auto");
+    expect(screen.getByText(/Chosen for you once the run can be sized/)).toBeTruthy();
+    expect(tile("Estimated time").textContent).toContain("Not known");
+    expect(tile("Estimated time").textContent).toContain("This snapshot has no recommended run time on record.");
+  });
+
+  it("says a code draft's time waits for the river network and the run period", () => {
+    compute({
+      recommended: null,
+      ctx: { dataset: null, snapshotState: "found", code: { name: "WBM", version: "26.10.0", title: "WBM 26.10.0", variables: [] } },
+      local: { ...LOCAL, slurm: { cores: null } },
+    });
+    expect(tile("Estimated time").textContent).toContain("Estimated once the river network and the run period are chosen.");
   });
 
   it("switches off while a submit is under way", () => {
@@ -187,8 +204,8 @@ describe("DraftComputeStep: the estimate from the recommendation", () => {
     compute({ local: { ...LOCAL, slurm: { cores: null } }, recommended: { cores: 16, walltime: "111:30:00" } });
     expect(tile("Estimated time").textContent).toContain("4 d 15 hModel snapshot's recommendation");
     expect(tile("Estimated time").textContent).not.toMatch(/limit for one job|\d+ jobs/);
-    expect(tile("Time limit").textContent).toContain("4 dHow long SLURM lets the job run: the estimate plus 50%");
-    expect(tile("Time limit").textContent).toContain("the run goes on in more than one job");
+    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job.");
+    expect(tile("Time limit").textContent).not.toContain("How long SLURM lets the job run");
   });
 
   it("adds the post-processing time to the estimate of a climatology choice, and says so", () => {
@@ -338,7 +355,23 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
 
   it("says a run cut to one job's limit goes on in more than one job", () => {
     compute({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("Time limit").textContent).toContain("4 dHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.At most 96 h a job; the run goes on in more than one job.");
+    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job.");
+  });
+
+  it("agrees with itself: the stepper, the memory bar and its legend all use the estimate's cores, not the snapshot's", () => {
+    // The snapshot recommends 16 for its own run; this draft's run needs 3 (the estimate), which is what is asked.
+    compute({ checks: ready(ESTIMATE), local: { ...LOCAL, slurm: { cores: null } } });
+    const cores = screen.getByLabelText("Cores") as HTMLInputElement;
+    expect(cores.placeholder).toBe(String(ESTIMATE.cores));
+    expect(chip(`${ESTIMATE.cores} · recommended`).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: "16 · recommended" })).toBeNull();
+    expect(screen.getByText(new RegExp(`Given by ${ESTIMATE.cores} cores`))).toBeTruthy();
+  });
+
+  it("keeps the draft's own cores when they are above what the estimate needs", () => {
+    compute({ checks: ready({ ...ESTIMATE, cores: 20 }), local: { ...LOCAL, slurm: { cores: 20 } } });
+    expect((screen.getByLabelText("Cores") as HTMLInputElement).value).toBe("20");
+    expect(screen.getByText("Given by 20 cores (1.9 GB each)")).toBeTruthy();
   });
 
   describe("with the spool check's answer (ADR 0049)", () => {

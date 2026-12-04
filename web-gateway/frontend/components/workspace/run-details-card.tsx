@@ -133,7 +133,7 @@ function Variables({ variables }: { variables: string[] }) {
  */
 function TimeRows({ job }: { job: Job }) {
   const { view, status, submittedAt, startedAt, completedAt } = useLiveJobContext();
-  const now = useNow(30_000);
+  const now = useNow(1_000);
   if (!submittedAt) return null;
 
   const started = view.slurm_start ?? startedAt;
@@ -193,7 +193,7 @@ function TimeRows({ job }: { job: Job }) {
  * walltime with headroom, worked out the way the submit does
  * (`effectiveCompute`, the backend's `resolve_compute`), marked as such. While
  * SLURM has the job, the limit it enforces is shown instead. A value that
- * cannot be known (no recommendation to read) is a dash, not a guess.
+ * cannot be known (no recommendation to read, and the job record keeps none) is left out, not guessed.
  * `postProcessing` says the run post-processed (`runsClimatology`), which the
  * recommendation includes the snapshot's post-processing time for.
  */
@@ -212,7 +212,15 @@ export function RunDetailsCard({
 }) {
   const { view, live, status, startedAt, completedAt } = useLiveJobContext();
   const { parameters, slurm_config: config } = job;
-  const compute = effectiveCompute(config, recommended, postProcessing);
+  const worked = effectiveCompute(config, recommended, postProcessing);
+  // What the submit sent is exact; the working-out is for a job that kept no script.
+  const asked = job.asked_walltime ?? null;
+  const compute = {
+    ...worked,
+    cores: job.asked_cores ?? worked.cores,
+    coresSource: job.asked_cores != null ? "asked" : worked.coresSource,
+    walltime: asked ?? worked.walltime,
+  };
 
   const limit = live?.time_limit_seconds ?? null;
   const walltimeSeconds = compute.walltime ? parseSlurmTime(compute.walltime) : null;
@@ -222,8 +230,13 @@ export function RunDetailsCard({
       : walltimeSeconds !== null
         ? describeHours(walltimeSeconds)
         : null;
+  const laterSeconds = job.asked_continuation_walltime ? parseSlurmTime(job.asked_continuation_walltime) : null;
   const walltimeNote =
-    limit === null && walltime !== null
+    limit === null && walltime !== null && asked !== null
+      ? laterSeconds !== null && (job.job_number ?? 1) > 1
+        ? `(this job asked ${describeHours(laterSeconds)})`
+        : null
+      : limit === null && walltime !== null
       ? compute.walltimeCapped
         ? "(the limit for one job)"
         : `(${automaticWalltimeLabel("placeholder", compute.includesPostProcessing)})`
@@ -339,14 +352,18 @@ export function RunDetailsCard({
         <div className="relative space-y-4">
           <h2 className="text-[17px] font-[650] tracking-[-0.02em]">Execution</h2>
           <dl className="grid grid-cols-2 gap-2">
-            <Tile label="Cores">
-              {compute.cores ?? <span className="text-hero-foreground-muted">—</span>}
-              {coresNote && <span className={TILE_NOTE}>{coresNote}</span>}
-            </Tile>
-            <Tile label="Walltime">
-              {walltime ?? <span className="text-hero-foreground-muted">—</span>}
-              {walltimeNote && <span className={TILE_NOTE}>{walltimeNote}</span>}
-            </Tile>
+            {compute.cores !== null && (
+              <Tile label="Cores">
+                {compute.cores}
+                {coresNote && <span className={TILE_NOTE}>{coresNote}</span>}
+              </Tile>
+            )}
+            {walltime !== null && (
+              <Tile label="Walltime">
+                {walltime}
+                {walltimeNote && <span className={TILE_NOTE}>{walltimeNote}</span>}
+              </Tile>
+            )}
             {used && (
               <div className="col-span-2 grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1.5 rounded-xl bg-white/6 p-3">
                 <dt className="text-[12.5px] text-hero-eyebrow">Walltime used</dt>

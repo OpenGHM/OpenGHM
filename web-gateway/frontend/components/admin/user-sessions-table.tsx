@@ -9,9 +9,46 @@ import { SignOutDialog } from "@/components/admin/sign-out-dialog";
 import { TimeStamp } from "@/components/common/time-stamp";
 import type { SessionEntry } from "@/lib/account/types";
 
+/** A short label for a User-Agent string: "Chrome on macOS". The raw string goes in the title. */
+export function describeUserAgent(ua: string | null): string {
+  if (!ua) return "Unknown device";
+  // Not a browser-style User-Agent (a label someone already wrote): show it as it is.
+  if (!/\//.test(ua)) return ua;
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /OPR\/|Opera/.test(ua)
+      ? "Opera"
+      : /Firefox\//.test(ua)
+        ? "Firefox"
+        : /Chrome\/|CriOS/.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : /curl\//i.test(ua)
+              ? "curl"
+              : /python|requests|httpx/i.test(ua)
+                ? "Script"
+                : null;
+  const os = /iPhone|iPad|iOS/.test(ua)
+    ? "iOS"
+    : /Android/.test(ua)
+      ? "Android"
+      : /Windows/.test(ua)
+        ? "Windows"
+        : /Mac OS X|Macintosh/.test(ua)
+          ? "macOS"
+          : /CrOS/.test(ua)
+            ? "ChromeOS"
+            : /Linux|X11/.test(ua)
+              ? "Linux"
+              : null;
+  if (browser && os) return `${browser} on ${os}`;
+  return browser ?? os ?? ua;
+}
+
 /** How many sessions show before "Show all". A user can have dozens, and the
  *  newest are the ones an admin is looking for. */
-export const COLLAPSED_SESSIONS = 10;
+export const COLLAPSED_SESSIONS = 5;
 
 export function UserSessionsTable({
   userId,
@@ -23,7 +60,7 @@ export function UserSessionsTable({
   const [items, setItems] = useState(sessions);
   const [expanded, setExpanded] = useState(false);
 
-  // Most recently used first, so the collapsed list is the 10 that matter.
+  // Most recently used first, so the collapsed list is the 5 that matter.
   const sorted = [...items].sort((a, b) => Date.parse(b.last_used_at) - Date.parse(a.last_used_at));
   const collapsible = sorted.length > COLLAPSED_SESSIONS;
   const visible = collapsible && !expanded ? sorted.slice(0, COLLAPSED_SESSIONS) : sorted;
@@ -54,8 +91,8 @@ export function UserSessionsTable({
               <div className="flex min-w-0 items-center gap-3">
                 <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="text-xs text-foreground/80 [overflow-wrap:anywhere] sm:truncate">
-                    {s.user_agent ?? "Unknown device"}
+                  <p title={s.user_agent ?? undefined} className="text-sm font-medium text-foreground [overflow-wrap:anywhere] sm:truncate">
+                    {describeUserAgent(s.user_agent)}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Last used <TimeStamp value={s.last_used_at} format="relative" />
@@ -66,14 +103,14 @@ export function UserSessionsTable({
                 scope="device"
                 userId={userId}
                 sessionId={s.id}
-                device={s.user_agent ?? "Unknown device"}
+                device={describeUserAgent(s.user_agent)}
                 onSignedOut={() => setItems((prev) => prev.filter((x) => x.id !== s.id))}
               >
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label={`Sign out ${s.user_agent ?? "unknown device"}`}
-                  className="min-h-10 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-8"
+                  aria-label={`Sign out ${describeUserAgent(s.user_agent)}`}
+                  className="min-h-10 shrink-0 text-muted-foreground hover:text-foreground sm:min-h-8"
                 >
                   Sign out
                 </Button>

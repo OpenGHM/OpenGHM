@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollX } from "@/components/ui/scroll-x";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -49,17 +50,23 @@ function Command({ command, tone }: { command: string; tone: "dark" | "light" })
         dark ? "border border-white/[0.12] bg-white/[0.07]" : "border border-border bg-card",
       )}
     >
-      <code
-        className={cn(
-          "min-w-0 flex-1 overflow-x-auto font-mono text-[13px] whitespace-nowrap [scrollbar-width:none]",
-          dark ? "text-hero-text" : "text-foreground",
-        )}
+      <ScrollX
+        className="min-w-0 flex-1"
+        scrollerClassName="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        fadeClassName={dark ? "from-hero" : "from-card"}
       >
-        <span aria-hidden="true" className={cn("select-none", dark ? "text-hero-lit" : "text-primary")}>
-          ${" "}
-        </span>
-        {command}
-      </code>
+        <code
+          className={cn(
+            "block font-mono text-[13px] whitespace-nowrap",
+            dark ? "text-hero-text" : "text-foreground",
+          )}
+        >
+          <span aria-hidden="true" className={cn("select-none", dark ? "text-hero-lit" : "text-primary")}>
+            ${" "}
+          </span>
+          {command}
+        </code>
+      </ScrollX>
       <CopyButton text={command} label="command" tone={dark ? "dark" : "light"} />
     </div>
   );

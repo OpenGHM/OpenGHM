@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { publicSiteUrl } from "@/lib/public-url";
 import { getDataset, getModelInput } from "@/lib/repository/detail-data";
 import { fetchDatasetLinks, fetchWbmCode } from "@/lib/repository/actions";
 import { startsNewDraft } from "@/lib/repository/wbm-code";
@@ -13,6 +14,7 @@ import { ComingSoonChip } from "@/components/ui/coming-soon-chip";
 import { WhenWorkspace } from "@/components/site-features";
 import { CitationCard } from "@/components/repository/citation-card";
 import { DatasetJsonLd } from "@/components/repository/dataset-json-ld";
+import { BackToCatalogueLink } from "@/components/repository/back-to-catalogue-link";
 import { DetailHero, HeroChip } from "@/components/repository/detail-hero";
 import { modelInputsSummary, SnapshotModelInputs } from "@/components/repository/snapshot-model-inputs";
 import { DetailSection } from "@/components/repository/detail-section";
@@ -84,10 +86,10 @@ export default async function DatasetDetailPage({
         actions={
           <>
             <Button variant="on-dark" size="xl" asChild>
-              <Link href="/repository">
+              <BackToCatalogueLink>
                 <ArrowLeft aria-hidden="true" />
                 Back to Data Repository
-              </Link>
+              </BackToCatalogueLink>
             </Button>
             <WhenWorkspace
               off={
@@ -187,7 +189,7 @@ export default async function DatasetDetailPage({
 
             {/* Citation — the catalogue card's Cite link lands here */}
             <div id="cite" className="scroll-mt-24">
-              <CitationCard dataset={dataset} path={`/repository/${id}`} />
+              <CitationCard dataset={dataset} path={`/repository/${id}`} siteUrl={publicSiteUrl()} />
             </div>
 
             {/* Download — links from the backend, bytes from Anvil S3; streamed in */}

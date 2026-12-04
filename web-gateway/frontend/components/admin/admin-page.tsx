@@ -57,18 +57,23 @@ export function AdminPage({
  * onto a second line on a phone.
  */
 function Breadcrumb({ items }: { items: AdminBreadcrumbItem[] }) {
+  // On a phone only the parent is shown, as a way back ("← Workshops").
+  const parentIndex = items.length - 2;
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 text-[13px]">
       <ol className="flex min-w-0 items-center gap-1.5">
         {items.map((item, i) => {
           const last = i === items.length - 1;
           return (
-            <li key={`${i}-${item.label}`} className={cn("flex items-center gap-1.5", last ? "min-w-0" : "min-w-0 shrink-[4]")}>
+            <li
+              key={`${i}-${item.label}`}
+              className={cn("flex items-center gap-1.5", last ? "min-w-0" : "min-w-0 shrink-[4]", i !== parentIndex && "max-sm:hidden")}
+            >
               {item.href && !last ? (
                 <Link
                   href={item.href}
                   title={item.label}
-                  className="min-w-0 truncate rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="min-w-0 truncate rounded-sm text-muted-foreground transition-colors max-sm:gap-1 max-sm:before:content-['←'] max-sm:min-h-10 max-sm:inline-flex max-sm:items-center hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {item.label}
                 </Link>
@@ -81,7 +86,7 @@ function Breadcrumb({ items }: { items: AdminBreadcrumbItem[] }) {
                   {item.label}
                 </span>
               )}
-              {!last && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60" />}
+              {!last && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60 max-sm:hidden" />}
             </li>
           );
         })}

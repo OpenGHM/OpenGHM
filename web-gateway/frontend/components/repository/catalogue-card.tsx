@@ -6,6 +6,7 @@ import { TimeStamp } from "@/components/common/time-stamp";
 import { ClampedName } from "@/components/common/clamped-name";
 import { cn } from "@/lib/utils";
 import { humanizeTag } from "@/lib/repository/catalogue";
+import { splitSubcategories } from "@/lib/repository/subcategories";
 import {
   cardKeywords,
   contentsLine,
@@ -118,6 +119,61 @@ function MoreChip({ count, hidden }: { count: number; hidden: string[] }) {
   );
 }
 
+/** The subcategory chip, shared by the card's buttons and the snapshot page's static ones. */
+export const SUBCATEGORY_CHIP =
+  "inline-flex max-w-full items-center rounded-lg bg-muted px-2 py-0.5 text-[11.5px] leading-4 font-medium text-foreground/85";
+
+/** Up to four of a model input's subcategories as filter buttons, then "+N more". */
+const CARD_SUBCATEGORIES = 4;
+
+function SubcategoryChips({
+  subcategories,
+  selected,
+  onToggle,
+}: {
+  subcategories: readonly string[];
+  selected: readonly string[];
+  onToggle: (subcategory: string) => void;
+}) {
+  // Selected ones come first, so the chip that made this card match is never hidden behind "+N more".
+  const ordered = [
+    ...subcategories.filter((s) => selected.includes(s)),
+    ...subcategories.filter((s) => !selected.includes(s)),
+  ];
+  const { shown, more, hidden } = splitSubcategories(ordered, CARD_SUBCATEGORIES);
+  if (shown.length === 0) return null;
+  return (
+    <ul aria-label="Subcategories" className="flex flex-wrap items-center gap-[5px]">
+      {shown.map((sub) => {
+        const on = selected.includes(sub);
+        return (
+          <li key={sub} className="max-w-full min-w-0">
+            <button
+              type="button"
+              aria-pressed={on}
+              onClick={() => onToggle(sub)}
+              className={cn(
+                SUBCATEGORY_CHIP,
+                "relative z-10 cursor-pointer truncate outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none",
+                on
+                  ? "bg-primary text-primary-foreground"
+                  : "hover:bg-secondary hover:text-secondary-foreground"
+              )}
+            >
+              {sub}
+            </button>
+          </li>
+        );
+      })}
+      {more > 0 && (
+        <li title={hidden.join(", ")} className="px-0.5 py-0.5 text-[11.5px] leading-4 text-muted-foreground">
+          +{more} more
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /**
  * A keyword as a filter control. It looks like a chip; on a phone the button
  * itself is 40 px tall (the chip is drawn inside it), so the hit area is big
@@ -208,8 +264,10 @@ export function CatalogueCard({
   view = "list",
   selectedTags = [],
   selectedKeywords = [],
+  selectedSubcategories = [],
   onToggleTag,
   onToggleKeyword,
+  onToggleSubcategory,
 }: {
   item: CatalogueItem;
   view?: CatalogueView;
@@ -217,10 +275,14 @@ export function CatalogueCard({
   selectedTags?: readonly string[];
   /** The keyword filter in effect: those chips show as selected. */
   selectedKeywords?: readonly string[];
+  /** The subcategory filter in effect: those chips show as selected. */
+  selectedSubcategories?: readonly string[];
   /** Add the tag to the filter, or take it off when it is already on. */
   onToggleTag: (tag: string) => void;
   /** Add the keyword to the filter, or take it off when it is already on. */
   onToggleKeyword: (keyword: string) => void;
+  /** Add the subcategory to the filter, or take it off when it is already on; a model input's chips only. */
+  onToggleSubcategory?: (subcategory: string) => void;
 }) {
   const { about } = item;
   const href = detailHref(item);
@@ -240,6 +302,13 @@ export function CatalogueCard({
           </div>
           <TitleLink href={href} name={about.name} className="text-[15.5px] tracking-[-0.015em]" />
           <p className="font-mono text-xs text-muted-foreground">{coverageLine(item)}</p>
+          {item.kind === "model-input" && onToggleSubcategory && (
+            <SubcategoryChips
+              subcategories={item.subcategories}
+              selected={selectedSubcategories}
+              onToggle={onToggleSubcategory}
+            />
+          )}
           <div className="mt-auto flex items-center gap-1.5 pt-2">
             <ViewButton className="px-3.5 py-2">View details →</ViewButton>
             <span className="ml-auto text-xs text-muted-foreground">
@@ -283,6 +352,14 @@ export function CatalogueCard({
         <TitleLink href={href} name={about.name} className="text-[19px] tracking-[-0.02em]" />
 
         <p className="line-clamp-2 text-sm leading-[1.55] text-muted-foreground">{about.description}</p>
+
+        {item.kind === "model-input" && onToggleSubcategory && (
+          <SubcategoryChips
+            subcategories={item.subcategories}
+            selected={selectedSubcategories}
+            onToggle={onToggleSubcategory}
+          />
+        )}
 
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2">
           <MetaCell label="Authors" title={about.creator.map((c) => c.name).join(", ")}>

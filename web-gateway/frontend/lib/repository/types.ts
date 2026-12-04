@@ -132,6 +132,8 @@ export interface PostProcessingSettings {
  */
 export interface ModelInput extends OpenGHMModelInputMetadata {
   licenseUrl: string;
+  /** The distinct `datasets[].subcategory` values, in order of first appearance (the card's chips). */
+  subcategories: string[];
 }
 
 export interface ModelInputFilterState {
@@ -165,12 +167,15 @@ export interface CatalogueFacetOption {
   value: string;
   label: string;
   count: number;
+  /** The `subcategory` facet only: the category the option sits under. */
+  category?: string;
 }
 
 /** The facet keys that are repeatable query parameters with option lists. */
 export type CatalogueFacetKey =
   | "type"
   | "category"
+  | "subcategory"
   | "tag"
   | "keyword"
   | "creator"

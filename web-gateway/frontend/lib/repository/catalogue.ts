@@ -19,6 +19,7 @@ import type {
 export const CATALOGUE_FACET_KEYS: readonly CatalogueFacetKey[] = [
   "type",
   "category",
+  "subcategory",
   "tag",
   "keyword",
   "output",
@@ -43,6 +44,8 @@ export const SNAPSHOT_PICKER_PAGE_SIZE = 12;
 export const CATALOGUE_FACET_NAMES: Record<CatalogueFacetKey, { title: string; chip: string }> = {
   type: { title: "Type", chip: "Type" },
   category: { title: "Category", chip: "Category" },
+  // Not a group of its own: its options nest under their category in the Category group.
+  subcategory: { title: "Subcategory", chip: "Subcategory" },
   tag: { title: "Tags", chip: "Tag" },
   keyword: { title: "Keyword", chip: "Keyword" },
   output: { title: "Output variable", chip: "Output" },
@@ -114,6 +117,8 @@ export function groupFilterKeys(group: CatalogueFilterGroup): (keyof CatalogueFi
   if (group.kind === "temporal") return ["yearStart", "yearEnd"];
   if (group.kind === "resolution") return ["spatialResMin", "spatialResMax"];
   if (group.kind === "region") return ["boxNorth", "boxSouth", "boxEast", "boxWest"];
+  // The subcategories nest in the Category group and are counted and fixed with it.
+  if (group.key === "category") return ["category", "subcategory"];
   return [group.key];
 }
 
@@ -143,6 +148,7 @@ export function groupActiveCount(group: CatalogueFilterGroup, filters: Catalogue
     return filters.spatialResMin !== null || filters.spatialResMax !== null ? 1 : 0;
   }
   if (group.kind === "region") return filterRegion(filters) ? 1 : 0;
+  if (group.key === "category") return filters.category.length + filters.subcategory.length;
   return filters[group.key].length;
 }
 
@@ -160,7 +166,7 @@ export function visibleFilterGroups(
   return CATALOGUE_FILTER_GROUPS.filter((group) => {
     if (groupFilterKeys(group).some((k) => k in fixed)) return false;
     if (group.kind !== "facet") return true;
-    return facetGroupOptions(group.key, facets).length > 0 || filters[group.key].length > 0;
+    return facetGroupOptions(group.key, facets).length > 0 || groupActiveCount(group, filters) > 0;
   });
 }
 
@@ -201,19 +207,21 @@ export function countMoreFilters(filters: CatalogueFilterState): number {
 
 /**
  * What the Start screen's snapshot picker fixes: it lists model snapshots, so
- * `type` is `snapshot` (and `category`, which snapshots lack, is empty), in the query (`fetchSnapshots`) and not in the URL or
+ * `type` is `snapshot` (and `category` and `subcategory`, which snapshots lack, are empty), in the query (`fetchSnapshots`) and not in the URL or
  * the filter state. A group this fixes is not offered.
  */
 export const SNAPSHOT_PICKER_FIXED_FILTERS: Partial<CatalogueFilterState> = {
   type: ["snapshot"],
   // A snapshot has no category: the group would only ever narrow the list to nothing.
   category: [],
+  subcategory: [],
 };
 
 export const EMPTY_CATALOGUE_FILTERS: CatalogueFilterState = {
   searchQuery: "",
   type: [],
   category: [],
+  subcategory: [],
   tag: [],
   keyword: [],
   output: [],
@@ -238,6 +246,7 @@ export const EMPTY_CATALOGUE_FILTERS: CatalogueFilterState = {
 export const EMPTY_CATALOGUE_FACETS: CatalogueFacets = {
   type: [],
   category: [],
+  subcategory: [],
   tag: [],
   keyword: [],
   output: [],

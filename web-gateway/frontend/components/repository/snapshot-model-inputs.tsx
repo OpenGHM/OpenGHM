@@ -1,6 +1,33 @@
 import Link from "next/link";
 import { DetailSection } from "@/components/repository/detail-section";
+import { distinctSubcategories, splitSubcategories } from "@/lib/repository/subcategories";
 import type { ModelInput } from "@/lib/repository/types";
+
+/** Subcategory chips shown on a row before "+N more". */
+const ROW_SUBCATEGORIES = 5;
+
+const ROW_CHIP =
+  "inline-flex max-w-full items-center rounded-lg bg-muted px-2 py-0.5 text-[11.5px] leading-4 font-medium text-foreground/85";
+
+/** The subcategories of a linked input's datasets as static chips, then "+N more"; nothing when it has none. */
+function SubcategoryChips({ input }: { input: ModelInput }) {
+  const { shown, more, hidden } = splitSubcategories(distinctSubcategories(input.datasets), ROW_SUBCATEGORIES);
+  if (shown.length === 0) return null;
+  return (
+    <ul aria-label="Subcategories" className="mt-0.5 flex flex-wrap items-center gap-[5px]">
+      {shown.map((sub) => (
+        <li key={sub} className={ROW_CHIP}>
+          {sub}
+        </li>
+      ))}
+      {more > 0 && (
+        <li title={hidden.join(", ")} className="px-0.5 py-0.5 text-[11.5px] leading-4 text-muted-foreground">
+          +{more} more
+        </li>
+      )}
+    </ul>
+  );
+}
 
 /** A linked model input: its id, and the catalogue's record of it, or null when the catalogue does not hold it. */
 export interface LinkedModelInputView {
@@ -48,7 +75,7 @@ export function SnapshotModelInputs({ inputs }: { inputs: readonly LinkedModelIn
                   </span>
                 )}
               </span>
-              <span className="flex min-w-0 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm font-semibold [overflow-wrap:anywhere]">
                   {found ? found.about.name : `${id.slice(0, 12)}…`}
                 </span>
@@ -57,7 +84,8 @@ export function SnapshotModelInputs({ inputs }: { inputs: readonly LinkedModelIn
                     {found.datasets.length} datasets · {modelInputPeriod(found)}
                   </span>
                 )}
-              </span>
+                {found && <SubcategoryChips input={found} />}
+              </div>
               {found ? (
                 <Link
                   href={`/repository/model-inputs/${id}`}

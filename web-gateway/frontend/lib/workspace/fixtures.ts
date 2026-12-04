@@ -112,6 +112,9 @@ export function fakeDraft(status: JobStatus, overrides: Partial<Job> = {}): Job 
     job_number: 1,
     max_jobs: 5,
     continuation: null,
+    asked_cores: null,
+    asked_walltime: null,
+    asked_continuation_walltime: null,
     ...overrides,
   };
 }
@@ -548,7 +551,10 @@ export function previewDraftJob(
     return fakeDraft(kind.toUpperCase() as JobStatus);
   };
 
-  return { ...build(), ...overrides };
+  // A submitted job has what the submit asked SLURM for (`submit_script`).
+  const built = build();
+  const asked = built.status === "DRAFT" ? {} : { asked_cores: 16, asked_walltime: "22:30" };
+  return { ...built, ...asked, ...overrides };
 }
 
 /** A WBM log as a v2 run writes it (ADR 0027): one progress line per simulated

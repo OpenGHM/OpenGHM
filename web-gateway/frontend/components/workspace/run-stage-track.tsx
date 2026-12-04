@@ -13,13 +13,8 @@ export type RunStage = 0 | 1 | 2 | 3 | 4;
 /** Per-stage colour, written out in full because Tailwind reads source text:
  *  the fill of a finished stage's circle and line, the ring of the current
  *  one, and the pulse around it. */
-const TONE = [
-  { fill: "bg-status-submitted border-status-submitted", text: "text-status-submitted", pulse: "border-status-submitted", line: "bg-status-submitted" },
-  { fill: "bg-status-submitted border-status-submitted", text: "text-status-submitted", pulse: "border-status-submitted", line: "bg-status-submitted" },
-  { fill: "bg-status-pending border-status-pending", text: "text-status-pending", pulse: "border-status-pending", line: "bg-status-pending" },
-  { fill: "bg-status-running border-status-running", text: "text-status-running", pulse: "border-status-running", line: "bg-status-running" },
-  { fill: "bg-status-completed border-status-completed", text: "text-status-completed", pulse: "border-status-completed", line: "bg-status-completed" },
-] as const;
+const PRIMARY = { fill: "bg-primary border-primary", text: "text-primary", pulse: "border-primary", line: "bg-primary" };
+const TONE = [PRIMARY, PRIMARY, PRIMARY, PRIMARY, PRIMARY] as const;
 
 /**
  * Where a run is, as five steps: a check for each one passed, a ringed circle
@@ -54,7 +49,7 @@ export function RunStageTrack({ current }: { current: RunStage }) {
               aria-hidden="true"
               className={`relative z-10 grid size-8 place-items-center rounded-full border-2 ${
                 done
-                  ? `${tone.fill} text-white`
+                  ? `${tone.fill} text-primary-foreground`
                   : here
                     ? `border-current bg-card ${tone.text}`
                     : "border-border bg-card text-muted-foreground"

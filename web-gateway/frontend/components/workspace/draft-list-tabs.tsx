@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LinkPending } from "@/components/ui/link-pending";
 import {
+  SEGMENTED_LIST,
   SEGMENTED_TRACK,
   segmentClass,
   segmentCountClass,
@@ -28,7 +29,7 @@ const TAB_DOT: Record<string, string> = {
  * The page stays while the next list loads; the link that was clicked shows a
  * spinner once that takes a moment (`LinkPending`).
  *
- * On a phone the control scrolls inside itself; the page never does. `stats` is
+ * On a phone the segments wrap; the page never scrolls sideways. `stats` is
  * null when the counts could not be loaded, and the links then go without them
  * rather than showing zeros.
  */
@@ -45,7 +46,7 @@ export function DraftListTabs({
 }) {
   return (
     <nav aria-label="Filter snapshot drafts" className={SEGMENTED_TRACK}>
-      <ul className="flex gap-1">
+      <ul className={SEGMENTED_LIST}>
         {STATUS_TABS.map((tab) => {
           const selected = tab === active;
           return (

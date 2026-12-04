@@ -40,8 +40,8 @@ export function CompletedResults({
       {workDir && (
         <div className="space-y-2 rounded-[14px] bg-secondary p-4">
           <div className="text-[13px] font-semibold text-secondary-foreground">Results on Anvil scratch</div>
-          <div className="flex items-center gap-2.5">
-            <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[14px] whitespace-nowrap text-hero [scrollbar-width:thin]">
+          <div className="flex items-start gap-2.5 sm:items-center">
+            <code className="min-w-0 flex-1 font-mono text-[14px] break-all text-hero sm:overflow-x-auto sm:break-normal sm:whitespace-nowrap sm:[scrollbar-width:thin]">
               {workDir}
             </code>
             <CopyButton text={workDir} label="path" tone="primary" />

@@ -109,6 +109,19 @@ describe("DraftSubmitCard: in the Run panel", () => {
   });
 });
 
+describe("DraftSubmitCard: a problem with its own label", () => {
+  it("names the run period, not the start date, when both dates are one problem", () => {
+    const problems: SubmitProblem[] = [
+      { field: "start", step: "region_period", message: "Choose a start and an end date that exist.", label: "Run period" },
+    ];
+    card({ problems });
+    expect(screen.getByText("Fix this to submit:")).toBeTruthy();
+    expect(screen.getByRole("listitem").textContent).toContain("Run period: Choose a start and an end date that exist.");
+    fireEvent.click(screen.getByRole("button", { name: "Fix run period" }));
+    expect(onFix).toHaveBeenCalledWith("region_period", "start");
+  });
+});
+
 describe("DraftSubmitCard: what it says", () => {
   it("says Submit saves the changes first", () => {
     card();
@@ -475,11 +488,11 @@ describe("DraftSubmitCard: a submit that does not go through", () => {
     expect(screen.getByRole("alert").textContent).toContain("This snapshot draft no longer exists.");
   });
 
-  it("says when the request itself failed and that My snapshot drafts should be checked", async () => {
+  it("says when the request itself failed and that Snapshot drafts should be checked", async () => {
     await confirmWith(new Error("timeout of 60000ms exceeded"));
     const text = screen.getByRole("alert").textContent ?? "";
-    expect(text).toContain("Could not confirm the submit. Check My snapshot drafts before trying again.");
-    expect(text).toContain("Check My snapshot drafts");
+    expect(text).toContain("Could not confirm the submit. Check the Snapshot drafts list before trying again.");
+    expect(text).toContain("Check the Snapshot drafts list");
     // The exception's own text is for the console, not for the person.
     expect(text).not.toContain("60000ms");
   });
@@ -507,7 +520,7 @@ describe("DraftSubmitCard: a submit that does not go through", () => {
     await openDialog();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(checkSubmitted).toHaveBeenCalled());
-    expect(screen.getByRole("alert").textContent).toContain("Could not confirm the submit. Check My snapshot drafts before trying again.");
+    expect(screen.getByRole("alert").textContent).toContain("Could not confirm the submit. Check the Snapshot drafts list before trying again.");
     expect(submitButton().disabled).toBe(true);
     answer(null);
     await waitFor(() => expect(onSubmitFailed).toHaveBeenCalled());

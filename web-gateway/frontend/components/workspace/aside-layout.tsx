@@ -11,9 +11,10 @@ import type { ReactNode } from "react";
  *   way (the draft wizard's "Help" button opens it in a sheet). From `xl` it is
  *   `sticky` 20 px from the top of the viewport (the site header scrolls away
  *   with the band) and scrolls by itself when the viewport is shorter than it.
- * - `flow`: below `xl` it is in the page, after `lead` and before `children`, a
- *   block of its own the width of the content. Put what must stay first on a
- *   narrow screen in `lead`; from `xl` `lead` and `children` are one column and
+ * - `flow`: below `xl` it is in the page, after `lead` and `children`, a
+ *   block of its own the width of the content, after `children` (a person
+ *   comes for the page, the aside is reference). Put what must stay first on
+ *   a narrow screen in `lead`; from `xl` `lead` and `children` are one column and
  *   the aside is the column beside both. It scrolls with the page: a column of
  *   cards (the job page's Run details and Execution) is taller than a viewport,
  *   and a sticky one would clip its last card.
@@ -49,7 +50,7 @@ export function AsideLayout({
     );
   }
 
-  // Below xl one column: lead, aside, children. From xl two rows in the first
+  // Below xl one column: lead, children, aside (`order-last`). From xl two rows in the first
   // column (lead, then children) with the aside in the second column across
   // both, which is what keeps it beside the whole page.
   return (
@@ -57,7 +58,7 @@ export function AsideLayout({
       {lead !== undefined && <div className="min-w-0 xl:col-start-1 xl:row-start-1">{lead}</div>}
       <aside
         aria-label={label}
-        className="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start"
+        className="order-last min-w-0 xl:order-none xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start"
       >
         {aside}
       </aside>

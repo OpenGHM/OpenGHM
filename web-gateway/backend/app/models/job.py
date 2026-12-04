@@ -681,6 +681,13 @@ class JobRunFields(BaseModel):
     #: never continued).
     max_jobs: int = 1
     continuation: Continuation | None = None
+    #: What the first submit asked SLURM for (`submit_script`, without its body): the cores and
+    #: the walltime in SLURM `--time` syntax. Null on a draft and on a job stored before the
+    #: script was kept.
+    asked_cores: int | None = None
+    asked_walltime: str | None = None
+    #: What each later job asks when it is not the first one's walltime (see `SubmitScript`).
+    asked_continuation_walltime: str | None = None
 
 
 def run_fields(doc: dict) -> dict:
@@ -690,7 +697,13 @@ def run_fields(doc: dict) -> dict:
     ]
     draft = doc.get("status") == "DRAFT"
     continuable = draft or doc.get("submit_script") is not None
+    script = doc.get("submit_script") if isinstance(doc.get("submit_script"), dict) else {}
     return {
+        "asked_cores": script["cores"] if isinstance(script.get("cores"), int) else None,
+        "asked_walltime": script.get("walltime") if isinstance(script.get("walltime"), str) else None,
+        "asked_continuation_walltime": script.get("continuation_walltime")
+        if isinstance(script.get("continuation_walltime"), str)
+        else None,
         "previous_jobs": earlier,
         "job_number": None if draft else len(earlier) + 1,
         "max_jobs": MAX_JOBS_PER_SIMULATION if continuable else 1,

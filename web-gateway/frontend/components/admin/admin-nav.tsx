@@ -131,7 +131,7 @@ const ITEM_BASE =
 
 /**
  * The console's sections in groups, for the navy sidebar (and the sheet that
- * holds it on a phone). The current item has a lighter fill and a teal edge;
+ * holds it on a phone). The current item has a lighter fill and white text;
  * `onNavigate` lets the sheet close when a link is followed.
  */
 export function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
@@ -165,7 +165,7 @@ export function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
                       className={cn(
                         ITEM_BASE,
                         active
-                          ? "bg-white/10 font-[550] text-white before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-hero-eyebrow"
+                          ? "bg-white/10 font-[550] text-white"
                           : "text-hero-foreground-muted hover:bg-white/8 hover:text-white"
                       )}
                     >

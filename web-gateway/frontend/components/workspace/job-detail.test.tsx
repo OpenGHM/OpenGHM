@@ -53,7 +53,7 @@ describe("the detail page", () => {
   it("titles the page with the snapshot draft's name and puts the breadcrumb in the header", () => {
     renderDetail("completed");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("WBM simulation as tutorial: [Global] · 2001");
-    expect(screen.getByRole("link", { name: "My snapshot drafts" }).getAttribute("href")).toBe("/workspace");
+    expect(screen.getByRole("link", { name: "Snapshot drafts" }).getAttribute("href")).toBe("/workspace");
     expect(screen.queryByText("Back to snapshot drafts")).toBeNull();
   });
 
@@ -99,7 +99,7 @@ describe("the detail page", () => {
     renderDetail("completed");
     const aside = screen.getByRole("complementary", { name: "Run details" });
     const main = screen.getByRole("main");
-    for (const label of ["Cores", "Walltime", "Run period", "Submitted", "Started", "Ended", "Slurm job"]) {
+    for (const label of ["Run period", "Submitted", "Started", "Ended", "Slurm job"]) {
       const terms = screen.getAllByText(label, { selector: "dt" });
       expect(terms).toHaveLength(1);
       expect(aside.contains(terms[0])).toBe(true);

@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { PageHero, type HeroBreadcrumbItem } from "@/components/layout/page-hero";
 
 /**
- * "My snapshot drafts / <current>": where a snapshot draft's own page (and the
+ * "Snapshot drafts / <current>": where a snapshot draft's own page (and the
  * wizard) sits. The first part links to the list; the last is the page, which
  * is the current one and is not a link.
  */
 export function draftBreadcrumb(current: string): HeroBreadcrumbItem[] {
-  return [{ label: "My snapshot drafts", href: "/workspace" }, { label: current }];
+  return [{ label: "Snapshot drafts", href: "/workspace" }, { label: current }];
 }
 
 /**

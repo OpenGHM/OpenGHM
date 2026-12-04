@@ -139,7 +139,7 @@ describe("the Processes section: the rows", () => {
     section(fakeSwitchOnTree());
     expect(
       screen.getByText(
-        "None on yet. Those the published data supports can be added.",
+        "No processes on yet. Add one the published data supports.",
       ),
     ).toBeTruthy();
     expect(

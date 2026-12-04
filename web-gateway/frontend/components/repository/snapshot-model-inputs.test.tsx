@@ -50,6 +50,31 @@ describe("SnapshotModelInputs", () => {
   });
 });
 
+describe("SnapshotModelInputs subcategory chips", () => {
+  const withSubs = (subs: (string | undefined)[]) =>
+    ({
+      category: "Climate",
+      about: { name: "Ancillary: Climate" },
+      coverage: {},
+      datasets: subs.map((subcategory, i) => ({ init: `${i}.init`, subcategory })),
+    }) as unknown as ModelInput;
+
+  it("lists up to five distinct subcategories, then +N more", () => {
+    const subs = ["A", "B", "A", undefined, "C", "D", "E", "F", "G"];
+    render(<SnapshotModelInputs inputs={[{ id: "x", found: withSubs(subs) }]} />);
+    const list = screen.getByRole("list", { name: "Subcategories" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "A", "B", "C", "D", "E", "+2 more",
+    ]);
+    expect(within(list).queryByRole("button")).toBeNull();
+  });
+
+  it("shows none for an input whose datasets have no subcategory", () => {
+    render(<SnapshotModelInputs inputs={[{ id: "x", found: withSubs([undefined]) }]} />);
+    expect(screen.queryByRole("list", { name: "Subcategories" })).toBeNull();
+  });
+});
+
 describe("modelInputsSummary", () => {
   it("counts and lists categories in order, unknown for a missing input", () => {
     expect(modelInputsSummary(inputs)).toBe("3 · Climate, Soil, unknown");

@@ -25,6 +25,34 @@ const STATUS_LABEL: Record<DependencyStatus, string> = {
   error: "Error",
 };
 
+/** Services as their owners write them; `capitalize` would turn "mongodb" into "Mongodb". */
+const SERVICE_NAME: Record<string, string> = {
+  mongodb: "MongoDB",
+  slurm: "SLURM",
+  cilogon: "CILogon",
+  recaptcha: "reCAPTCHA",
+  resend: "Resend",
+  s3: "S3",
+  smtp: "SMTP",
+  redis: "Redis",
+};
+
+function serviceName(name: string): string {
+  const key = name.toLowerCase().replace(/[\s_-]+/g, "");
+  if (SERVICE_NAME[key]) return SERVICE_NAME[key];
+  const words = name.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A setting key as words: "cors_origins" -> "CORS origins". */
+function settingLabel(key: string): string {
+  const words = key
+    .split("_")
+    .map((w) => (["cors", "url", "uri", "jwt", "smtp", "s3", "api", "id"].includes(w.toLowerCase()) ? w.toUpperCase() : w))
+    .join(" ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 const SYSTEM_DESCRIPTION = "How the gateway is running, and what the spool cache holds on Anvil scratch.";
 
 function formatUptime(seconds: number): string {
@@ -77,7 +105,7 @@ export default async function AdminSystemPage() {
           {info.dependencies.map((dep) => (
             <div key={dep.name} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-border px-3.5 py-2.5">
               <div className="min-w-0">
-                <p className="text-sm font-medium capitalize text-foreground">{dep.name}</p>
+                <p className="text-sm font-medium text-foreground">{serviceName(dep.name)}</p>
                 {dep.detail && <p className="text-xs break-words text-muted-foreground">{dep.detail}</p>}
               </div>
               <div className="flex items-center gap-3">
@@ -103,12 +131,21 @@ export default async function AdminSystemPage() {
           {info.features.map((f) => (
             <div key={f.name} className="flex items-start justify-between gap-3 rounded-xl border border-border px-3.5 py-2.5">
               <div className="min-w-0">
-                <p className="text-sm font-medium capitalize text-foreground">{f.name.replace(/_/g, " ")}</p>
+                <p className="text-sm font-medium text-foreground">{serviceName(f.name)}</p>
                 {f.note && <p className="text-xs text-muted-foreground">{f.note}</p>}
               </div>
-              <Badge variant={f.configured ? "secondary" : "outline"} className="shrink-0">
-                {f.configured ? "Configured" : "Not configured"}
-              </Badge>
+              {f.name === "mock_auth" ? (
+                <Badge
+                  variant="outline"
+                  className={`shrink-0 ${f.configured ? "border-warning/40 bg-warning/10 text-warning" : "text-muted-foreground"}`}
+                >
+                  {f.configured ? "On — dev only" : "Off"}
+                </Badge>
+              ) : (
+                <Badge variant={f.configured ? "secondary" : "outline"} className="shrink-0">
+                  {f.configured ? "Configured" : "Not configured"}
+                </Badge>
+              )}
             </div>
           ))}
         </CardContent>
@@ -122,7 +159,9 @@ export default async function AdminSystemPage() {
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
             {Object.entries(info.settings).map(([key, value]) => (
               <div key={key} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5">
-                <dt className="text-muted-foreground">{key.replace(/_/g, " ")}</dt>
+                <dt className="text-muted-foreground" title={key}>
+                  {settingLabel(key)} <span className="font-mono text-[11px] text-muted-foreground/70">{key}</span>
+                </dt>
                 <dd className="min-w-0 break-words text-right font-medium text-foreground">
                   {Array.isArray(value) ? value.join(", ") || "—" : String(value)}
                 </dd>

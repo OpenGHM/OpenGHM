@@ -41,7 +41,7 @@ export default function WorkspaceError({
               Try again
             </Button>
             <Button asChild variant="ghost" className="min-h-10">
-              <Link href="/workspace">My snapshot drafts</Link>
+              <Link href="/workspace">Snapshot drafts</Link>
             </Button>
           </div>
         </div>

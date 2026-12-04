@@ -2,8 +2,10 @@
  * The classes of the Workspace lists' filter: a row of buttons inside the
  * toolbar card, each a coloured dot, a label and a mono count, the selected
  * one filled navy. The list's status filter and the Snapshots & Inputs kind
- * filter both draw it, so they cannot drift apart. The row scrolls inside
- * itself on a phone (the page never does), without a scrollbar.
+ * filter both draw it, so they cannot drift apart. On a phone the segments wrap
+ * onto further lines, so none is cut off without a cue; from `sm` the row stays
+ * on one line and scrolls inside itself (the page never does), without a
+ * scrollbar.
  */
 export const SEGMENTED_TRACK = "max-w-full min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
@@ -24,3 +26,6 @@ export function segmentCountClass(): string {
 export function segmentDotClass(selected: boolean, tone: string): string {
   return `size-[7px] shrink-0 rounded-full ${selected ? "bg-white" : tone}`;
 }
+
+/** The `<ul>` of the segments: wrapping below `sm`, one line from it. */
+export const SEGMENTED_LIST = "flex flex-wrap gap-1 sm:flex-nowrap";

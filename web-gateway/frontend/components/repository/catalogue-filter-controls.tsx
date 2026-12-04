@@ -1,8 +1,8 @@
 "use client";
 
 /** The filter widgets: what a group of `CATALOGUE_FILTER_GROUPS` is made of. `CatalogueFilterBody` picks one. */
-import { useId, useMemo, useState, type ReactNode } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
@@ -66,18 +66,25 @@ function FilterCheckbox({
   checked,
   onChange,
   trailing,
+  small = false,
+  className,
   children,
 }: {
   checked: boolean;
   onChange: () => void;
   trailing?: ReactNode;
+  /** The nested subcategory rows: 13 px text. */
+  small?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
     <label
       className={cn(
-        "-mx-2.5 flex cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-sm text-foreground hover:bg-muted/70",
-        ROW
+        "-mx-2.5 flex cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-foreground hover:bg-muted/70",
+        small ? "text-[13px]" : "text-sm",
+        ROW,
+        className
       )}
     >
       <input type="checkbox" checked={checked} onChange={onChange} className="peer sr-only" />
@@ -95,27 +102,64 @@ function FilterCheckbox({
 
 // ─── A checkbox list with a count per option ─────────────────────────────────
 
-/** A facet group's body: one checkbox per option. */
+function CountPill({ count, checked }: { count: number; checked: boolean }) {
+  if (Number.isNaN(count)) return null;
+  return (
+    <>
+      {" "}
+      <span
+        className={cn(
+          "shrink-0 rounded-full bg-muted px-[7px] py-px font-mono text-[11.5px] tabular-nums",
+          count === 0 && !checked ? "text-muted-foreground/70" : "text-muted-foreground"
+        )}
+      >
+        {count}
+      </span>
+    </>
+  );
+}
+
+/** The options nested under a facet's options (the subcategories under their category), and what is selected of them. */
+export interface NestedFacet {
+  options: CatalogueFacetOption[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+}
+
+/** A facet group's body: one checkbox per option, and, with `nested`, the options under their parent's. */
 export function FacetCheckboxList({
   facetKey,
   options,
   selected,
   onChange,
+  nested,
 }: {
   facetKey: CatalogueFacetKey;
   options: CatalogueFacetOption[];
   selected: string[];
   onChange: (next: string[]) => void;
+  /** Options that name a parent (`category`) among `options` are listed under it. */
+  nested?: NestedFacet;
 }) {
   const [expanded, setExpanded] = useState(false);
 
   const all = useMemo(() => withSelected(options, selected), [options, selected]);
+  const children = useMemo(() => {
+    const byParent = new Map<string, CatalogueFacetOption[]>();
+    for (const o of nested?.options ?? []) {
+      if (o.category) byParent.set(o.category, [...(byParent.get(o.category) ?? []), o]);
+    }
+    return byParent;
+  }, [nested?.options]);
+  const keepVisible = (o: CatalogueFacetOption) =>
+    selected.includes(o.value) ||
+    (children.get(o.value) ?? []).some((c) => nested?.selected.includes(c.value));
 
   const collapsible = all.length > COLLAPSED_OPTION_COUNT;
   const visible =
     expanded || !collapsible
       ? all
-      : all.filter((o, i) => i < COLLAPSED_OPTION_COUNT || selected.includes(o.value));
+      : all.filter((o, i) => i < COLLAPSED_OPTION_COUNT || keepVisible(o));
 
   const toggle = (value: string) =>
     onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
@@ -125,32 +169,26 @@ export function FacetCheckboxList({
       <ul className="space-y-px">
         {visible.map((o) => {
           const checked = selected.includes(o.value);
+          const subs = nested ? children.get(o.value) : undefined;
+          const row = (
+            <FilterCheckbox
+              checked={checked}
+              onChange={() => toggle(o.value)}
+              trailing={<CountPill count={o.count} checked={checked} />}
+              className={subs ? "mr-0 min-w-0 flex-1" : undefined}
+            >
+              {facetOptionLabel(facetKey, o.value, o.label)}
+            </FilterCheckbox>
+          );
+          if (!subs || !nested) return <li key={o.value}>{row}</li>;
           return (
-            <li key={o.value}>
-              <FilterCheckbox
-                checked={checked}
-                onChange={() => toggle(o.value)}
-                trailing={
-                  <>
-                    {" "}
-                    {!Number.isNaN(o.count) && (
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full bg-muted px-[7px] py-px font-mono text-[11.5px] tabular-nums",
-                          o.count === 0 && !checked
-                            ? "text-muted-foreground/70"
-                            : "text-muted-foreground"
-                        )}
-                      >
-                        {o.count}
-                      </span>
-                    )}
-                  </>
-                }
-              >
-                {facetOptionLabel(facetKey, o.value, o.label)}
-              </FilterCheckbox>
-            </li>
+            <CategoryRow
+              key={o.value}
+              row={row}
+              label={facetOptionLabel(facetKey, o.value, o.label)}
+              subs={subs}
+              nested={nested}
+            />
           );
         })}
       </ul>
@@ -167,6 +205,72 @@ export function FacetCheckboxList({
         </Button>
       )}
     </div>
+  );
+}
+
+/**
+ * A parent option with options nested under it: its row and a disclosure button (24 px, a chevron)
+ * side by side, and the nested checkboxes, indented, when it is open. It opens by itself when one
+ * of them is selected.
+ */
+function CategoryRow({
+  row,
+  label,
+  subs,
+  nested,
+}: {
+  row: ReactNode;
+  label: string;
+  subs: CatalogueFacetOption[];
+  nested: NestedFacet;
+}) {
+  const hasSelected = subs.some((o) => nested.selected.includes(o.value));
+  const [open, setOpen] = useState(hasSelected);
+  useEffect(() => {
+    if (hasSelected) setOpen(true);
+  }, [hasSelected]);
+  const listId = useId();
+  const Chevron = open ? ChevronDown : ChevronRight;
+  const toggle = (value: string) =>
+    nested.onChange(
+      nested.selected.includes(value) ? nested.selected.filter((v) => v !== value) : [...nested.selected, value]
+    );
+
+  return (
+    <li>
+      <div className="flex items-center gap-1">
+        {row}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-label={`${open ? "Hide" : "Show"} subcategories of ${label}`}
+          onClick={() => setOpen((o) => !o)}
+          className="shrink-0 text-muted-foreground"
+        >
+          <Chevron aria-hidden="true" />
+        </Button>
+      </div>
+      <ul id={listId} aria-label={`Subcategories of ${label}`} hidden={!open} className="ml-[26px] space-y-px">
+        {subs.map((o) => {
+          const checked = nested.selected.includes(o.value);
+          return (
+            <li key={o.value}>
+              <FilterCheckbox
+                small
+                checked={checked}
+                onChange={() => toggle(o.value)}
+                trailing={<CountPill count={o.count} checked={checked} />}
+              >
+                {o.label}
+              </FilterCheckbox>
+            </li>
+          );
+        })}
+      </ul>
+    </li>
   );
 }
 

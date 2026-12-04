@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { PageHero, type HeroBreadcrumbItem } from "@/components/layout/page-hero";
+import { BackToCatalogueLink } from "@/components/repository/back-to-catalogue-link";
 import { TagChips } from "@/components/repository/tag-chips";
 import { TemporalTimeline } from "@/components/repository/temporal-timeline";
 import { kindLabel } from "@/lib/repository/catalogue-format";
@@ -51,7 +52,7 @@ export function DetailHero({
 }) {
   return (
     <PageHero
-      breadcrumb={[{ label: "Data Repository", href: "/repository" }, ...breadcrumb]}
+      breadcrumb={[{ label: "Data Repository", href: "/repository", linkAs: BackToCatalogueLink }, ...breadcrumb]}
       meta={
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-white px-[11px] py-[5px] text-[12.5px] font-semibold text-secondary-foreground">

@@ -75,9 +75,19 @@ const useOrigin = () =>
 type Citable = Pick<Dataset, "id" | "about">;
 
 /** `path` is the page of the item on this site ("/repository/<id>"): its address ends the citation. */
-export function CitationCard({ dataset, path }: { dataset: Citable; path: string }) {
+export function CitationCard({
+  dataset,
+  path,
+  siteUrl = "",
+}: {
+  dataset: Citable;
+  path: string;
+  /** The configured public address of the site (lib/public-url.ts); the browser's own origin stands in when it is empty. */
+  siteUrl?: string;
+}) {
   const [tab, setTab] = useState<"apa" | "bibtex">("apa");
-  const origin = useOrigin();
+  const browserOrigin = useOrigin();
+  const origin = siteUrl || browserOrigin;
   const url = origin ? `${origin}${path}` : "";
 
   const text = tab === "apa" ? buildAPA(dataset, url) : buildBibTeX(dataset, url);
@@ -106,7 +116,7 @@ export function CitationCard({ dataset, path }: { dataset: Citable; path: string
       }
     >
       <div className="relative rounded-[14px] bg-hero px-[22px] pt-5 pb-14">
-        <pre className="font-mono text-[13px] leading-[1.7] break-words whitespace-pre-wrap text-hero-text">
+        <pre className="font-mono text-[13px] leading-[1.7] [overflow-wrap:anywhere] [hyphens:none] whitespace-pre-wrap text-hero-text">
           {text}
         </pre>
         <CopyButton

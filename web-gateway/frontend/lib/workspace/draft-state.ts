@@ -519,6 +519,8 @@ export interface SubmitProblem {
   /** Where its Edit link goes. */
   step: Anchor;
   message: string;
+  /** What names the problem when the field's own label would mislead (one problem for both dates). */
+  label?: string;
 }
 
 /** Why a field's local value is not in the patch, when the client can say. */
@@ -586,13 +588,22 @@ export function submitProblems(
   const { temporal_range_start: start, temporal_range_end: end } = local.parameters;
   const startReal = isRealDate(start);
   const endReal = isRealDate(end);
-  if (!startReal) add("start", "Choose a start date that exists.");
+  if (!startReal && !endReal) {
+    // One problem, as the run period is one essential: both dates are asked for together.
+    byField.push({
+      field: "start",
+      step: FIELD_STEP.start,
+      message: "Choose a start and an end date that exist.",
+      label: "Run period",
+    });
+  } else if (!startReal) add("start", "Choose a start date that exists.");
   else {
     const rule = checkRunStartFor(ctx.dataset, start);
     if (rule) add("start", rule.message);
   }
-  if (!endReal) add("end", "Choose an end date that exists.");
-  else if (startReal && start > end) add("end", "The end date is before the start date.");
+  if (!endReal) {
+    if (startReal) add("end", "Choose an end date that exists.");
+  } else if (startReal && start > end) add("end", "The end date is before the start date.");
   // The snapshot's multi-year aggregation: WBM stops at start-up unless its
   // first year lies inside the run. An edit saves these; a submit refuses them.
   const aggregation = checkAggregationWindowFor(ctx.dataset, start, end);

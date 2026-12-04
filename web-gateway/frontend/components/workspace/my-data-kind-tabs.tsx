@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  SEGMENTED_LIST,
   SEGMENTED_TRACK,
   segmentClass,
   segmentCountClass,
@@ -42,7 +43,7 @@ const KIND_DOT: Record<KindFilter, string> = {
  * sees the new URL, and back and forward step through the selections.
  *
  * Drawn as the snapshot draft list's filter is (`segmented.ts`). On a phone the
- * control scrolls inside itself; the page never does.
+ * segments wrap; the page never scrolls sideways.
  */
 export function MyDataKindTabs({
   active,
@@ -53,7 +54,7 @@ export function MyDataKindTabs({
 }) {
   return (
     <nav aria-label="Filter by type" className={SEGMENTED_TRACK}>
-      <ul className="flex gap-1">
+      <ul className={SEGMENTED_LIST}>
         {KIND_TABS.map((tab) => {
           const selected = tab.value === active;
           const href = kindHref(tab.value);

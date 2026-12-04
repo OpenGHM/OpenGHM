@@ -10,8 +10,10 @@ function renderCard(
   item: CatalogueItem,
   selectedKeywords: string[] = [],
   layout: CatalogueView = "list",
-  selectedTags: string[] = []
+  selectedTags: string[] = [],
+  selectedSubcategories: string[] = []
 ) {
+  const onToggleSubcategory = vi.fn();
   const onToggleKeyword = vi.fn();
   const onToggleTag = vi.fn();
   const view = render(
@@ -22,9 +24,11 @@ function renderCard(
       selectedKeywords={selectedKeywords}
       onToggleTag={onToggleTag}
       onToggleKeyword={onToggleKeyword}
+      selectedSubcategories={selectedSubcategories}
+      onToggleSubcategory={onToggleSubcategory}
     />
   );
-  return { ...view, onToggleKeyword, onToggleTag };
+  return { ...view, onToggleKeyword, onToggleTag, onToggleSubcategory };
 }
 
 /** The card's one link: its name is the item's name and it holds nothing else. */
@@ -195,7 +199,7 @@ describe("CatalogueCard for a model input", () => {
   });
 
   it("shows no +N more when the keywords fit", () => {
-    const base = modelInputItem();
+    const base = modelInputItem({ subcategories: [] });
     renderCard({ ...base, about: { ...base.about, keywords: ["network", "soils"] } } as CatalogueItem);
     expect(screen.queryByText(/more$/)).toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(4);
@@ -206,6 +210,54 @@ describe("CatalogueCard for a model input", () => {
     expect(screen.queryByText(/arc-/)).toBeNull();
     expect(screen.getByText("—")).toBeTruthy();
     expect(screen.getByText("3 datasets · 1 network · CC-BY-4.0")).toBeTruthy();
+  });
+});
+
+describe("CatalogueCard subcategory chips", () => {
+  const many = ["Precipitation", "Air temperature", "Wind speed", "Humidity", "Albedo", "Cloud fraction"];
+
+  it("lists up to four as buttons, then +N more as plain text with the chip's height", () => {
+    const { onToggleSubcategory } = renderCard(modelInputItem({ subcategories: many }));
+    const list = screen.getByRole("list", { name: "Subcategories" });
+    const buttons = within(list).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(many.slice(0, 4));
+    expect(buttons[0].className).toContain("rounded-lg");
+    expect(buttons[0].className).toContain("py-0.5");
+    expect(buttons[0].className).toContain("leading-4");
+    const more = within(list).getByText("+2 more");
+    expect(more.tagName).toBe("LI");
+    expect(more.className).toContain("py-0.5");
+    expect(more.className).toContain("leading-4");
+    fireEvent.click(buttons[1]);
+    expect(onToggleSubcategory).toHaveBeenCalledWith("Air temperature");
+  });
+
+  it("marks the selected ones pressed and has no +N more for four or fewer", () => {
+    renderCard(modelInputItem({ subcategories: many.slice(0, 3) }), [], "list", [], ["Humidity", "Precipitation"]);
+    const list = screen.getByRole("list", { name: "Subcategories" });
+    expect(within(list).getByRole("button", { name: "Precipitation" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(list).getByRole("button", { name: "Wind speed" }).getAttribute("aria-pressed")).toBe("false");
+    expect(within(list).queryByText(/more/)).toBeNull();
+  });
+
+  it("puts a selected subcategory first, so the one that matched is never behind +N more", () => {
+    renderCard(modelInputItem({ subcategories: many }), [], "list", [], ["Cloud fraction"]);
+    const list = screen.getByRole("list", { name: "Subcategories" });
+    const buttons = within(list).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Cloud fraction", ...many.slice(0, 3)]);
+    expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+    expect(within(list).getByText("+2 more")).toBeTruthy();
+  });
+
+  it("shows in the grid view too, and not on a snapshot or an input with none", () => {
+    renderCard(modelInputItem({ subcategories: many }), [], "grid");
+    expect(screen.getByRole("list", { name: "Subcategories" })).toBeTruthy();
+    cleanup();
+    renderCard(snapshotItem());
+    expect(screen.queryByRole("list", { name: "Subcategories" })).toBeNull();
+    cleanup();
+    renderCard(modelInputItem({ subcategories: [] }));
+    expect(screen.queryByRole("list", { name: "Subcategories" })).toBeNull();
   });
 });
 

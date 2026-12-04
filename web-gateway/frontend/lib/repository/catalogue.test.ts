@@ -143,7 +143,8 @@ describe("active filters", () => {
 describe("the filter groups", () => {
   it("name every facet once, with its title from the facet names, and add the three ranges and boxes", () => {
     const facetKeys = CATALOGUE_FILTER_GROUPS.filter((g) => g.kind === "facet").map((g) => g.key);
-    expect([...facetKeys].sort()).toEqual([...CATALOGUE_FACET_KEYS].sort());
+    // The subcategories are not a group: they nest in the Category group.
+    expect([...facetKeys].sort()).toEqual(CATALOGUE_FACET_KEYS.filter((k) => k !== "subcategory").sort());
     for (const g of CATALOGUE_FILTER_GROUPS) {
       if (g.kind === "facet") expect(g.title).toBe(CATALOGUE_FACET_NAMES[g.key].title);
     }
@@ -221,6 +222,19 @@ describe("the filter groups", () => {
     // Tags, years and resolution are in the panel; the type is fixed.
     expect(countMoreFilters(filters({ tag: ["publication"], yearStart: 2000, type: ["snapshot"] }))).toBe(0);
     expect(countMoreFilters(filters({ keyword: ["a", "b"], output: ["discharge"], tag: ["publication"] }))).toBe(3);
+  });
+});
+
+describe("subcategories", () => {
+  it("are counted, chipped and cleared with the filters, and fixed away in the picker with the category", () => {
+    const state = filters({ category: ["Climate"], subcategory: ["Precipitation"] });
+    expect(countActiveFilters(state)).toBe(2);
+    expect(activeFilterChips(state, FACETS).map((c) => c.label)).toEqual([
+      "Category: Climate",
+      "Subcategory: Precipitation",
+    ]);
+    expect(clearedFilters(state).subcategory).toEqual([]);
+    expect(countActiveFilters(state, SNAPSHOT_PICKER_FIXED_FILTERS)).toBe(0);
   });
 });
 

@@ -32,6 +32,7 @@ function setup(
       onRetry={onRetry}
       onToggleTag={onToggleTag}
       onToggleKeyword={onToggleKeyword}
+      onToggleSubcategory={vi.fn()}
     />
   );
   return { ...view, onChange, onClearAll, onRetry, onToggleTag, onToggleKeyword };
@@ -77,6 +78,7 @@ describe("CatalogueResults header", () => {
         onRetry={vi.fn()}
         onToggleTag={vi.fn()}
         onToggleKeyword={vi.fn()}
+        onToggleSubcategory={vi.fn()}
       />
     );
     expect(screen.getByRole("list", { name: "Active filters" })).toBeTruthy();
@@ -271,6 +273,7 @@ describe("CatalogueResults while a refetch is pending", () => {
         onRetry={vi.fn()}
         onToggleTag={vi.fn()}
         onToggleKeyword={vi.fn()}
+        onToggleSubcategory={vi.fn()}
       />
     );
     expect(results()).toBeNull();

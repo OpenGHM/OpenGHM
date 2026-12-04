@@ -20,7 +20,7 @@ describe("AsideLayout, with the aside hidden below xl", () => {
 });
 
 describe("AsideLayout, with the aside in the flow below xl", () => {
-  it("reads lead, aside, rest, and puts the aside in the second column across both rows from xl", () => {
+  it("reads lead, rest, aside on a narrow screen, and puts the aside in the second column across both rows from xl", () => {
     render(
       <AsideLayout label="Details" below="flow" lead={<p>the lead</p>} aside={<p>the aside</p>}>
         <p>the rest</p>
@@ -29,8 +29,10 @@ describe("AsideLayout, with the aside in the flow below xl", () => {
     const aside = screen.getByRole("complementary", { name: "Details" });
     const lead = screen.getByText("the lead");
     const rest = screen.getByText("the rest");
-    expect(lead.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(aside.compareDocumentPosition(rest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Below xl the aside is ordered last, after the page's content.
+    expect(aside.classList.contains("order-last")).toBe(true);
+    expect(aside.classList.contains("xl:order-none")).toBe(true);
+    expect(lead.compareDocumentPosition(rest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Visible below xl, a column from it.
     expect(aside.classList.contains("hidden")).toBe(false);
     for (const name of ["xl:col-start-2", "xl:row-start-1", "xl:row-span-2", "xl:self-start"]) {

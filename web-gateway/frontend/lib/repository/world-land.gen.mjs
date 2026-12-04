@@ -5,7 +5,10 @@
 //
 // The argument is the folder `npm i --prefix` installed into. Natural Earth
 // 1:110m land is already cut at +-180, so a plain equirectangular projection
-// (x = lon + 180, y = 90 - lat, one unit per degree) is enough.
+// (x = lon + 180, y = 90 - lat, one unit per degree) is enough, once the rings
+// that cross the antimeridian (Chukotka, Fiji) are split there: left as they
+// are, topojson gives them a seam edge running the whole width of the map,
+// and the fill draws a band of repeated coastline across it.
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -51,12 +54,55 @@ function simplify(pts) {
 const tenths = (n) => Math.round(n * 10);
 const fmt = (n) => String(n / 10).replace(/^(-?)0\./, "$1.");
 
+/** A ring whose longitudes jump by more than 180 between neighbours crosses the antimeridian. */
+const crossesAntimeridian = (ring) => ring.some((c, i) => i > 0 && Math.abs(c[0] - ring[i - 1][0]) > 180);
+
+/** Clips a ring to one side of the line lon = 180 (Sutherland-Hodgman). */
+function clipAt180(ring, keepWest) {
+  const inside = (c) => (keepWest ? c[0] <= 180 : c[0] >= 180);
+  const out = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    if (inside(a)) out.push(a);
+    if (inside(a) !== inside(b)) out.push([180, a[1] + ((180 - a[0]) / (b[0] - a[0])) * (b[1] - a[1])]);
+  }
+  return out;
+}
+
+/**
+ * The rings to draw for one ring: itself, or, for one that crosses the
+ * antimeridian, its longitudes made continuous and cut into an east piece
+ * (up to 180) and a west piece (past 180, moved back by 360). Antarctica
+ * closes round the pole and is drawn as it is.
+ */
+function splitRing(ring) {
+  if (!crossesAntimeridian(ring) || Math.max(...ring.map((c) => -c[1])) > 60) return [ring];
+  const open = ring.slice(0, -1);
+  const unwrapped = [];
+  let shift = 0;
+  for (let i = 0; i < open.length; i++) {
+    if (i > 0) {
+      const jump = open[i][0] - open[i - 1][0];
+      if (jump > 180) shift -= 360;
+      else if (jump < -180) shift += 360;
+    }
+    unwrapped.push([open[i][0] + shift, open[i][1]]);
+  }
+  // A ring that starts on the far side of the line (Eurasia starts in Chukotka's
+  // eastern piece) comes out of the walk shifted west by 360: put it back.
+  if (Math.min(...unwrapped.map((c) => c[0])) < -180) for (const c of unwrapped) c[0] += 360;
+  const west = clipAt180(unwrapped, true);
+  const east = clipAt180(unwrapped, false).map(([lon, lat]) => [lon - 360, lat]);
+  return [west, east].filter((r) => r.length >= 3);
+}
+
 let d = "";
 for (const g of geometries) {
   const polygons = g.type === "Polygon" ? [g.coordinates] : g.coordinates;
   for (const polygon of polygons) {
     // Natural Earth 110m land has no holes worth drawing at thumbnail size except the Caspian; keep every ring.
-    for (const ring of polygon) {
+    for (const ring of polygon.flatMap(splitRing)) {
       let pts = [];
       for (const [lon, lat] of ring) {
         const p = [tenths(lon + 180), tenths(90 - lat)];

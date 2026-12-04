@@ -134,7 +134,7 @@ export function MyDataTable({ items }: { items: MineItem[] }) {
                           <Link
                             href={detailHref(item)}
                             title={item.about.name}
-                            className={cn(clampClass(1), "text-base font-[550] tracking-[-0.01em] text-foreground outline-none after:absolute after:inset-0 after:content-['']")}
+                            className={cn(clampClass(2), "lg:line-clamp-1 text-base font-[550] tracking-[-0.01em] text-foreground outline-none after:absolute after:inset-0 after:content-['']")}
                           >
                             {item.about.name}
                           </Link>

@@ -209,7 +209,7 @@ describe("the header", () => {
 describe("the page", () => {
   it("has the breadcrumb, the name, an Editing badge, the snapshot link and the list of sections", () => {
     wizard();
-    expect(screen.getByRole("link", { name: "My snapshot drafts" }).getAttribute("href")).toBe("/workspace");
+    expect(screen.getByRole("link", { name: "Snapshot drafts" }).getAttribute("href")).toBe("/workspace");
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1.textContent).toBe("Untitled (job-1)");
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("Untitled (job-1)");
@@ -980,7 +980,7 @@ describe("leaving a stored draft", () => {
 
   it("asks nothing while nothing is unsaved: links just go, and the browser is not asked", () => {
     wizard({ step: "review" });
-    expect(click(screen.getByRole("link", { name: "My snapshot drafts" }))).toBe(false);
+    expect(click(screen.getByRole("link", { name: "Snapshot drafts" }))).toBe(false);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
@@ -990,7 +990,7 @@ describe("leaving a stored draft", () => {
   it("holds back a link click once something is unsaved, and offers Save draft, Discard changes and Keep editing", async () => {
     wizard({ step: "review" });
     type("Colorado");
-    expect(click(screen.getByRole("link", { name: "My snapshot drafts" }))).toBe(true);
+    expect(click(screen.getByRole("link", { name: "Snapshot drafts" }))).toBe(true);
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("Leave without saving?");
     expect(within(dialog).getByRole("button", { name: "Save draft" })).toBeTruthy();
@@ -1014,7 +1014,7 @@ describe("leaving a stored draft", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(click(stepLink("Where and when"))).toBe(false);
     type("");
-    expect(click(screen.getByRole("link", { name: "My snapshot drafts" }))).toBe(false);
+    expect(click(screen.getByRole("link", { name: "Snapshot drafts" }))).toBe(false);
   });
 
   it("Keep editing closes it, goes nowhere and keeps the edit", async () => {
@@ -1254,7 +1254,7 @@ describe("when the draft cannot be saved", () => {
     type("Colorado");
     pressSave();
     expect(await screen.findByText("This snapshot draft was deleted")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to My snapshot drafts" }).getAttribute("href")).toBe("/workspace");
+    expect(screen.getByRole("link", { name: "Go to Snapshot drafts" }).getAttribute("href")).toBe("/workspace");
     expect(screen.getByText("Not saved")).toBeTruthy();
   });
 

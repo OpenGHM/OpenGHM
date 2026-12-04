@@ -157,7 +157,7 @@ export function PostProcessingRow({
   const meta = unsupported
     ? "This snapshot's init has no post-processing settings."
     : climatologyOff && !checked
-      ? "Not available yet: the gateway does not plan for its time yet."
+      ? "Not available yet: the gateway can't estimate its run time."
       : (describeProducts(dataset?.postProcessingSettings, variableCount) ?? "What it writes depends on the snapshot's init.");
   return (
     <>

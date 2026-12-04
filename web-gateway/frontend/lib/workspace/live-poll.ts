@@ -53,7 +53,7 @@ export function describePollError(
  *  and so are the run fields (one job, none ended, when the answer had none:
  *  `max_jobs` 0 is "not known"). */
 export type StatusView = Omit<JobStatusResponse, "job_id" | "sim_id" | "live" | "publish" | keyof JobRunFields> &
-  JobRunFields & {
+  Omit<JobRunFields, "asked_cores" | "asked_walltime" | "asked_continuation_walltime"> & {
     live: JobLive | null;
     publish: PublishRecord | null;
   };

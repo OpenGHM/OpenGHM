@@ -61,7 +61,7 @@ export function LeaveDraftDialog({
           <AlertDialogDescription className="text-sm leading-relaxed text-foreground/85">
             {stored
               ? "This draft has changes that are not saved. If you leave now, they are lost. Save the draft to keep them."
-              : "This snapshot draft is not saved yet. If you leave now, the settings you chose are lost. Save it as a draft to keep them in My snapshot drafts."}
+              : "This snapshot draft is not saved yet. If you leave now, the settings you chose are lost. Save it as a draft to keep them in Snapshot drafts."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="mt-1 flex-row flex-wrap gap-2.5 sm:justify-start">

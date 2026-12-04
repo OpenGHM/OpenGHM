@@ -197,6 +197,41 @@ describe("CatalogueSidebar keyword group", () => {
   });
 });
 
+describe("CatalogueSidebar subcategories", () => {
+  it("gives a category with subcategories a collapsed disclosure button and none to one without", () => {
+    setup();
+    const show = screen.getByRole("button", { name: "Show subcategories of Climate" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    // Soil has one in the fixture; a category without any (Masks) has no button.
+    expect(screen.getByRole("button", { name: "Show subcategories of Soil" })).toBeTruthy();
+    cleanup();
+    setup(filters(), { ...FACETS, category: [...FACETS.category, { value: "Masks", label: "Masks", count: 1 }] });
+    expect(screen.queryByRole("button", { name: /subcategories of Masks/ })).toBeNull();
+  });
+
+  it("opens on press, lists its subcategories as checkboxes and reports a tick", () => {
+    const { onChange } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Show subcategories of Climate" }));
+    const hide = screen.getByRole("button", { name: "Hide subcategories of Climate" });
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    const nested = screen.getByRole("list", { name: "Subcategories of Climate" });
+    expect(within(nested).getAllByRole("checkbox").map((c) => c.closest("label")?.textContent)).toEqual([
+      "Precipitation 2",
+      "Air temperature 1",
+    ]);
+    fireEvent.click(within(nested).getByRole("checkbox", { name: "Air temperature 1" }));
+    expect(onChange).toHaveBeenCalledWith({ subcategory: ["Air temperature"] });
+  });
+
+  it("opens a category by itself when one of its subcategories is selected, and counts it as a filter", () => {
+    setup(filters({ subcategory: ["Soil field capacity"] }));
+    expect(screen.getByRole("button", { name: "Hide subcategories of Soil" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show subcategories of Climate" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Soil field capacity 1" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Soil field capacity 1" })).toHaveProperty("checked", true);
+  });
+});
+
 describe("CatalogueSidebar checkboxes", () => {
   it("reports a ticked box as the facet's new selection", () => {
     const { onChange } = setup(filters({ tag: ["ancillary-data"] }));

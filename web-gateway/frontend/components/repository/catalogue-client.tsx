@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { PageBody } from "@/components/layout/page-hero";
 import { clearedFilters, EMPTY_CATALOGUE } from "@/lib/repository/catalogue";
 import { fetchCatalogue } from "@/lib/repository/actions";
+import { rememberCatalogueQuery } from "@/lib/repository/catalogue-return";
 import { catalogueFiltersToParams, parseCatalogueFilters } from "@/lib/repository/url-filters";
 import { useUrlSyncedFilters } from "@/lib/repository/use-url-filters";
 import type { CatalogueFilterState, CatalogueResponse } from "@/lib/repository/types";
@@ -49,6 +51,10 @@ export function CatalogueClient({
     inertKeys: INERT_KEYS,
   });
 
+  // Remember the query so a detail page can lead back to these filters.
+  const query = useSearchParams().toString();
+  useEffect(() => rememberCatalogueQuery(query), [query]);
+
   // A failed fetch comes back empty. The sidebar keeps the last facets it was
   // given, so the filters do not vanish while the list asks for a retry.
   const [facets, setFacets] = useState(initialData.facets);
@@ -68,6 +74,12 @@ export function CatalogueClient({
       keyword: filters.keyword.includes(keyword)
         ? filters.keyword.filter((k) => k !== keyword)
         : [...filters.keyword, keyword],
+    });
+  const handleToggleSubcategory = (subcategory: string) =>
+    setFilters({
+      subcategory: filters.subcategory.includes(subcategory)
+        ? filters.subcategory.filter((s) => s !== subcategory)
+        : [...filters.subcategory, subcategory],
     });
 
   return (
@@ -95,6 +107,7 @@ export function CatalogueClient({
             onRetry={retry}
             onToggleTag={handleToggleTag}
             onToggleKeyword={handleToggleKeyword}
+            onToggleSubcategory={handleToggleSubcategory}
           />
         </div>
       </PageBody>

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from math import ceil
 from typing import Callable, TypeVar
 
-from app.wbm_init.categories import tops_in_order
+from app.wbm_init.categories import label_order, top_of, tops_in_order
 from app.models.repository import (
     CatalogueFacets,
     CatalogueResponse,
@@ -133,6 +133,9 @@ FACETS: dict[str, Callable[[Item], list[Option]]] = {
     #: A snapshot has no category, so it offers none: selecting a category narrows
     #: the list to the model inputs of those categories (OR within the facet).
     "category": _model_input_only(lambda i: [(i.category, i.category)]),
+    #: The distinct `datasets[].subcategory` of a model input (the card's chips); the
+    #: facet nests under category in the sidebar. A snapshot offers none, so it is excluded.
+    "subcategory": _model_input_only(lambda i: [(s, s) for s in i.subcategories]),
     "tag": lambda i: [(t.value, t.value) for t in i.about.tags],
     "keyword": lambda i: [(k.root, k.root) for k in i.about.keywords],
     "creator": lambda i: [(c.name, c.name) for c in i.about.creator],
@@ -274,6 +277,14 @@ def build_facets(items: list[Item], query: CatalogueQuery) -> CatalogueFacets:
             for value, label in extract(item):
                 labels[facet].setdefault(value, label)
 
+    # The category a subcategory sits under: the list's, else the category of the first
+    # model input (by id) that has it under another label.
+    sub_category: dict[str, str] = {}
+    for item in sorted(items, key=lambda i: i.id):
+        if isinstance(item, ModelInputCatalogueItem):
+            for sub in item.subcategories:
+                sub_category.setdefault(sub, top_of(sub) or item.category)
+
     groups: dict[str, list[FacetOption]] = {}
     for facet, extract in FACETS.items():
         counts: dict[str, int] = {}
@@ -294,6 +305,17 @@ def build_facets(items: list[Item], query: CatalogueQuery) -> CatalogueFacets:
             # The order of categories/1.0.0.json; a label the list lacks goes after, by name.
             order = {c: n for n, c in enumerate(tops_in_order())}
             groups[facet] = sorted(options, key=lambda o: (order.get(o.value, len(order)), o.label.casefold(), o.value))
+            continue
+        if facet == "subcategory":
+            # By category, then the list's order within it; labels the list lacks keep
+            # their order of appearance (a stable sort over the insertion order of `counts`).
+            top_order = {c: n for n, c in enumerate(tops_in_order())}
+            sub_order = label_order()
+            options = [o.model_copy(update={"category": sub_category.get(o.value, "")}) for o in options]
+            groups[facet] = sorted(
+                options,
+                key=lambda o: (top_order.get(o.category, len(top_order)), sub_order.get(o.value, len(sub_order))),
+            )
             continue
         groups[facet] = sorted(options, key=_option_label_sort_key)
 

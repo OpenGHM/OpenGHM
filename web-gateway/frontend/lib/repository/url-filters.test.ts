@@ -13,6 +13,7 @@ const FULL: CatalogueFilterState = {
   searchQuery: "storage",
   type: ["snapshot", "model-input"],
   category: ["Climate", "Soil"],
+  subcategory: ["Precipitation", "Soil field capacity"],
   tag: ["publication", "ancillary-data"],
   keyword: ["water balance", "Hydrology"],
   output: ["discharge", "runoff", "soilMoisture"],
@@ -53,6 +54,7 @@ describe("catalogue filters in the URL", () => {
   it("writes each selected value as its own repeated key, never a comma list", () => {
     const qs = catalogueFiltersToParams(FULL).toString();
     expect(qs).toContain("category=Climate&category=Soil");
+    expect(qs).toContain("subcategory=Precipitation&subcategory=Soil+field+capacity");
     expect(qs).toContain("tag=publication&tag=ancillary-data");
     expect(qs).toContain("keyword=water+balance&keyword=Hydrology");
     expect(qs).toContain("output=discharge&output=runoff&output=soilMoisture");

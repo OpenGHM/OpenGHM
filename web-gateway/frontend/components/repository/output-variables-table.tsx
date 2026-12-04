@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { ScrollX } from "@/components/ui/scroll-x";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 interface Variable {
@@ -24,7 +25,7 @@ export function OutputVariablesTable({ variables }: { variables: Variable[] }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="overflow-hidden rounded-[14px] border border-border/70">
+      <ScrollX className="overflow-hidden rounded-[14px] border border-border/70" fadeClassName="from-card">
         <Table className="min-w-[480px]">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -51,7 +52,7 @@ export function OutputVariablesTable({ variables }: { variables: Variable[] }) {
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ScrollX>
 
       {hasMore && (
         <button

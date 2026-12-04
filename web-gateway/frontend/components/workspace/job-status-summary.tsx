@@ -46,6 +46,7 @@ import {
   walltimeUsed,
   type WalltimeTone,
 } from "@/lib/workspace/run-progress";
+import { waitingSince } from "@/lib/workspace/job-runs";
 import { shortDuration, secondsBetween } from "@/lib/workspace/timeline";
 import { formatAge, formatDuration, formatLocalDateTime, formatUtcDateTime } from "@/lib/workspace/time";
 import { useNow } from "@/lib/workspace/use-now";
@@ -174,9 +175,10 @@ function WaitBar({ label }: { label: string }) {
  *  waited (counted up each second here, as the "checked" line is), and
  *  SLURM's own estimate when it gave one. */
 function QueueFacts() {
-  const { slurmJobId, submittedAt, live } = useLiveJobContext();
+  const { slurmJobId, submittedAt, live, view } = useLiveJobContext();
   const now = useNow(1_000);
-  const waited = now === null ? null : elapsedSeconds(submittedAt, now);
+  // The same start and the same wording as the Waiting row of Run details.
+  const waited = now === null ? null : elapsedSeconds(waitingSince(view.previous_jobs, submittedAt), now);
   const tile = "rounded-lg bg-muted/60 px-3 py-1.5 text-[13px] text-muted-foreground";
   const value = "font-medium text-foreground";
   return (
@@ -190,7 +192,7 @@ function QueueFacts() {
       {waited !== null && (
         <div className={tile}>
           <dt className="inline">Waited </dt>
-          <dd className={`inline tabular-nums ${value}`}>{formatDuration(waited)}</dd>
+          <dd className={`inline tabular-nums ${value}`}>{shortDuration(waited)}</dd>
         </div>
       )}
       {live?.estimated_start && (
@@ -315,7 +317,7 @@ function GoneNotice() {
         variant="outline"
         className="min-h-10 shrink-0 border-warning/30 bg-background text-warning hover:bg-warning/10 sm:min-h-8"
       >
-        <Link href="/workspace">My snapshot drafts</Link>
+        <Link href="/workspace">Snapshot drafts</Link>
       </Button>
     </div>
   );

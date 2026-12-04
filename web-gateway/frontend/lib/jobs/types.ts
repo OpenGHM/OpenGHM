@@ -135,6 +135,12 @@ export interface JobRunFields {
   max_jobs: number;
   /** Non-null while the next job is being submitted. */
   continuation: Continuation | null;
+  /** What the first submit asked SLURM for (SLURM `--time` syntax for the walltime); null for a
+   *  draft and for a job stored before the script was kept. */
+  asked_cores: number | null;
+  asked_walltime: string | null;
+  /** What each later job asks, when it is not `asked_walltime`. */
+  asked_continuation_walltime: string | null;
 }
 
 // ─── Publishing a draft as a snapshot (ADR 0031) ─────────────────────────────

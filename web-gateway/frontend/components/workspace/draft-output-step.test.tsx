@@ -662,7 +662,7 @@ describe("the draft output step: the Post-processing choice", () => {
     expect(pill.closest("label")).toBeNull();
     expect(box().getAttribute("aria-describedby")).toContain(pill.id);
     const why = screen.getByText(
-      "WBM's post-processing time grows with a snapshot's size and period, and the gateway does not plan for it yet."
+      "WBM's post-processing time grows with a snapshot's size and period, so the gateway can't estimate it yet."
     );
     expect(screen.getByText(/^Writes /)).toBeTruthy();
     expect(screen.queryByText(/Measured on this snapshot/)).toBeNull();
