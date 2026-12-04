@@ -208,10 +208,20 @@ describe("LogViewer with fixture text", () => {
     });
   });
 
+  it("lists what the gateway is doing while the job has no SLURM id yet", async () => {
+    render(viewer("SUBMITTED", { data: { slurm_job_id: null } }));
+    await tick(30_000);
+    expect(screen.getByText("Job script written")).toBeTruthy();
+    expect(screen.getByText("Running sbatch on Anvil…")).toBeTruthy();
+    expect(screen.getByText("Waiting for a SLURM job id")).toBeTruthy();
+    expect(screen.getByText("Run output appears here once SLURM starts the simulation.")).toBeTruthy();
+    expect(screen.queryByRole("log")).toBeNull();
+  });
+
   it("waits for SLURM without a box while the job is queued", async () => {
     render(viewer("PENDING"));
     await tick(30_000);
-    expect(screen.getByText("Logs appear here once SLURM starts the simulation.")).toBeTruthy();
+    expect(screen.getByText("Logs begin when SLURM starts the simulation.")).toBeTruthy();
     expect(screen.queryByRole("log")).toBeNull();
     expect(fetchJobLog).not.toHaveBeenCalled();
   });

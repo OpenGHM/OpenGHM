@@ -12,6 +12,7 @@ import {
   Loader2,
   Radio,
   RefreshCw,
+  Send,
   WifiOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import { ExcerptBlock } from "@/components/workspace/excerpt-block";
 import { FailedDetails } from "@/components/workspace/failed-details";
 import { JobHistory } from "@/components/workspace/job-history";
 import { useLiveJobContext } from "@/components/workspace/live-job-provider";
+import { RunStageTrack } from "@/components/workspace/run-stage-track";
 import { RunMetadata } from "@/components/workspace/run-metadata";
 import { RunDay, RunTimeline } from "@/components/workspace/run-timeline";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
@@ -151,11 +153,72 @@ function RunningBody() {
 }
 
 /**
+ * An indeterminate bar for a wait with no measure: a band of light crosses it
+ * while motion is welcome; for someone who asked for less it is a still, thin
+ * bar, so the wait still reads as "in progress" without anything moving.
+ */
+function WaitBar({ label }: { label: string }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-busy="true"
+      className="relative mt-5 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+    >
+      <div className="absolute inset-y-0 left-0 w-full rounded-full bg-status-pending/40 motion-safe:w-1/3 motion-safe:bg-gradient-to-r motion-safe:from-transparent motion-safe:via-status-pending motion-safe:to-transparent motion-safe:animate-[download-slide_1.7s_ease-in-out_infinite]" />
+    </div>
+  );
+}
+
+/** The queued run's facts as small tiles: SLURM's id for it, how long it has
+ *  waited (counted up each second here, as the "checked" line is), and
+ *  SLURM's own estimate when it gave one. */
+function QueueFacts() {
+  const { slurmJobId, submittedAt, live } = useLiveJobContext();
+  const now = useNow(1_000);
+  const waited = now === null ? null : elapsedSeconds(submittedAt, now);
+  const tile = "rounded-lg bg-muted/60 px-3 py-1.5 text-[13px] text-muted-foreground";
+  const value = "font-medium text-foreground";
+  return (
+    <dl className="mt-4 flex flex-wrap gap-2">
+      {slurmJobId && (
+        <div className={tile}>
+          <dt className="inline">SLURM job </dt>
+          <dd className={`inline font-mono ${value}`}>{slurmJobId}</dd>
+        </div>
+      )}
+      {waited !== null && (
+        <div className={tile}>
+          <dt className="inline">Waited </dt>
+          <dd className={`inline tabular-nums ${value}`}>{formatDuration(waited)}</dd>
+        </div>
+      )}
+      {live?.estimated_start && (
+        <div className={tile}>
+          <dt className="inline">SLURM&apos;s estimate </dt>
+          <dd className={`inline ${value}`}>
+            <TimeStamp value={live.estimated_start} format="relative" />
+          </dd>
+        </div>
+      )}
+      {live && (
+        <div className="basis-full font-mono text-[12.5px] text-muted-foreground">
+          <dt className="inline">SLURM reason: </dt>
+          <dd className="inline">{live.queue_reason ?? "none given"}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+/**
  * How fresh what is on screen is: when SLURM last answered, counted up each
  * second in the browser only; or, after a failed poll, when the next try is.
  * Not a live region: it changes every second and would be read out each time.
+ * While a run waits, a small dot beside it pulses to show the page is still
+ * asking.
  */
-function FreshnessLine({ preview }: { preview: boolean }) {
+function FreshnessLine({ preview, pulse }: { preview: boolean; pulse: boolean }) {
   const { status, live, lastSuccessAt, lastError, retryInSeconds, refresh, sessionExpired, gone } =
     useLiveJobContext();
   const now = useNow(1_000);
@@ -191,7 +254,11 @@ function FreshnessLine({ preview }: { preview: boolean }) {
   return (
     <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
-        <Radio className="size-3.5" aria-hidden="true" />
+        {pulse ? (
+          <span aria-hidden="true" className="size-2 rounded-full bg-success motion-safe:animate-pulse" />
+        ) : (
+          <Radio className="size-3.5" aria-hidden="true" />
+        )}
         {checkedIso === null ? (
           "Checking with SLURM…"
         ) : (
@@ -256,7 +323,7 @@ function GoneNotice() {
 
 /** What the headline says, per status: the icon, the line, and the sentence under it. */
 function useHeadline(job: Job, viewerEmail: string | null, shown: DisplayStatus) {
-  const { view, live, submittedAt, startedAt, completedAt, statusReason } = useLiveJobContext();
+  const { view, live, slurmJobId, submittedAt, startedAt, completedAt, statusReason } = useLiveJobContext();
   const failure = view.failure ?? job.failure;
 
   switch (shown) {
@@ -277,22 +344,29 @@ function useHeadline(job: Job, viewerEmail: string | null, shown: DisplayStatus)
           ),
         };
       }
+      // Submitted, but the gateway has not got a SLURM id back yet: it is
+      // still writing the script and running sbatch.
+      if (shown === "SUBMITTED" && !slurmJobId) {
+        return {
+          Icon: Send,
+          title: "Sending to Anvil",
+          waiting: "sending" as const,
+          sub: (
+            <>
+              The gateway is writing the job script and handing it to SLURM on Anvil. This usually takes a few
+              seconds. Next, SLURM puts the run in its queue.
+            </>
+          ),
+        };
+      }
       return {
         Icon: Hourglass,
-        title: "In the queue",
+        title: "Waiting in the SLURM queue",
+        waiting: "queued" as const,
         sub: (
           <>
-            {describeQueueReason(live?.queue_reason ?? null)}
-            {live && (
-              <span className="ml-2 font-mono text-[13px]">SLURM: {live.queue_reason ?? "no reason given"}</span>
-            )}
-            {live?.estimated_start && (
-              <>
-                {" "}
-                SLURM&apos;s estimate:{" "}
-                <TimeStamp value={live.estimated_start} format="relative" />.
-              </>
-            )}
+            {describeQueueReason(live?.queue_reason ?? null)} It will start on its own; you can leave this page and come back. When SLURM starts it, this page
+            switches to Running and the logs begin.
           </>
         ),
       };
@@ -392,6 +466,9 @@ export function JobStatusSummary({
     slurm_exit_code: view.slurm_exit_code ?? job.slurm_exit_code,
   };
   const { Icon } = headline;
+  // Set only for the two waiting headlines (and not for a continuation, which
+  // has its own).
+  const waiting = "waiting" in headline ? headline.waiting : null;
   const jobNumber = describeJobNumber(view);
   const continued = describeContinuation(view);
   const spinning = shown === "RUNNING" || shown === "COMPLETING";
@@ -411,14 +488,6 @@ export function JobStatusSummary({
             </span>
             <span className="min-w-0 break-words">{headline.title}</span>
           </h2>
-          {headline.sub && (
-            <p className="mt-2 min-w-0 break-words text-sm leading-relaxed text-muted-foreground">{headline.sub}</p>
-          )}
-          {jobNumber && (
-            <p className="mt-2 min-w-0 break-words text-sm leading-relaxed text-muted-foreground">
-              <span className="font-medium text-foreground">{jobNumber}.</span> {continued}
-            </p>
-          )}
         </div>
         {shown === "COMPLETED" && completedAt && <RunDay iso={completedAt} />}
         {(cancellable || cancelPending) && !gone && (
@@ -440,7 +509,24 @@ export function JobStatusSummary({
         )}
       </div>
 
+      {/* Below the title row, not beside the Cancel button, so the sentence has the card's whole width. */}
+      {headline.sub && (
+        <p className="mt-2 min-w-0 break-words text-sm leading-relaxed text-muted-foreground">{headline.sub}</p>
+      )}
+      {jobNumber && (
+        <p className="mt-2 min-w-0 break-words text-sm leading-relaxed text-muted-foreground">
+          <span className="font-medium text-foreground">{jobNumber}.</span> {continued}
+        </p>
+      )}
       {showReason && <p className="mt-3 break-words text-sm text-muted-foreground">{statusReason}</p>}
+
+      {waiting && (
+        <div className="mt-6">
+          <RunStageTrack current={waiting === "sending" ? 1 : 2} />
+          <WaitBar label={waiting === "sending" ? "Sending to Anvil, progress unknown" : "Waiting in the queue, progress unknown"} />
+          {waiting === "queued" && <QueueFacts />}
+        </div>
+      )}
 
       {(shown === "RUNNING" || shown === "COMPLETING") && <RunningBody />}
 
@@ -480,7 +566,7 @@ export function JobStatusSummary({
 
       {gone && <GoneNotice />}
 
-      <FreshnessLine preview={preview} />
+      <FreshnessLine preview={preview} pulse={waiting !== null} />
 
       {active && !gone && (
         <CancelJobDialog

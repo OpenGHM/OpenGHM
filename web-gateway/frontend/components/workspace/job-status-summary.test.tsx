@@ -126,9 +126,10 @@ afterEach(() => {
 describe("a queued job", () => {
   it("says why in plain words, quotes SLURM's reason, and offers Cancel", () => {
     render(summary(live("PENDING"), { live: QUEUED }));
-    expect(screen.getByRole("heading", { name: "In the queue" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Waiting in the SLURM queue" })).toBeTruthy();
     expect(screen.getByText(/Waiting for higher-priority jobs to start first\./)).toBeTruthy();
-    expect(screen.getByText("SLURM: Priority")).toBeTruthy();
+    expect(screen.getByText("Priority")).toBeTruthy();
+    expect(screen.getByText("SLURM reason:")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel simulation" })).toBeTruthy();
   });
 
@@ -144,20 +145,51 @@ describe("a queued job", () => {
     const { container } = render(summary(live("PENDING"), { live: { ...QUEUED, queue_reason: "SomethingNew" } }));
     expect(container.textContent).toContain("Waiting for SLURM to start it.");
     expect(container.textContent?.match(/SomethingNew/g)).toHaveLength(1);
-    expect(screen.getByText("SLURM: SomethingNew")).toBeTruthy();
+    expect(screen.getByText("SomethingNew")).toBeTruthy();
   });
 
   it("waits gracefully before SLURM has answered", () => {
     const { container } = render(summary(live("SUBMITTED")));
-    expect(container.textContent).toContain("In the queue");
+    expect(container.textContent).toContain("Waiting in the SLURM queue");
     expect(container.textContent).toContain("Waiting for SLURM to schedule it.");
     expect(container.textContent).toContain("Checking with SLURM…");
-    expect(container.textContent).not.toContain("SLURM:");
+    expect(container.textContent).not.toContain("SLURM reason:");
   });
 
   it("leaves the times to the Run details card, which counts the wait", () => {
     const { container } = render(summary(live("PENDING"), { live: QUEUED }));
-    expect(container.textContent).not.toMatch(/Submitted|Waiting \d/);
+    expect(container.textContent).not.toMatch(/Waiting \d/);
+  });
+
+  it("shows the stage track at In queue, the SLURM id and a ticking wait, and says it will start on its own", () => {
+    const { container } = render(summary(live("PENDING"), { live: QUEUED }));
+    const steps = screen.getAllByRole("listitem");
+    const current = steps.filter((li) => li.getAttribute("aria-current") === "step");
+    expect(steps.map((li) => li.textContent?.replace(/^\d/, ""))).toEqual([
+      "Submitted",
+      "Sent to Anvil",
+      "In queue",
+      "Running",
+      "Results",
+    ]);
+    expect(current).toHaveLength(1);
+    expect(current[0].textContent).toContain("In queue");
+    expect(screen.getByText("12345680")).toBeTruthy();
+    expect(screen.getByText("Waited")).toBeTruthy();
+    expect(container.textContent).toContain("It will start on its own");
+    expect(screen.getByRole("progressbar", { name: /progress unknown/ })).toBeTruthy();
+  });
+});
+
+describe("a job still being sent to Anvil", () => {
+  it("says the gateway is handing it to SLURM, with the track at Sent to Anvil and no SLURM id", () => {
+    const { container } = render(summary(live("SUBMITTED", { slurm_job_id: null })));
+    expect(screen.getByRole("heading", { name: "Sending to Anvil" })).toBeTruthy();
+    expect(container.textContent).toContain("writing the job script and handing it to SLURM");
+    const current = screen.getAllByRole("listitem").filter((li) => li.getAttribute("aria-current") === "step");
+    expect(current.map((li) => li.textContent)).toEqual(["Sent to Anvil"]);
+    expect(container.textContent).not.toContain("SLURM job");
+    expect(screen.getByRole("button", { name: "Cancel simulation" })).toBeTruthy();
   });
 
   it("opens the Cancel dialog, and puts focus back on the button when it is dismissed", async () => {
@@ -537,7 +569,7 @@ describe("a simulation continued in more than one job (ADR 0037)", () => {
 
   it("is an ordinary queue once the next job has a SLURM id and the continuation is over", () => {
     render(summary(live("PENDING", { previous_jobs: [ended(1)], job_number: 2, max_jobs: 5 }), { live: QUEUED }));
-    expect(screen.getByRole("heading", { name: "In the queue" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Waiting in the SLURM queue" })).toBeTruthy();
     expect(screen.getByText("Job 2.")).toBeTruthy();
   });
 

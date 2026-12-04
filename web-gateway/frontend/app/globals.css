@@ -335,6 +335,20 @@
   }
 }
 
+/* The ring around the current step of a run's stage track
+   (components/workspace/run-stage-track.tsx): it grows and fades, once per
+   1.8 s. */
+@keyframes run-stage-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
 @keyframes download-shimmer {
   from {
     background-position: 200% 0;

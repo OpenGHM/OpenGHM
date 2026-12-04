@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Download, FileText, Loader2 } from "lucide-react";
+import { Check, ChevronDown, Download, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -38,7 +38,7 @@ import { useJobLogs } from "@/lib/workspace/use-job-logs";
  * jobs, so the picker does not touch it.
  */
 export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStream, string>> }) {
-  const { jobId, status, view, sessionExpired: liveExpired } = useLiveJobContext();
+  const { jobId, status, view, slurmJobId, sessionExpired: liveExpired } = useLiveJobContext();
   const preview = previewLogs !== undefined;
 
   const [picked, setPicked] = useState<number | null>(null);
@@ -67,8 +67,8 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
   );
   const states = preview ? previewStates : logs.states;
   const box = useMemo(
-    () => buildLogBox({ states, status, files: view.files, failure: view.failure, job, earlierJobs }),
-    [states, status, view.files, view.failure, job, earlierJobs]
+    () => buildLogBox({ states, status, files: view.files, failure: view.failure, job, earlierJobs, sent: slurmJobId !== null }),
+    [states, status, view.files, view.failure, job, earlierJobs, slurmJobId]
   );
   const text = box.kind === "rows" ? rowsToText(box.rows) : "";
 
@@ -196,7 +196,38 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
       </div>
 
         {box.kind === "loading" && <LogSkeleton />}
-        {box.kind === "empty" && (
+        {box.kind === "empty" && box.waiting === "sending" && (
+          <div className="space-y-3 rounded-[14px] border border-dashed bg-muted/40 px-5 py-6">
+            <ul className="space-y-2 text-sm">
+              <li className="flex items-center gap-2.5 text-foreground">
+                <Check className="size-4 text-success" aria-hidden="true" />
+                Job script written
+              </li>
+              <li className="flex items-center gap-2.5 text-foreground">
+                <Loader2 className="size-4 text-status-submitted motion-safe:animate-spin" aria-hidden="true" />
+                Running sbatch on Anvil…
+              </li>
+              <li className="flex items-center gap-2.5 text-muted-foreground">
+                <span className="grid size-4 place-items-center" aria-hidden="true">
+                  <span className="size-1.5 rounded-full bg-muted-foreground/40" />
+                </span>
+                Waiting for a SLURM job id
+              </li>
+            </ul>
+            <p className="text-[13px] text-muted-foreground">{box.message}</p>
+          </div>
+        )}
+        {box.kind === "empty" && box.waiting === "queued" && (
+          <div className="space-y-4 rounded-[14px] border border-dashed bg-muted/40 px-5 py-6">
+            <p className="text-sm text-muted-foreground">{box.message}</p>
+            <div aria-hidden="true" className="space-y-2">
+              {["w-4/5", "w-3/5", "w-2/3"].map((w) => (
+                <div key={w} className={`h-2.5 rounded-full bg-muted-foreground/10 motion-safe:animate-pulse ${w}`} />
+              ))}
+            </div>
+          </div>
+        )}
+        {box.kind === "empty" && !box.waiting && (
           <div className="flex flex-col items-center gap-2 rounded-[14px] border border-dashed bg-muted/40 px-4 py-10 text-center">
             <FileText className="size-5 text-muted-foreground" aria-hidden="true" />
             <p className="max-w-sm text-sm text-muted-foreground">{box.message}</p>

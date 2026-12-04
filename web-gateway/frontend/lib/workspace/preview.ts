@@ -73,6 +73,7 @@ export const PREVIEW_GROUPS: readonly PreviewGroup[] = [
     options: [
       plain("PENDING"),
       plain("SUBMITTED"),
+      { key: "submitted:sending", label: "sending to Anvil", status: "SUBMITTED" },
       plain("RUNNING"),
       { key: "cancelling", label: "CANCELLING", status: "RUNNING" },
       plain("COMPLETING"),

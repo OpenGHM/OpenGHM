@@ -452,6 +452,12 @@ export function previewDraftJob(
       });
     }
 
+    // Just submitted: the gateway is still running sbatch, so SLURM has not
+    // given the job an id.
+    if (kind === "submitted" && variant === "sending") {
+      return fakeDraft("SUBMITTED", { slurm_job_id: null });
+    }
+
     // A simulation continued in a second job (ADR 0037): the first ended at its
     // time limit with a saved state. `submitted:continuing` is the gap between
     // the two, with no SLURM id; the others run or ended as job 2.

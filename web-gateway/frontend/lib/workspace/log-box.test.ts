@@ -180,7 +180,19 @@ describe("the box before there is anything", () => {
   it("waits for SLURM while the job is queued", () => {
     expect(buildLogBox({ states: blank, status: "PENDING", files: null, failure: null })).toEqual({
       kind: "empty",
-      message: "Logs appear here once SLURM starts the simulation.",
+      message: "Logs begin when SLURM starts the simulation.",
+      waiting: "queued",
+    });
+  });
+
+  it("says the job is still being sent while it is submitted and has no SLURM id", () => {
+    expect(buildLogBox({ states: blank, status: "SUBMITTED", files: null, failure: null, sent: false })).toEqual({
+      kind: "empty",
+      message: "Run output appears here once SLURM starts the simulation.",
+      waiting: "sending",
+    });
+    expect(buildLogBox({ states: blank, status: "SUBMITTED", files: null, failure: null, sent: true })).toMatchObject({
+      waiting: "queued",
     });
   });
 

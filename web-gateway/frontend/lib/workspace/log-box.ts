@@ -34,8 +34,9 @@ const separator = (title: string): LogRow => ({ kind: "separator", text: `──
 export type LogBox =
   /** Nothing has answered yet. */
   | { kind: "loading" }
-  /** No box: there is nothing to put in it. */
-  | { kind: "empty"; message: string }
+  /** No box: there is nothing to put in it. `waiting` is set while the run
+   *  has not started: still being sent to SLURM, or in its queue. */
+  | { kind: "empty"; message: string; waiting?: "sending" | "queued" }
   | { kind: "rows"; rows: LogRow[] };
 
 /** What the box shows for the three streams as read so far. */
@@ -49,11 +50,19 @@ export function buildLogBox(input: {
   job?: number;
   /** An earlier job ran, so there are logs even before the next one starts. */
   earlierJobs?: boolean;
+  /** SLURM has given the job an id: the gateway's sbatch is over. */
+  sent?: boolean;
 }): LogBox {
-  const { states, status, files, failure, job, earlierJobs = false } = input;
+  const { states, status, files, failure, job, earlierJobs = false, sent = true } = input;
   const all = LOG_SOURCES.map((s) => states[s.stream]);
 
   if (!logsReadable(status) && !earlierJobs && all.every((s) => isEmptyText(s.text))) {
+    if (status === "SUBMITTED" && !sent) {
+      return { kind: "empty", message: "Run output appears here once SLURM starts the simulation.", waiting: "sending" };
+    }
+    if (status === "SUBMITTED" || status === "PENDING") {
+      return { kind: "empty", message: "Logs begin when SLURM starts the simulation.", waiting: "queued" };
+    }
     return { kind: "empty", message: "Logs appear here once SLURM starts the simulation." };
   }
   if (files === "purged" && all.every((s) => s.loaded && !s.exists)) {
