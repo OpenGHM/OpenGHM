@@ -110,6 +110,7 @@ const opt = (value: string, label: string, count: number) => ({ value, label, co
 
 export const FACETS: CatalogueFacets = {
   type: [opt("snapshot", "Model Snapshot", 2), opt("model-input", "Model Input", 1)],
+  category: [opt("Climate", "Climate", 2), opt("Soil", "Soil", 1)],
   tag: [
     opt("publication", "publication", 2),
     opt("climate-forcing", "climate-forcing", 1),

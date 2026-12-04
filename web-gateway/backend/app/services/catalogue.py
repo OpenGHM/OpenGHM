@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from math import ceil
 from typing import Callable, TypeVar
 
+from app.wbm_init.categories import tops_in_order
 from app.models.repository import (
     CatalogueFacets,
     CatalogueResponse,
@@ -117,6 +118,10 @@ def _resolutions_degrees(item: Item) -> list[float]:
     ]
 
 
+def _model_input_only(extract: Callable[[ModelInputCatalogueItem], list[Option]]) -> Callable[[Item], list[Option]]:
+    return lambda item: extract(item) if isinstance(item, ModelInputCatalogueItem) else []
+
+
 def _snapshot_only(extract: Callable[[SnapshotCatalogueItem], list[Option]]) -> Callable[[Item], list[Option]]:
     return lambda item: extract(item) if isinstance(item, SnapshotCatalogueItem) else []
 
@@ -125,6 +130,9 @@ def _snapshot_only(extract: Callable[[SnapshotCatalogueItem], list[Option]]) -> 
 #: has no such field offers none, so a selection in that facet excludes it.
 FACETS: dict[str, Callable[[Item], list[Option]]] = {
     "type": lambda i: [(_kind(i), KIND_LABELS[_kind(i)])],
+    #: A snapshot has no category, so it offers none: selecting a category narrows
+    #: the list to the model inputs of those categories (OR within the facet).
+    "category": _model_input_only(lambda i: [(i.category, i.category)]),
     "tag": lambda i: [(t.value, t.value) for t in i.about.tags],
     "keyword": lambda i: [(k.root, k.root) for k in i.about.keywords],
     "creator": lambda i: [(c.name, c.name) for c in i.about.creator],
@@ -282,6 +290,11 @@ def build_facets(items: list[Item], query: CatalogueQuery) -> CatalogueFacets:
             ]
             continue
         options = [FacetOption(value=v, label=labels[facet].get(v, v), count=n) for v, n in counts.items()]
+        if facet == "category":
+            # The order of categories/1.0.0.json; a label the list lacks goes after, by name.
+            order = {c: n for n, c in enumerate(tops_in_order())}
+            groups[facet] = sorted(options, key=lambda o: (order.get(o.value, len(order)), o.label.casefold(), o.value))
+            continue
         groups[facet] = sorted(options, key=_option_label_sort_key)
 
     return CatalogueFacets(**groups, yearBounds=year_bounds(items))

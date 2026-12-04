@@ -18,6 +18,7 @@ import type {
 /** Every facet key, in the order the sidebar lists the groups that use one. */
 export const CATALOGUE_FACET_KEYS: readonly CatalogueFacetKey[] = [
   "type",
+  "category",
   "tag",
   "keyword",
   "output",
@@ -41,6 +42,7 @@ export const SNAPSHOT_PICKER_PAGE_SIZE = 12;
  */
 export const CATALOGUE_FACET_NAMES: Record<CatalogueFacetKey, { title: string; chip: string }> = {
   type: { title: "Type", chip: "Type" },
+  category: { title: "Category", chip: "Category" },
   tag: { title: "Tags", chip: "Tag" },
   keyword: { title: "Keyword", chip: "Keyword" },
   output: { title: "Output variable", chip: "Output" },
@@ -90,6 +92,8 @@ function facetGroup(
 /** The order of the groups, top to bottom. */
 export const CATALOGUE_FILTER_GROUPS: readonly CatalogueFilterGroup[] = [
   facetGroup("type", false, true),
+  // Only model inputs have a category; the options come in the order of the spec's list.
+  facetGroup("category", false, true),
   // The closed tag list is short: open unless it has grown past eight options.
   facetGroup("tag", true, "when-short", 8),
   // Open only when the whole list fits without "Show all".
@@ -197,16 +201,19 @@ export function countMoreFilters(filters: CatalogueFilterState): number {
 
 /**
  * What the Start screen's snapshot picker fixes: it lists model snapshots, so
- * `type` is `snapshot`, in the query (`fetchSnapshots`) and not in the URL or
+ * `type` is `snapshot` (and `category`, which snapshots lack, is empty), in the query (`fetchSnapshots`) and not in the URL or
  * the filter state. A group this fixes is not offered.
  */
 export const SNAPSHOT_PICKER_FIXED_FILTERS: Partial<CatalogueFilterState> = {
   type: ["snapshot"],
+  // A snapshot has no category: the group would only ever narrow the list to nothing.
+  category: [],
 };
 
 export const EMPTY_CATALOGUE_FILTERS: CatalogueFilterState = {
   searchQuery: "",
   type: [],
+  category: [],
   tag: [],
   keyword: [],
   output: [],
@@ -230,6 +237,7 @@ export const EMPTY_CATALOGUE_FILTERS: CatalogueFilterState = {
 
 export const EMPTY_CATALOGUE_FACETS: CatalogueFacets = {
   type: [],
+  category: [],
   tag: [],
   keyword: [],
   output: [],

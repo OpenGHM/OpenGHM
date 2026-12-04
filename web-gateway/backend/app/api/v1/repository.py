@@ -351,6 +351,7 @@ async def _load_catalogue() -> list[SnapshotCatalogueItem | ModelInputCatalogueI
 async def list_catalogue(
     q: str | None = Query(default=None, description="Substring over about.name, about.description, about.keywords, about.tags"),
     type: list[Literal["snapshot", "model-input"]] | None = Query(default=None),
+    category: list[str] | None = Query(default=None, description="A model input's top-level category (categories/1.0.0.json); snapshots have none, so selecting one keeps only model inputs of the selected categories"),
     tag: list[str] | None = Query(default=None, description="An about.tags value; an item matches when it has any selected tag"),
     keyword: list[str] | None = Query(default=None, description="An about.keywords entry, exact match"),
     creator: list[str] | None = Query(default=None),
@@ -388,7 +389,7 @@ async def list_catalogue(
         selected={
             name: tuple(values)
             for name, values in {
-                "type": type, "tag": tag, "keyword": keyword, "creator": creator,
+                "type": type, "category": category, "tag": tag, "keyword": keyword, "creator": creator,
                 "license": license, "output": output, "forcing": forcing, "process": process, "wbm": wbm,
             }.items()
             if values

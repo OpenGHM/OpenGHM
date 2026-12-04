@@ -26,6 +26,7 @@ export function HeroChip({ label, children }: { label: string; children: ReactNo
  */
 export function DetailHero({
   kind,
+  category,
   name,
   tags,
   breadcrumb,
@@ -35,6 +36,8 @@ export function DetailHero({
   actions,
 }: {
   kind: CatalogueKind;
+  /** A model input's category, the lead fact: a chip beside the kind badge. */
+  category?: string;
   name: string;
   tags?: readonly string[];
   /** The trail after "Data Repository"; the last item is the current page. */
@@ -54,6 +57,11 @@ export function DetailHero({
           <span className="rounded-full bg-white px-[11px] py-[5px] text-[12.5px] font-semibold text-secondary-foreground">
             {kindLabel(kind)}
           </span>
+          {category && (
+            <span className="rounded-full bg-white/[0.12] px-[11px] py-[5px] text-[12.5px] font-semibold text-hero-foreground ring-1 ring-white/25">
+              {category}
+            </span>
+          )}
           {tags && <TagChips tags={tags} tone="hero" className="gap-2" />}
         </div>
       }

@@ -763,6 +763,7 @@ contain a comma.
 | Facet parameter | Spec field | Label | Applies to |
 |---|---|---|---|
 | `type` | the item's kind | "Model Snapshot", "Model Input" (fixed order, always both) | both |
+| `category` | the model input's top-level `category` ([categories/1.0.0.json](../../schemas/model-input-spec/categories/1.0.0.json)) | the value | model inputs |
 | `tag` | `about.tags[]` (an item with three tags counts in three options; vocabulary in [metadata-format.md](../reference/metadata-format.md#abouttags)) | the value | both |
 | `keyword` | `about.keywords[]` (exact string match, case-sensitive) | the value | both |
 | `creator` | `about.creator[].name` | the value | both |
@@ -775,7 +776,8 @@ contain a comma.
 **Semantics.** Values within one facet are OR, different facets are AND. A
 filter a kind cannot satisfy excludes that kind: a model input has no output
 variables, forcing, processes or container, so any selection in those four
-facets leaves only snapshots.
+facets leaves only snapshots. A snapshot has no category, so a `category` selection
+leaves only the model inputs of the selected categories.
 
 - `q` is a case-insensitive substring over `about.name`, `about.description`,
   `about.keywords` and `about.tags`.
@@ -806,7 +808,7 @@ match `q`, the ranges, the box and every *other* group's selection, ignoring the
 own, so choosing one option leaves its siblings' counts visible. A selected
 value with no match is still listed, with count 0; other zero-count options
 are not. Groups sort by count descending, then label case-insensitively;
-`type` keeps its fixed order. `facets.yearBounds` is `{min, max}` over the
+`type` keeps its fixed order, and `category` follows the order of the categories list. `facets.yearBounds` is `{min, max}` over the
 whole unfiltered catalogue (earliest start year, latest end year), or `null`
 when nothing has a temporal coverage.
 

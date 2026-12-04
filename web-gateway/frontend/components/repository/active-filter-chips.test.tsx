@@ -69,6 +69,12 @@ describe("ActiveFilterChips", () => {
     expect(onChange).toHaveBeenCalledWith({ tag: ["river-network"] });
   });
 
+  it("labels a category chip Category: Name and removes just that category", () => {
+    const { onChange } = setup(filters({ category: ["Climate", "Soil"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter: Category: Climate" }));
+    expect(onChange).toHaveBeenCalledWith({ category: ["Soil"] });
+  });
+
   it("clears everything from Clear all", () => {
     const { onClearAll } = setup(filters({ tag: ["publication"] }));
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));

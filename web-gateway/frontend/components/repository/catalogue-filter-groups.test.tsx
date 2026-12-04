@@ -94,6 +94,7 @@ describe("the sidebar and the picker's panel share their filter groups", () => {
     const empty: CatalogueFacets = {
       ...FACETS,
       type: [],
+      category: [],
       tag: [],
       keyword: [],
       output: [],
@@ -133,11 +134,13 @@ describe("the sidebar and the picker's panel share their filter groups", () => {
   it("show in the picker's dialog every sidebar group but the fixed type, in the sidebar's order", () => {
     const sidebar = sidebarTitles(filters(), FACETS);
     const dialog = dialogTitles(filters(), FACETS);
-    expect(dialog).toEqual(sidebar.filter((t) => t !== "Type"));
+    // The category is no more offered than the type: a snapshot has none.
+    expect(dialog).toEqual(sidebar.filter((t) => t !== "Type" && t !== "Category"));
     // Not a vacuous match: it holds the filters the compact panel does not.
     expect(dialog).toEqual(expect.arrayContaining([...PICKER_TITLES, "Keyword", "Output variable", "License"]));
     expect(dialog.length).toBeGreaterThan(PICKER_TITLES.length);
     expect(dialog).not.toContain("Type");
+    expect(dialog).not.toContain("Category");
   });
 
   it("show the dialog's groups open as the definition says, and the compact ones among them", () => {
@@ -227,6 +230,12 @@ describe("the sidebar and the picker's panel share their filter groups", () => {
         cleanup();
       });
     });
+  });
+
+  it("lists the Category group right after Type in the sidebar, and not in the snapshot picker's panel", () => {
+    const titles = sidebarTitles(filters(), FACETS);
+    expect(titles.indexOf("Category")).toBe(titles.indexOf("Type") + 1);
+    expect(pickerTitles(filters(), FACETS)).not.toContain("Category");
   });
 
   it("takes a group out of both when it is taken out of the definition", () => {

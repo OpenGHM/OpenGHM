@@ -57,6 +57,19 @@ function ViewButton({ children, className }: { children: string; className?: str
   );
 }
 
+/** A model input's category: a small ringed chip after the kind badge (a snapshot has none). */
+function CategoryChip({ item }: { item: CatalogueItem }) {
+  if (item.kind !== "model-input") return null;
+  return (
+    <span
+      data-testid="category-chip"
+      className="inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-border"
+    >
+      {item.category}
+    </span>
+  );
+}
+
 /**
  * A tag as a filter control, the emphasised chip of the row (outlined, no fill).
  * Like a keyword chip, the button is 40 px tall on a phone and the chip is
@@ -222,6 +235,7 @@ export function CatalogueCard({
         <div className="flex flex-1 flex-col gap-2.5 px-2.5 pt-3.5 pb-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <KindBadge kind={item.kind} />
+            <CategoryChip item={item} />
             {item.kind === "snapshot" && <WbmCodeChip state={item.codeState} className="relative z-10" />}
           </div>
           <TitleLink href={href} name={about.name} className="text-[15.5px] tracking-[-0.015em]" />
@@ -258,6 +272,7 @@ export function CatalogueCard({
       <div className="flex min-w-0 flex-1 flex-col gap-3 px-3.5 pt-3.5 pb-2.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <KindBadge kind={item.kind} />
+          <CategoryChip item={item} />
           <span className="font-mono text-[11.5px] text-muted-foreground">{contentsLine(item)}</span>
           {item.kind === "snapshot" && <WbmCodeChip state={item.codeState} className="relative z-10" />}
           <span className="text-xs text-muted-foreground sm:ml-auto">

@@ -21,6 +21,7 @@ import {
 import { ModelInputDownload } from "@/components/repository/download-card";
 import { DownloadUnavailable } from "@/components/repository/download-unavailable";
 import { ModelInputDatasetsTable } from "@/components/repository/model-input-datasets-table";
+import { ModelInputSources } from "@/components/repository/model-input-sources";
 import { formatLongDate } from "@/lib/workspace/time";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -52,13 +53,13 @@ export default async function ModelInputDetailPage({
     <>
       <DetailHero
         kind="model-input"
+        category={category}
         name={about.name}
         tags={about.tags}
         breadcrumb={[{ label: about.name }]}
         timeline={coverage.temporalCoverage ?? undefined}
         chips={
           <>
-            <HeroChip label="Category">{category}</HeroChip>
             <HeroChip label="Coverage">{temporalLabel}</HeroChip>
             <HeroChip label="Datasets">{datasets.length}</HeroChip>
             {networks && networks.length > 0 && <HeroChip label="Networks">{networks.length}</HeroChip>}
@@ -91,6 +92,8 @@ export default async function ModelInputDetailPage({
             <DetailSection title={`Datasets (${datasets.length})`}>
               <ModelInputDatasetsTable datasets={datasets} />
             </DetailSection>
+
+            <ModelInputSources datasets={datasets} />
 
             {networks && networks.length > 0 && (
               <DetailSection title={`Networks (${networks.length})`}>

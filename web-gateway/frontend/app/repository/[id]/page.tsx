@@ -14,6 +14,7 @@ import { WhenWorkspace } from "@/components/site-features";
 import { CitationCard } from "@/components/repository/citation-card";
 import { DatasetJsonLd } from "@/components/repository/dataset-json-ld";
 import { DetailHero, HeroChip } from "@/components/repository/detail-hero";
+import { modelInputsSummary, SnapshotModelInputs } from "@/components/repository/snapshot-model-inputs";
 import { DetailSection } from "@/components/repository/detail-section";
 import {
   ActiveProcessesSection,
@@ -150,6 +151,8 @@ export default async function DatasetDetailPage({
               projection={simulation.spatialCoverage.projection}
             />
 
+            <SnapshotModelInputs inputs={modelInputs} />
+
             {/* The output on a map: read on Anvil by the toolkit (ADR 0033); the URL query holds the view */}
             <div id="output" className="scroll-mt-24">
               <Suspense fallback={<OutputSkeleton />}>
@@ -209,15 +212,12 @@ export default async function DatasetDetailPage({
                     day: "numeric",
                   }),
                 },
-                ...modelInputs.map(({ id: inputId, found }, i) => ({
-                  label:
-                    modelInputs.length === 1
-                      ? "Model Input"
-                      : `Model Input ${i + 1}${found ? ` · ${found.category}` : ""}`,
-                  value: found?.about.name ?? `${inputId.slice(0, 12)}…`,
-                  internalHref: found ? `/repository/model-inputs/${inputId}` : undefined,
+                {
+                  label: "Model inputs",
+                  value: modelInputsSummary(modelInputs),
+                  internalHref: "#model-inputs",
                   clamp: 3 as const,
-                })),
+                },
                 {
                   label: "Suggested for a new run",
                   value: `${simulation.recommendedCompute.cores} cores · ${simulation.recommendedCompute.walltime}`,

@@ -38,6 +38,12 @@ def tops() -> frozenset[str]:
     return frozenset(n["label"] for n in doc["categories"])
 
 
+def tops_in_order() -> tuple[str, ...]:
+    """The top-level labels in the order the list reads."""
+    doc = json.loads(CATEGORIES_FILE.read_text(encoding="utf-8"))
+    return tuple(n["label"] for n in doc["categories"])
+
+
 @functools.lru_cache(maxsize=1)
 def _roots() -> dict[str, str]:
     """label -> the top-level label above it (itself for a top-level one)."""

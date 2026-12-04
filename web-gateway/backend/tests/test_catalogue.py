@@ -125,7 +125,7 @@ def _ids(resp) -> list[str]:
 
 def _run(items, *, sort="newest", page=1, page_size=100, **kw):
     selected = {k: tuple(kw.pop(k)) for k in list(kw) if k in
-                ("type", "tag", "keyword", "creator", "license", "output", "forcing", "process", "wbm")}
+                ("type", "category", "tag", "keyword", "creator", "license", "output", "forcing", "process", "wbm")}
     return build_catalogue(items, CatalogueQuery(selected=selected, **kw), sort=sort, page=page, page_size=page_size)
 
 
@@ -166,6 +166,20 @@ def test_tag_creator_license_apply_to_both_kinds(items):
     assert set(_ids(_run(items, tag=["river-network"]))) == {MI1_ID, MI2_ID}
     assert set(_ids(_run(items, tag=["test", "tutorial"]))) == {ZETA_ID, V2_ID}
     assert set(_ids(_run(items, tag=["tutorial", "climate-forcing"]))) == {V2_ID, MI1_ID, MI2_ID}
+
+
+def test_category_facet_keeps_only_model_inputs_of_the_selected_categories(items):
+    # snapshots have no category: selecting one narrows to model inputs
+    assert set(_ids(_run(items, category=["Climate"]))) == {MI1_ID, MI2_ID, SOIL_ID}
+    assert _run(items, category=["Soil"]).items == []
+    # AND with another facet
+    assert set(_ids(_run(items, category=["Climate"], tag=["river-network"]))) == {MI1_ID, MI2_ID}
+    resp = _run(items)
+    assert [(o.value, o.label, o.count) for o in resp.facets.category] == [("Climate", "Climate", 3)]
+    # disjunctive: its own selection does not change its counts; type=snapshot leaves none
+    assert _facet(_run(items, category=["Climate"]), "category") == {"Climate": 3}
+    assert _facet(_run(items, type=["snapshot"]), "category") == {}
+    assert _facet(_run(items, category=["Soil"]), "category") == {"Climate": 3, "Soil": 0}
 
 
 def test_keyword_facet_matches_exactly_on_both_kinds(items):
@@ -563,9 +577,9 @@ def test_route_response_shape_and_defaults(http):
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {"items", "totalCount", "totalPages", "page", "facets"}
-    assert set(body["facets"]) == {"type", "tag", "keyword", "creator", "license", "output",
+    assert set(body["facets"]) == {"type", "category", "tag", "keyword", "creator", "license", "output",
                                    "forcing", "process", "wbm", "yearBounds"}
-    assert list(body["facets"])[:3] == ["type", "tag", "keyword"]
+    assert list(body["facets"])[:3] == ["type", "category", "tag"]
     assert body["totalCount"] == 7 and len(body["items"]) == 7  # default page_size 10
     assert {i["kind"] for i in body["items"]} == {"snapshot", "model-input"}
 

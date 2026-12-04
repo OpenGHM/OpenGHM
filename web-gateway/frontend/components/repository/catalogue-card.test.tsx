@@ -92,6 +92,21 @@ describe("CatalogueCard for a model snapshot", () => {
     expect(screen.getByText("Climate forcing")).toBeTruthy();
   });
 
+  it.each([["list" as const], ["grid" as const]])(
+    "shows a model input's category as a ringed chip after the badge in the %s form, and none on a snapshot",
+    (view) => {
+      renderCard(modelInputItem({ category: "Soil" }), [], view);
+      const chip = screen.getByTestId("category-chip");
+      expect(chip.textContent).toBe("Soil");
+      expect(chip.className).toContain("ring-1");
+      expect(chip.className).not.toContain("border-l");
+      expect(screen.getByText("Model Input").nextElementSibling).toBe(chip);
+      cleanup();
+      renderCard(snapshotItem(), [], view);
+      expect(screen.queryByTestId("category-chip")).toBeNull();
+    }
+  );
+
   it("shows Authors, Coverage and Resolution in grey boxes, with the coverage and resolution values in mono", () => {
     renderCard(snapshotItem());
     for (const label of ["Authors", "Coverage", "Resolution"]) {

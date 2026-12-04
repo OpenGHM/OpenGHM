@@ -109,6 +109,13 @@ describe("active filters", () => {
     expect(countActiveFilters(filters({ tag: ["a", "b"] }))).toBe(2);
   });
 
+  it("labels a category chip \"Category: Name\" and takes just that one off", () => {
+    const chips = activeFilterChips(filters({ category: ["Climate", "Soil"] }), FACETS);
+    expect(chips.map((c) => c.label)).toEqual(["Category: Climate", "Category: Soil"]);
+    expect(chips[0].remove).toEqual({ category: ["Soil"] });
+    expect(countActiveFilters(filters({ category: ["Climate"] }))).toBe(1);
+  });
+
   it("counts a whole box once, builds a Region chip that removes all four edges, and ignores a partial one", () => {
     const box = { boxNorth: 45, boxSouth: 40, boxEast: -100, boxWest: -110 };
     expect(countActiveFilters(filters(box))).toBe(1);
@@ -165,11 +172,12 @@ describe("the filter groups", () => {
     expect(bare.map((g) => g.title)).not.toContain("Keyword");
   });
 
-  it("leave out what the context fixes: the picker's type, and nothing else", () => {
+  it("leave out what the context fixes: the picker's type and category, and nothing else", () => {
     const all = visibleFilterGroups(FACETS, filters()).map((g) => g.key);
     const fixed = visibleFilterGroups(FACETS, filters(), SNAPSHOT_PICKER_FIXED_FILTERS).map((g) => g.key);
     expect(all).toContain("type");
-    expect(fixed).toEqual(all.filter((k) => k !== "type"));
+    expect(all).toContain("category");
+    expect(fixed).toEqual(all.filter((k) => k !== "type" && k !== "category"));
   });
 
   it("flag Tags, Temporal coverage and Spatial resolution for the picker, and no other", () => {
@@ -185,7 +193,7 @@ describe("the filter groups", () => {
     ]);
   });
 
-  it("read and write in the picker the keys of every group but the fixed type, flagged or not", () => {
+  it("read and write in the picker the keys of every group but the fixed type and category, flagged or not", () => {
     expect(pickerFilterKeys().sort()).toEqual(
       [
         "boxEast",
