@@ -8,7 +8,7 @@
  * - a **coefficient**: a parameter the tree gives a calibration range (`calibration`), in or out of a module. It is a
  *   row of Model parameters, and only counts as applying when what it needs is on;
  * - the **routing method**: `Routing.method`, the one enum that decides how water moves down the river network. It is a
- *   row at the top of Processes (above the list of what is on); the other routing keys stay parameters;
+ *   row of Where and when (after the region); the other routing keys stay parameters;
  * - a **parameter**: every other key of the two process groups (Rivers, lakes and groundwater; Water use), which have no
  *   section of their own. They are in the All parameters drawer of Model parameters;
  * - a **section** key: every other key, drawn by the section of its own group as a row or under "More settings in this
@@ -31,7 +31,7 @@ import {
  *  Model parameters (the coefficients) and the All parameters drawer (the rest). */
 export const PARAMETER_GROUPS: readonly string[] = ["rivers_groundwater", "water_use"];
 
-/** The init key of the river routing method: a row of its own at the top of Processes. */
+/** The init key of the river routing method: a row of Where and when, after the region. */
 export const ROUTING_METHOD_PATH = "Routing.method";
 
 export type Place =

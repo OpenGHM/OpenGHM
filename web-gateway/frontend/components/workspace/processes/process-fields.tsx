@@ -2,7 +2,11 @@
 
 import type { ReactNode } from "react";
 import { ParamFieldView } from "@/components/workspace/model-parameters/model-parameters-section";
-import { pruneInapplicable, scopeOf, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
+import {
+  pruneInapplicable,
+  scopeOf,
+  type ShowEnv,
+} from "@/components/workspace/model-parameters/show-env";
 import { SwitchBox } from "@/components/workspace/switch-box";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { describeShowIf } from "@/lib/workspace/show-if";
@@ -36,14 +40,22 @@ export function processNodes(
   tree: ModelParameters | null,
   custom: CustomParams | null,
   errors: Record<string, string>,
-  coefficients: ReadonlySet<string>
+  coefficients: ReadonlySet<string>,
 ): ParamNode[] {
   const env: ShowEnv = { tree, custom, opened: new Set(), chosen: {} };
-  return pruneInapplicable(withoutPaths(mod.children, coefficients), env, errors, mod.key);
+  return pruneInapplicable(
+    withoutPaths(mod.children, coefficients),
+    env,
+    errors,
+    mod.key,
+  );
 }
 
 /** Whether the process has anything to edit in its drawer: a dataset of its own, or a setting. */
-export function hasProcessSettings(nodes: readonly ParamNode[], own: ParamField | null): boolean {
+export function hasProcessSettings(
+  nodes: readonly ParamNode[],
+  own: ParamField | null,
+): boolean {
   return own !== null || allFields(nodes).length > 0;
 }
 
@@ -59,10 +71,13 @@ export function ShowAdvancedSwitch({
 }) {
   if (total === 0) return null;
   return (
-    <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[13px] font-medium text-foreground sm:min-h-8">
+    <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[14px] font-medium text-foreground sm:min-h-8">
       <SwitchBox checked={checked} onChange={onChange} />
       <span>
-        Show advanced <span className="font-normal text-muted-foreground tabular-nums">· {total}</span>
+        Show advanced{" "}
+        <span className="font-normal text-muted-foreground tabular-nums">
+          · {total}
+        </span>
       </span>
     </label>
   );
@@ -71,10 +86,20 @@ export function ShowAdvancedSwitch({
 function Heading({ group, depth }: { group: ParamGroup; depth: number }) {
   return (
     <div className="space-y-0.5">
-      <h4 className={depth > 1 ? "text-xs font-semibold tracking-wide text-muted-foreground uppercase" : "text-sm font-semibold text-foreground"}>
+      <h4
+        className={
+          depth > 1
+            ? "text-[13px] font-semibold tracking-wide text-muted-foreground uppercase"
+            : "text-sm font-semibold text-foreground"
+        }
+      >
         {group.label}
       </h4>
-      {group.doc && <p className="text-[13px] leading-normal text-muted-foreground">{group.doc}</p>}
+      {group.doc && (
+        <p className="text-[14px] leading-normal text-muted-foreground">
+          {group.doc}
+        </p>
+      )}
     </div>
   );
 }
@@ -111,8 +136,17 @@ export function ProcessFields({
     opened: new Set(),
   };
   const info = analyzeTree(nodes, input);
-  const env: ShowEnv = { tree: ctx.tree, custom: ctx.custom, opened: new Set(), chosen: {} };
-  const view = (field: ParamField, siblings: readonly ParamNode[], key: string) => (
+  const env: ShowEnv = {
+    tree: ctx.tree,
+    custom: ctx.custom,
+    opened: new Set(),
+    chosen: {},
+  };
+  const view = (
+    field: ParamField,
+    siblings: readonly ParamNode[],
+    key: string,
+  ) => (
     <ParamFieldView
       key={field.path}
       field={field}
@@ -123,20 +157,31 @@ export function ProcessFields({
       error={ctx.errors[field.path]}
       advanced={info.get(field)?.advanced || undefined}
       showKeys
-      when={field.show_if ? describeShowIf(field.show_if, scopeOf(siblings, env, key)) : null}
+      when={
+        field.show_if
+          ? describeShowIf(field.show_if, scopeOf(siblings, env, key))
+          : null
+      }
       update={ctx.update}
     />
   );
-  const level = (list: readonly ParamNode[], key: string, depth: number): ReactNode[] => {
+  const level = (
+    list: readonly ParamNode[],
+    key: string,
+    depth: number,
+  ): ReactNode[] => {
     const out: ReactNode[] = [];
     let run: ParamField[] = [];
     const flush = () => {
       if (run.length === 0) return;
       const fields = run;
       out.push(
-        <div key={`fields-${fields[0].path}`} className="divide-y divide-border/60">
+        <div
+          key={`fields-${fields[0].path}`}
+          className="divide-y divide-border/60"
+        >
           {fields.map((field) => view(field, list, key))}
-        </div>
+        </div>,
       );
       run = [];
     };
@@ -148,8 +193,10 @@ export function ProcessFields({
         out.push(
           <section key={node.key} className="space-y-1.5">
             <Heading group={node} depth={depth} />
-            <div className="space-y-3">{level(node.children, node.key, depth + 1)}</div>
-          </section>
+            <div className="space-y-3">
+              {level(node.children, node.key, depth + 1)}
+            </div>
+          </section>,
         );
       }
     }
@@ -160,14 +207,19 @@ export function ProcessFields({
   return (
     <div className="space-y-4">
       {lead}
-      {own && <div className="divide-y divide-border/60">{view(own, [], parent)}</div>}
+      {own && (
+        <div className="divide-y divide-border/60">{view(own, [], parent)}</div>
+      )}
       {blocks}
     </div>
   );
 }
 
 /** How many advanced settings a process's nodes have, for the switch. */
-export function advancedTotal(nodes: readonly ParamNode[], ctx: Pick<ProcessFieldsContext, "custom" | "forks" | "errors">): number {
+export function advancedTotal(
+  nodes: readonly ParamNode[],
+  ctx: Pick<ProcessFieldsContext, "custom" | "forks" | "errors">,
+): number {
   const info = analyzeTree(nodes, {
     query: "",
     filter: "all",
@@ -178,6 +230,7 @@ export function advancedTotal(nodes: readonly ParamNode[], ctx: Pick<ProcessFiel
     opened: new Set(),
   });
   let total = 0;
-  for (const field of allFields(nodes)) if (info.get(field)?.advanced) total += 1;
+  for (const field of allFields(nodes))
+    if (info.get(field)?.advanced) total += 1;
   return total;
 }

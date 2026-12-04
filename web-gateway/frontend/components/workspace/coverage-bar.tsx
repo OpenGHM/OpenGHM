@@ -10,8 +10,9 @@ const pct = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
 
 /**
  * A dataset's temporal coverage as a slim bar, with the draft's run period over it: the coverage is
- * the filled track, the period an outlined span on the same axis, in the warning colour when it
- * leaves the coverage. The words ("Ends 2015-12-31, before your run ends") are `CoverageNote`; the
+ * the light fill, the run the solid span on the same axis (in the warning colour when it leaves the
+ * coverage), the first and last year at the ends and a two-item key beside it, so the bar reads the
+ * same wherever it is drawn (a row, a picker card). The words ("Ends 2015-12-31, before your run ends") are `CoverageNote`; the
  * bar is only the picture of them, so it is hidden from assistive technology. Nothing is drawn for a
  * dataset without dates.
  */
@@ -30,28 +31,44 @@ export function CoverageBar({
   const layout = coverageBarLayout(coverage, period, axis);
   if (!layout) return null;
   return (
-    <div aria-hidden="true" data-testid="coverage-bar" className={cn("flex items-center gap-2", className)}>
-    <span className="w-9 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">{layout.axis.from}</span>
-    <div className="relative h-3 min-w-0 flex-1">
-      <div className="absolute inset-x-0 top-[5px] h-0.5 rounded-full bg-border" />
-      <div
-        data-testid="coverage-span"
-        className="absolute inset-y-[3px] rounded-full bg-primary/30"
-        style={{ left: pct(layout.coverage.from), width: pct(layout.coverage.to - layout.coverage.from) }}
-      />
-      {layout.period && (
-        <div
-          data-testid="coverage-period"
-          data-covered={layout.covered}
-          className={cn(
-            "absolute inset-y-0 min-w-1 rounded-[3px] border-[1.5px]",
-            layout.covered ? "border-primary bg-primary/70" : "border-warning bg-warning/40"
+    <div
+      aria-hidden="true"
+      className={cn("mt-2 flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] text-muted-foreground", className)}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span>{layout.axis.from}</span>
+        <span data-testid="coverage-bar" className="relative h-1.5 w-[180px] max-w-full shrink rounded-full bg-muted">
+          <span
+            data-testid="coverage-span"
+            className="absolute inset-y-0 rounded-full bg-primary/35"
+            style={{ left: pct(layout.coverage.from), width: pct(layout.coverage.to - layout.coverage.from) }}
+          />
+          {layout.period && (
+            <span
+              data-testid="coverage-period"
+              data-covered={layout.covered}
+              className={cn(
+                "absolute -inset-y-[3px] min-w-1 rounded-[4px]",
+                layout.covered ? "bg-primary" : "bg-warning"
+              )}
+              style={{ left: pct(layout.period.from), width: pct(layout.period.to - layout.period.from) }}
+            />
           )}
-          style={{ left: pct(layout.period.from), width: pct(layout.period.to - layout.period.from) }}
-        />
-      )}
-    </div>
-    <span className="w-9 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{layout.axis.to}</span>
+        </span>
+        <span>{layout.axis.to}</span>
+      </span>
+      <span className="flex items-center gap-3 font-sans">
+        <span className="flex items-center gap-1">
+          <span className="h-1.5 w-3 rounded-full bg-primary/35" />
+          Data
+        </span>
+        {layout.period && (
+          <span className="flex items-center gap-1">
+            <span className={cn("h-2.5 w-3 rounded-[3px]", layout.covered ? "bg-primary" : "bg-warning")} />
+            Your run
+          </span>
+        )}
+      </span>
     </div>
   );
 }
@@ -69,7 +86,7 @@ export function CoverageNote({
 }) {
   const { message } = coverageState(coverage, period);
   if (!message) return null;
-  return <p className={cn("text-xs font-medium text-warning", className)}>{message}</p>;
+  return <p className={cn("text-[13px] font-medium text-warning", className)}>{message}</p>;
 }
 
 /** The bar and the note together, as a row of the step or an entry of the picker shows them. */

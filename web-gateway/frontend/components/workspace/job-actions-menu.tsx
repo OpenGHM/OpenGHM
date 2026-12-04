@@ -123,7 +123,7 @@ export function JobActionsMenu({
 
       {error?.kind === "session-expired" && <SessionExpiredBanner className="w-full max-w-md" />}
       {error?.kind === "error" && (
-        <p role="alert" className="text-xs text-hero-error">
+        <p role="alert" className="text-[13px] text-hero-error">
           {errorMessage(error)}
         </p>
       )}

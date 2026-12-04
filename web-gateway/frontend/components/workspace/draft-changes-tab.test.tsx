@@ -57,9 +57,31 @@ function changes(props: Partial<React.ComponentProps<typeof DraftChangesTab>> = 
 /** The line of the list whose label is `label`. */
 const row = (label: string) => screen.getByText(label, { selector: "dt" }).parentElement as HTMLElement;
 
+describe("DraftChangesTab: run settings", () => {
+  it("lists a changed run period under its step, with what the snapshot had and an Edit link to it", () => {
+    const handlers = changes();
+    const line = row("Where and when");
+    expect(within(line).getByText(/2001-03-01 → 2001-06-30/)).toBeTruthy();
+    expect(within(line).getByText(/was: 2001-01-01 → 2001-12-31/)).toBeTruthy();
+    fireEvent.click(within(line).getByRole("button", { name: /Edit where and when/ }));
+    expect(handlers.onEditStep).toHaveBeenCalledWith("region_period", "start");
+    expect(within(row("Outputs")).getByText(/\+runoff/)).toBeTruthy();
+  });
+});
+
 describe("DraftChangesTab: what the draft changes", () => {
   it("says nothing is changed when the draft runs the snapshot as published", () => {
-    changes();
+    changes({
+      local: {
+        ...LOCAL,
+        parameters: {
+          ...LOCAL.parameters,
+          temporal_range_start: dataset.simulation.temporalCoverage.start,
+          temporal_range_end: dataset.simulation.temporalCoverage.end,
+          variables: dataset.simulation.outputVariables.map((v) => v.name),
+        },
+      },
+    });
     expect(screen.getByRole("heading", { level: 3, name: "What you changed" })).toBeTruthy();
     expect(screen.getByText(/Nothing is changed/)).toBeTruthy();
     expect(screen.queryByRole("term")).toBeNull();

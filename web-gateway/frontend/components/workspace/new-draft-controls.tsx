@@ -46,7 +46,7 @@ export function SaveDraftButton({
         disabled={saving || disabled}
         aria-describedby={explained ? reasonId : undefined}
         onClick={onClick}
-        className={cn("min-h-10 rounded-xl px-4 text-[13px] font-semibold sm:min-h-10", compact && "max-sm:px-2.5", className)}
+        className={cn("min-h-10 rounded-xl px-4 text-[14px] font-semibold sm:min-h-10", compact && "max-sm:px-2.5", className)}
       >
         {saving ? (
           <>
@@ -84,7 +84,7 @@ export function NewDraftStatus({
   tone?: "on-dark" | "on-light";
 }) {
   return (
-    <div className={cn("text-[12px]", tone === "on-dark" ? "text-hero-faint" : "text-muted-foreground")}>
+    <div className={cn("text-[13px]", tone === "on-dark" ? "text-hero-faint" : "text-muted-foreground")}>
       {state === "saving" ? (
         <span className="inline-flex items-center gap-1.5">
           <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />

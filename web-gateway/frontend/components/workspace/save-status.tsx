@@ -108,7 +108,7 @@ export function SaveStatus({
       visible = (
         <span
           className={cn(
-            "inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg p-1.5 pl-2.5 text-xs text-status-failed",
+            "inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg p-1.5 pl-2.5 text-[13px] text-status-failed",
             dark ? "bg-white" : "border border-status-failed/30"
           )}
         >
@@ -119,7 +119,7 @@ export function SaveStatus({
   }
 
   return (
-    <div className={cn("text-[12px]", dark ? "text-hero-faint" : "text-muted-foreground")}>
+    <div className={cn("text-[13px]", dark ? "text-hero-faint" : "text-muted-foreground")}>
       <span>{visible}</span>
       <span role="status" className="sr-only">
         {announcement}
@@ -155,7 +155,7 @@ function FailureText({
             variant="link"
             title={state.message}
             onClick={() => onGoToField(first)}
-            className="h-auto min-h-10 p-0 text-xs text-status-failed underline sm:min-h-7"
+            className="h-auto min-h-10 p-0 text-[13px] text-status-failed underline sm:min-h-7"
           >
             fix {FIELD_LABELS[first]}
           </Button>

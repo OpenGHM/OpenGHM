@@ -11,7 +11,7 @@ import type { HelpSection } from "@/lib/workspace/wizard-help";
 export const STEP_CARD = "rounded-card bg-card text-card-foreground shadow-card";
 
 /** The label above a field of a step. */
-export const FIELD_LABEL = "text-[13px] leading-snug font-semibold text-foreground";
+export const FIELD_LABEL = "text-[14px] leading-snug font-semibold text-foreground";
 
 /** What a field of a step adds to `Input`: 46 px tall, 12 px corners, a 1.5 px
  *  edge, and a ring in the brand colour on focus. */
@@ -19,7 +19,7 @@ export const FIELD_INPUT =
   "h-[46px] rounded-lg border-[1.5px] px-3.5 md:text-[14px] focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/12";
 
 /** The small muted line under a field or a group of fields. */
-export const FIELD_HINT = "text-xs text-muted-foreground";
+export const FIELD_HINT = "text-[13px] text-muted-foreground";
 
 /**
  * What a draft step is written on: a stack of white cards, one per part
@@ -142,7 +142,7 @@ export function DraftCollapsible({
             }
             onClick={() => setOpen((v) => !v)}
             {...revealsDraftField(...fields)}
-            className="inline-flex min-h-10 items-center rounded-[10px] bg-muted px-3.5 text-[13px] font-semibold text-foreground outline-none transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
+            className="inline-flex min-h-10 items-center rounded-[10px] bg-muted px-3.5 text-[14px] font-semibold text-foreground outline-none transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
           >
             {expanded ? closeLabel : openLabel}
           </button>

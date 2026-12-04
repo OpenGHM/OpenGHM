@@ -14,6 +14,8 @@ it on the fixture inits (tests/test_wbm_init_preview.py) by reading both results
   the original used), a number is bare (`repr`, so `0.0167`), an empty string is `''`;
 * a key that is not there is added as the last entry of its block, in the layout of the entry before it
   (a comma is added to that entry when it had none); a dotted path that is missing builds the blocks;
+* a path whose value is `UNSET` is removed first (every entry of that name, with its line when it is alone on
+  it); a path that is not there is left alone; every set follows;
 * a scalar that is empty (`=> ,`, `''`) with a key path through it becomes the block.
 
 A replaced or touched line is shown as a `del` line (the original, with its original number) followed by
@@ -35,6 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any, Collection, Iterable, Mapping
 
 from app.wbm_init import reader
+from app.wbm_init.changes import Unset
 
 #: Init keys the staging of a run writes whatever the init or the draft says: the toolkit rewrites the
 #: output and spool folders to the run's own (`sim._normalise_init`) and, for a run that asks for
@@ -51,6 +54,9 @@ GATEWAY_KEYS = (
 
 #: Added for a code basis, whose run id the gateway gives when the draft is submitted (`compose`).
 CODE_GATEWAY_KEYS = GATEWAY_KEYS + ("ID",)
+
+#: The text of a line the changes remove, in an edit; the line is not shown as an `add`.
+_DROPPED = "\x00"
 
 _PATH_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$", re.ASCII)
 
@@ -211,6 +217,8 @@ class _Writer:
         #: empty values that become a block: the keys to put in it
         self.fills: dict[int, tuple[_Scalar, _Entry, str, dict]] = {}
         self.changed = 0
+        #: the entries the changes remove: a later set does not find them
+        self.removed: set[int] = set()
         #: texts of added lines that hold a gateway key
         self.gw_texts: set[str] = set()
 
@@ -219,6 +227,35 @@ class _Writer:
             if flag:
                 self.gw_texts.add(text)
             yield text, flag
+
+    def find(self, block: _Block, key: str) -> _Entry | None:
+        return next((e for e in reversed(block.entries) if e.key == key and id(e) not in self.removed), None)
+
+    def unset(self, path: str) -> None:
+        if not _PATH_RE.match(path):
+            raise PreviewError(f"{path!r} is not an init key path")
+        keys = path.split(".")
+        block = self.root
+        for key in keys[:-1]:
+            entry = self.find(block, key)
+            if entry is None or not isinstance(entry.value, _Block):
+                return
+            block = entry.value
+        for entry in [e for e in block.entries if e.key == keys[-1] and id(e) not in self.removed]:
+            self.removed.add(id(entry))
+            self.changed += 1
+            t = self.t
+            end = entry.value.end if entry.comma is None else entry.comma + 1
+            line_start = t.rfind("\n", 0, entry.key_start) + 1
+            eol = t.find("\n", end)
+            eol = len(t) if eol == -1 else eol
+            alone = t[line_start : entry.key_start].strip() == "" and (
+                t[end:eol].strip() == "" or t[end:eol].lstrip().startswith("#")
+            )
+            if alone:
+                self.edits.append((line_start, eol, _DROPPED))
+            else:
+                self.edits.append((entry.key_start, end, ""))
 
     def line_indent(self, index: int) -> str:
         start = self.t.rfind("\n", 0, index) + 1
@@ -231,7 +268,7 @@ class _Writer:
         literal = _literal(value, path)
         block, prefix = self.root, ""
         for depth, key in enumerate(keys[:-1]):
-            entry = block.last(key)
+            entry = self.find(block, key)
             prefix = ".".join(keys[: depth + 1])
             if entry is None:
                 self.add(block, ".".join(keys[:depth]), keys[depth:], value)
@@ -246,7 +283,7 @@ class _Writer:
                 self.changed += 1
                 return
             raise PreviewError(f"cannot set {path!r}: {prefix!r} is the string {node.text!r}, not a block")
-        entry = block.last(keys[-1])
+        entry = self.find(block, keys[-1])
         if entry is None:
             self.add(block, ".".join(keys[:-1]), [keys[-1]], value)
         else:
@@ -268,18 +305,19 @@ class _Writer:
             self.edits.append((node.start, node.end, "{\n" + "\n".join(inner) + "\n" + indent + "}"))
         for block, prefix, new in self.pending.values():
             join = (lambda k: f"{prefix}.{k}" if prefix else k)
-            if not block.entries:
+            live = [e for e in block.entries if id(e) not in self.removed]
+            if not live:
                 own = self.line_indent(block.start)
                 child = own + _unit(own)
                 body = [x for k, v in new.items() for x, _ in self.entry_lines(join(k), k, v, child, _unit(child))]
                 text = "".join("\n" + x for x in body)
                 inside = t[block.start + 1 : block.end - 1]
-                if inside.strip() == "":
+                if inside.strip() == "" or live != block.entries:
                     self.edits.append((block.start + 1, block.end - 1, text + "\n" + own))
                 else:
                     self.edits.append((block.start + 1, block.start + 1, text))
                 continue
-            last = block.entries[-1]
+            last = live[-1]
             entry_end = last.value.end
             after = entry_end if last.comma is None else last.comma + 1
             indent = self.line_indent(last.key_start)
@@ -326,7 +364,11 @@ def render(text: str, changes: Mapping[str, Any], *, gateway: Collection[str] = 
     text = text.replace("\r\n", "\n")
     w = _Writer(text, gateway)
     for path, value in changes.items():
-        w.set(path, value)
+        if isinstance(value, Unset):
+            w.unset(path)
+    for path, value in changes.items():
+        if not isinstance(value, Unset):
+            w.set(path, value)
     w.flush()
 
     old = text.split("\n")
@@ -371,7 +413,7 @@ def render(text: str, changes: Mapping[str, Any], *, gateway: Collection[str] = 
         seg = text[seg_start:seg_end]
         for start, end, repl in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
             seg = seg[: start - seg_start] + repl + seg[end - seg_start :]
-        new = seg.split("\n")
+        new = [x for x in seg.split("\n") if x != _DROPPED]
         flag = any(n in marked for n in range(first, last + 1))
         if new == old[first : last + 1]:
             out.extend(Line(n + 1, "same", old[n], n in marked) for n in range(first, last + 1))

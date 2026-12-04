@@ -60,7 +60,7 @@ function SnapshotCard({
           className="absolute inset-0 aspect-auto rounded-none border-0"
         />
         {used && (
-          <span className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-md bg-card px-2 py-0.5 text-[11.5px] font-medium text-foreground shadow-sm">
+          <span className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-md bg-card px-2 py-0.5 text-[12.5px] font-medium text-foreground shadow-sm">
             <History aria-hidden="true" className="size-3 text-muted-foreground" />
             Used before
           </span>
@@ -82,7 +82,7 @@ function SnapshotCard({
             <span className={clampClass(2)}>{about.name}</span>
           </button>
         </h3>
-        <p id={factsId} className="font-mono text-xs text-muted-foreground">
+        <p id={factsId} className="font-mono text-[13px] text-muted-foreground">
           {snapshotFacts(dataset).join(" · ")}
           <span className="block">
             Published <TimeStamp value={dataset.generatedAt} format="date" />

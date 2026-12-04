@@ -6,6 +6,7 @@ import {
   applyChoice,
   hasCopy,
   resetChange,
+  startingValue,
   type DatasetRow,
   type DatasetsChange,
 } from "@/lib/workspace/dataset-choices";
@@ -63,7 +64,7 @@ export function useDatasetPicker({
   const picker = (
     <DatasetPicker
       field={picking}
-      value={pickingRow?.value ?? ""}
+      value={picking ? startingValue(picking, pickingRow?.value ?? "") : ""}
       listed={listed}
       changed={picking ? (changedOf?.(picking) ?? pickingRow?.changed ?? false) : false}
       copied={picking && !isFileField(picking) ? hasCopy(forks, picking) : false}

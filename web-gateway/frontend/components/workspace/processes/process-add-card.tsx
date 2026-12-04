@@ -1,22 +1,36 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { AlertCircle, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ParamFieldView } from "@/components/workspace/model-parameters/model-parameters-section";
+import { CandidateChoice } from "@/components/workspace/processes/process-candidate-choice";
 import type { ProcessCtx } from "@/components/workspace/processes/process-context";
-import { displayValue, effectiveValue, type CustomParams, type ParamField, type ParamModule } from "@/lib/workspace/model-parameters";
+import {
+  displayValue,
+  effectiveValue,
+  hasCandidates,
+  type CustomParams,
+  type ParamField,
+  type ParamModule,
+} from "@/lib/workspace/model-parameters";
+import { chooseChange } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
+import { cn } from "@/lib/utils";
 import { alsoSet, isFilled, stageAdd } from "@/lib/workspace/process-add";
 import { sentenceCase, requiredChoices } from "@/lib/workspace/process-list";
 
+/** The box every status icon of the card sits in: the height of the label's first line, so both states line up. */
+const ICON_BOX = "grid size-5 shrink-0 place-items-center rounded-full";
+
 /** The field's title in the card: a module's own dataset is the process's data. */
-const titleOf = (field: ParamField, mod: ParamModule): string => (field.path === mod.path ? `${mod.name} data` : field.label);
+const titleOf = (field: ParamField, mod: ParamModule): string =>
+  field.path === mod.path ? `${mod.name} data` : field.label;
 
 /**
  * The card a process opens into when Add is pressed (ADR 0055): what it needs, filled in from the repository where only
- * one dataset fits ("The only one published") and left to be chosen, with the select of the candidates, where several
- * do. Nothing is written until Add, which is off while something is left to choose; Cancel closes the card. A choice
+ * one dataset fits ("The only one published") and left to be chosen, with the radio cards of the candidates (the dataset
+ * picker's cards), where several do. Nothing is written until Add, which is off while something is left to choose; Cancel closes the card. A choice
  * that sets another key ("Also set: land cover aggregation to average") says so.
  */
 export function ProcessAddCard({
@@ -30,7 +44,10 @@ export function ProcessAddCard({
   onAdd: (custom: CustomParams | null, forks: DatasetFork[] | null) => void;
   onCancel: () => void;
 }) {
-  const [stage] = useState(() => stageAdd(ctx.tree, mod, ctx.custom, ctx.forks, ctx.coefficients));
+  const add = useId();
+  const [stage] = useState(() =>
+    stageAdd(ctx.tree, mod, ctx.custom, ctx.forks, ctx.coefficients),
+  );
   const [custom, setCustom] = useState<CustomParams | null>(stage.custom);
   const [forks, setForks] = useState<DatasetFork[] | null>(stage.forks);
   const fields = requiredChoices(ctx.tree, mod, custom, ctx.coefficients);
@@ -45,10 +62,14 @@ export function ProcessAddCard({
       className="space-y-3 rounded-2xl border border-primary/40 bg-primary/[0.03] px-4 py-4"
     >
       <div className="space-y-0.5">
-        <h4 id={`add-${mod.path}`} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
+        <h4
+          id={`add-${mod.path}`}
+          tabIndex={-1}
+          className="text-sm font-semibold text-foreground outline-none"
+        >
           {mod.name}
         </h4>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           {fields.length === 0
             ? "It needs nothing from the repository."
             : "Filled in from the repository where only one dataset fits."}
@@ -59,41 +80,83 @@ export function ProcessAddCard({
           const filled = isFilled(field, custom);
           const single = stage.only.has(field.path) && filled;
           const value = effectiveValue(field, custom) ?? "";
+          const cards = !single && hasCandidates(field);
+          const titleId = `${add}-${field.path}`;
           return (
             <li key={field.path} className="flex items-start gap-2.5">
               <span
                 aria-hidden="true"
-                className={
-                  filled
-                    ? "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-success text-white"
-                    : "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-warning/15 text-warning"
-                }
+                className={cn(
+                  ICON_BOX,
+                  // a row the field renderer draws has 12px of padding above its label
+                  !single && !cards && "mt-3",
+                  filled ? "bg-success text-white" : "bg-warning/15 text-warning",
+                )}
               >
-                {filled ? <Check className="size-3" /> : <AlertCircle className="size-3.5" />}
+                {filled ? (
+                  <Check className="size-3.5" />
+                ) : (
+                  <AlertCircle className="size-3.5" />
+                )}
               </span>
               <div className="min-w-0 flex-1">
                 {single ? (
                   <div className="space-y-0.5">
-                    <p className="text-[13px] font-semibold text-foreground">{titleOf(field, mod)}</p>
-                    <p className="text-sm text-foreground">{displayValue(field, value)}</p>
-                    <p className="text-xs text-muted-foreground">The only one published</p>
+                    <p className="text-[14px] leading-5 font-semibold text-foreground">
+                      {titleOf(field, mod)}
+                    </p>
+                    <p className="text-sm text-foreground">
+                      {displayValue(field, value)}
+                    </p>
+                    <p className="text-[13px] text-muted-foreground">
+                      The only one published
+                    </p>
                   </div>
-                ) : (
-                  <>
-                    <ParamFieldView
-                      field={{ ...field, label: titleOf(field, mod) }}
-                      tree={ctx.tree}
-                      custom={custom}
-                      forks={forks}
-                      datasetId={ctx.datasetId}
-                      error={ctx.errors[field.path]}
-                      showKeys={false}
-                      update={(next, nextForks) => {
-                        setCustom(next);
-                        if (nextForks !== undefined) setForks(nextForks);
+                ) : cards ? (
+                  <div className="space-y-2">
+                    <p
+                      id={titleId}
+                      className="text-[14px] leading-5 font-semibold text-foreground"
+                    >
+                      {titleOf(field, mod)}
+                    </p>
+                    <CandidateChoice
+                      field={field}
+                      label={titleOf(field, mod)}
+                      labelledBy={titleId}
+                      value={value}
+                      onChange={(next) => {
+                        const change = chooseChange(
+                          ctx.tree,
+                          custom,
+                          forks,
+                          field,
+                          next,
+                        );
+                        setCustom(change.custom);
+                        if (change.forks !== undefined) setForks(change.forks);
                       }}
                     />
-                  </>
+                    {ctx.errors[field.path] && (
+                      <p className="text-[13px] text-destructive">
+                        {ctx.errors[field.path]}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <ParamFieldView
+                    field={{ ...field, label: titleOf(field, mod) }}
+                    tree={ctx.tree}
+                    custom={custom}
+                    forks={forks}
+                    datasetId={ctx.datasetId}
+                    error={ctx.errors[field.path]}
+                    showKeys={false}
+                    update={(next, nextForks) => {
+                      setCustom(next);
+                      if (nextForks !== undefined) setForks(nextForks);
+                    }}
+                  />
                 )}
               </div>
             </li>
@@ -101,18 +164,29 @@ export function ProcessAddCard({
         })}
       </ul>
       {also.length > 0 && (
-        <p className="text-xs leading-normal text-muted-foreground">
-          Also set: {also.map((a) => `${sentenceCase(a.label)} to ${a.value}`).join(", ")}. The other settings stay at WBM&apos;s
-          defaults; change them later in the process&apos;s settings.
+        <p className="text-[13px] leading-normal text-muted-foreground">
+          Also set:{" "}
+          {also.map((a) => `${sentenceCase(a.label)} to ${a.value}`).join(", ")}
+          . The other settings stay at WBM&apos;s defaults; change them later in
+          the process&apos;s settings.
         </p>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-3">
         {choose && (
-          <p role="status" className="mr-auto min-w-0 text-xs text-muted-foreground">
+          <p
+            role="status"
+            className="mr-auto min-w-0 text-[13px] text-muted-foreground"
+          >
             Choose {sentenceCase(titleOf(choose, mod))} to add it.
           </p>
         )}
-        <Button type="button" variant="outline" size="sm" className="min-h-10 sm:min-h-8" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-h-10 sm:min-h-8"
+          onClick={onCancel}
+        >
           Cancel
         </Button>
         <Button

@@ -16,6 +16,7 @@ import {
 
   withAirTemperatureForm,
   withSpinupDefault,
+  withSpinupFollowingStart,
   wholeYears,
 } from "@/lib/workspace/code-basis";
 import { checkProblems } from "@/lib/workspace/draft-checks";
@@ -141,6 +142,14 @@ describe("the period the forcing allows", () => {
     });
   });
 
+  it("reads a snapshot's own forcing that names the data file itself through the dataset the backend marks current", () => {
+    const tree = emptyTree();
+    const precip = (tree.groups[0] as { children: { path: string; current: string | null; candidates?: { current?: boolean }[] | null }[] }).children[0];
+    precip.current = "NETCDF:/wbm/data/climate/precip/a.nc:precip";
+    precip.candidates = precip.candidates!.map((c) => ({ ...c, current: true }));
+    expect(forcingCoverage(tree, null)).toEqual({ start: "2000-01-01", end: "2015-12-31", limitedBy: "Precip A" });
+  });
+
   it("is none while nothing that states a coverage is chosen", () => {
     expect(forcingCoverage(emptyTree(), null)).toBeNull();
     expect(forcingCoverage(null, { [PRECIP_PATH]: "x" })).toBeNull();
@@ -208,5 +217,63 @@ describe("the default spin-up", () => {
 
   it("is left alone for a start that is not a date yet", () => {
     expect(withSpinupDefault(null, "2001-01-01", "2001-0")).toBeNull();
+  });
+});
+
+describe("the spin-up following the run start", () => {
+  const spinTree = (start = "2000-01-01", end = "2000-12-31", loops = "10"): ModelParameters => ({
+    code_version: "23.9.0",
+    groups: [
+      {
+        kind: "group",
+        key: "spinup",
+        label: "Spin-up",
+        doc: null,
+        tier: "basic",
+        children: [
+          fakeParamField("Spinup.Loops", { type: "int", current: loops }),
+          fakeParamField("Spinup.Start", { type: "date", current: start }),
+          fakeParamField("Spinup.End", { type: "date", current: end }),
+        ],
+      },
+    ],
+  });
+
+  it("moves a snapshot's attached spin-up by the months the start moved", () => {
+    expect(withSpinupFollowingStart(null, spinTree(), "2000-01-01", "2005-01-01")).toEqual({
+      "Spinup.Start": "2005-01-01",
+      "Spinup.End": "2005-12-31",
+    });
+    expect(withSpinupFollowingStart(null, spinTree("2000-01-01", "2002-02-28", "3"), "2000-01-01", "2000-03-01")).toEqual({
+      "Spinup.Start": "2000-03-01",
+      "Spinup.End": "2002-04-30",
+    });
+  });
+
+  it("drops the keys when the start comes back to the snapshot's", () => {
+    const moved = withSpinupFollowingStart({ [PRECIP_PATH]: "/p" }, spinTree(), "2000-01-01", "2005-01-01");
+    expect(withSpinupFollowingStart(moved, spinTree(), "2005-01-01", "2000-01-01")).toEqual({ [PRECIP_PATH]: "/p" });
+    expect(withSpinupFollowingStart(withSpinupFollowingStart(null, spinTree(), "2000-01-01", "2005-01-01"), spinTree(), "2005-01-01", "2000-01-01")).toBeNull();
+  });
+
+  it("leaves a spin-up the person detached from the start, or turned off", () => {
+    const own = { "Spinup.Start": "1990-01-01", "Spinup.End": "1999-12-31" };
+    expect(withSpinupFollowingStart(own, spinTree(), "2000-01-01", "2005-01-01")).toEqual(own);
+    expect(withSpinupFollowingStart(null, spinTree("2000-01-01", "2000-12-31", "0"), "2000-01-01", "2005-01-01")).toBeNull();
+  });
+
+  it("cuts the end at the forcing's coverage", () => {
+    expect(
+      withSpinupFollowingStart(null, spinTree(), "2000-01-01", "2005-01-01", { start: "1990-01-01", end: "2005-06-30" }),
+    ).toEqual({ "Spinup.Start": "2005-01-01", "Spinup.End": "2005-06-30" });
+  });
+
+  it("still gives a code basis its default, and follows it", () => {
+    const first = withSpinupFollowingStart(null, null, "", "2001-01-01", null, true);
+    expect(first).toEqual(defaultSpinup("2001-01-01"));
+    expect(withSpinupFollowingStart(first, null, "2001-01-01", "2005-01-01", null, true)).toEqual(defaultSpinup("2005-01-01"));
+    const edited = { ...defaultSpinup("2001-01-01"), "Spinup.Loops": "3", "Spinup.End": "2002-12-31" };
+    expect(withSpinupFollowingStart(edited, null, "2001-01-01", "2005-01-01", null, true)).toEqual(edited);
+    expect(withSpinupFollowingStart(null, null, "2001-01-01", "2001-0", null, true)).toBeNull();
   });
 });

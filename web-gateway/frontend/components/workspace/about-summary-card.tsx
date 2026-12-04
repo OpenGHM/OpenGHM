@@ -23,14 +23,14 @@ export function AboutSummaryCard({ about }: { about: PartialAbout | null }) {
         )}
         <div className="flex flex-wrap gap-4 text-sm">
           {about.tags && about.tags.length > 0 && <TagChips tags={about.tags} />}
-          {about.license && <span className="font-mono text-xs text-muted-foreground">License: {about.license}</span>}
+          {about.license && <span className="font-mono text-[13px] text-muted-foreground">License: {about.license}</span>}
         </div>
         {about.keywords && about.keywords.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {about.keywords.map((kw) => (
               <span
                 key={kw}
-                className="rounded-full border px-2.5 py-[3px] font-mono text-xs text-foreground/80"
+                className="rounded-full border px-2.5 py-[3px] font-mono text-[13px] text-foreground/80"
               >
                 {kw}
               </span>
@@ -45,7 +45,7 @@ export function AboutSummaryCard({ about }: { about: PartialAbout | null }) {
                 {c.email && (
                   <a
                     href={`mailto:${c.email}`}
-                    className="inline-flex items-center gap-1 text-xs text-primary hover:text-primary-hover"
+                    className="inline-flex items-center gap-1 text-[13px] text-primary hover:text-primary-hover"
                   >
                     <Mail className="size-3" />
                     {c.email}

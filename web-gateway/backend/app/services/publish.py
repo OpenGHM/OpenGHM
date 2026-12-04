@@ -407,7 +407,7 @@ def forcing_roles(parameters: Mapping[str, Any]) -> list[dict[str, str]]:
     """The roles of `simulation.inputVariables` a code-basis draft chose a dataset for (or forked one of), as the
     bare entries `derive_input_variables` fills: there is no base to take the other roles from."""
     forks, custom = _forked(parameters), parameters.get("custom_params") or {}
-    return [{"role": role} for role, field in ROLE_FIELDS.items() if field in forks or field in custom]
+    return [{"role": role} for role, field in ROLE_FIELDS.items() if field in forks or custom.get(field)]
 
 
 def compose_code_metadata(
@@ -571,7 +571,7 @@ def touched_paths(base_variables: Sequence[Mapping[str, Any]], parameters: Mappi
         field = ROLE_FIELDS.get(variable.get("role"))
         if field in forks:
             paths.append(forks[field]["original"])
-        elif field in custom:
+        elif custom.get(field):  # '' removes the key: no dataset to describe
             paths.append(custom[field])
     return paths
 
@@ -596,6 +596,8 @@ def derive_input_variables(
         if field is None or (fork is None and chosen is None):
             out.append(copy.deepcopy(dict(variable)))
             continue
+        if fork is None and chosen == "":
+            continue  # the draft removed the key: the run reads no dataset for this role
         original = fork["original"] if fork is not None else chosen
         found = facts.get(original)
         if found is None and chosen is not None:

@@ -1,5 +1,8 @@
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
-import type { CustomParams, ModelParameters } from "@/lib/workspace/model-parameters";
+import type {
+  CustomParams,
+  ModelParameters,
+} from "@/lib/workspace/model-parameters";
 
 /** What the rows and the drawers of the Processes section are drawn from: the draft's own state, and how a change is
  *  written back. */

@@ -1,5 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { choose as pick } from "@/lib/workspace/radio-test-helpers";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { useState } from "react";
 import { ProcessesSection } from "@/components/workspace/processes/processes-section";
 import type { JobParameters } from "@/lib/jobs/types";
@@ -7,11 +15,13 @@ import {
   fakeIrrigationTree,
   fakeModelParameters,
   fakeOnModuleDatasetTree,
-  fakeParamField,
   fakeSwitchOnTree,
   EVAP_ALT,
 } from "@/lib/workspace/fixtures";
-import { allModules, type ModelParameters } from "@/lib/workspace/model-parameters";
+import {
+  allModules,
+  type ModelParameters,
+} from "@/lib/workspace/model-parameters";
 import { useOpenedProcesses } from "@/lib/workspace/use-opened-processes";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
@@ -35,11 +45,13 @@ const PARAMETERS: JobParameters = {
 function section(
   tree: ModelParameters | null,
   parameters: Partial<JobParameters> = {},
-  props: Partial<React.ComponentProps<typeof ProcessesSection>> = {}
+  props: Partial<React.ComponentProps<typeof ProcessesSection>> = {},
 ) {
   const changes: JobParameters[] = [];
   const onChooseOutputs = vi.fn();
-  const state: ModelParametersState = tree ? { status: "ready", tree } : { status: "loading" };
+  const state: ModelParametersState = tree
+    ? { status: "ready", tree }
+    : { status: "loading" };
   function Harness() {
     const [current, setCurrent] = useState<JobParameters>({
       ...PARAMETERS,
@@ -83,18 +95,26 @@ const withDerived = (tree: ModelParameters): ModelParameters => ({
     },
   ],
 });
-const rows = () => within(screen.getByRole("list", { name: "Processes that are on" })).queryAllByRole("listitem");
-const rowOf = (name: string) => rows().find((li) => li.textContent?.includes(name))!;
+const rows = () =>
+  within(
+    screen.getByRole("list", { name: "Processes that are on" }),
+  ).queryAllByRole("listitem");
+const rowOf = (name: string) =>
+  rows().find((li) => li.textContent?.includes(name))!;
 
 describe("the Processes section: the rows", () => {
   it("is headed Processes, and lists the processes that are on, wherever the tree has them", () => {
     section(fakeModelParameters());
-    expect(screen.getByRole("heading", { level: 2, name: "Processes" }).id).toBe("draft-section-processes-heading");
-    expect(rows().map((li) => li.getAttribute("data-setting-row"))).toEqual(["process:Glaciers"]);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Processes" }).id,
+    ).toBe("draft-section-processes-heading");
+    expect(rows().map((li) => li.getAttribute("data-setting-row"))).toEqual([
+      "process:Glaciers",
+    ]);
     expect(
       within(rowOf("Runoff from Glaciated Areas")).getByRole("button", {
         name: "Edit Runoff from Glaciated Areas",
-      })
+      }),
     ).toBeTruthy();
   });
 
@@ -105,17 +125,31 @@ describe("the Processes section: the rows", () => {
       "process:Impervious",
       "process:Reservoirs",
     ]);
-    expect(within(rowOf("Evaporation from Open Water")).getByText("MERRA-2 open-water evaporation")).toBeTruthy();
-    expect(within(rowOf("Impervious Surface Runoff")).getByText("0.25")).toBeTruthy();
+    expect(
+      within(rowOf("Evaporation from Open Water")).getByText(
+        "MERRA-2 open-water evaporation",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(rowOf("Impervious Surface Runoff")).getByText("0.25"),
+    ).toBeTruthy();
   });
 
   it("has an empty state, and says how many more can be added", () => {
     section(fakeSwitchOnTree());
-    expect(screen.getByText("None on yet. Those the published data supports can be added.")).toBeTruthy();
-    expect(screen.getByText("3 more can be added with the published data")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "None on yet. Those the published data supports can be added.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("3 more can be added with the published data"),
+    ).toBeTruthy();
     cleanup();
     section(fakeIrrigationTree(), {}, {});
-    expect(screen.getByText("1 more can be added with the published data")).toBeTruthy();
+    expect(
+      screen.getByText("1 more can be added with the published data"),
+    ).toBeTruthy();
   });
 
   it("shows a processes that an output turns on, with a greyed trash, the reason, and a way to the outputs", () => {
@@ -123,14 +157,16 @@ describe("the Processes section: the rows", () => {
       variables: ["discharge", "streamAge"],
     });
     const row = rowOf("Water age");
-    expect(within(row).getByText("On because streamAge is an output")).toBeTruthy();
-    expect(within(row).getByText("Remove it in Outputs to switch this off.")).toBeTruthy();
+    expect(within(row).getByText("From an output: streamAge")).toBeTruthy();
+    expect(within(row).getByRole("tooltip").textContent).toBe(
+      "On because streamAge is an output. Remove it in Outputs to switch this off.",
+    );
     expect(
       (
         within(row).getByRole("button", {
           name: "Switch off Water age",
         }) as HTMLButtonElement
-      ).disabled
+      ).disabled,
     ).toBe(true);
     fireEvent.click(within(row).getByRole("button", { name: "Go to Outputs" }));
     expect(onChooseOutputs).toHaveBeenCalled();
@@ -140,12 +176,21 @@ describe("the Processes section: the rows", () => {
     const tree = fakeModelParameters();
     allModules(tree.groups)[0].unlocks_outputs = ["glMelt", "glArea"];
     section(tree, { variables: ["discharge", "glMelt"] });
-    const trash = within(rowOf("Runoff from Glaciated Areas")).getByRole("button", {
-      name: "Switch off Runoff from Glaciated Areas",
-    });
+    const trash = within(rowOf("Runoff from Glaciated Areas")).getByRole(
+      "button",
+      {
+        name: "Switch off Runoff from Glaciated Areas",
+      },
+    );
     expect((trash as HTMLButtonElement).disabled).toBe(true);
     expect(
-      within(rowOf("Runoff from Glaciated Areas")).getByText(/On because glMelt is an output\. Remove it in Outputs/)
+      within(rowOf("Runoff from Glaciated Areas")).getByRole("tooltip")
+        .textContent,
+    ).toMatch(/On because glMelt is an output\. Remove it in Outputs/);
+    expect(
+      within(rowOf("Runoff from Glaciated Areas")).getByText(
+        "From an output: glMelt",
+      ),
     ).toBeTruthy();
     cleanup();
     section(tree, { variables: ["discharge"] });
@@ -154,7 +199,7 @@ describe("the Processes section: the rows", () => {
         screen.getByRole("button", {
           name: "Switch off Runoff from Glaciated Areas",
         }) as HTMLButtonElement
-      ).disabled
+      ).disabled,
     ).toBe(false);
   });
 
@@ -171,9 +216,11 @@ describe("the Processes section: the rows", () => {
         setOpened={() => {}}
         onParametersChange={() => {}}
         onChooseOutputs={() => {}}
-      />
+      />,
     );
-    expect(screen.getByRole("status").textContent).toContain("can't be shown right now");
+    expect(screen.getByRole("status").textContent).toContain(
+      "can't be shown right now",
+    );
   });
 });
 
@@ -183,23 +230,27 @@ describe("the Processes section: switching off", () => {
     fireEvent.click(
       screen.getByRole("button", {
         name: "Switch off Runoff from Glaciated Areas",
-      })
+      }),
     );
     expect(last().custom_params).toEqual({ Glaciers: "" });
     const row = rowOf("Runoff from Glaciated Areas");
     expect(row.querySelector(".line-through")).toBeTruthy();
-    expect(within(row).getByText("Off")).toBeTruthy();
+    expect(within(row).getByText("Off · was on in the snapshot")).toBeTruthy();
     expect(
       within(row).queryByRole("button", {
         name: "Edit Runoff from Glaciated Areas",
-      })
+      }),
     ).toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Undo turning off Runoff from Glaciated Areas",
+      }),
+    );
     expect(last().custom_params).toBeNull();
     expect(
       within(rowOf("Runoff from Glaciated Areas")).getByRole("button", {
         name: "Switch off Runoff from Glaciated Areas",
-      })
+      }),
     ).toBeTruthy();
   });
 
@@ -217,7 +268,7 @@ describe("the Processes section: switching off", () => {
     fireEvent.click(
       screen.getByRole("button", {
         name: "Switch off Runoff from Glaciated Areas",
-      })
+      }),
     );
     expect(last().custom_params).toEqual({ Glaciers: "" });
     expect(last().forks).toBeNull();
@@ -225,13 +276,24 @@ describe("the Processes section: switching off", () => {
 
   it("is off while a submit is under way", () => {
     section(fakeModelParameters(), {}, { disabled: true });
-    expect(screen.getByRole("button", { name: "Switch off Runoff from Glaciated Areas" }).matches(":disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Add a process" }).matches(":disabled")).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Switch off Runoff from Glaciated Areas" })
+        .matches(":disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Add a process" })
+        .matches(":disabled"),
+    ).toBe(true);
   });
 });
 
 describe("the Processes section: editing a process", () => {
-  const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit Evaporation from Open Water" }));
+  const edit = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Evaporation from Open Water" }),
+    );
 
   it("opens the settings of the process in a drawer, stages them, and writes them on Apply", () => {
     const { last, changes } = section(fakeOnModuleDatasetTree());
@@ -243,22 +305,22 @@ describe("the Processes section: editing a process", () => {
     expect(
       (
         within(dialog).getByRole("button", {
-          name: "Apply",
+          name: /^(Apply|Use this (dataset|file|region))$/,
         }) as HTMLButtonElement
-      ).disabled
+      ).disabled,
     ).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText("Dataset"), {
-      target: { value: EVAP_ALT },
-    });
+    pick(dialog, "Dataset", EVAP_ALT);
     expect(changes).toEqual([]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(last().custom_params).toEqual({ openWaterEvap: EVAP_ALT });
     // a change is marked, with the snapshot's value on a Reset
-    expect(within(rowOf("Evaporation from Open Water")).getByText("Changed")).toBeTruthy();
+    expect(
+      within(rowOf("Evaporation from Open Water")).getByText("Changed"),
+    ).toBeTruthy();
     fireEvent.click(
       within(rowOf("Evaporation from Open Water")).getByRole("button", {
         name: "Reset Evaporation from Open Water",
-      })
+      }),
     );
     expect(last().custom_params).toBeNull();
   });
@@ -269,9 +331,7 @@ describe("the Processes section: editing a process", () => {
       name: "Edit Evaporation from Open Water",
     });
     edit();
-    fireEvent.change(screen.getByLabelText("Dataset"), {
-      target: { value: EVAP_ALT },
-    });
+    pick(document.body, "Dataset", EVAP_ALT);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(changes).toEqual([]);
     await waitFor(() => expect(document.activeElement).toBe(button));
@@ -279,18 +339,31 @@ describe("the Processes section: editing a process", () => {
 
   it("has no Edit for a process that has nothing to set", () => {
     section(fakeOnModuleDatasetTree());
-    expect(screen.queryByRole("button", { name: "Edit Reservoirs" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Switch off Reservoirs" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Edit Reservoirs" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Switch off Reservoirs" }),
+    ).toBeTruthy();
   });
 
   it("shows what the server said about a key of the process, in its row", () => {
-    section(fakeOnModuleDatasetTree(), {}, { errors: { openWaterEvap: "No such dataset." } });
-    expect(within(rowOf("Evaporation from Open Water")).getByText("No such dataset.")).toBeTruthy();
+    section(
+      fakeOnModuleDatasetTree(),
+      {},
+      { errors: { openWaterEvap: "No such dataset." } },
+    );
+    expect(
+      within(rowOf("Evaporation from Open Water")).getByText(
+        "No such dataset.",
+      ),
+    ).toBeTruthy();
   });
 });
 
 describe("the Processes section: Add a process", () => {
-  const open = () => fireEvent.click(screen.getByRole("button", { name: "Add a process" }));
+  const open = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Add a process" }));
   const drawer = () => screen.getByRole("dialog", { name: "Add a process" });
 
   it("lists every process of the version with a count in each filter, grouped by state", () => {
@@ -298,28 +371,51 @@ describe("the Processes section: Add a process", () => {
       variables: ["discharge", "streamAge"],
     });
     open();
-    expect(within(drawer()).getByText(/All 6 processes of WBM 23\.9\.0/)).toBeTruthy();
-    const chip = (name: RegExp) => within(drawer()).getByRole("button", { name });
-    expect(chip(/^All/).textContent).toContain("6");
-    expect(chip(/^On/).textContent).toContain("1");
+    // Water age is on because of an output: it is not in this list
+    expect(
+      within(drawer()).getByText(/^All 4 processes\. /),
+    ).toBeTruthy();
+    const chip = (name: RegExp) =>
+      within(drawer()).getByRole("button", { name });
+    expect(chip(/^All/).textContent).toContain("4");
+    expect(chip(/^On/).textContent).toContain("0");
     expect(chip(/^Can be added/).textContent).toContain("3");
-    expect(chip(/^Turned on by an output/).textContent).toContain("1");
+    expect(within(drawer()).queryByRole("button", { name: /^Turned on by an output/ })).toBeNull();
     expect(chip(/^Not available yet/).textContent).toContain("1");
     expect(
       within(drawer())
         .getAllByRole("heading", { level: 3 })
-        .map((h) => h.textContent)
-    ).toEqual(["On1", "Can be added3", "Turned on by an output1", "Not available yet1"]);
+        .map((h) => h.textContent),
+    ).toEqual([
+      "Can be added3",
+      "Not available yet1",
+    ]);
+    // what cannot be added yet is folded away until its arrow opens it
+    const toggle = within(drawer()).getByRole("button", { name: /^Show processes not available yet/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(within(drawer()).queryByText("Irrigated crops")).toBeNull();
+    fireEvent.click(toggle);
+    expect(within(drawer()).getByRole("button", { name: /^Hide processes not available yet/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(within(drawer()).getByText("Irrigated crops")).toBeTruthy();
   });
 
-  it("says what a process needs, why one cannot be added, and what turns the others on", () => {
+  it("says what a process needs and why one cannot be added, and leaves out those an output turns on", () => {
     section(withDerived(fakeSwitchOnTree()));
     open();
-    expect(within(drawer()).getByText("Needs glacier melt discharge and glacier area fraction")).toBeTruthy();
-    expect(within(drawer()).getByText("An output named streamAge")).toBeTruthy();
-    expect(within(drawer()).getByText("An output ending _rr and _bf")).toBeTruthy();
+    fireEvent.click(within(drawer()).getByRole("button", { name: /^Show processes not available yet/ }));
+    expect(
+      within(drawer()).getByText(
+        "Needs glacier melt discharge and glacier area fraction",
+      ),
+    ).toBeTruthy();
+    // the processes an output turns on are not here at all: they are chosen in Outputs
+    expect(within(drawer()).queryByText("Water age")).toBeNull();
+    expect(within(drawer()).queryByText("Runoff source tracking")).toBeNull();
+    expect(within(drawer()).queryByText(/Needs an output/)).toBeNull();
     // the reason the backend gives for a process it cannot add
-    const irrigation = within(drawer()).getByText("Irrigated crops").closest("li") as HTMLElement;
+    const irrigation = within(drawer())
+      .getByText("Irrigated crops")
+      .closest("li") as HTMLElement;
     expect(irrigation.textContent).not.toContain("Needs");
     expect(within(irrigation).queryByRole("button")).toBeNull();
   });
@@ -327,43 +423,98 @@ describe("the Processes section: Add a process", () => {
   it("filters by state, and by a search that looks in names, init keys and what a process needs", () => {
     section(withDerived(fakeSwitchOnTree()));
     open();
-    fireEvent.click(within(drawer()).getByRole("button", { name: /^Can be added/ }));
+    fireEvent.click(
+      within(drawer()).getByRole("button", { name: /^Can be added/ }),
+    );
     expect(
       within(drawer())
         .getAllByRole("listitem")
-        .map((li) => li.getAttribute("data-process"))
+        .map((li) => li.getAttribute("data-process")),
     ).toEqual(["Glaciers", "Impervious", "DIN"]);
     expect(
       within(drawer())
         .getByRole("button", { name: /^Can be added/ })
-        .getAttribute("aria-pressed")
+        .getAttribute("aria-pressed"),
     ).toBe("true");
     fireEvent.click(within(drawer()).getByRole("button", { name: /^All/ }));
-    fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Search processes" }), { target: { value: "impervious" } });
+    fireEvent.change(
+      within(drawer()).getByRole("searchbox", { name: "Search processes" }),
+      { target: { value: "impervious" } },
+    );
     expect(
       within(drawer())
         .getAllByRole("listitem")
-        .map((li) => li.getAttribute("data-process"))
+        .map((li) => li.getAttribute("data-process")),
     ).toEqual(["Impervious"]);
-    fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Search processes" }), { target: { value: "zzz" } });
-    expect(within(drawer()).getByRole("status").textContent).toBe("No process matches “zzz”.");
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Clear search" }));
-    expect(within(drawer()).getAllByRole("listitem").length).toBe(6);
+    fireEvent.change(
+      within(drawer()).getByRole("searchbox", { name: "Search processes" }),
+      { target: { value: "zzz" } },
+    );
+    expect(within(drawer()).getByRole("status").textContent).toBe(
+      "No process matches “zzz”.",
+    );
+    fireEvent.click(
+      within(drawer()).getByRole("button", { name: "Clear search" }),
+    );
+    // the whole list again, with what cannot be added yet folded away
+    expect(within(drawer()).getAllByRole("listitem").length).toBe(3);
   });
 
-  it("marks a process that is on, and one an output turns on offers the outputs", () => {
-    const { onChooseOutputs } = section(withDerived(fakeModelParameters()), {
-      variables: ["discharge"],
-    });
+  it("marks a process that is on, and does not offer one an output turns on", () => {
+    section(withDerived(fakeModelParameters()), { variables: ["discharge"] });
     open();
     const glaciers = within(drawer())
       .getAllByRole("listitem")
       .find((li) => li.getAttribute("data-process") === "Glaciers")!;
     expect(within(glaciers).getByText("On")).toBeTruthy();
-    fireEvent.click(within(drawer()).getAllByRole("button", { name: "Choose outputs" })[0]);
-    // the drawer closes, and the page goes to the outputs
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(onChooseOutputs).toHaveBeenCalledTimes(1);
+    expect(within(drawer()).queryByRole("button", { name: "Add Water age" })).toBeNull();
+    expect(within(drawer()).queryByRole("button", { name: "Add Runoff source tracking" })).toBeNull();
+  });
+
+  it("chooses a dataset with radio cards, not a select, and a constant where a number is taken", () => {
+    const { last } = section(fakeIrrigationTree());
+    open();
+    fireEvent.click(
+      within(drawer()).getByRole("button", { name: "Add Irrigated Crops" }),
+    );
+    const card = within(drawer()).getByRole("group", {
+      name: "Irrigated Crops",
+    });
+    // closed: what is chosen on a small card, and a button that opens the list
+    expect(within(card).queryByRole("radiogroup")).toBeNull();
+    expect(within(card).getByText("No dataset chosen")).toBeTruthy();
+    const opener = within(card).getAllByRole("button", { name: /^Select dataset for / })[0];
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(opener);
+    const area = within(card).getByRole("radiogroup", {
+      name: "Crop area fraction",
+    });
+    expect(within(card).queryByRole("combobox")).toBeNull();
+    const add = within(card).getByRole("button", {
+      name: "Add irrigated crops",
+    }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    // the datasets are cards, and the constant is one more
+    fireEvent.click(
+      within(area).getByRole("radio", {
+        name: "MIRCA2000 crop area as fraction of cell area",
+      }),
+    );
+    expect(add.disabled).toBe(false);
+    // choosing collapses the list into the summary, with a Change button
+    expect(within(card).queryByRole("radiogroup", { name: "Crop area fraction" })).toBeNull();
+    expect(within(card).getByText("MIRCA2000 crop area as fraction of cell area")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Change dataset for Crop area fraction" }));
+    const again = within(card).getByRole("radiogroup", { name: "Crop area fraction" });
+    fireEvent.click(within(again).getByRole("radio", { name: "A constant" }));
+    expect(add.disabled).toBe(true);
+    fireEvent.change(
+      within(again).getByLabelText("Crop area fraction, a constant"),
+      { target: { value: "0.5" } },
+    );
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+    expect(last().custom_params?.["Irrigation.CropAreaFrac"]).toBe("0.5");
   });
 
   it("opens the card of a process in place, fills in what only one dataset fits, and writes nothing until Add", () => {
@@ -372,7 +523,7 @@ describe("the Processes section: Add a process", () => {
     fireEvent.click(
       within(drawer()).getByRole("button", {
         name: "Add Runoff from Glaciated Areas",
-      })
+      }),
     );
     const card = within(drawer()).getByRole("group", {
       name: "Runoff from Glaciated Areas",
@@ -382,7 +533,7 @@ describe("the Processes section: Add a process", () => {
     fireEvent.click(
       within(card).getByRole("button", {
         name: "Add runoff from glaciated areas",
-      })
+      }),
     );
     // it closes, the process is a row with its datasets, and the change is written once
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -393,7 +544,9 @@ describe("the Processes section: Add a process", () => {
     });
     expect(changes[0]).not.toHaveProperty("forks");
     expect(rowOf("Runoff from Glaciated Areas")).toBeTruthy();
-    expect(screen.getByText("2 more can be added with the published data")).toBeTruthy();
+    expect(
+      screen.getByText("2 more can be added with the published data"),
+    ).toBeTruthy();
   });
 
   it("closes a card with Cancel, and has one card open at a time", () => {
@@ -402,24 +555,34 @@ describe("the Processes section: Add a process", () => {
     fireEvent.click(
       within(drawer()).getByRole("button", {
         name: "Add Runoff from Glaciated Areas",
-      })
+      }),
     );
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Add Nitrogen tracking" }));
+    fireEvent.click(
+      within(drawer()).getByRole("button", { name: "Add Nitrogen tracking" }),
+    );
     expect(
       within(drawer()).queryByRole("group", {
         name: "Runoff from Glaciated Areas",
-      })
+      }),
     ).toBeNull();
-    expect(within(drawer()).getByRole("group", { name: "Nitrogen tracking" })).toBeTruthy();
+    expect(
+      within(drawer()).getByRole("group", { name: "Nitrogen tracking" }),
+    ).toBeTruthy();
     fireEvent.click(within(drawer()).getByRole("button", { name: "Cancel" }));
-    expect(within(drawer()).queryByRole("group", { name: "Nitrogen tracking" })).toBeNull();
-    expect(within(drawer()).getByRole("button", { name: "Add Nitrogen tracking" })).toBeTruthy();
+    expect(
+      within(drawer()).queryByRole("group", { name: "Nitrogen tracking" }),
+    ).toBeNull();
+    expect(
+      within(drawer()).getByRole("button", { name: "Add Nitrogen tracking" }),
+    ).toBeTruthy();
   });
 
   it("waits for a constant where a process requires one, starts the other settings at WBM's defaults, and then adds it", () => {
     const { last } = section(fakeSwitchOnTree());
     open();
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Add Nitrogen tracking" }));
+    fireEvent.click(
+      within(drawer()).getByRole("button", { name: "Add Nitrogen tracking" }),
+    );
     const card = within(drawer()).getByRole("group", {
       name: "Nitrogen tracking",
     });
@@ -427,7 +590,9 @@ describe("the Processes section: Add a process", () => {
       name: "Add nitrogen tracking",
     }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
-    expect(within(card).getByRole("status").textContent).toBe("Choose developed land fraction to add it.");
+    expect(within(card).getByRole("status").textContent).toBe(
+      "Choose developed land fraction to add it.",
+    );
     fireEvent.change(within(card).getByLabelText("Developed land fraction"), {
       target: { value: "0.3" },
     });
@@ -445,17 +610,19 @@ describe("the Processes section: Add a process", () => {
     fireEvent.click(
       within(drawer()).getByRole("button", {
         name: "Add Impervious surface runoff",
-      })
+      }),
     );
     const card = within(drawer()).getByRole("group", {
       name: "Impervious surface runoff",
     });
     expect(within(card).getByText("The only one published")).toBeTruthy();
-    expect(within(card).getByText("Impervious surface runoff data")).toBeTruthy();
+    expect(
+      within(card).getByText("Impervious surface runoff data"),
+    ).toBeTruthy();
     fireEvent.click(
       within(card).getByRole("button", {
         name: "Add impervious surface runoff",
-      })
+      }),
     );
     expect(Object.keys(last().custom_params ?? {})).toEqual(["Impervious"]);
   });
@@ -476,7 +643,9 @@ describe("the Processes section: the natural-flow baseline", () => {
     const { last } = section(tree, {
       custom_params: { "Irrigation.CropAreaFrac": "0.5" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Switch off human water use" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Switch off human water use" }),
+    );
     expect(last().custom_params).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(last().custom_params).toEqual({ "Irrigation.CropAreaFrac": "0.5" });
@@ -484,82 +653,14 @@ describe("the Processes section: the natural-flow baseline", () => {
 
   it("is not offered when no human water-use process is on", () => {
     section(fakeModelParameters());
-    expect(screen.queryByRole("button", { name: "Switch off human water use" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Switch off human water use" }),
+    ).toBeNull();
   });
-});
-
-/** The fixtures' tree with the river routing group of the real tree: the method (an enum) and one other key. */
-const withRouting = (tree: ModelParameters = fakeModelParameters()): ModelParameters => ({
-  ...tree,
-  groups: [
-    ...tree.groups,
-    {
-      kind: "group",
-      key: "rivers_groundwater",
-      label: "Rivers, lakes and groundwater",
-      doc: null,
-      tier: "basic",
-      children: [
-        {
-          kind: "group",
-          key: "routing",
-          label: "River routing",
-          doc: null,
-          tier: "basic",
-          children: [
-            fakeParamField("Routing.method", {
-              key: "method",
-              label: "Routing method",
-              type: "enum",
-              current: "LRR",
-              default: "LRR",
-              options: ["LRR", "Muskingum", "Flush"].map((value) => ({
-                value,
-                label: value,
-              })),
-            }),
-            fakeParamField("Routing.velocity_method", {
-              key: "velocity_method",
-              label: "Stream velocity method",
-              current: "Constant",
-            }),
-          ],
-        },
-      ],
-    },
-  ],
 });
 
 describe("the Processes section: the river routing method", () => {
-  it("is a row above the list of processes, with the method in force", () => {
-    section(withRouting());
-    const card = screen.getByRole("list", { name: "River routing" });
-    const row = within(card).getByRole("listitem");
-    expect(row.getAttribute("data-setting-row")).toBe("Routing.method");
-    expect(row.textContent).toContain("Routing method");
-    expect(row.textContent).toContain("LRR");
-    const processes = screen.getByRole("list", {
-      name: "Processes that are on",
-    });
-    expect(card.compareDocumentPosition(processes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // it is not one of the processes
-    expect(rows().some((li) => li.getAttribute("data-setting-row") === "Routing.method")).toBe(false);
-  });
-
-  it("writes the method chosen in the drawer, shows what the snapshot had, and Reset takes it back", async () => {
-    const { last } = section(withRouting());
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }));
-    fireEvent.click(await screen.findByRole("radio", { name: /Muskingum/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(last().custom_params).toEqual({ "Routing.method": "Muskingum" });
-    const row = screen.getByRole("list", { name: "River routing" });
-    await waitFor(() => expect(row.textContent).toContain("Muskingum"));
-    expect(row.textContent).toContain("LRR");
-    fireEvent.click(within(row).getByRole("button", { name: /Reset/ }));
-    expect(last().custom_params ?? {}).toEqual({});
-  });
-
-  it("is not drawn when the tree has no routing method", () => {
+  it("is not here: it is a row of Where and when", () => {
     section(fakeModelParameters());
     expect(screen.queryByRole("list", { name: "River routing" })).toBeNull();
   });

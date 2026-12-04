@@ -14,6 +14,7 @@ import {
   type DraftContext,
   type DraftField,
 } from "@/lib/workspace/draft-state";
+import { trackingGroups } from "@/lib/workspace/tracking-outputs";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 /**
@@ -42,6 +43,7 @@ export function DraftOutputStep({
   customErrors,
   customError,
   hidden,
+  opened,
   modelParameters,
   onRetryModelParameters,
   onParametersChange,
@@ -60,6 +62,8 @@ export function DraftOutputStep({
   customError?: string | null;
   /** Init key paths another part of the page draws (the processes, the coefficients): left out here (ADR 0055). */
   hidden?: ReadonlySet<string>;
+  /** The processes switched on that have nothing chosen yet (`useOpenedProcesses`): what a tracking output needs may be one. */
+  opened?: ReadonlySet<string>;
   modelParameters?: ModelParametersState;
   onRetryModelParameters?: () => void;
   onParametersChange: (parameters: JobParameters) => void;
@@ -77,10 +81,19 @@ export function DraftOutputStep({
     listed: true,
   }));
   const known = new Set(listed.map((v) => v.name));
+  // the outputs that turn on a tracking process have a group of their own (a stored one is not "not in this snapshot")
+  const tracking = trackingGroups(
+    modelParameters?.status === "ready" ? modelParameters.tree : null,
+    parameters.custom_params,
+    [...known],
+    opened,
+    parameters.variables,
+  );
+  const tracked = new Set(tracking.flatMap((g) => g.options.map((o) => o.name)));
   const options: VariableOption[] = [
     ...listed,
     ...parameters.variables
-      .filter((name) => !known.has(name))
+      .filter((name) => !known.has(name) && !tracked.has(name))
       .map((name) => ({ name, title: null, listed: false })),
   ];
 
@@ -92,6 +105,7 @@ export function DraftOutputStep({
         selected={parameters.variables}
         snapshotNames={snapshotNames}
         hasSnapshot={dataset !== null || (ctx.code?.variables.length ?? 0) > 0}
+        tracking={tracking}
         error={serverErrors.variables ?? null}
         onChange={(names) => set({ variables: orderVariables(names, snapshotVariableOrder(ctx)) })}
       />

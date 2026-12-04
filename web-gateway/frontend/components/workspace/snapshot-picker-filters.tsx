@@ -118,7 +118,7 @@ export function SnapshotPickerFilters({
                   <h3
                     id={id}
                     className={cn(
-                      "font-mono text-xs font-medium tracking-[0.06em] text-primary uppercase",
+                      "font-mono text-[13px] font-medium tracking-[0.06em] text-primary uppercase",
                       group.kind === "facet" ? "mb-2" : "mb-3"
                     )}
                   >

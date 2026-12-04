@@ -57,7 +57,7 @@ describe("the drawer of a setting", () => {
     fireEvent.click(edit());
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "b" } });
     expect(onApply).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(onApply).toHaveBeenCalledExactlyOnceWith("b");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -85,13 +85,13 @@ describe("the drawer of a setting", () => {
   it("keeps Apply off while nothing is staged", () => {
     render(<Harness onApply={vi.fn()} canApply={false} />);
     fireEvent.click(edit());
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("gives focus back to the row's button after Apply too", async () => {
     render(<Harness onApply={vi.fn()} />);
     fireEvent.click(edit());
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     await waitFor(() => expect(document.activeElement).toBe(edit()));
   });
 });

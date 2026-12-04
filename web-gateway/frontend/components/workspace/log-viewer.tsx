@@ -132,14 +132,14 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
                   variant="outline"
                   size="sm"
                   aria-label="Choose the job whose output and messages are shown"
-                  className="min-h-10 shrink-0 gap-1.5 rounded-[9px] border-0 bg-muted px-3 text-[12.5px] font-semibold text-foreground shadow-none hover:bg-secondary hover:text-primary sm:min-h-8"
+                  className="min-h-10 shrink-0 gap-1.5 rounded-[9px] border-0 bg-muted px-3 text-[13.5px] font-semibold text-foreground shadow-none hover:bg-secondary hover:text-primary sm:min-h-8"
                 >
                   Job {job}
                   <ChevronDown className="size-3.5" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                <DropdownMenuLabel className="text-[13px] font-normal text-muted-foreground">
                   Job output and messages of
                 </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
@@ -152,7 +152,7 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
                     return (
                       <DropdownMenuRadioItem key={n} value={String(n)} className="min-h-10 sm:min-h-8">
                         Job {n}
-                        {note && <span className="ml-2 font-mono text-xs text-muted-foreground">{note}</span>}
+                        {note && <span className="ml-2 font-mono text-[13px] text-muted-foreground">{note}</span>}
                       </DropdownMenuRadioItem>
                     );
                   })}
@@ -169,7 +169,7 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
                 size="sm"
                 disabled={downloading}
                 aria-label="Download a log"
-                className="min-h-10 shrink-0 gap-1.5 rounded-[9px] border-0 bg-muted px-3 text-[12.5px] font-semibold text-foreground shadow-none hover:bg-secondary hover:text-primary sm:min-h-8"
+                className="min-h-10 shrink-0 gap-1.5 rounded-[9px] border-0 bg-muted px-3 text-[13.5px] font-semibold text-foreground shadow-none hover:bg-secondary hover:text-primary sm:min-h-8"
               >
                 {downloading ? (
                   <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />

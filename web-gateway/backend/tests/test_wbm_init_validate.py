@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.wbm_init import reader, tree, validate
+from app.wbm_init.changes import UNSET
 
 FIXTURES = Path(__file__).parent / "fixtures"
 V2 = reader.read((FIXTURES / "post_processing" / "fc66a2cd_wbm_test.init").read_text())
@@ -116,7 +117,7 @@ def test_a_number_too_large_to_be_finite_is_refused():
     assert "too large" in check({"wbmParam.alpha": "1e999"})["wbmParam.alpha"]
 
 
-@pytest.mark.parametrize("value", ["1.5", "1e2", "x", "", "-"])
+@pytest.mark.parametrize("value", ["1.5", "1e2", "x", "-"])
 def test_an_int_is_a_whole_number(value):
     assert check({"Spinup.Loops": value})["Spinup.Loops"]
 
@@ -149,7 +150,7 @@ def test_a_flag_is_zero_or_one(value):
     assert check({"wbmParam.NC4": "0"}) == {} and check({"wbmParam.NC4": "1"}) == {}
 
 
-@pytest.mark.parametrize("value", ["2000-13-01", "2000-02-30", "2000-1-1", "01/02/2000", "", "2000-01-01T00"])
+@pytest.mark.parametrize("value", ["2000-13-01", "2000-02-30", "2000-1-1", "01/02/2000", "2000-01-01T00"])
 def test_a_date_is_a_real_iso_date(value):
     assert check({"Spinup.Start": value})["Spinup.Start"]
 
@@ -163,7 +164,7 @@ def test_a_string_is_a_short_single_line_in_its_form():
     assert "too long" in check({"Comment": "x" * 257})["Comment"]
     assert check({"Comment": "x" * 256}) == {}
     assert "single line" in check({"Comment": "one\ntwo"})["Comment"]
-    assert check({"Comment": ""})["Comment"].startswith("A value is needed")
+    assert check({"Comment": ""}) == {}  # '' removes the key (the init has one)
     assert check({"MT_Code_Name.Time_Series": "hourly"})
     assert check({"MT_Code_Name.Time_Series": "daily{4}"}) == {}
 
@@ -207,8 +208,8 @@ def test_a_module_takes_nothing_but_the_empty_value():
     assert "only be switched off" in check({"Glaciers": "1"})["Glaciers"]
 
 
-def test_an_empty_value_is_refused_on_a_field_that_is_not_a_module():
-    assert "only switches a module off" in check({"wbmParam.alpha": ""})["wbmParam.alpha"]
+def test_an_empty_value_on_a_field_the_init_does_not_have_has_nothing_to_remove():
+    assert "nothing to remove" in check({"wbmParam.alpha": ""})["wbmParam.alpha"]
 
 
 def test_a_field_of_a_module_that_is_off_is_refused():
@@ -224,9 +225,10 @@ def test_a_field_of_a_module_switched_off_in_the_same_save_is_refused():
 
 
 def test_a_field_in_a_block_file_is_refused_and_one_in_an_empty_block_is_not():
-    # Reservoirs => '/wbm/data_init/dams/...init' and Routing => 'LRR' hold no block to edit
-    for path in ("Reservoirs.search_dist", "Routing.velocity", "Routing.method"):
-        assert "set from a file" in check({path: "1"})[path], path
+    # Reservoirs => '/wbm/data_init/dams/...init' holds no block to edit
+    assert "set from a file" in check({"Reservoirs.search_dist": "1"})["Reservoirs.search_dist"]
+    # Routing => 'LRR' is a block that holds its method: its keys are editable
+    assert check({"Routing.velocity": "1", "Routing.method": "Muskingum"}) == {}
     # wbmParam => '' in v2 is no block yet, so a change writes the block
     assert check({"wbmParam.alpha": "3"}, M, V2) == {}
 
@@ -320,7 +322,7 @@ def test_a_dataset_that_accepts_a_number_takes_a_constant(resolved, values, valu
 
 
 @pytest.mark.parametrize("resolved, values", [(W, WYOMING), (M, V2)])
-@pytest.mark.parametrize("value", ["/wbm/data_init/x.init", "abc", ".5", "", "1e999"])
+@pytest.mark.parametrize("value", ["/wbm/data_init/x.init", "abc", ".5", "1e999"])
 def test_anything_but_a_number_is_refused_for_such_a_field(resolved, values, value):
     message = check({"wbmParam.RhRt2": value}, resolved, values)["wbmParam.RhRt2"]
     assert message
@@ -390,3 +392,44 @@ def test_a_module_with_no_unlocked_output_listed_is_accepted():
 
 def test_outputs_do_not_matter_while_the_module_stays_on():
     assert check({"wbmParam.alpha": "2"}, variables=GLACIER_OUTPUTS) == {}
+
+
+# ---- '' on a field removes its key; Routing's plain-string form ----------------------------------------------
+
+ROUTING_STRING = {"Routing": "LRR", "Comment": "kept", "wbmParam": {"alpha": "3"}}
+
+
+def test_an_empty_value_on_a_field_the_init_has_removes_it_and_is_typed_as_unset():
+    custom = {"Comment": "", "wbmParam.alpha": ""}
+    assert check(custom, W, {**WYOMING, "wbmParam": {"alpha": "3"}}) == {}
+    typed = validate.typed_changes(custom, W, {**WYOMING, "wbmParam": {"alpha": "3"}})
+    assert typed == {"Comment": UNSET, "wbmParam.alpha": UNSET}
+
+
+def test_an_empty_value_is_refused_on_a_required_field():
+    assert check({"Routing.method": ""})["Routing.method"] == "WBM needs this key: it cannot be removed."
+
+
+def test_removing_a_key_the_init_lacks_is_dropped_as_unchanged_and_a_module_switch_off_is_unchanged():
+    assert drop({"wbmParam.alpha": "", "Comment": ""}) == {"Comment": ""}
+    assert check({"Glaciers": ""}) == {}
+    assert validate.typed_changes({"Glaciers": ""}, W, WYOMING) == {"Glaciers": ""}
+    assert "already off" in check({"DIN": ""})["DIN"]
+
+
+def test_an_empty_value_is_kept_where_it_is_one_of_the_fields_options():
+    node = next(n for n in M.fields.values() if n.options and any(v == "" for v, _ in n.options))
+    assert validate.typed_changes({node.path: ""}, M, V2) == {node.path: ""}
+
+
+def test_a_key_set_in_routings_plain_string_form_opens_the_block_keeping_the_method():
+    typed = validate.typed_changes({"Routing.velocity": "2"}, W, WYOMING)
+    assert typed == {"Routing.velocity": 2.0, "Routing": UNSET, "Routing.method": "LRR"}
+    own = validate.typed_changes({"Routing.velocity": "2", "Routing.method": "Muskingum"}, W, WYOMING)
+    assert own["Routing.method"] == "Muskingum" and own["Routing"] is UNSET
+
+
+def test_routings_block_form_and_other_keys_are_written_as_they_are():
+    block = {**WYOMING, "Routing": {"method": "LRR"}}
+    assert validate.typed_changes({"Routing.velocity": "2"}, W, block) == {"Routing.velocity": 2.0}
+    assert validate.typed_changes({"Comment": "x"}, W, WYOMING) == {"Comment": "x"}

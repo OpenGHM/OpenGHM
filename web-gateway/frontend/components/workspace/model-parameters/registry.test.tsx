@@ -66,6 +66,13 @@ describe("a number field", () => {
     expect(onChange).toHaveBeenCalledWith("7.5");
   });
 
+  it("shows WBM's default when the snapshot does not set the key, and writes nothing", () => {
+    const { onChange } = row({ ...field("wbmParam.alpha"), current: null, default: 5 });
+    expect((screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement).value).toBe("5");
+    expect(screen.queryByText(/^Snapshot:/)).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("shows the draft's value, not the snapshot's, when it has one", () => {
     row(field("wbmParam.alpha"), { "wbmParam.alpha": "9" });
     expect((screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement).value).toBe("9");
@@ -141,13 +148,82 @@ describe("a string field", () => {
 });
 
 describe("a date field", () => {
-  it("is a date input", () => {
+  it("is a month and a year for the spin-up, which WBM reads to the month: the start is the 1st", () => {
     const { onChange } = row(field("Spinup.Start"));
-    const input = screen.getByLabelText("Spin-up start") as HTMLInputElement;
-    expect(input.type).toBe("date");
-    expect(input.value).toBe("2001-01-01");
-    fireEvent.change(input, { target: { value: "2002-01-01" } });
-    expect(onChange).toHaveBeenCalledWith("2002-01-01");
+    const month = screen.getByLabelText("Spin-up start, month") as HTMLSelectElement;
+    const year = screen.getByLabelText("Spin-up start, year") as HTMLInputElement;
+    expect(month.value).toBe("1");
+    expect(year.value).toBe("2001");
+    fireEvent.change(year, { target: { value: "2002" } });
+    expect(onChange).toHaveBeenLastCalledWith("2002-01-01");
+    fireEvent.change(month, { target: { value: "3" } });
+    expect(onChange).toHaveBeenLastCalledWith("2002-03-01");
+  });
+
+  it("writes the spin-up end as the last day of its month", () => {
+    const { onChange } = row({ ...field("Spinup.Start"), path: "Spinup.End", key: "end", label: "Spin-up end", current: "2001-12-31" });
+    fireEvent.change(screen.getByLabelText("Spin-up end, month"), { target: { value: "2" } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringMatching(/^\d{4}-02-2[89]$/));
+  });
+});
+
+describe("a spin-up date inside the climate data's coverage", () => {
+  const range = { start: "2000-01-01", end: "2003-06-30" };
+  const start = () => ({ ...field("Spinup.Start"), current: "2001-01-01" });
+
+  it("chooses the year among the years the coverage has, and keeps its month inside it", () => {
+    const view = render(<ParamFieldRow field={start()} custom={null} dateRange={range} onChange={vi.fn()} onReset={vi.fn()} />);
+    const year = screen.getByLabelText("Spin-up start, year") as HTMLSelectElement;
+    expect(year.tagName).toBe("SELECT");
+    expect(Array.from(year.options).map((o) => o.value)).toEqual(["2000", "2001", "2002", "2003"]);
+    view.unmount();
+    const onChange = vi.fn();
+    render(<ParamFieldRow field={{ ...start(), current: "2003-12-01" }} custom={null} dateRange={range} onChange={onChange} onReset={vi.fn()} />);
+    const month = screen.getByLabelText("Spin-up start, month") as HTMLSelectElement;
+    // after June 2003 there is no climate data
+    expect(Array.from(month.options).filter((o) => o.disabled).map((o) => o.textContent)).toEqual([
+      "July", "August", "September", "October", "November",
+    ]);
+    fireEvent.change(screen.getByLabelText("Spin-up start, year"), { target: { value: "2002" } });
+    expect(onChange).toHaveBeenLastCalledWith("2002-12-01");
+  });
+
+  it("moves a month that the new year does not have to the nearest one it does", () => {
+    const onChange = vi.fn();
+    render(<ParamFieldRow field={{ ...start(), current: "2001-09-01" }} custom={null} dateRange={range} onChange={onChange} onReset={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Spin-up start, year"), { target: { value: "2003" } });
+    expect(onChange).toHaveBeenLastCalledWith("2003-06-01");
+  });
+
+  it("leaves a start's first month to the end when the data begins after the 1st", () => {
+    render(
+      <ParamFieldRow field={{ ...start(), current: "2000-05-01" }} custom={null} dateRange={{ start: "2000-03-15", end: "2003-06-30" }} onChange={vi.fn()} onReset={vi.fn()} />
+    );
+    fireEvent.change(screen.getByLabelText("Spin-up start, year"), { target: { value: "2000" } });
+    const month = screen.getByLabelText("Spin-up start, month") as HTMLSelectElement;
+    expect(Array.from(month.options).filter((o) => o.disabled).map((o) => o.textContent)).toEqual(["January", "February", "March"]);
+  });
+
+  it("keeps an end from before its start: the years and months before it are not offered", () => {
+    render(
+      <ParamFieldRow
+        field={{ ...start(), path: "Spinup.End", label: "Spin-up end", current: "2002-12-31" }}
+        custom={null}
+        dateRange={{ start: "2001-04-01", end: "2003-06-30" }}
+        onChange={vi.fn()}
+        onReset={vi.fn()}
+      />
+    );
+    const year = screen.getByLabelText("Spin-up end, year") as HTMLSelectElement;
+    expect(Array.from(year.options).map((o) => o.value)).toEqual(["2001", "2002", "2003"]);
+    fireEvent.change(year, { target: { value: "2001" } });
+    const month = screen.getByLabelText("Spin-up end, month") as HTMLSelectElement;
+    expect(Array.from(month.options).filter((o) => o.disabled).map((o) => o.textContent)).toEqual(["January", "February", "March"]);
+  });
+
+  it("types the year when the coverage is not known", () => {
+    row(start());
+    expect((screen.getByLabelText("Spin-up start, year") as HTMLInputElement).type).toBe("number");
   });
 });
 
@@ -298,8 +374,9 @@ describe("what a row says around its control", () => {
 
   it("states a default when the snapshot's init lacks the key", () => {
     row(field("wbmParam.HBV_Beta"));
-    expect(screen.getByText(/In this snapshot: Not set/)).toBeTruthy();
-    expect(screen.getByText(/WBM default: 60/)).toBeTruthy();
+    expect(screen.getByText("Not in the init: WBM's default.")).toBeTruthy();
+    expect(screen.queryByText(/In this snapshot/)).toBeNull();
+    expect(screen.queryByText(/WBM default: 60/)).toBeNull();
   });
 
   it("says when it applies", () => {
@@ -317,6 +394,10 @@ describe("what a row says around its control", () => {
     const reset = screen.getByRole("button", { name: "Reset Soil moisture drying coefficient" });
     expect(reset.getAttribute("title")).toBe("Back to the snapshot's value");
     expect(reset.querySelector("svg")).toBeTruthy();
+    // the Reset is on the label line, not beside the number input, where its spinner is clicked
+    const input = screen.getByLabelText("Soil moisture drying coefficient");
+    expect(input.parentElement!.parentElement!.contains(reset)).toBe(false);
+    expect(reset.parentElement).toBe(screen.getByText("Changed").parentElement);
     fireEvent.click(reset);
     expect(changed.onReset).toHaveBeenCalledTimes(1);
     expect(onReset).not.toHaveBeenCalled();
@@ -411,12 +492,9 @@ describe("a number with a calibration range", () => {
     expect(screen.getByText("Outside the suggested range")).toBeTruthy();
   });
 
-  it("names the source of the range after it, when there is one", () => {
+  it("does not name the source of the range", () => {
     row(field("wbmParam.alpha"));
-    expect(screen.getByText(/Suggested range 1–20 \(Grogan et al\. 2022, Table 1\)/)).toBeTruthy();
-    cleanup();
-    row({ ...field("wbmParam.alpha"), calibration_source: null });
-    expect(screen.getByText(/Suggested range 1–20/).textContent).not.toContain("(");
+    expect(screen.getByText(/Suggested range 1–20/).textContent).not.toContain("Grogan");
   });
 
   it("has no bar without a range, for an int without one, or for a field that is not a number", () => {
@@ -522,5 +600,48 @@ describe("a column chosen from the header of a table", () => {
     row({ ...id, table_columns: null, editable: false, current: "Min" });
     expect(screen.queryByLabelText("ID column")).toBeNull();
     expect(screen.getByText("Read-only")).toBeTruthy();
+  });
+});
+
+describe("removing a key from the init", () => {
+  const maxRff = () => field("wbmParam.maxRffStorage");
+
+  it("offers a quiet Remove from init on a scalar the snapshot sets, which reports an empty value", () => {
+    const { onChange } = row({ ...maxRff(), default: 800 });
+    fireEvent.click(screen.getByRole("button", { name: "Remove from init: Runoff storage limit" }));
+    expect(onChange).toHaveBeenCalledWith("");
+  });
+
+  it("does not offer it where the snapshot sets nothing, where WBM requires the key, or for a dataset", () => {
+    row({ ...maxRff(), current: null });
+    expect(screen.queryByText("Remove from init")).toBeNull();
+    cleanup();
+    row({ ...maxRff(), required: true });
+    expect(screen.queryByText("Remove from init")).toBeNull();
+    cleanup();
+    row({ ...maxRff(), type: "dataset", edit_as: "number" });
+    expect(screen.queryByText("Remove from init")).toBeNull();
+  });
+
+  it("shows the default as the number's placeholder and says so, with Changed and a Reset that restores the snapshot", () => {
+    const { onReset } = row({ ...maxRff(), default: 800 }, { "wbmParam.maxRffStorage": "" });
+    const input = screen.getByLabelText("Runoff storage limit") as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(input.placeholder).toBe("800");
+    expect(screen.getByText("Removed from the init: WBM's default applies.")).toBeTruthy();
+    expect(screen.getByText("Snapshot: 1000 mm")).toBeTruthy();
+    expect(screen.getByText("Changed")).toBeTruthy();
+    expect(screen.queryByText("Remove from init")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reset Runoff storage limit" }));
+    expect(onReset).toHaveBeenCalled();
+  });
+
+  it("shows the default of a switch, dimmed, and a typed value replaces the removal", () => {
+    const f = { ...field("wbmParam.endorheicDir"), current: "1", default: 0 };
+    const { onChange } = row(f, { "wbmParam.endorheicDir": "" });
+    const sw = screen.getByRole("switch", { name: "Endorheic directions" }) as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    fireEvent.click(sw);
+    expect(onChange).toHaveBeenLastCalledWith("1");
   });
 });

@@ -12,6 +12,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { findSettingAction } from "@/components/workspace/setting-row";
+import { cn } from "@/lib/utils";
 import { useSectionHelp } from "@/components/workspace/wizard-help-context";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 
@@ -32,6 +33,7 @@ export function SettingDrawer({
   returnTo,
   help,
   applyLabel = "Apply",
+  className,
   canApply = true,
   onApply,
   onClose,
@@ -47,6 +49,8 @@ export function SettingDrawer({
   /** What the wizard's help panel shows while focus is in the drawer. */
   help?: HelpSection;
   applyLabel?: string;
+  /** Classes for the panel, e.g. a wider one. */
+  className?: string;
   /** Apply has nothing to do until something is staged. */
   canApply?: boolean;
   onApply: () => void;
@@ -59,7 +63,7 @@ export function SettingDrawer({
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent
-        className="sm:max-w-xl"
+        className={cn("sm:max-w-[620px]", className)}
         {...(description ? {} : { "aria-describedby": undefined })}
         onCloseAutoFocus={(event) => {
           if (opener?.isConnected) {
@@ -68,20 +72,20 @@ export function SettingDrawer({
           }
         }}
       >
-        <SheetHeader>
-          {eyebrow && <p className="text-xs font-semibold tracking-wide text-primary uppercase">{eyebrow}</p>}
-          <SheetTitle className="text-[18px] font-[650] tracking-[-0.02em]">{title}</SheetTitle>
-          {subtitle && <code className="block font-mono text-xs break-all text-muted-foreground">{subtitle}</code>}
+        <SheetHeader className="gap-1 px-7 pt-6 pb-[18px] sm:px-7 sm:pt-6 sm:pb-[18px]">
+          {eyebrow && <p className="font-mono text-[13px] tracking-[0.06em] text-primary uppercase">{eyebrow}</p>}
+          <SheetTitle className="text-[24px] leading-[1.25] font-bold tracking-[-0.02em]">{title}</SheetTitle>
+          {subtitle && <code className="block font-mono text-[12.5px] break-all text-muted-foreground">{subtitle}</code>}
           {description && <SheetDescription>{description}</SheetDescription>}
         </SheetHeader>
-        <SheetBody {...helpProps} className="space-y-4">{children}</SheetBody>
-        <SheetFooter className="justify-end">
-          <Button type="button" variant="outline" className="min-h-10" onClick={onClose}>
+        <SheetBody {...helpProps} className="space-y-4 px-7 py-[22px] sm:px-7">{children}</SheetBody>
+        <SheetFooter className="justify-end gap-2.5 px-7 py-4 sm:px-7">
+          <Button type="button" variant="outline" className="min-h-10 rounded-2xl px-4 text-[14.5px] font-semibold" onClick={onClose}>
             Cancel
           </Button>
           <Button
             type="button"
-            className="min-h-10"
+            className="min-h-10 rounded-2xl px-4 text-[14.5px] font-semibold"
             disabled={!canApply}
             onClick={() => {
               onApply();

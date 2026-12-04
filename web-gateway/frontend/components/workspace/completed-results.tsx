@@ -39,9 +39,9 @@ export function CompletedResults({
     <div className="mt-5 space-y-5">
       {workDir && (
         <div className="space-y-2 rounded-[14px] bg-secondary p-4">
-          <div className="text-xs font-semibold text-secondary-foreground">Results on Anvil scratch</div>
+          <div className="text-[13px] font-semibold text-secondary-foreground">Results on Anvil scratch</div>
           <div className="flex items-center gap-2.5">
-            <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[13px] whitespace-nowrap text-hero [scrollbar-width:thin]">
+            <code className="min-w-0 flex-1 overflow-x-auto font-mono text-[14px] whitespace-nowrap text-hero [scrollbar-width:thin]">
               {workDir}
             </code>
             <CopyButton text={workDir} label="path" tone="primary" />
@@ -65,7 +65,7 @@ export function CompletedResults({
         <RunFiles jobId={jobId} />
       </div>
 
-      <p className="flex items-center gap-2.5 rounded-xl bg-warning/10 px-3.5 py-3 text-[13.5px] leading-normal text-warning">
+      <p className="flex items-center gap-2.5 rounded-xl bg-warning/10 px-3.5 py-3 text-[14.5px] leading-normal text-warning">
         <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-queued" />
         <span>
           {around ? (
@@ -88,7 +88,7 @@ function Stat({ value, label }: { value: number | string; label: string }) {
   return (
     <div className="flex flex-col gap-0.5">
       <span className="font-mono text-xl font-medium text-foreground">{value}</span>{" "}
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-[13px] text-muted-foreground">{label}</span>
     </div>
   );
 }

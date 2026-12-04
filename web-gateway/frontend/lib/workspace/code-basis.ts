@@ -160,7 +160,10 @@ export interface ForcingCoverage extends Coverage {
 function chosen(field: ParamField | null, custom: CustomParams | null): DatasetCandidate | null {
   if (!field) return null;
   const value = effectiveValue(field, custom);
-  return value ? ((field.candidates ?? []).find((c) => c.value === value && c.model_input !== undefined) ?? null) : null;
+  if (!value) return null;
+  const listed = (field.candidates ?? []).filter((c) => c.model_input !== undefined);
+  // a snapshot's own value may name the data file itself: the backend marks the dataset that reads it `current`
+  return listed.find((c) => c.value === value) ?? (value === field.current ? (listed.find((c) => c.current === true) ?? null) : null);
 }
 
 /**
@@ -238,4 +241,70 @@ export function withSpinupDefault(custom: CustomParams | null, before: string, a
   const untouched =
     old !== null && custom?.[SPINUP_START] === old[SPINUP_START] && custom?.[SPINUP_END] === old[SPINUP_END];
   return untouched ? { ...custom, [SPINUP_START]: wanted[SPINUP_START], [SPINUP_END]: wanted[SPINUP_END] } : custom;
+}
+
+const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+const firstOfMonth = (index: number) => iso(Math.floor(index / 12), (index % 12) + 1, 1);
+const lastOfMonth = (index: number) => {
+  const last = new Date(Date.UTC(Math.floor(index / 12), (index % 12) + 1, 0));
+  return iso(last.getUTCFullYear(), last.getUTCMonth() + 1, last.getUTCDate());
+};
+
+/**
+ * The custom parameters after the run start moved from `before` to `after`, with the spin-up moving along
+ * unless the person set one of their own. WBM repeats the spin-up period `Loops` times before the run and does
+ * not tie it to the run; the convention here is that it covers the run's first year, so its state matches the
+ * run's start.
+ *
+ * - A draft from a code version (`fromCode`) has the default spin-up (`defaultSpinup`) written when it has none
+ *   yet, and moved when it is still the default for the old start.
+ * - A snapshot draft's spin-up is the draft's own value for the key, else the tree's current one. It follows
+ *   when it is attached to the old start (it starts in the old start's month): both dates move by the months
+ *   the start moved, keeping the length and the loop count. Back at what the snapshot has, the keys are dropped
+ *   so the draft shows no change. A spin-up that is not attached, or that is off (no loops), stays.
+ * - The moved spin-up is kept inside the forcing `coverage` when it is given: it still starts in the run
+ *   start's month, and its end is cut at the coverage's end.
+ */
+export function withSpinupFollowingStart(
+  custom: CustomParams | null,
+  tree: ModelParameters | null,
+  before: string,
+  after: string,
+  coverage: Coverage | null = null,
+  fromCode = false,
+): CustomParams | null {
+  if (!isRealDate(after)) return custom;
+  const has = (key: string) => custom !== null && Object.prototype.hasOwnProperty.call(custom, key);
+  let start: string;
+  let end: string;
+  if (fromCode) {
+    const wanted = defaultSpinup(after)!;
+    const old = defaultSpinup(before);
+    const none = !has(LOOPS) && !has(SPINUP_START) && !has(SPINUP_END);
+    const untouched = old !== null && custom?.[SPINUP_START] === old[SPINUP_START] && custom?.[SPINUP_END] === old[SPINUP_END];
+    if (!none && !untouched) return custom;
+    start = wanted[SPINUP_START];
+    end = wanted[SPINUP_END];
+    if (none) custom = { ...custom, [LOOPS]: wanted[LOOPS] };
+  } else {
+    if (!isRealDate(before)) return custom;
+    const read = (key: string) => {
+      const field = slotField(tree, key);
+      return has(key) ? custom![key] : (field?.current ?? null);
+    };
+    const [oldStart, oldEnd, loops] = [read(SPINUP_START), read(SPINUP_END), read(LOOPS)];
+    if (!oldStart || !oldEnd || !isRealDate(oldStart) || !isRealDate(oldEnd)) return custom;
+    if (loops !== null && !(Number(loops) > 0)) return custom;
+    if (oldStart.slice(0, 7) !== before.slice(0, 7)) return custom;
+    const delta = monthIndex(after) - monthIndex(before);
+    start = firstOfMonth(monthIndex(oldStart) + delta);
+    end = lastOfMonth(monthIndex(oldEnd) + delta);
+  }
+  if (coverage && isRealDate(coverage.end) && coverage.end >= start && end > coverage.end) end = coverage.end;
+  let next = custom;
+  for (const [key, value] of [[SPINUP_START, start], [SPINUP_END, end]] as const) {
+    const current = slotField(tree, key)?.current ?? null;
+    next = current === value ? resetPath(next, key) : { ...next, [key]: value };
+  }
+  return next;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import { Cpu, CloudRain, FileOutput, Globe, SlidersHorizontal, Sprout, ToggleRight, type LucideIcon } from "lucide-react";
 import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
 import {
   SETTINGS_SECTIONS,
@@ -19,8 +20,56 @@ export const sectionHeadingId = (id: SectionId) => `draft-section-${id}-heading`
 /** The title of a step: 19 px, the same as the title of a card in the step. */
 export const STEP_TITLE = "text-[18px] font-[650] tracking-[-0.02em] text-foreground outline-none scroll-mt-4";
 
-/** The title of a section of the settings page, a size above the cards inside it. */
-export const SECTION_TITLE = "text-[18px] font-[650] tracking-[-0.02em] text-foreground outline-none scroll-mt-4";
+/** The title of a section of the settings page, a size above the cards inside it (17 px, as in the design). */
+export const SECTION_TITLE = "text-[17px] font-[650] tracking-[-0.015em] text-foreground outline-none scroll-mt-4";
+
+/** The picture in the tile before a section's title. */
+const SECTION_ICON: Record<SectionId, LucideIcon> = {
+  where: Globe,
+  climate: CloudRain,
+  land: Sprout,
+  processes: ToggleRight,
+  parameters: SlidersHorizontal,
+  outputs: FileOutput,
+  compute: Cpu,
+};
+
+/**
+ * The head of a section of the settings page: a 34 px tile with the section's picture, its title (an `h2`, or the
+ * `as` the caller needs) and one line saying what it is for. `headingProps` goes on the heading (its `id`, and
+ * `tabIndex={-1}` so that the page can send focus here).
+ */
+export function SectionHead({
+  section,
+  title,
+  as: Heading = "h2",
+  headingProps,
+  children,
+}: {
+  section: SectionId;
+  title: ReactNode;
+  as?: "h2" | "h3";
+  headingProps?: { id?: string; tabIndex?: number };
+  children?: ReactNode;
+}) {
+  const Icon = SECTION_ICON[section];
+  return (
+    <header className="flex items-center gap-3">
+      <span
+        aria-hidden="true"
+        className="grid size-[34px] shrink-0 place-items-center rounded-[10px] border border-border bg-card text-primary"
+      >
+        <Icon className="size-[17px]" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <Heading {...headingProps} className={SECTION_TITLE}>
+          {title}
+        </Heading>
+        {children && <p className="mt-px text-[14px] text-muted-foreground">{children}</p>}
+      </div>
+    </header>
+  );
+}
 
 /** True inside the settings page (ADR 0053), where a step is a section of one page and not a screen. */
 const OnSettingsPage = createContext(false);
@@ -58,12 +107,19 @@ export function DraftStepHeading({
     const section = SETTINGS_SECTIONS.find((s) => s.id === sectionOfStep(step));
     const shared = (section?.steps.length ?? 1) > 1;
     const Heading = shared ? "h3" : "h2";
+    if (!shared && section) {
+      return (
+        <SectionHead section={section.id} title={section.label} headingProps={{ id: stepHeadingId(step), tabIndex: -1 }}>
+          {children}
+        </SectionHead>
+      );
+    }
     return (
       <header className="space-y-1 px-1">
-        <Heading id={stepHeadingId(step)} tabIndex={-1} className={shared ? STEP_TITLE : SECTION_TITLE}>
-          {shared ? STEP_LABELS[step] : (section?.label ?? STEP_LABELS[step])}
+        <Heading id={stepHeadingId(step)} tabIndex={-1} className={STEP_TITLE}>
+          {STEP_LABELS[step]}
         </Heading>
-        <p className="text-sm text-muted-foreground">{children}</p>
+        <p className="text-[14px] text-muted-foreground">{children}</p>
       </header>
     );
   }

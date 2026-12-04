@@ -56,7 +56,7 @@ export function DraftComputeStep({
         >
           <RunComputeTiles local={local} ctx={ctx} recommended={recommended} checks={checks} spool={spool} />
         </ComputeSection>
-        <p className="px-1 text-[13px] leading-normal text-muted-foreground">
+        <p className="px-1 text-[13.5px] leading-[1.5] text-muted-foreground">
           Account and partition are the gateway&apos;s. A run longer than one job continues in the next one.
         </p>
 

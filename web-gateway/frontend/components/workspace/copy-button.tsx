@@ -45,7 +45,7 @@ export function CopyButton({
       onClick={() => void copy()}
       disabled={disabled}
       aria-label={`Copy ${label}`}
-      className={`min-h-10 shrink-0 gap-1.5 rounded-[9px] border-0 px-3 text-[12px] font-semibold shadow-none sm:min-h-8 ${
+      className={`min-h-10 shrink-0 gap-1.5 rounded-[9px] border-0 px-3 text-[13px] font-semibold shadow-none sm:min-h-8 ${
         tone === "primary"
           ? "bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground"
           : "bg-muted text-foreground hover:bg-secondary hover:text-primary"

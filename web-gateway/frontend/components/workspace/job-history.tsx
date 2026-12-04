@@ -19,8 +19,8 @@ export function JobHistory() {
 
   return (
     <div className="mt-6 space-y-2">
-      <h3 className="text-xs font-semibold text-muted-foreground">Earlier jobs</h3>
-      <ol className="space-y-1.5 text-[12.5px]">
+      <h3 className="text-[13px] font-semibold text-muted-foreground">Earlier jobs</h3>
+      <ol className="space-y-1.5 text-[13.5px]">
         {jobs.map((job) => {
           const ran = jobRanSeconds(job);
           return (

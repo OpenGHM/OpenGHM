@@ -38,7 +38,7 @@ function rowKey(item: MineItem): string {
 /** "Model Snapshot" or "Model Input" as a dot in the kind's hue and a word. No box: the row is the thing. */
 function KindLabel({ kind }: { kind: MineItem["kind"] }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+    <span className="inline-flex items-center gap-1.5 text-[14px] font-medium text-foreground">
       <span
         aria-hidden="true"
         className={cn("size-1.5 shrink-0 rounded-full", kind === "snapshot" ? "bg-primary" : "bg-compute")}
@@ -101,7 +101,7 @@ export function MyDataTable({ items }: { items: MineItem[] }) {
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                className="inline-flex min-h-10 items-center rounded-[11px] bg-hero px-4 text-[13.5px] font-semibold text-white outline-none transition-colors hover:bg-hero/90 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="inline-flex min-h-10 items-center rounded-[11px] bg-hero px-4 text-[14.5px] font-semibold text-white outline-none transition-colors hover:bg-hero/90 focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 Clear search
               </button>
@@ -138,7 +138,7 @@ export function MyDataTable({ items }: { items: MineItem[] }) {
                           >
                             {item.about.name}
                           </Link>
-                          <p className="mt-1.5 font-mono text-xs break-words text-muted-foreground lg:truncate">
+                          <p className="mt-1.5 font-mono text-[13px] break-words text-muted-foreground lg:truncate">
                             {shortId(item.id)} · {coverageLine(item)}
                           </p>
                         </div>
@@ -147,7 +147,7 @@ export function MyDataTable({ items }: { items: MineItem[] }) {
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-[52px] sm:pl-[62px] lg:contents">
                         <KindLabel kind={item.kind} />
                         <VisibilityBadge visibility={item.visibility} />
-                        <span className="font-mono text-xs text-muted-foreground">
+                        <span className="font-mono text-[13px] text-muted-foreground">
                           <span className="sr-only">Published </span>
                           <TimeStamp value={item.about.datePublished} format="date" />
                         </span>

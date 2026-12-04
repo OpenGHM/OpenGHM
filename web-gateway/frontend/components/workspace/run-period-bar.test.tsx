@@ -13,12 +13,23 @@ describe("periodBarLayout", () => {
     expect(layout.fill!.to).toBeCloseTo(0.3, 2);
   });
 
-  it("fills the whole axis for the whole coverage, and labels every second year from 2000 to 2010", () => {
+  it("fills the whole axis for the whole coverage, and labels every second year from 2000 to 2008, none past the coverage", () => {
     const layout = periodBarLayout(COVERAGE, "2000-01-01", "2009-12-31")!;
     expect(layout.fill).toEqual({ from: 0, to: 1 });
-    expect(layout.ticks.map((t) => t.year)).toEqual([2000, 2002, 2004, 2006, 2008, 2010]);
+    expect(layout.ticks.map((t) => t.year)).toEqual([2000, 2002, 2004, 2006, 2008]);
     expect(layout.ticks[0].at).toBe(0);
-    expect(layout.ticks[5].at).toBe(1);
+    expect(layout.ticks[4].at).toBeCloseTo(0.8, 2);
+  });
+
+  it("labels only years whose January 1 is inside the coverage", () => {
+    const years = (end: string) =>
+      periodBarLayout({ start: "2000-01-01", end }, "2000-01-01", end)!.ticks.map((t) => t.year);
+    expect(years("2001-12-31")).toEqual([2000, 2001]);
+    expect(years("2002-01-01")).toEqual([2000, 2001, 2002]);
+    expect(years("2001-06-30")).toEqual([2000, 2001]);
+    expect(
+      periodBarLayout({ start: "2000-03-01", end: "2001-12-31" }, "2000-03-01", "2001-12-31")!.ticks.map((t) => t.year)
+    ).toEqual([2001]);
   });
 
   it("clips a period that runs outside the coverage", () => {
@@ -53,7 +64,7 @@ describe("RunPeriodBar", () => {
     const bar = screen.getByTestId("run-period-bar");
     expect(bar.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByTestId("run-period-fill").getAttribute("style")).toMatch(/width: 20\.0\d%/);
-    expect(bar.textContent).toBe("200020022004200620082010");
+    expect(bar.textContent).toBe("20002002200420062008");
   });
 
   it("renders nothing without a coverage", () => {

@@ -4,7 +4,8 @@
 message per path it refuses, in words for the person who typed it; an empty answer is a
 draft the changes file can carry. `drop_unchanged` removes what equals the snapshot's own
 value, and `typed_changes` is what a submit merges into the changes file (ADR 0038): numbers
-as numbers, a module switched off as `''`, everything else as text.
+as numbers, a module switched off as `''`, everything else as text; a field given `''` is removed from
+the init (`UNSET`, the changes file's `unset`).
 
 A module the snapshot has off is switched on by the same save that sets what it requires: its
 fields (a block module, `Glaciers`) or its own key (a module that is itself a dataset,
@@ -19,13 +20,13 @@ from __future__ import annotations
 import math
 import re
 from datetime import date
-from typing import Mapping, Sequence, Union
+from typing import Mapping, Sequence
 
 from app.models.job import DatasetFork
 from app.wbm_init import tree
+from app.wbm_init import reader
+from app.wbm_init.changes import UNSET, ChangeValue, Unset
 from app.wbm_init.choices import Choices, same_dataset_path, unit_fits, unit_matches
-
-ChangeValue = Union[str, int, float]
 
 #: The longest value a custom parameter may carry, in characters: a path or a title fits.
 MAX_LENGTH = 256
@@ -59,14 +60,24 @@ def _same(node: tree.Node, value: str, current: str | None) -> bool:
     return False
 
 
+def _removes(node: tree.Node) -> bool:
+    """Whether `''` for `node` asks to remove its key from the init: any field, unless `''` is one of its own
+    options (`landCollapse`), and not a module, for which `''` switches it off."""
+    return node.kind == "field" and not any(v == "" for v, _ in node.options or ())
+
+
 def drop_unchanged(
     custom_params: Mapping[str, str], resolved: tree.Resolved, values: dict
 ) -> dict[str, str]:
-    """`custom_params` without the entries that equal the snapshot's value, so a draft keeps only real changes."""
+    """`custom_params` without the entries that equal the snapshot's value, so a draft keeps only real changes.
+    A field given `''` (remove the key) equals an init that has no value there."""
     kept = {}
     for path, value in custom_params.items():
         node = resolved.fields.get(path)
-        if not (node and isinstance(value, str) and _same(node, value, tree.current_text(node, values))):
+        current = tree.current_text(node, values) if node else None
+        if node and value == "" and _removes(node) and current is None:
+            continue
+        if not (node and isinstance(value, str) and _same(node, value, current)):
             kept[path] = value
     return kept
 
@@ -259,6 +270,8 @@ def _check(
 
     pickable = node.type == "dataset" and "init" in node.accepts
     off = [m for m in node.modules if tree.module_state(m, values) == "off"]
+    if value == "" and _removes(node) and not off:
+        return _check_removal(node, values, off_in_save)
     chosen = tree.chooses(node, values) and not _is_constant(node, value)
     # a file field the tree marks, of a module this save switches on: chosen from the files of its label (ADR 0047)
     file_pick = bool(off) and bool(node.subcategory) and tree.file_kind(node) is not None
@@ -285,6 +298,23 @@ def _check(
     if chosen:
         return _check_chosen(node, value, values, choices, copies, resolved)
     return _check_value(node, value, values)
+
+
+def _check_removal(node: tree.Node, values: dict, off_in_save: frozenset) -> str | None:
+    """A field given `''`: its key is removed from the init, and WBM's own default applies."""
+    if node.required:
+        return "WBM needs this key: it cannot be removed."
+    if not node.editable:
+        return "This parameter cannot be changed here."
+    if any(tree.module_state(m, values) == "off" for m in node.modules):
+        return "Its module is off in this snapshot, so there is nothing to remove."
+    if any(m in off_in_save for m in node.modules):
+        return "Its module is being switched off."
+    if tree.block_is_file(node.path, values):
+        return "The block that holds it is set from a file in the snapshot, which cannot be edited."
+    if tree.current_text(node, values) is None:
+        return "This key is not in the init, so there is nothing to remove."
+    return None
 
 
 def _check_column(
@@ -447,7 +477,7 @@ def _check_value(node: tree.Node, value: str, values: dict) -> str | None:
             return "Choose one of: " + ", ".join(repr(v) if v == "" else v for v in allowed) + "."
         return None
     if value == "":
-        return "A value is needed: an empty value only switches a module off."
+        return "A value is needed: an empty value removes the key or switches a module off."
     if node.type == "bool01":
         return None if value in ("0", "1") else "Use 0 or 1."
     if node.type == "date":
@@ -487,9 +517,13 @@ def _check_number(node: tree.Node, value: str) -> str | None:
 def typed_changes(
     custom_params: Mapping[str, str], resolved: tree.Resolved, values: dict
 ) -> dict[str, ChangeValue]:
-    """The entries of a validated `custom_params` as the changes file's `set` takes them: int, number and
-    bool01 as numbers, the rest as text (a module switched off as `''`). A setting the init holds
-    under an alias is written to the alias, the key WBM reads."""
+    """The entries of a validated `custom_params` as the changes file takes them: int, number and
+    bool01 as numbers, the rest as text (a module switched off as `''`), a field given `''` as `UNSET`
+    (its key is removed; the changes file's `unset`). A setting the init holds under an alias is written to
+    the alias, the key WBM reads. A block the init writes as its plain string (`Routing => 'LRR'`) that the
+    save sets a key of is first removed and written again: `unset` of the block, `set` of its method to the
+    string (unless the save sets the method), then the save's keys, which the toolkit refuses to set inside
+    a string."""
     out: dict[str, ChangeValue] = {}
     for path, value in custom_params.items():
         node = resolved.fields[path]
@@ -498,9 +532,25 @@ def typed_changes(
             if node.type == "dataset" and "number" in node.accepts and _NUMBER_RE.match(value):
                 typed = float(value)  # a module that is a dataset, given a constant
         if node.kind == "field":
-            if node.type in ("int", "bool01"):
+            if value == "" and _removes(node):
+                typed = UNSET
+            elif node.type in ("int", "bool01"):
                 typed = int(value)
             elif node.type == "number" or (node.edit_as == "number" and _NUMBER_RE.match(value)):
                 typed = float(value)  # a dataset field given a path stays text
         out[tree.write_path(node, values) if node.kind == "field" else path] = typed
-    return out
+    return _open_plain_blocks(out, values)
+
+
+def _open_plain_blocks(changes: dict[str, ChangeValue], values: dict) -> dict[str, ChangeValue]:
+    """`changes` with each plain-string block (`tree.PLAIN_STRING_BLOCKS`) the init holds as a string, and
+    that the changes write a key of, turned into a block that keeps the string as its method."""
+    for block, key in ((b, m) for m, b in tree.plain_string_keys().items()):
+        plain = reader.lookup(values, block)
+        if not isinstance(plain, str) or plain == "":
+            continue
+        if not any(p.startswith(block + ".") and not isinstance(v, Unset) for p, v in changes.items()):
+            continue
+        changes[block] = UNSET
+        changes.setdefault(key, plain)
+    return changes

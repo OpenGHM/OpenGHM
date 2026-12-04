@@ -5,7 +5,10 @@ import Link from "next/link";
 import { FileCode2, Search } from "lucide-react";
 import { JobStatusBadge } from "@/components/jobs/job-status-badge";
 import { HeroName } from "@/components/workspace/draft-hero-name";
-import { PageHeader, draftBreadcrumb } from "@/components/workspace/page-header";
+import { HeroDescription } from "@/components/workspace/draft-hero-description";
+import { Header } from "@/components/landing/header";
+import { HeroBreadcrumb } from "@/components/layout/page-hero";
+import { draftBreadcrumb } from "@/components/workspace/page-header";
 import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
 import { clampClass } from "@/components/common/clamped-name";
 import { cn } from "@/lib/utils";
@@ -49,7 +52,7 @@ function DraftTabs({ tab, changes, onChange }: { tab: DraftTab; changes: number;
     document.getElementById(TAB_IDS[next].tab)?.focus();
   };
   return (
-    <div role="tablist" aria-label="Draft views" onKeyDown={onKeyDown} className="flex gap-1">
+    <div role="tablist" aria-label="Draft views" onKeyDown={onKeyDown} className="mt-1.5 flex gap-1 border-b border-white/12">
       {tabs.map(({ id, label }) => {
         const selected = tab === id;
         return (
@@ -63,20 +66,17 @@ function DraftTabs({ tab, changes, onChange }: { tab: DraftTab; changes: number;
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(id)}
             className={cn(
-              "inline-flex min-h-10 items-center gap-2 rounded-t-[10px] px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-hero-eyebrow",
+              "-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-hero-eyebrow",
               selected
-                ? "bg-card font-semibold text-foreground"
-                : "text-hero-foreground-muted hover:bg-white/10 hover:text-white"
+                ? "border-white font-semibold text-white"
+                : "border-transparent text-hero-foreground-muted hover:text-white"
             )}
           >
             {id === "init" && <FileCode2 className="size-4" aria-hidden="true" />}
             {label}
             {id === "changes" && (
               <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-xs font-semibold",
-                  selected ? "bg-muted text-muted-foreground" : "bg-white/15 text-white"
-                )}
+                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white/14 px-1.5 text-[12.5px] font-semibold text-white"
               >
                 <span className="sr-only">(</span>
                 {changes}
@@ -111,11 +111,11 @@ function SearchButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       aria-haspopup="dialog"
       aria-keyshortcuts="Control+K Meta+K"
-      className="inline-flex min-h-10 items-center gap-2.5 rounded-xl border border-white/25 bg-transparent px-3.5 text-[13px] font-semibold text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-hero-eyebrow"
+      className="inline-flex min-h-10 items-center gap-2.5 rounded-2xl border border-white/20 bg-transparent px-4 text-[14.5px] font-semibold text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-hero-eyebrow"
     >
       <Search className="size-4" aria-hidden="true" />
       Search settings or init keys
-      <kbd className="rounded border border-white/25 bg-white/10 px-1.5 py-0.5 font-mono text-xs text-hero-foreground-muted">
+      <kbd className="rounded-md border border-white/25 px-1.5 py-px font-mono text-[12px] text-hero-foreground-muted">
         {shortcut}
       </kbd>
     </button>
@@ -141,6 +141,8 @@ export function DraftHero({
   onTabChange,
   rawName,
   onRename,
+  rawDescription,
+  onDescriptionChange,
   onSearch,
 }: {
   name: string;
@@ -156,46 +158,78 @@ export function DraftHero({
   /** The name as typed (empty for an unnamed draft); with `onRename` the title can be edited in place. */
   rawName?: string;
   onRename?: (name: string) => void;
+  /** The description as typed; with `onDescriptionChange` it is edited in place under the title. */
+  rawDescription?: string;
+  onDescriptionChange?: (description: string) => void;
   /** Open the page's search. */
   onSearch?: () => void;
 }) {
+  const base =
+    source.kind === "code" ? (
+      <span className="min-w-0 text-sm">Started from scratch</span>
+    ) : source.href !== null && source.href !== undefined ? (
+      <Link
+        href={source.href}
+        title={source.title}
+        className={`${clampClass(1)} min-w-0 rounded text-sm underline-offset-2 outline-none transition-colors hover:text-white hover:underline focus-visible:ring-2 focus-visible:ring-hero-eyebrow`}
+      >
+        Based on {source.title}
+      </Link>
+    ) : (
+      <span title={source.title} className={`${clampClass(1)} min-w-0 text-sm`}>
+        {source.title}
+      </span>
+    );
   return (
-    <PageHeader
-      compact
-      breadcrumb={draftBreadcrumb(name)}
-      title={onRename ? <HeroName shown={name} value={rawName ?? ""} onChange={onRename} /> : name}
-      badge={isNew ? undefined : <JobStatusBadge status="DRAFT" />}
-      meta={
-        <>
-          {isNew && (
-            <span className="inline-flex shrink-0 rounded-full border border-dashed border-hero-attention/70 px-2.5 py-1 text-xs font-semibold text-hero-attention-text">
-              Not saved
-            </span>
-          )}
-          {source.href ? (
-            <Link
-              href={source.href}
-              title={source.title}
-              className={`${clampClass(1)} min-w-0 rounded text-sm underline-offset-2 outline-none transition-colors hover:text-white hover:underline focus-visible:ring-2 focus-visible:ring-hero-eyebrow`}
-            >
-              Based on {source.title}
-            </Link>
-          ) : (
-            <span title={source.title} className={`${clampClass(1)} min-w-0 text-sm`}>
-              {source.title}
-            </span>
-          )}
-          {wbmVersion && source.kind !== "code" && <span className="shrink-0 text-sm">WBM {wbmVersion}</span>}
-        </>
-      }
-    >
-      {banners}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {onSearch && <SearchButton onClick={onSearch} />}
-        <WizardHelpButton always className="border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white" />
-        {actions}
+    <div className="relative overflow-clip bg-hero text-hero-foreground">
+      <div aria-hidden="true" className="hero-dots pointer-events-none absolute inset-0" />
+      <div
+        aria-hidden="true"
+        className="hero-glow pointer-events-none absolute -top-[220px] -right-[160px] size-[620px] rounded-full"
+      />
+      <Header variant="overlay" />
+      <div className="relative mx-auto flex w-full max-w-[1360px] flex-col gap-[18px] px-4 pt-8 sm:px-7">
+        <HeroBreadcrumb
+          items={
+            isNew
+              ? [
+                  { label: "My snapshot drafts", href: "/workspace" },
+                  { label: "New snapshot", href: "/workspace/new" },
+                  { label: source.kind === "code" ? "Start from scratch" : "From a published snapshot" },
+                ]
+              : draftBreadcrumb(name)
+          }
+        />
+        {banners}
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 flex-1 basis-[28rem] flex-col gap-2.5">
+            <h1 className="max-w-[1040px] text-[clamp(26px,2.6vw,34px)] leading-[1.15] font-bold tracking-[-0.03em] text-white">
+              {onRename ? <HeroName shown={name} value={rawName ?? ""} onChange={onRename} /> : <span className="block truncate">{name}</span>}
+            </h1>
+            {onDescriptionChange && <HeroDescription value={rawDescription ?? ""} onChange={onDescriptionChange} />}
+            <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-hero-foreground-muted">
+              {!isNew && (
+                <span className="inline-flex shrink-0 rounded-full bg-white">
+                  <JobStatusBadge status="DRAFT" />
+                </span>
+              )}
+              {isNew && (
+                <span className="inline-flex shrink-0 rounded-full border border-dashed border-hero-attention/70 px-2.5 py-1 text-[13px] font-semibold text-hero-attention-text">
+                  Not saved
+                </span>
+              )}
+              {base}
+              {wbmVersion && <span className="shrink-0">WBM {wbmVersion}</span>}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onSearch && <SearchButton onClick={onSearch} />}
+            <WizardHelpButton always className="min-h-10 rounded-2xl border-white/20 bg-transparent text-[14.5px] text-white hover:bg-white/10 hover:text-white" />
+            {actions}
+          </div>
+        </div>
+        <DraftTabs tab={tab} changes={changes} onChange={onTabChange} />
       </div>
-      <DraftTabs tab={tab} changes={changes} onChange={onTabChange} />
-    </PageHeader>
+    </div>
   );
 }

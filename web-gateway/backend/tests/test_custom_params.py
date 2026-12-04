@@ -243,7 +243,7 @@ def test_an_entry_equal_to_the_snapshots_value_is_dropped_on_save(client, db, dr
         ("Irrigation.ReturnCoeff", "1.5", "Must be between 0 and 1."),  # outside range
         ("Spinup.Loops", "-1", "Must be at least 0."),
         ("Comment", "café", "ASCII"),  # non-ASCII
-        ("wbmParam.alpha", "", "only switches a module off"),
+        ("Routing.method", "", "WBM needs this key"),
         ("DIN", "", "already off"),
     ],
 )

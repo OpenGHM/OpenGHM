@@ -80,6 +80,7 @@ from datetime import date
 from typing import Mapping, Sequence, Union
 
 from app.models.job import MAX_RUN_SECONDS, MAX_WALLTIME_SECONDS, JobParameters
+from app.wbm_init.changes import Unset
 
 
 class SubmitInputError(ValueError):
@@ -87,8 +88,8 @@ class SubmitInputError(ValueError):
     message meant for the person who owns the draft."""
 
 
-# What a changes file may set a key to (ADR 0038): a string or a number.
-ChangeValue = Union[str, int, float]
+# What a changes file may set a key to (ADR 0038): a string or a number; `UNSET` removes the key (`unset`).
+ChangeValue = Union[str, int, float, Unset]
 
 # The toolkit accepts `[A-Za-z0-9._-]+` for a snapshot id (fetch.py `_ID_RE`)
 # and for `--id` (sim.py `_SIM_ID_RE`). Both end up as a path component and as
@@ -583,7 +584,8 @@ def render_changes_file(
     forks: Sequence[Mapping[str, object]] | None = None,
     base: str | None = None,
 ) -> str:
-    """The changes file's JSON (`{"code_version", "set"}` and, with dataset copies, `"forks"`,
+    """The changes file's JSON (`{"code_version", "set"}`, `"unset"` for the paths whose value is `UNSET`, and,
+    with dataset copies, `"forks"`,
     ADR 0038 and 0039; `"base": "empty"` when `base` is `empty`, a run on a code version, whose
     `set` is the run's whole init, ADR 0050): sorted keys,
     two-space indent, ASCII only (`ensure_ascii`), so no byte of it can be a quote of
@@ -597,11 +599,19 @@ def render_changes_file(
             "so its init cannot be edited."
         )
     checked: dict[str, ChangeValue] = {}
+    removed: list[str] = []
     for key, value in changes.items():
         if not isinstance(key, str) or not _KEY_PATH_RE.match(key):
             raise SubmitInputError(f"{key!r} is not an init key path.")
-        checked[key] = _check_change(key, value)
+        if isinstance(value, Unset):
+            removed.append(key)
+        else:
+            checked[key] = _check_change(key, value)
     document: dict[str, object] = {"code_version": code_version, "set": checked}
+    if removed:
+        if base is not None:
+            raise SubmitInputError("A changes file with an empty base has nothing to unset.")
+        document["unset"] = sorted(removed)
     if base is not None:
         if base != "empty":
             raise SubmitInputError(f"A changes file's base is 'empty' or left out, not {base!r}.")

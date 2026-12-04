@@ -12,7 +12,7 @@ export const ROW_CARD =
 
 /** The mono column heads above the row cards, from `sm` up. */
 export const HEADER_ROW =
-  "hidden gap-x-4 px-5 pt-2 font-mono text-[11.5px] tracking-[0.06em] text-muted-foreground uppercase sm:grid";
+  "hidden gap-x-4 px-5 pt-2 font-mono text-[12.5px] tracking-[0.06em] text-muted-foreground uppercase sm:grid";
 
 /**
  * The 46 px tile at the start of a row: an icon in a tinted square. `tone` is

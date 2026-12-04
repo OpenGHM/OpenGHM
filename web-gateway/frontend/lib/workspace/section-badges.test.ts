@@ -11,6 +11,11 @@ describe("sectionBadges", () => {
     expect(sectionBadges(base)).toEqual({});
   });
 
+  it("says 1 changed on Where and when for a run period that differs from the snapshot's, not for a code draft", () => {
+    expect(sectionBadges({ ...base, periodChanged: true }).where).toEqual({ text: "1 changed", tone: "info" });
+    expect(sectionBadges({ ...base, isCode: true, periodChanged: true }).where).toBeUndefined();
+  });
+
   it("says how many cores the run asks for on Compute, in the singular for one", () => {
     expect(sectionBadges({ ...base, cores: 1 }).compute).toEqual({ text: "1 core", tone: "info" });
     expect(sectionBadges({ ...base, cores: 8 }).compute).toEqual({ text: "8 cores", tone: "info" });
@@ -29,7 +34,7 @@ describe("sectionBadges", () => {
     expect(sectionBadges({ ...base, tree, custom: { Glaciers: "" } }).processes).toBeUndefined();
   });
 
-  it("adds what the draft changes in Processes: the routing method and a process's settings, not the switch itself", () => {
+  it("marks the routing method the draft changes on Where and when, and says nothing of it from a code version", () => {
     const tree = fakeModelParameters();
     tree.groups.push({
       kind: "group",
@@ -48,14 +53,15 @@ describe("sectionBadges", () => {
         },
       ],
     });
-    expect(sectionBadges({ ...base, tree, custom: { "Routing.method": "Muskingum" } }).processes).toEqual({
-      text: "1 on · 1 changed",
+    expect(sectionBadges({ ...base, tree, custom: { "Routing.method": "Muskingum" } }).where).toEqual({
+      text: "1 changed",
       tone: "info",
     });
-    expect(sectionBadges({ ...base, tree, isCode: true, custom: { "Routing.method": "Muskingum" } }).processes).toEqual({
+    expect(sectionBadges({ ...base, tree, custom: { "Routing.method": "Muskingum" } }).processes).toEqual({
       text: "1 on",
       tone: "info",
     });
+    expect(sectionBadges({ ...base, tree, isCode: true, custom: { "Routing.method": "Muskingum" } }).where).toBeUndefined();
   });
 
   it("counts the coefficients and parameters the draft changes on Model parameters, and the keys a code draft sets", () => {

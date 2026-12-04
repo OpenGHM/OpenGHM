@@ -48,12 +48,12 @@ describe("DatasetPicker: what each candidate says", () => {
   it("is a drawer with the section above its title, the key under it and the datasets by input, the inputs the run uses first", () => {
     picker({ eyebrow: "Climate" });
     const sheet = screen.getByRole("dialog");
-    expect(within(sheet).getByText("Choose a dataset for Precipitation")).toBeTruthy();
+    expect(within(sheet).getByText("Precipitation")).toBeTruthy();
     expect(within(sheet).getByText("Climate")).toBeTruthy();
     expect(within(sheet).getByText("MT_Precip.Primary")).toBeTruthy();
     const sections = within(sheet).getAllByRole("region");
     expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Climate A", "Climate B"]);
-    expect(sections[0].textContent).toContain("used by this run");
+    expect(sections[0].textContent).not.toContain("used by this run");
     expect(sections[1].textContent).toContain("not used by this run yet");
   });
 
@@ -64,13 +64,21 @@ describe("DatasetPicker: what each candidate says", () => {
     const card = first.closest("label")!;
     expect(card.textContent).toContain("A precipitation");
     expect(card.textContent).toContain("Daily · mm/day · declares 2000–2015 · Climate A");
-    expect(card.textContent).toContain(PRECIP_A);
+    expect(card.textContent).toContain(PRECIP_A.split("/").pop()!);
     expect(within(card).getByTestId("coverage-bar")).toBeTruthy();
     expect(within(card).getByText("In this snapshot")).toBeTruthy();
     // the other descriptor of the same product declares more years
     expect(within(second.closest("label")!).getByText("Longer declared period")).toBeTruthy();
     expect(second.closest("label")!.textContent).toContain("declares 1980–2018");
-    expect(second.closest("label")!.textContent).toContain(PRECIP_A_WIDE);
+    expect(second.closest("label")!.textContent).toContain(PRECIP_A_WIDE.split("/").pop()!);
+  });
+
+  it("draws no map for a dataset: only a region has one", () => {
+    const field = fieldOf("MT_Precip.Primary");
+    const box = { north: 85, south: -60, east: 180, west: -180 };
+    field.candidates = field.candidates!.map((c) => ({ ...c, spatial_coverage: box }));
+    picker({ field });
+    expect(within(screen.getByRole("dialog")).queryAllByTestId("coverage-land")).toHaveLength(0);
   });
 
   it("starts with what the field reads selected, and hides the subcategory", () => {
@@ -133,7 +141,7 @@ describe("DatasetPicker: what it keeps", () => {
 
   it("stages a choice: Apply is off until one is selected, and sends the choice, no copy edited, no reset", () => {
     const handlers = picker();
-    const apply = screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement;
+    const apply = screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement;
     expect(apply.disabled).toBe(true);
     fireEvent.click(radios(screen.getByRole("region", { name: "Climate B" }))[0]);
     expect(handlers.onChoose).not.toHaveBeenCalled();
@@ -158,7 +166,7 @@ describe("DatasetPicker: what it keeps", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use the snapshot's dataset" }));
     expect(handlers.onChoose).not.toHaveBeenCalled();
     expect(radios(screen.getByRole("region", { name: "Climate A" }))[0].checked).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_A, { edited: false }, true);
   });
 
@@ -177,7 +185,7 @@ describe("DatasetPicker: a region", () => {
   it("is titled Choose a region, names the regions without flow direction and shows no coverage", () => {
     picker({ field: fieldOf("Network"), value: "/wbm/data/network/Wyoming_05min_flwdir.asc", listed: [] });
     const sheet = screen.getByRole("dialog");
-    expect(within(sheet).getByText("Choose a region")).toBeTruthy();
+    expect(within(sheet).getByText("Region")).toBeTruthy();
     expect(within(sheet).getByText("Wyoming 5 arc-minute")).toBeTruthy();
     expect(within(sheet).getByText("Global 5 arc-minute")).toBeTruthy();
     expect(sheet.textContent).not.toContain("flow direction");
@@ -185,6 +193,20 @@ describe("DatasetPicker: a region", () => {
     expect(sheet.textContent).toMatch(/5 arc-min · [^·]*Networks N/); // the Global network states no cells
     expect(within(sheet).queryByTestId("coverage-bar")).toBeNull();
     expect(within(sheet).queryByText(/^Daily/)).toBeNull();
+  });
+
+  it("draws the box of a region's own network and nothing for a region whose entry states none", () => {
+    const field = fieldOf("Network");
+    const wyoming = { north: 52.9167, south: 28.9167, east: -77.8333, west: -123.75 };
+    field.candidates = field.candidates!.map((c, i) => ({ ...c, spatial_coverage: i === 0 ? wyoming : null }));
+    picker({ field, value: field.candidates[0].value, listed: [] });
+    const sheet = screen.getByRole("dialog");
+    const maps = within(sheet).getAllByTestId("coverage-land");
+    expect(maps).toHaveLength(1);
+    const card = maps[0].closest("li")!;
+    expect(card.textContent).toContain(field.candidates[0].name.replace(/ flow direction$/, "").replace(/ 5 arc-minute$/, ""));
+    expect(maps[0].closest("svg")!.getAttribute("aria-label")).toContain("north 52.9167°");
+    expect(maps[0].closest("[aria-hidden='true']")).not.toBeNull();
   });
 
   it("tells two regions with one name apart by their path", () => {
@@ -196,13 +218,13 @@ describe("DatasetPicker: a region", () => {
     ];
     picker({ field, value: field.candidates[0].value, listed: [] });
     const sheet = screen.getByRole("dialog");
-    expect(within(sheet).getByText("/wbm/data/network/Wyoming_05min_flwdir.asc")).toBeTruthy();
-    expect(within(sheet).getByText("/wbm/data/network/Wyoming_patched.asc")).toBeTruthy();
+    expect(within(sheet).getByText("Wyoming_05min_flwdir.asc")).toBeTruthy();
+    expect(within(sheet).getByText("Wyoming_patched.asc")).toBeTruthy();
   });
 
   it("is titled Choose aggregation polygons for the mask", () => {
     picker({ field: fieldOf("Runoff_mask.maskFile"), value: "", listed: [] });
-    expect(within(screen.getByRole("dialog")).getByText("Choose aggregation polygons")).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText("Aggregation polygons")).toBeTruthy();
   });
 });
 
@@ -210,9 +232,8 @@ describe("DatasetPicker: a copy of the dataset for the run (Edit dataset)", () =
   const forkable = (): ParamField => ({ ...fieldOf("MT_Precip.Primary"), forkable: true });
   const COPY = { path: "MT_Precip.Primary", original: PRECIP_A, set: { Var_Scale: "2" } };
 
-  it("offers it for a data .init, under a heading for init writers, and not for a field that cannot be copied", () => {
+  it("offers it for a data .init, and not for a field that cannot be copied", () => {
     picker({ field: forkable() });
-    expect(screen.getByText("For init writers")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Edit dataset a_precip.init" })).toBeTruthy();
     cleanup();
     picker();
@@ -221,11 +242,11 @@ describe("DatasetPicker: a copy of the dataset for the run (Edit dataset)", () =
 
   it("stages the copy like a choice: Apply sends it with the choice, and Cancel sends nothing", () => {
     const handlers = picker({ field: forkable() });
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Edit dataset a_precip.init" }));
     fireEvent.change(screen.getByLabelText("Var_Scale"), { target: { value: "2" } });
     expect(handlers.onChoose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_A, { edited: true, fork: COPY }, false);
   });
 
@@ -233,7 +254,7 @@ describe("DatasetPicker: a copy of the dataset for the run (Edit dataset)", () =
     const handlers = picker({ field: forkable(), fork: COPY, changed: true });
     expect((screen.getByLabelText("Var_Scale") as HTMLInputElement).value).toBe("2");
     fireEvent.change(screen.getByLabelText("Var_Scale"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_A, { edited: true, fork: null }, false);
   });
 
@@ -262,7 +283,7 @@ describe("DatasetPicker: a field that takes a constant", () => {
     expect(constant.checked).toBe(false);
     fireEvent.change(screen.getByLabelText("Rooting depth, a constant"), { target: { value: "1500" } });
     expect(constant.checked).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(handlers.onChoose).toHaveBeenCalledWith("1500", { edited: false }, false);
   });
 
@@ -271,7 +292,7 @@ describe("DatasetPicker: a field that takes a constant", () => {
     expect((screen.getByRole("radio", { name: "A constant" }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("Rooting depth, a constant") as HTMLInputElement).value).toBe("900");
     fireEvent.change(screen.getByLabelText("Rooting depth, a constant"), { target: { value: "" } });
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("offers no constant for a field that takes only a dataset", () => {

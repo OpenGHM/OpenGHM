@@ -63,7 +63,7 @@ function ValuePill({ on = false, children }: { on?: boolean; children: ReactNode
   return (
     <span
       className={cn(
-        "inline-block max-w-full rounded-2xl px-2.5 py-0.5 text-xs font-semibold break-words",
+        "inline-block max-w-full rounded-2xl px-2.5 py-0.5 text-[13px] font-semibold break-words",
         on ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"
       )}
     >
@@ -89,12 +89,12 @@ function SettingRow({
   return (
     <div className="grid items-center gap-x-3 gap-y-1.5 border-t border-border/60 px-4 py-[11px] first:border-t-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
       <dt className="min-w-0">
-        <span className="text-[13px] text-foreground">{label}</span>
-        <code className="block font-mono text-[12px] break-words text-muted-foreground">{initKey}</code>
+        <span className="text-[14px] text-foreground">{label}</span>
+        <code className="block font-mono text-[13px] break-words text-muted-foreground">{initKey}</code>
       </dt>
       <dd className="min-w-0 break-words">
         <ValuePill on={on}>{children}</ValuePill>
-        {note && <span className="mt-1 block text-xs text-muted-foreground">{note}</span>}
+        {note && <span className="mt-1 block text-[13px] text-muted-foreground">{note}</span>}
       </dd>
     </div>
   );
@@ -110,7 +110,7 @@ function InitSettingsList({ settings }: { settings: PostProcessingSettings }) {
   const noClimatology = settings.temporalAggregation && !settings.climatology;
   return (
     <div className="overflow-hidden rounded-[14px] border border-border/70">
-      <p id={id} className="bg-muted/70 px-4 py-2.5 text-xs font-semibold text-muted-foreground">
+      <p id={id} className="bg-muted/70 px-4 py-2.5 text-[13px] font-semibold text-muted-foreground">
         Set in this snapshot&apos;s init
       </p>
       <dl aria-labelledby={id}>
@@ -251,14 +251,14 @@ export function PostProcessingBody({
               {climatologyOff && (
                 <span
                   id={badgeId}
-                  className="rounded-full bg-warning/10 px-2 py-0.5 text-[12px] font-semibold text-warning"
+                  className="rounded-full bg-warning/10 px-2 py-0.5 text-[13px] font-semibold text-warning"
                 >
                   Not available yet
                 </span>
               )}
             </div>
             {!unsupported && (
-              <div id={noteId} className="space-y-0.5 text-[13px] leading-normal text-muted-foreground">
+              <div id={noteId} className="space-y-0.5 text-[14px] leading-normal text-muted-foreground">
                 <p>
                   {produces ??
                     "What it writes depends on the snapshot's init, which could not be read just now."}
@@ -284,12 +284,12 @@ export function PostProcessingBody({
         {settings && <InitSettingsList settings={settings} />}
       </div>
       {unsupported && (
-        <p id={noteId} className="text-xs text-muted-foreground">
+        <p id={noteId} className="text-[13px] text-muted-foreground">
           This snapshot&apos;s init has no post-processing settings.
         </p>
       )}
       {error && (
-        <p id={errorId} className="text-xs text-destructive">
+        <p id={errorId} className="text-[13px] text-destructive">
           {error}
         </p>
       )}

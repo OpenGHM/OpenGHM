@@ -216,7 +216,7 @@ describe("Region and period, with the checks of the rules", () => {
     fireEvent.change(screen.getByLabelText("End"), { target: { value: "2001-06-30" } });
     // staged in the drawer: nothing is asked until Apply
     expect(draftChecks).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(screen.queryByText(COVERAGE.message)).toBeNull();
     // nothing was saved: the question is the parameters on screen
     await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(2));

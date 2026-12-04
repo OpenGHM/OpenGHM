@@ -27,14 +27,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Mapping, Union
+from typing import Mapping
 
 from app.models.job import JobParameters
 from app.wbm_init import forks as wbm_forks
 from app.wbm_init import tree, validate
+from app.wbm_init.changes import ChangeValue, Unset
 from app.wbm_init.choices import Choices
 
-ChangeValue = Union[str, int, float]
 
 RUN_START = "MT_Code_Name.Run_Start"
 RUN_END = "MT_Code_Name.Run_End"
@@ -74,6 +74,8 @@ def nest(changes: Mapping[str, ChangeValue]) -> dict:
     block is made for each dotted name, a number is its text (`%g`, as the toolkit's editor writes)."""
     out: dict = {}
     for path, value in changes.items():
+        if isinstance(value, Unset):
+            continue
         text = format(value, "g") if isinstance(value, float) else str(value)
         *parents, last = path.split(".")
         node = out
@@ -133,7 +135,12 @@ def compose(
     if parameters.variables:
         changes[OUTPUT_VARS] = " ".join(parameters.variables)
 
-    custom = {p: v for p, v in (parameters.custom_params or {}).items() if p in resolved.fields}
+    # a field given "" is not set: the base init's value (if any) stays WBM's default, nothing is unset
+    custom = {
+        p: v
+        for p, v in (parameters.custom_params or {}).items()
+        if p in resolved.fields and not (v == "" and resolved.fields[p].kind == "field")
+    }
     refused = validate.validate(custom, resolved, base, parameters.variables, choices, parameters.forks)
     for path in parameters.custom_params or {}:
         if path not in resolved.fields:

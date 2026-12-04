@@ -88,7 +88,7 @@ describe("a choice row", () => {
   it("stages the choice and writes it on Apply, which is off until the choice changes", () => {
     const { onApply } = choice();
     open();
-    const apply = screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement;
+    const apply = screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement;
     expect(apply.disabled).toBe(true);
     fireEvent.click(radio("Penman-Monteith"));
     expect(onApply).not.toHaveBeenCalled();
@@ -116,6 +116,21 @@ describe("a choice row", () => {
     open();
     expect(radio("Priestley").checked).toBe(true);
     expect(screen.getAllByRole("radio")).toHaveLength(4);
+  });
+
+  it("draws no row for a field with a lone option and nothing changed, and white cards for the options", () => {
+    const lone = fakeParamField("PET", { type: "enum", current: "Hamon", default: "Hamon", options: [{ value: "Hamon", label: "Hamon" }] });
+    const { unmount } = render(
+      <ul>
+        <ChoiceSettingRow title="Evapotranspiration method" field={lone} custom={null} fromCode={false} onApply={vi.fn()} onReset={vi.fn()} />
+      </ul>
+    );
+    expect(screen.queryByRole("listitem")).toBeNull();
+    unmount();
+    choice();
+    open();
+    expect(radio("FAO-56").closest("label")!.className).toContain("bg-card");
+    expect(radio("Hamon").closest("label")!.className).toContain("bg-card");
   });
 
   it("shows what the backend said about it", () => {

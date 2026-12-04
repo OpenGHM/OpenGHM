@@ -7,6 +7,7 @@ import { RevealProvider, type RevealRequest } from "@/components/workspace/setti
 import { allModules, type CustomParams, type ModelParameters, type ParamGroup } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
+import { choose as pick, chosen, group as choiceGroup, radios, values } from "@/lib/workspace/radio-test-helpers";
 import {
   CROPS_C,
   CROP_CSV,
@@ -264,7 +265,7 @@ describe("a step of the wizard: groups and tiers", () => {
     const wind = screen.getByRole("heading", { name: "Wind speed U" });
     expect(extra.className).toContain("text-[14px]");
     expect(wind.className).toContain("uppercase");
-    expect(wind.className).toContain("text-[12px]");
+    expect(wind.className).toContain("text-[13px]");
     expect(wind.closest("section")!.className).toContain("pl-3");
     expect(screen.getByText("Drivers beyond precipitation.")).toBeTruthy();
     expect(screen.getByLabelText("Wind scale")).toBeTruthy();
@@ -418,7 +419,7 @@ describe("a step of the wizard: changing and resetting", () => {
     expect(last(review.onChange)).toEqual({ Comment: "New" });
     cleanup();
     const region = section({ step: "region_period", initial: { "Spinup.Loops": "2" } });
-    fireEvent.change(screen.getByLabelText("Spin-up start"), { target: { value: "2002-01-01" } });
+    fireEvent.change(screen.getByLabelText("Spin-up start, year"), { target: { value: "2002" } });
     expect(last(region.onChange)).toMatchObject({ "Spinup.Start": "2002-01-01", "Spinup.Loops": "2" });
   });
 
@@ -713,8 +714,7 @@ describe("a step of the wizard: switching a module on", () => {
   const card = (path: string) => document.querySelector(`[data-param-path="${path}"]`) as HTMLElement;
   const reach = () => {
   };
-  const choose = (label: string | RegExp, value: string) =>
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const choose = (label: string, value: string) => pick(document.body, label, value);
 
   it("gives a module the snapshot has off and the backend says can be on a switch that is off", () => {
     section({ state: SWITCH_ON });
@@ -756,17 +756,12 @@ describe("a step of the wizard: switching a module on", () => {
     expect(last(onChange)).toBeNull();
     expect(within(card("Glaciers")).getByText("Switched on")).toBeTruthy();
     expect((within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }) as HTMLInputElement).checked).toBe(true);
-    const melt = screen.getByLabelText("Glacier melt discharge") as HTMLSelectElement;
-    expect(melt.value).toBe("");
+    expect(chosen(document.body, "Glacier melt discharge")).toBe("");
     expect(screen.getAllByText("Required", { selector: "span" })).toHaveLength(2);
-    // the placeholder cannot be chosen again for a required field, and the field is offered the
-    // dataset of its own unit and no other
-    expect((within(melt).getByRole("option", { name: "Choose a dataset…" }) as HTMLOptionElement).disabled).toBe(true);
-    expect(within(melt).getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Choose a dataset…",
-      "Glacier discharge, monthly · monthly · m3/sec",
-    ]);
-    expect(within(melt).queryByRole("group")).toBeNull();
+    // a required field has no "Not set", and is offered the dataset of its own unit and no other, as cards
+    expect(radios(document.body, "Glacier melt discharge")).toHaveLength(1);
+    expect(values(document.body, "Glacier melt discharge")).toEqual([MELT]);
+    expect(screen.getByText("Glacier discharge, monthly")).toBeTruthy();
     choose("Glacier melt discharge", MELT);
     expect(last(onChange)).toEqual({ "Glaciers.glMelt": MELT });
     choose("Glacier area fraction", AREA);
@@ -780,13 +775,13 @@ describe("a step of the wizard: switching a module on", () => {
     section({ state: SWITCH_ON });
     reach();
     fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
-    const area = screen.getByLabelText("Glacier area fraction");
-    const renamed = within(area).getByRole("option", { name: /Irrigation efficiency .*\(cannot be used\)/ }) as HTMLOptionElement;
-    expect(renamed.disabled).toBe(true);
-    expect(renamed.title).toContain("fao_irrEfficiency");
+    const area = choiceGroup(document.body, "Glacier area fraction");
+    const renamed = radios(document.body, "Glacier area fraction").filter((r) => r.disabled);
+    expect(renamed).toHaveLength(1);
+    expect(renamed[0].closest("label")?.title).toContain("fao_irrEfficiency");
     const row = area.closest("[data-param-path]") as HTMLElement;
     fireEvent.click(within(row).getByText("1 dataset cannot be used here"));
-    expect(within(row).getByText(/Its Code_Name \(fao_irrEfficiency\) differs/)).toBeTruthy();
+    expect(within(row).getAllByText(/Its Code_Name \(fao_irrEfficiency\) differs/).length).toBeGreaterThan(0);
   });
 
   it("chooses the required file of a module being switched on from the files of its label, on the field's row", () => {
@@ -809,15 +804,12 @@ describe("a step of the wizard: switching a module on", () => {
     const { onChange } = section({ state: { status: "ready", tree } });
     reach();
     fireEvent.click(within(card("Irrigation")).getByRole("switch", { name: "Irrigated crops" }));
-    const file = screen.getByLabelText("Crop parameter file") as HTMLSelectElement;
-    expect(file.tagName).toBe("SELECT");
-    expect(file.value).toBe("");
-    expect(within(file).getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Choose a file…",
-      "Crop parameters v1 · Crops C",
-      "Crop parameters v2 · Crops C (cannot be used)",
-    ]);
-    expect((within(file).getByRole("option", { name: /v2/ }) as HTMLOptionElement).disabled).toBe(true);
+    expect(screen.queryByRole("combobox", { name: "Crop parameter file" })).toBeNull();
+    expect(chosen(document.body, "Crop parameter file")).toBe("");
+    expect(values(document.body, "Crop parameter file")).toEqual([CROP_CSV, CROP_CSV_OTHER]);
+    const [, v2] = radios(document.body, "Crop parameter file");
+    expect(v2.disabled).toBe(true);
+    expect(screen.getByText("Its file is not there.")).toBeTruthy();
     choose("Crop parameter file", CROP_CSV);
     expect(last(onChange)).toEqual({ "Irrigation.CropParFile": CROP_CSV });
     // Reset puts the field back to none
@@ -841,14 +833,10 @@ describe("a step of the wizard: switching a module on", () => {
     const { onChange } = section({ state: { status: "ready", tree } });
     reach();
     fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
-    const melt = screen.getByLabelText("Glacier melt discharge") as HTMLSelectElement;
-    expect(within(melt).getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Choose a dataset…",
-      "Glacier discharge, monthly · monthly · m3/sec · adds WBM Ancillary Data: Glaciers",
-    ]);
+    expect(values(document.body, "Glacier melt discharge")).toEqual([MELT]);
     choose("Glacier melt discharge", MELT);
     expect(last(onChange)).toEqual({ "Glaciers.glMelt": MELT });
-    expect(within(card("Glaciers")).getByText("adds WBM Ancillary Data: Glaciers (Glaciers) to this run's model inputs")).toBeTruthy();
+    expect(within(card("Glaciers")).getAllByText("adds WBM Ancillary Data: Glaciers (Glaciers) to this run's model inputs").length).toBeGreaterThan(0);
   });
 
   it("adds the file's name to datasets that share a name, and only to those", () => {
@@ -868,20 +856,20 @@ describe("a step of the wizard: switching a module on", () => {
     section({ state: { status: "ready", tree } });
     reach();
     fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
-    const options = within(screen.getByLabelText("Glacier area fraction") as HTMLSelectElement)
-      .getAllByRole("option")
-      .map((o) => o.textContent ?? "");
-    expect(options.filter((t) => t.includes("area_1km.init"))).toHaveLength(1);
-    expect(options.filter((t) => t.includes("area_6min.init"))).toHaveLength(1);
-    expect(options.some((t) => t.startsWith("Another area") && !t.includes(".init"))).toBe(true);
+    // a card names the file it reads, so datasets of one name can be told apart
+    const cards = within(choiceGroup(document.body, "Glacier area fraction")).getAllByRole("listitem");
+    expect(cards.filter((li) => li.textContent?.includes("area_1km.init"))).toHaveLength(1);
+    expect(cards.filter((li) => li.textContent?.includes("area_6min.init"))).toHaveLength(1);
+    expect(cards.filter((li) => li.textContent?.includes("Another area"))).toHaveLength(1);
   });
 
   it("lets an optional dataset stay unset", () => {
     const { onChange } = section({ state: SWITCH_ON });
     reach();
     fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
-    const volume = screen.getByLabelText("Glacier water volume") as HTMLSelectElement;
-    expect((within(volume).getByRole("option", { name: "Not set" }) as HTMLOptionElement).disabled).toBe(false);
+    const notSet = within(choiceGroup(document.body, "Glacier water volume")).getByRole("radio", { name: "Not set" }) as HTMLInputElement;
+    expect(notSet.disabled).toBe(false);
+    expect(notSet.checked).toBe(true);
     choose("Glacier water volume", "/wbm/data_init/glaciers/volume_y.init");
     expect(last(onChange)).toEqual({ "Glaciers.glVolume": "/wbm/data_init/glaciers/volume_y.init" });
     choose("Glacier water volume", "");
@@ -922,15 +910,16 @@ describe("a step of the wizard: switching a module on", () => {
     reach();
     fireEvent.click(within(card("Impervious")).getByRole("switch", { name: "Impervious surface runoff" }));
     expect(last(onChange)).toBeNull();
-    const dataset = within(card("Impervious")).getByLabelText("Dataset");
-    expect(within(dataset).getByRole("option", { name: /Irrigation efficiency .*\(cannot be used\)/ })).toBeTruthy();
-    fireEvent.change(dataset, { target: { value: AREA } });
+    const dataset = choiceGroup(card("Impervious"), "Dataset");
+    expect(within(dataset).getAllByRole("radio").some((r) => (r as HTMLInputElement).disabled)).toBe(true);
+    pick(card("Impervious"), "Dataset", AREA);
     expect(last(onChange)).toEqual({ Impervious: AREA });
     // a constant goes to the same key, and the select shows no dataset
-    const constant = within(card("Impervious")).getByLabelText("Dataset, a constant") as HTMLInputElement;
+    const constant = within(choiceGroup(card("Impervious"), "Dataset")).getByLabelText("Dataset, a constant") as HTMLInputElement;
     fireEvent.change(constant, { target: { value: "0.2" } });
     expect(last(onChange)).toEqual({ Impervious: "0.2" });
-    expect((within(card("Impervious")).getByLabelText("Dataset") as HTMLSelectElement).value).toBe("");
+    expect(chosen(card("Impervious"), "Dataset")).toBe("");
+    expect((within(card("Impervious")).getByRole("radio", { name: "A constant" }) as HTMLInputElement).checked).toBe(true);
     expect((within(card("Impervious")).getByLabelText("Dataset, a constant") as HTMLInputElement).value).toBe("0.2");
     fireEvent.click(within(card("Impervious")).getByRole("switch", { name: "Impervious surface runoff" }));
     expect(last(onChange)).toBeNull();
@@ -950,8 +939,9 @@ describe("a step of the wizard: switching a module on", () => {
   it("shows a module the draft switched on as on when it comes back, from what it sets", () => {
     section({ state: SWITCH_ON, initial: { "Glaciers.glMelt": MELT, "Glaciers.glArea": AREA } });
     reach();
-    expect((screen.getByLabelText("Glacier melt discharge") as HTMLSelectElement).value).toBe(MELT);
-    expect((screen.getByLabelText("Glacier area fraction") as HTMLSelectElement).value).toBe(AREA);
+    // the only discharge dataset is chosen: a summary, with no button to change it
+    expect(screen.queryByRole("button", { name: /dataset for Glacier melt discharge$/ })).toBeNull();
+    expect(chosen(document.body, "Glacier area fraction")).toBe(AREA);
   });
 
   it("shows the backend's message for the module at its card, and for a dataset at its field", () => {
@@ -1052,7 +1042,7 @@ describe("a step of the wizard: dataset forks", () => {
     const reach = () => {
       fireEvent.click(within(card("Glaciers")).getByRole("switch", { name: "Runoff from Glaciated Areas" }));
     };
-    const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const choose = (label: string, value: string) => pick(document.body, label, value);
 
     it("chooses a dataset WBM reads without a copy, and a repaired one with a copy that sets nothing", () => {
       const { calls } = forkSection();
@@ -1065,8 +1055,8 @@ describe("a step of the wizard: dataset forks", () => {
         [{ path: "Glaciers.glArea", original: FORK_REPAIRED_INIT, set: {} }],
       ]);
       // the repaired dataset is offered as a choice, not disabled, and the card says what the copy repairs
-      const option = within(screen.getByLabelText("Glacier area fraction")).getByRole("option", { name: /Irrigation efficiency/ });
-      expect((option as HTMLOptionElement).disabled).toBe(false);
+      const repaired = radios(document.body, "Glacier area fraction").find((r) => r.value === FORK_REPAIRED_INIT)!;
+      expect(repaired.disabled).toBe(false);
       expect(screen.getByRole("group", { name: "Edit dataset irrEfficiency.init" }).textContent).toContain(
         "differs from its file name"
       );
@@ -1123,14 +1113,10 @@ describe("a step of the wizard: a module the snapshot has on, given another data
     reach();
     expect(within(card("openWaterEvap")).getByText("On")).toBeTruthy();
     showSettings("openWaterEvap", "Evaporation from Open Water");
-    const select = screen.getByLabelText("Dataset") as HTMLSelectElement;
-    expect(select.tagName).toBe("SELECT");
-    expect(select.value).toBe(EVAP_OWN);
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Choose a dataset…",
-      "MERRA-2 open-water evaporation · daily · mm/day",
-      "Other open-water evaporation · daily · mm/day · adds Evaporation F",
-    ]);
+    expect(screen.queryByRole("combobox", { name: "Dataset" })).toBeNull();
+    expect(chosen(document.body, "Dataset")).toBe(EVAP_OWN);
+    expect(values(document.body, "Dataset")).toEqual([EVAP_OWN, EVAP_ALT]);
+    expect(screen.getByText("MERRA-2 open-water evaporation")).toBeTruthy();
     // the switch is as it was: on, and it switches the module off
     expect((within(card("openWaterEvap")).getByRole("switch") as HTMLInputElement).checked).toBe(true);
   });
@@ -1139,7 +1125,7 @@ describe("a step of the wizard: a module the snapshot has on, given another data
     const { onChange } = section({ state: ON });
     reach();
     showSettings("openWaterEvap", "Evaporation from Open Water");
-    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
+    pick(document.body, "Dataset", EVAP_ALT);
     expect(last(onChange)).toEqual({ openWaterEvap: EVAP_ALT });
     expect(within(card("openWaterEvap")).getByText("1 setting · 1 changed")).toBeTruthy();
     expect(within(card("openWaterEvap")).getAllByText("Changed").length).toBeGreaterThan(0);
@@ -1154,8 +1140,8 @@ describe("a step of the wizard: a module the snapshot has on, given another data
     reach();
     fireEvent.click(screen.getByRole("button", { name: "Reset Dataset" }));
     expect(last(onChange)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
-    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_OWN } });
+    pick(document.body, "Dataset", EVAP_ALT);
+    pick(document.body, "Dataset", EVAP_OWN);
     expect(last(onChange)).toBeNull();
   });
 
@@ -1180,16 +1166,16 @@ describe("a step of the wizard: a module the snapshot has on, given another data
     section({ state: { status: "ready", tree } });
     reach();
     showSettings("openWaterEvap", "Evaporation from Open Water");
-    const select = screen.getByLabelText("Dataset") as HTMLSelectElement;
-    expect(select.value).toBe(own);
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)[1]).toBe("merra_evwater_d.init · the snapshot's own");
+    // the snapshot's own is not a card: it is said as selected, with its file
+    expect(chosen(document.body, "Dataset")).toBe("");
+    expect(screen.getByText(/The snapshot's own:/).textContent).toContain("merra_evwater_d.init");
   });
 
   it("takes a constant for a module that takes one, and has no select for a module that holds a block", () => {
     const { onChange } = section({ state: ON });
     reach();
     showSettings("Impervious", "Impervious Surface Runoff");
-    const box = screen.getByLabelText("Dataset, a constant") as HTMLInputElement;
+    const box = within(choiceGroup(document.body, "Dataset")).getByLabelText("Dataset, a constant") as HTMLInputElement;
     expect(box.value).toBe("0.25");
     fireEvent.change(box, { target: { value: "0.4" } });
     expect(last(onChange)).toEqual({ Impervious: "0.4" });

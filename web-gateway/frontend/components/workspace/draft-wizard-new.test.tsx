@@ -136,8 +136,16 @@ function wizard(
 const section = (name: string) => screen.getByRole("heading", { level: 2, name });
 const sectionNav = () => within(screen.getByRole("navigation", { name: "Settings sections" }));
 const h1 = () => screen.getByRole("heading", { level: 1 }).textContent;
-const nameInput = () => screen.getByLabelText("Name") as HTMLInputElement;
-const type = (value: string) => fireEvent.change(nameInput(), { target: { value } });
+/** The hero's name box: opened with the pencil when it is closed. */
+const nameInput = () => {
+  if (!screen.queryByLabelText("Name of the snapshot draft")) fireEvent.click(screen.getByRole("button", { name: "Rename", hidden: true }));
+  return screen.getByLabelText("Name of the snapshot draft") as HTMLInputElement;
+};
+const type = (value: string) => {
+  const box = nameInput();
+  fireEvent.change(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+};
 /** The Save as draft buttons: the hero's, then the Run panel's. */
 const saveButtons = () => screen.getAllByRole("button", { name: /^Save as draft$|^Saving…$/ }) as HTMLButtonElement[];
 const settle = () => act(async () => {});
@@ -185,7 +193,7 @@ describe("a new snapshot draft: what the page says", () => {
     wizard();
     type("  Colorado basin ");
     expect(h1()).toBe("Colorado basin");
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("Colorado basin");
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("From a published snapshot");
     type("   ");
     expect(h1()).toBe("New snapshot");
   });
@@ -285,6 +293,31 @@ describe("a new snapshot draft: nothing is saved by itself", () => {
     await settle();
     expect(fetchJob).not.toHaveBeenCalled();
     expect(nameInput().value).toBe("Colorado");
+  });
+});
+
+describe("the description in the band", () => {
+  it("is added with the ghost link, kept with Cmd+Enter, and saved with the draft", async () => {
+    wizard();
+    fireEvent.click(screen.getByRole("button", { name: "Add a description" }));
+    const box = screen.getByLabelText("Description of the snapshot draft") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Baseline run" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(screen.getByText("Baseline run")).toBeTruthy();
+    expect(screen.queryByLabelText("Description of the snapshot draft")).toBeNull();
+    type("Colorado");
+    fireEvent.click(saveButtons()[0]);
+    await waitFor(() => expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: "Baseline run" } }));
+  });
+
+  it("puts the text back on Escape", () => {
+    wizard();
+    fireEvent.click(screen.getByRole("button", { name: "Add a description" }));
+    const box = screen.getByLabelText("Description of the snapshot draft");
+    fireEvent.change(box, { target: { value: "Oops" } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Add a description" })).toBeTruthy();
+    expect(screen.queryByText("Oops")).toBeNull();
   });
 });
 
@@ -681,9 +714,8 @@ describe("Submit from the Run panel", () => {
   const confirm = (dialog: HTMLElement) =>
     fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
 
-  it("says that Submit saves the draft first", () => {
+  it("does not say the draft saves itself", () => {
     wizard({ step: "review" });
-    expect(screen.getByText(/Submitting saves your changes first/)).toBeTruthy();
     expect(screen.queryByText(/saves automatically/)).toBeNull();
   });
 
@@ -786,15 +818,13 @@ describe("the settings page a new snapshot draft opens at", () => {
     expect(click(outsideLink("/workspace"))).toBe(false);
   });
 
-  it("keeps a typed name and description when the Changes tab is opened and closed", () => {
+  it("keeps a typed name when the Changes tab is opened and closed", () => {
     wizard({ step: null });
     type("Colorado baseline");
-    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: "for the paper" } });
     fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
     expect(h1()).toBe("Colorado baseline");
     fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
     expect(nameInput().value).toBe("Colorado baseline");
-    expect((screen.getByLabelText(/Description/) as HTMLTextAreaElement).value).toBe("for the paper");
   });
 
   it("submits: creates the draft (without a name patch when none was typed), confirms, submits, opens the simulation", async () => {

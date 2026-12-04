@@ -28,7 +28,7 @@ export function AnswerSkeleton() {
 export function CheckNotes({ checks }: { checks: DraftChecksState }) {
   if (checks.status === "loading") {
     return (
-      <p role="status" className="flex items-start gap-2 px-1 text-xs text-muted-foreground">
+      <p role="status" className="flex items-start gap-2 px-1 text-[13px] text-muted-foreground">
         <Loader2 className="mt-0.5 size-3.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
         Checking that the datasets cover the run…
       </p>
@@ -36,7 +36,7 @@ export function CheckNotes({ checks }: { checks: DraftChecksState }) {
   }
   if (checks.status === "error") {
     return (
-      <p role="status" className="flex items-start gap-2 px-1 text-xs text-muted-foreground">
+      <p role="status" className="flex items-start gap-2 px-1 text-[13px] text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
         We couldn&apos;t check the run against its datasets. You can still submit it; the submit checks it too.
       </p>

@@ -126,7 +126,7 @@ async function choosePrecipB() {
   fireEvent.click(await screen.findByRole("button", { name: "Change Precipitation" }));
   const sheet = await screen.findByRole("dialog");
   fireEvent.click(within(within(sheet).getByRole("region", { name: "Climate B" })).getByRole("radio"));
-  fireEvent.click(within(sheet).getByRole("button", { name: "Apply" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
 }
 
 const section = (id: string) => document.getElementById(`draft-section-${id}`) as HTMLElement;

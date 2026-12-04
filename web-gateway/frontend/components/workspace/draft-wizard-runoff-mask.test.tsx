@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
+import { group } from "@/lib/workspace/radio-test-helpers";
 
 const { updateDraft, fetchJob, draftChecks, fetchModelParameters, push, replace, refresh } = vi.hoisted(() => ({
   updateDraft: vi.fn(),
@@ -122,6 +123,10 @@ async function openRunoffMask() {
 }
 
 const addButton = () => screen.getByRole("button", { name: "Add source water tracking by land area" }) as HTMLButtonElement;
+/** The radio of a candidate in the card of a field (the cards of the dataset picker). */
+const radio = (card: HTMLElement, label: string, name: string) =>
+  within(group(card, label)).getByRole("radio", { name }) as HTMLInputElement;
+const pick = (card: HTMLElement, label: string, name: string) => fireEvent.click(radio(card, label, name));
 const optionsOf = (card: HTMLElement, label: string) =>
   Array.from((within(card).getByLabelText(label) as HTMLSelectElement).options).map((o) => o.textContent);
 
@@ -135,8 +140,8 @@ describe("a new snapshot draft that adds source water tracking by land area", ()
     expect(addButton().disabled).toBe(true);
 
     // one choice of the pair sets the other
-    fireEvent.change(within(card).getByLabelText(POLYGON_ID), { target: { value: MASK_STATE } });
-    expect((within(card).getByLabelText(POLYGON_TABLE) as HTMLSelectElement).value).toBe(TABLE_STATE);
+    pick(card, POLYGON_ID, "State mask");
+    expect(radio(card, POLYGON_TABLE, "State mask").checked).toBe(true);
     expect((within(card).getByLabelText("ID column") as HTMLSelectElement).disabled).toBe(false);
     expect(optionsOf(card, "ID column")).toEqual(["Choose a column…", "Min", "Max", "red", "green", "blue", "name"]);
     expect(optionsOf(card, "Name column")).toContain("name");
@@ -161,12 +166,12 @@ describe("a new snapshot draft that adds source water tracking by land area", ()
 
   it("leaves the columns of the old table behind when other polygons are chosen", async () => {
     const card = await openRunoffMask();
-    fireEvent.change(within(card).getByLabelText(POLYGON_ID), { target: { value: MASK_STATE } });
+    pick(card, POLYGON_ID, "State mask");
     fireEvent.change(within(card).getByLabelText("ID column"), { target: { value: "Min" } });
     fireEvent.change(within(card).getByLabelText("Name column"), { target: { value: "name" } });
 
-    fireEvent.change(within(card).getByLabelText(POLYGON_TABLE), { target: { value: TABLE_OTHER } });
-    expect((within(card).getByLabelText(POLYGON_ID) as HTMLSelectElement).value).toBe(MASK_OTHER);
+    pick(card, POLYGON_TABLE, "Other mask");
+    expect(radio(card, POLYGON_ID, "Other mask").checked).toBe(true);
     expect(optionsOf(card, "ID column")).toEqual(["Choose a column…", "ID", "label"]);
     expect((within(card).getByLabelText("ID column") as HTMLSelectElement).value).toBe("");
     expect((within(card).getByLabelText("Name column") as HTMLSelectElement).value).toBe("");
@@ -187,7 +192,7 @@ describe("a new snapshot draft that adds source water tracking by land area", ()
 
   it("writes nothing until Add: the choices are staged on the card, and the Changes tab lists them under Outputs once added", async () => {
     const card = await openRunoffMask();
-    fireEvent.change(within(card).getByLabelText(POLYGON_ID), { target: { value: MASK_OTHER } });
+    pick(card, POLYGON_ID, "Other mask");
     fireEvent.change(within(card).getByLabelText("ID column"), { target: { value: "ID" } });
     fireEvent.change(within(card).getByLabelText("Name column"), { target: { value: "label" } });
     expect(screen.queryByText("Unsaved changes")).toBeNull();

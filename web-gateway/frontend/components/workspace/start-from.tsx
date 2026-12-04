@@ -1,9 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, FolderOpen } from "lucide-react";
 import { ScratchStartCard, SnapshotStartCard, type StartExample } from "@/components/workspace/start-cards";
 import type { WbmCodeResponse } from "@/lib/repository/types";
 import { codeOptions } from "@/lib/workspace/code-start";
@@ -64,23 +62,6 @@ export function StartFrom({
           disabled={pending}
           onStart={(version) => open("scratch", newCodeStepHref("wbm", version, FIRST_STEP))}
         />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[18px] border border-dashed border-input bg-card/60 px-5 py-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-foreground">
-          <FolderOpen aria-hidden="true" className="size-5" />
-        </span>
-        <div className="min-w-[16rem] flex-1">
-          <p className="text-[14px] font-semibold text-foreground">Continue from your own work</p>
-          <p className="text-[13px] text-muted-foreground">Open one of your snapshot drafts or runs and duplicate it.</p>
-        </div>
-        <Link
-          href="/workspace"
-          className="inline-flex min-h-10 items-center gap-1.5 text-[14px] font-semibold text-primary hover:underline"
-        >
-          My snapshot drafts
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
       </div>
     </div>
   );

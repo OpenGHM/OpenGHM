@@ -35,7 +35,10 @@ export function SettingsNav({
   return (
     <div className="min-w-0 space-y-3">
       <nav aria-label="Settings sections" className="min-w-0">
-        <ol className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+        <p className="hidden px-2.5 pb-2 text-[12.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase lg:block">
+          Settings
+        </p>
+        <ol className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
           {SETTINGS_SECTIONS.map((section) => {
             const step = section.anchor;
             const badge = badges[section.id];
@@ -46,28 +49,19 @@ export function SettingsNav({
                   href={hrefFor(step)}
                   aria-current={current ? "location" : undefined}
                   onClick={(event) => {
-                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                     event.preventDefault();
                     onSelect(step, section.id);
                   }}
                   className={cn(
-                    "flex min-h-10 items-center justify-between gap-2 rounded-[10px] px-3 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:min-h-9",
+                    "flex min-h-10 items-center gap-2.5 rounded-[10px] px-2.5 text-[14.5px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
                     current
-                      ? "bg-card font-semibold text-foreground shadow-card ring-1 ring-primary/25"
-                      : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+                      ? "bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(11,42,61,0.08),0_0_0_1px_var(--border)]"
+                      : "text-foreground/80 hover:bg-foreground/5 hover:text-foreground"
                   )}
                 >
                   <span className="whitespace-nowrap">{section.label}</span>
-                  {badge && (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
-                        badge.tone === "attention" ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {badge.text}
-                    </span>
-                  )}
+                  {badge && <NavBadge badge={badge} />}
                 </a>
               </li>
             );
@@ -75,11 +69,40 @@ export function SettingsNav({
         </ol>
       </nav>
       {advanced && (
-        <label className="flex min-h-10 cursor-pointer items-center gap-2.5 px-3 text-[13px] font-medium text-foreground">
+        <label className="flex min-h-10 cursor-pointer items-center gap-2.5 px-2.5 text-[14px] font-medium text-foreground">
           <SwitchBox checked={advanced.checked} onChange={advanced.onChange} />
           <span>Show advanced</span>
         </label>
       )}
     </div>
+  );
+}
+
+/**
+ * What a section's link says at its end, as the design draws it: a number of things in plain muted text ("2 on",
+ * "1 core"), a warning word where something is left ("2 left", "Fix"), and a small blue dot where the draft changed
+ * something ("changed", "set").
+ */
+function NavBadge({ badge }: { badge: SectionBadge }) {
+  const parts = badge.text.split(" · ");
+  const dots = parts.filter((part) => /\b(changed|set)$/.test(part));
+  const words = parts.filter((part) => !/\b(changed|set)$/.test(part));
+  return (
+    <span className="ml-auto flex items-center gap-2">
+      {words.map((word) => (
+        <span
+          key={word}
+          className={cn(
+            "text-[12.5px] font-semibold",
+            badge.tone === "attention" ? "text-warning" : "text-muted-foreground"
+          )}
+        >
+          {word}
+        </span>
+      ))}
+      {dots.map((dot) => (
+        <span key={dot} role="img" aria-label={dot} title={dot} className="size-[7px] rounded-full bg-primary" />
+      ))}
+    </span>
   );
 }

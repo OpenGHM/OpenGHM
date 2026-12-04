@@ -141,11 +141,11 @@ export function RunFileBrowser({ jobId }: { jobId: string }) {
   return (
     <div className="w-full basis-full overflow-clip rounded-xl border border-border/70 bg-card">
       <div className="space-y-2 border-b border-border/70 px-4 py-3">
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-[14px] text-muted-foreground">
           Tick files and folders, then download them as one ZIP of up to {limitLabel(ZIP_LIMIT_BYTES)}.
         </p>
         <nav aria-label="Folders of this simulation's output">
-          <ol className="flex flex-wrap items-center gap-1 font-mono text-[13px]">
+          <ol className="flex flex-wrap items-center gap-1 font-mono text-[14px]">
             <Crumb current={folder === ""} onOpen={() => setFolder("")}>
               <Home className="size-3.5" aria-hidden="true" />
               Output
@@ -222,7 +222,7 @@ export function RunFileBrowser({ jobId }: { jobId: string }) {
           {listing.nextCursor !== null && (
             <div className="flex flex-col items-center gap-2 border-t py-3">
               {moreFailed && (
-                <p role="alert" className="text-xs text-destructive">
+                <p role="alert" className="text-[13px] text-destructive">
                   The next entries could not be loaded.
                 </p>
               )}
@@ -288,7 +288,7 @@ export function RunFiles({ jobId }: { jobId: string }) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={regionId}
-        className="flex min-h-10 items-center gap-1.5 rounded-[10px] bg-muted px-3.5 text-[13.5px] font-semibold text-foreground outline-none transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
+        className="flex min-h-10 items-center gap-1.5 rounded-[10px] bg-muted px-3.5 text-[14.5px] font-semibold text-foreground outline-none transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
       >
         {open ? (
           <ChevronDown className="size-4" aria-hidden="true" />

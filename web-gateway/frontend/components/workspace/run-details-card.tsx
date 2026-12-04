@@ -60,11 +60,11 @@ function InfoRow({
 }) {
   return (
     <div className={cn("flex min-w-0 gap-0.5 border-t py-3", inline ? "items-baseline justify-between gap-3" : "flex-col")}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-[13px] text-muted-foreground">{label}</dt>
       <dd
         className={cn(
           "min-w-0 text-sm font-medium break-words text-foreground",
-          mono && "font-mono text-[13px]",
+          mono && "font-mono text-[14px]",
           inline && "text-right",
         )}
       >
@@ -78,15 +78,15 @@ function InfoRow({
 function Tile({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
     <div className={cn("flex min-w-0 flex-col gap-0.5 rounded-xl bg-white/6 p-3", wide && "col-span-2")}>
-      <dt className="text-[11.5px] text-hero-eyebrow">{label}</dt>
+      <dt className="text-[12.5px] text-hero-eyebrow">{label}</dt>
       <dd className="min-w-0 font-mono text-[15px] break-words text-white">{children}</dd>
     </div>
   );
 }
 
-const MONO = "font-mono text-xs font-normal break-all";
-const NOTE = "ml-1.5 text-xs font-normal text-muted-foreground";
-const TILE_NOTE = "block font-sans text-[11.5px] font-normal text-hero-foreground-muted";
+const MONO = "font-mono text-[13px] font-normal break-all";
+const NOTE = "ml-1.5 text-[13px] font-normal text-muted-foreground";
+const TILE_NOTE = "block font-sans text-[12.5px] font-normal text-hero-foreground-muted";
 
 /** The output variables: how many, the first few, and the rest on request. */
 function Variables({ variables }: { variables: string[] }) {
@@ -95,13 +95,13 @@ function Variables({ variables }: { variables: string[] }) {
   const shown = all ? variables : variables.slice(0, VARIABLES_SHOWN);
   return (
     <div id={regionId} className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 font-mono text-[13px] font-medium">{variables.length}</span>
+      <span className="mr-1 font-mono text-[14px] font-medium">{variables.length}</span>
       {shown.map((v, i) => {
         const colour = CHIP_COLOURS[i % CHIP_COLOURS.length];
         return (
           <span
             key={v}
-            className={cn("flex items-center gap-1.5 rounded-full px-[9px] py-1 font-mono text-xs font-normal text-foreground", colour.tint)}
+            className={cn("flex items-center gap-1.5 rounded-full px-[9px] py-1 font-mono text-[13px] font-normal text-foreground", colour.tint)}
           >
             <span aria-hidden="true" className={cn("size-[7px] shrink-0 rounded-[2px]", colour.swatch)} />
             {v}
@@ -114,7 +114,7 @@ function Variables({ variables }: { variables: string[] }) {
           onClick={() => setAll((v) => !v)}
           aria-expanded={all}
           aria-controls={regionId}
-          className="min-h-10 rounded-md px-2 text-xs font-semibold text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
+          className="min-h-10 rounded-md px-2 text-[13px] font-semibold text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
         >
           {all ? "Show fewer" : `Show all ${variables.length}`}
         </button>
@@ -283,7 +283,7 @@ export function RunDetailsCard({
           </InfoRow>
           {domain && (
             <InfoRow label="Spatial domain">
-              <span className="font-mono text-xs font-normal">
+              <span className="font-mono text-[13px] font-normal">
                 N{domain.north}&deg; S{domain.south}&deg; E{domain.east}&deg; W{domain.west}&deg;
               </span>
             </InfoRow>
@@ -349,8 +349,8 @@ export function RunDetailsCard({
             </Tile>
             {used && (
               <div className="col-span-2 grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1.5 rounded-xl bg-white/6 p-3">
-                <dt className="text-[11.5px] text-hero-eyebrow">Walltime used</dt>
-                <dd className="font-mono text-xs text-hero-foreground">
+                <dt className="text-[12.5px] text-hero-eyebrow">Walltime used</dt>
+                <dd className="font-mono text-[13px] text-hero-foreground">
                   {shortDuration(used.ran)} / {walltime}
                 </dd>
                 <dd className="col-span-2">

@@ -33,7 +33,7 @@ const EXAMPLES: StartExample[] = [
 ];
 
 describe("the start screen", () => {
-  it("has two ways in, named as the board says, and a way to the person's own work", () => {
+  it("has two ways in, named as the board says, and no card for the person's own work", () => {
     render(<StartFrom examples={EXAMPLES} code={code([version("26.10.0")], ["26.10.0"])} />);
     expect(screen.getByRole("heading", { level: 2, name: "Build on a published snapshot" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Start from scratch" })).toBeTruthy();
@@ -42,9 +42,7 @@ describe("the start screen", () => {
     expect(screen.getByText("Tells you when results already exist")).toBeTruthy();
     // Neither card begins with "Start from", and the old wording is gone.
     expect(screen.queryByText(/Change a published snapshot/)).toBeNull();
-    const link = screen.getByRole("link", { name: /My snapshot drafts/ });
-    expect(link.getAttribute("href")).toBe("/workspace");
-    expect(screen.getByText("Continue from your own work")).toBeTruthy();
+    expect(screen.queryByText("Continue from your own work")).toBeNull();
   });
 
   it("shows a few snapshot titles as examples on the first card", () => {

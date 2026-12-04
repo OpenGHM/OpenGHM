@@ -54,10 +54,11 @@ export function periodBarLayout(
       ? { from: at(from), to: at(to + DAY_MS) }
       : null;
 
-  // January 1 of every year inside the axis, thinned until few enough remain.
+  // January 1 of every year inside the coverage, thinned until few enough remain.
   const first =
     new Date(lo).getUTCFullYear() + (lo === Date.UTC(new Date(lo).getUTCFullYear(), 0, 1) ? 0 : 1);
-  const last = new Date(hi).getUTCFullYear() - (hi < Date.UTC(new Date(hi).getUTCFullYear(), 0, 1) ? 1 : 0);
+  // the year of the last coverage day: `hi` is the day after it, and January 1 of the next year is not inside the coverage
+  const last = new Date(hiDay).getUTCFullYear();
   const years: number[] = [];
   for (let y = first; y <= last; y++) years.push(y);
   const step =
@@ -101,7 +102,7 @@ export function RunPeriodBar({
           />
         )}
       </div>
-      <div className="relative h-4 font-mono text-[12px] leading-4 text-muted-foreground">
+      <div className="relative h-4 font-mono text-[13px] leading-4 text-muted-foreground">
         {layout.ticks.map(({ year, at }) => (
           <span
             key={year}

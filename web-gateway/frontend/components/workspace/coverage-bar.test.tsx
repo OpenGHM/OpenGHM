@@ -9,16 +9,16 @@ const COVERAGE = { start: "2000-01-01", end: "2009-12-31" };
 describe("CoverageBar", () => {
   it("draws the coverage and the period over it, for the eye only", () => {
     render(<CoverageBar coverage={COVERAGE} period={{ start: "2000-01-01", end: "2004-12-31" }} />);
-    expect(screen.getByTestId("coverage-bar").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByTestId("coverage-bar").closest("[aria-hidden='true']")).not.toBeNull();
     expect(screen.getByTestId("coverage-span").style.width).toBe("100%");
     const period = screen.getByTestId("coverage-period");
     expect(period.getAttribute("data-covered")).toBe("true");
-    expect(period.className).toContain("border-primary");
+    expect(period.className).toContain("bg-primary");
   });
 
   it("draws a period that leaves the coverage in the warning colour", () => {
     render(<CoverageBar coverage={COVERAGE} period={{ start: "2005-01-01", end: "2014-12-31" }} />);
-    expect(screen.getByTestId("coverage-period").className).toContain("border-warning");
+    expect(screen.getByTestId("coverage-period").className).toContain("bg-warning");
     expect(screen.getByTestId("coverage-span").style.left).toBe("0%");
   });
 

@@ -9,8 +9,8 @@ import { initName, snapshotDatasetName, type DatasetRow } from "@/lib/workspace/
 import { coverageYears, describeMeta, rowName, rowTitle, type Period } from "@/lib/workspace/data-view";
 import { isFileField } from "@/lib/workspace/model-parameters";
 
-const MUTED = "text-xs leading-normal text-muted-foreground";
-const PILL = "rounded-full px-2 py-0.5 text-xs leading-none font-semibold";
+const MUTED = "text-[13px] leading-normal text-muted-foreground";
+const PILL = "rounded-full px-2 py-0.5 text-[13px] leading-none font-semibold";
 
 /**
  * One dataset the run reads, as a person names it: the plain title ("Precipitation"), the dataset, a
@@ -80,24 +80,24 @@ export function DatasetRowItem({
           })()}
           {children}
           {row.orphan && (
-            <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-warning">
+            <p className="mt-1.5 flex items-start gap-1.5 text-[13px] font-medium text-warning">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               {input?.name} is no longer one of this run&apos;s model inputs. Choose another dataset for it.
             </p>
           )}
           {note && (
-            <p role="status" className="mt-1.5 flex items-start gap-1.5 text-xs text-muted-foreground">
+            <p role="status" className="mt-1.5 flex items-start gap-1.5 text-[13px] text-muted-foreground">
               <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               <span>{note}</span>
             </p>
           )}
-          {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
+          {error && <p className="mt-1.5 text-[13px] text-destructive">{error}</p>}
           <button
             type="button"
             aria-expanded={open}
             aria-controls={detailsId}
             onClick={() => setOpen((v) => !v)}
-            className="mt-1.5 inline-flex min-h-8 items-center gap-0.5 rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="mt-1.5 inline-flex min-h-8 items-center gap-0.5 rounded text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <ChevronRight aria-hidden="true" className={cn("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-90")} />
             Details
@@ -105,8 +105,8 @@ export function DatasetRowItem({
           </button>
           {open && (
             <div id={detailsId} data-testid="dataset-details" className="space-y-0.5 pb-1">
-              <code className="block font-mono text-xs leading-snug break-all text-muted-foreground">{field.path}</code>
-              <code className="block font-mono text-xs leading-snug break-all text-muted-foreground">{row.value}</code>
+              <code className="block font-mono text-[13px] leading-snug break-all text-muted-foreground">{field.path}</code>
+              <code className="block font-mono text-[13px] leading-snug break-all text-muted-foreground">{row.value}</code>
               {file && candidate && <p className={cn(MUTED, "break-all")}>File: {initName(row.value)}</p>}
               <p className={MUTED}>
                 {input ? `from ${input.name}` : "the snapshot's own file, not in the repository's list"}
@@ -170,14 +170,14 @@ export function EmptyDatasetRow({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm leading-snug font-semibold text-foreground">{title}</span>
             {required && (
-              <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs leading-none font-semibold text-destructive">
+              <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[13px] leading-none font-semibold text-destructive">
                 Required
               </span>
             )}
           </div>
           <p className="mt-1 text-sm leading-snug text-muted-foreground">Not chosen</p>
           {hint && <p className={cn(MUTED, "mt-0.5")}>{hint}</p>}
-          {message && <p className="mt-1.5 text-xs text-destructive">{message}</p>}
+          {message && <p className="mt-1.5 text-[13px] text-destructive">{message}</p>}
         </div>
         <Button
           type="button"

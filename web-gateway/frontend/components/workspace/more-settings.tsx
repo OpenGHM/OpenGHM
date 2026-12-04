@@ -42,7 +42,7 @@ export function MoreSettings({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setChosen(!open)}
-        className="flex min-h-10 w-full items-center gap-1.5 rounded-xl px-2 text-left text-[13px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
+        className="flex min-h-10 w-full items-center gap-1.5 rounded-xl px-2 text-left text-[14px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
       >
         <ChevronRight
           aria-hidden="true"

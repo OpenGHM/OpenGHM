@@ -286,7 +286,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
         "The coefficients the model is usually calibrated by: soil drying, infiltration, groundwater and runoff release, canopy interception, stream velocity and geometry, and the lapse rate. Where the model's tree gives a usual range for one, Edit shows it with its source."
       ),
       list(
-        "All parameters lists every other parameter of the model, by the part of the model it belongs to, with a search by name or by the key in the init.",
+        "More parameters lists every other parameter of the model at once, by the part of the model it belongs to, each with its control showing the init's value or WBM's default. Change a value to write it into the init; Reset appears on a changed key and puts it back.",
         "A parameter that does not apply to the current choices is listed dimmed, with what it needs."
       ),
     ],

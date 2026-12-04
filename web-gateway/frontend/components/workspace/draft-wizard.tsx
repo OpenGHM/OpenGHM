@@ -534,7 +534,7 @@ function WizardBody({
   const source = draftSource(isCode ? initialJob : { dataset_id: datasetId, dataset_title: initialJob.dataset_title });
   const name = isNew ? local.name.trim() || "New snapshot" : liveName(local.name, initialJob);
   const figures = useMemo(() => runFigures(local, ctx, recommended, checks, spool), [local, ctx, recommended, checks, spool]);
-  const changes = useMemo(() => draftChanges(ctx, local.parameters, tree), [ctx, local.parameters, tree]);
+  const changes = useMemo(() => draftChanges(ctx, local.parameters, tree, local.modelInputIds), [ctx, local.parameters, tree, local.modelInputIds]);
   const badges = useMemo(
     () =>
       sectionBadges({
@@ -544,8 +544,9 @@ function WizardBody({
         isCode,
         cores: figures.cores,
         problemSteps,
+        periodChanged: changes.run.some((r) => r.field === "start"),
       }),
-    [tree, local.parameters.custom_params, checks, isCode, figures.cores, problemSteps]
+    [tree, local.parameters.custom_params, checks, isCode, figures.cores, problemSteps, changes.run]
   );
 
   // ── Saving, and leaving ───────────────────────────────────────────────────
@@ -847,6 +848,8 @@ function WizardBody({
         onTabChange={setTab}
         rawName={local.name}
         onRename={(value) => setLocal((l) => ({ ...l, name: value }))}
+        rawDescription={local.description}
+        onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
         onSearch={() => setSearchOpen(true)}
         banners={
           <>
@@ -864,7 +867,7 @@ function WizardBody({
               <Button
                 asChild
                 variant="on-dark"
-                className="min-h-10 rounded-xl bg-transparent px-4 text-[13px] font-semibold hover:bg-white/10"
+                className="min-h-10 rounded-xl bg-transparent px-4 text-[14px] font-semibold hover:bg-white/10"
               >
                 <Link href="/workspace">Cancel</Link>
               </Button>
@@ -902,7 +905,7 @@ function WizardBody({
         }
       />
 
-      <PageBody className="flex-1">
+      <PageBody overlap={false} className="flex-1">
         {state.kind === "session-expired" && <SessionExpiredBanner className="mb-5 shadow-card" />}
         {state.kind === "conflict" && (
           <div
@@ -974,8 +977,6 @@ function WizardBody({
             setLocal((l) => withParameters(l, parameters, storedList(baseInputIds, list)))
           }
           onSlurmChange={(slurm) => setLocal((l) => ({ ...l, slurm }))}
-          onNameChange={(value) => setLocal((l) => ({ ...l, name: value }))}
-          onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
           onShowChanges={() => setTab("changes")}
           onTabChange={setTab}
           searchOpen={searchOpen}

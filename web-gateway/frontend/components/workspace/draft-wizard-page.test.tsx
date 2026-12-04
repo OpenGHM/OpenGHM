@@ -147,10 +147,10 @@ describe("the settings page: the search", () => {
     expect(screen.queryByRole("group", { name: "Show parameters" })).toBeNull();
   });
 
-  it("has one Show advanced switch, in the list of sections", async () => {
+  it("has no Show advanced switch", async () => {
     page();
     await screen.findByRole("heading", { name: /essentials left/ });
-    expect(screen.getAllByRole("switch", { name: /Show advanced/ })).toHaveLength(1);
+    expect(screen.queryAllByRole("switch", { name: /Show advanced/ })).toHaveLength(0);
   });
 });
 
@@ -171,13 +171,12 @@ describe("the settings page: the Init file tab", () => {
 });
 
 describe("the settings page: the name in the band", () => {
-  it("is the same name as the Run panel's", async () => {
+  it("shows the name typed in the rename box as the title", async () => {
     page();
     await screen.findByRole("heading", { name: /essentials left/ });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Name of the snapshot draft" }), { target: { value: "My baseline" } });
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Name of the snapshot draft" }), { key: "Enter" });
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("My baseline");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("My baseline");
   });
 });

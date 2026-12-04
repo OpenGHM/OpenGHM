@@ -24,10 +24,11 @@ const withDerived = (tree: ModelParameters): ModelParameters => ({ ...tree, deri
 const byName = (entries: ProcessEntry[], name: string) => entries.find((e) => e.name === name)!;
 
 describe("the processes of a draft", () => {
-  it("lists every module of the tree, then the processes an output turns on", () => {
+  it("lists every module of the tree, then the processes the draft's outputs turn on", () => {
     const tree = withDerived(fakeModelParameters());
-    const entries = processEntries(tree, null, []);
-    expect(entries.map((e) => e.name)).toEqual([...allModules(tree.groups).map((m) => m.name), "Water age", "Runoff source tracking"]);
+    const modules = allModules(tree.groups).map((m) => m.name);
+    expect(processEntries(tree, null, []).map((e) => e.name)).toEqual(modules);
+    expect(processEntries(tree, null, ["streamAge"]).map((e) => e.name)).toEqual([...modules, "Water age"]);
   });
 
   it("calls a module the snapshot has on On, and one the draft switches off Switched off", () => {
@@ -67,13 +68,16 @@ describe("the processes of a draft", () => {
     expect(byName(processEntries(tree, null, ["discharge", "glMelt"]), glaciers.name).lockedBy).toEqual(["glMelt"]);
   });
 
-  it("turns a derived process on by the draft's output variables, naming them, and says what turns it on otherwise", () => {
+  it("lists a derived process only while the draft's output variables turn it on, naming them, and never offers it to add", () => {
     const tree = withDerived(fakeModelParameters());
     const off = processEntries(tree, null, ["discharge"]);
-    expect(byName(off, "Water age")).toMatchObject({ state: "output", reason: "An output named streamAge", lockedBy: [] });
-    expect(byName(off, "Runoff source tracking")).toMatchObject({ state: "output", reason: "An output ending _rr, _bf and _sm" });
+    // no entry at all: neither Can be added nor Not available yet; they are chosen in Outputs
+    expect(off.map((e) => e.name)).not.toContain("Water age");
+    expect(off.map((e) => e.name)).not.toContain("Runoff source tracking");
+    expect(off.every((e) => e.derived === null)).toBe(true);
     const on = processEntries(tree, null, ["discharge", "streamAge", "runoff_rr"]);
     expect(byName(on, "Water age")).toMatchObject({ state: "on", lockedBy: ["streamAge"] });
+    expect(byName(on, "Water age").reason).toContain("Outputs");
     expect(byName(on, "Runoff source tracking")).toMatchObject({ state: "on", lockedBy: ["runoff_rr"] });
     expect(matchingVariables(RUNOFF_SOURCE, ["a_bf", "b_sm", "c"])).toEqual(["a_bf", "b_sm"]);
   });
@@ -120,8 +124,8 @@ describe("the drawer's counts, filters and search", () => {
   const entries = processEntries(tree, null, ["streamAge"]);
 
   it("counts every filter, a process the draft switched off among the On", () => {
-    // glaciers, impervious surfaces and nitrogen can be added, irrigation cannot, one derived process is on and one is not
-    expect(processCounts(entries)).toEqual({ all: 6, on: 1, can_add: 3, output: 1, unavailable: 1 });
+    // glaciers, impervious surfaces and nitrogen can be added, irrigation cannot, and water age is on (an output turns it on)
+    expect(processCounts(entries)).toEqual({ all: 5, on: 1, can_add: 3, unavailable: 1 });
     const off = processEntries(fakeModelParameters(), { Glaciers: "" }, []);
     expect(processCounts(off).on).toBe(1);
   });
@@ -137,7 +141,8 @@ describe("the drawer's counts, filters and search", () => {
     expect(filterProcesses(entries, "all", "glaciers").map((e) => e.name)).toEqual(["Runoff from Glaciated Areas"]);
     expect(filterProcesses(entries, "all", "impervious").map((e) => e.mod?.path)).toEqual(["Impervious"]);
     expect(filterProcesses(entries, "all", "  GLACIER MELT ").map((e) => e.name)).toEqual(["Runoff from Glaciated Areas"]);
-    expect(filterProcesses(entries, "all", "_rr").map((e) => e.name)).toEqual(["Runoff source tracking"]);
+    expect(filterProcesses(entries, "all", "_rr").map((e) => e.name)).toEqual([]);
+    expect(processCounts(processEntries(tree, null, ["streamAge"]))).toMatchObject({ can_add: 3, unavailable: 1 });
     expect(filterProcesses(entries, "on", "glaciers")).toEqual([]);
   });
 });

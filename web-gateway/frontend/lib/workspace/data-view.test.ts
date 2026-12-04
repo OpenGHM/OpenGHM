@@ -250,10 +250,10 @@ describe("a choice, and its way back", () => {
   });
 
   it("titles the picker by what is chosen", () => {
-    expect(pickerTitle(field("Network"))).toBe("Choose a region");
-    expect(pickerTitle(field("Runoff_mask.maskFile"))).toBe("Choose aggregation polygons");
-    expect(pickerTitle(field("Runoff_mask.basinIDFile"))).toBe("Choose a file for Basin ID raster");
-    expect(pickerTitle(field("MT_Precip.Primary"))).toBe("Choose a dataset for Precipitation");
+    expect(pickerTitle(field("Network"))).toBe("Region");
+    expect(pickerTitle(field("Runoff_mask.maskFile"))).toBe("Aggregation polygons");
+    expect(pickerTitle(field("Runoff_mask.basinIDFile"))).toBe("Basin ID raster");
+    expect(pickerTitle(field("MT_Precip.Primary"))).toBe("Precipitation");
   });
 });
 

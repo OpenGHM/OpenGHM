@@ -234,14 +234,14 @@ export function PublishCard({
                 {publish.slurm_job_id ? (
                   <>
                     Uploading the results from Anvil in SLURM job{" "}
-                    <span className="font-mono text-xs text-foreground">#{publish.slurm_job_id}</span>. This
+                    <span className="font-mono text-[13px] text-foreground">#{publish.slurm_job_id}</span>. This
                     takes a few minutes, and keeps going if you leave this page.
                   </>
                 ) : (
                   "Submitting the publish job to Anvil…"
                 )}
               </p>
-              <p className="text-xs">
+              <p className="text-[13px]">
                 {publish.attempts > 1 && <>Attempt {publish.attempts} · </>}
                 {publish.submitted_at && (
                   <>
@@ -310,9 +310,9 @@ export function PublishCard({
       {state === "published" && publish && (
         <div className="mt-4 space-y-3">
           <div>
-            <div className="mb-1.5 text-xs font-medium text-muted-foreground">Snapshot id</div>
+            <div className="mb-1.5 text-[13px] font-medium text-muted-foreground">Snapshot id</div>
             <div className="flex items-center gap-2">
-              <code className="min-w-0 flex-1 break-all rounded-[10px] bg-muted px-3 py-2 font-mono text-xs text-foreground">
+              <code className="min-w-0 flex-1 break-all rounded-[10px] bg-muted px-3 py-2 font-mono text-[13px] text-foreground">
                 {publish.snapshot_id}
               </code>
               <CopyButton text={publish.snapshot_id} label="snapshot id" />
@@ -328,7 +328,7 @@ export function PublishCard({
       )}
 
       {state === "publishing" && publish && (
-        <p className="mt-3 break-all font-mono text-xs text-muted-foreground">
+        <p className="mt-3 break-all font-mono text-[13px] text-muted-foreground">
           <span className="font-sans">Snapshot id </span>
           {publish.snapshot_id}
         </p>
@@ -336,14 +336,14 @@ export function PublishCard({
 
       {failed && retry === "none" && publish && (
         <div className="mt-3 flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">Tell them this snapshot draft&apos;s id:</span>
-          <code className="min-w-0 break-all font-mono text-xs text-foreground">{jobId}</code>
+          <span className="text-[13px] text-muted-foreground">Tell them this snapshot draft&apos;s id:</span>
+          <code className="min-w-0 break-all font-mono text-[13px] text-foreground">{jobId}</code>
           <CopyButton text={jobId} label="snapshot draft id" />
         </div>
       )}
 
       {state === "publishing" && lastError !== null && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
           <WifiOff className="size-3.5 shrink-0 text-status-cancelling" aria-hidden="true" />
           <span>
             {lastError} — retrying in {retryInSeconds ?? 0} s
@@ -353,7 +353,7 @@ export function PublishCard({
             variant="outline"
             size="sm"
             onClick={refresh}
-            className="min-h-10 px-3 text-xs sm:min-h-8"
+            className="min-h-10 px-3 text-[13px] sm:min-h-8"
           >
             <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
             Retry now

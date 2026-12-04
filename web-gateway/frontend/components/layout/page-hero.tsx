@@ -176,7 +176,7 @@ const SHORT_CRUMB = 24;
  * never runs into the next crumb on a phone. The crumbs before the last give
  * way first, so the current page keeps most of its name.
  */
-function HeroBreadcrumb({ items }: { items: HeroBreadcrumbItem[] }) {
+export function HeroBreadcrumb({ items }: { items: HeroBreadcrumbItem[] }) {
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 text-[13.5px]">
       <ol className="flex min-w-0 items-center gap-2">

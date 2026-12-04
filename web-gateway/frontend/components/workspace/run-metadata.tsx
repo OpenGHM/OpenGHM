@@ -16,7 +16,7 @@ export function RunMetadata({
   ].filter((i): i is { label: string; value: string } => Boolean(i));
   if (items.length === 0) return null;
   return (
-    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
       {items.map((i) => (
         <div key={i.label} className="flex min-w-0 gap-1.5">
           <dt>{i.label}</dt>

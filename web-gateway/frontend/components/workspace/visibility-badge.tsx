@@ -14,7 +14,7 @@ const BADGE: Record<Visibility, { label: string; Icon: typeof Globe }> = {
 export function VisibilityBadge({ visibility }: { visibility: Visibility }) {
   const { label, Icon } = BADGE[visibility];
   return (
-    <span className="inline-flex w-fit shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+    <span className="inline-flex w-fit shrink-0 items-center gap-1.5 text-[14px] text-muted-foreground">
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
       {label}
     </span>

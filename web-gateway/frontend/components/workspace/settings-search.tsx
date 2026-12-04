@@ -65,7 +65,7 @@ function SearchBody({
           }}
           className="h-12 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
-        <kbd className="hidden shrink-0 rounded border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
+        <kbd className="hidden shrink-0 rounded border bg-muted px-1.5 py-0.5 font-mono text-[13px] text-muted-foreground sm:inline">
           Esc
         </kbd>
       </div>
@@ -82,7 +82,7 @@ function SearchBody({
         ) : (
           result.groups.map((group) => (
             <div key={group.section} role="group" aria-label={group.label} className="pb-1">
-              <p aria-hidden="true" className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-primary uppercase">
+              <p aria-hidden="true" className="px-3 pt-2 pb-1 text-[13px] font-semibold tracking-wide text-primary uppercase">
                 {group.label}
               </p>
               {group.entries.map((entry) => {
@@ -103,12 +103,12 @@ function SearchBody({
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-foreground">{entry.label}</span>
                       {entry.keys.length > 0 && (
-                        <span className="block truncate font-mono text-xs text-muted-foreground">
+                        <span className="block truncate font-mono text-[13px] text-muted-foreground">
                           {entry.keys.join(", ")}
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{KIND_WORD[entry.kind]}</span>
+                    <span className="shrink-0 text-[13px] text-muted-foreground">{KIND_WORD[entry.kind]}</span>
                   </div>
                 );
               })}
@@ -116,7 +116,7 @@ function SearchBody({
           ))
         )}
         {result.more > 0 && (
-          <p className="px-3 py-2 text-center text-xs text-muted-foreground">
+          <p className="px-3 py-2 text-center text-[13px] text-muted-foreground">
             {result.more} more match. Type more of the name to narrow the list.
           </p>
         )}

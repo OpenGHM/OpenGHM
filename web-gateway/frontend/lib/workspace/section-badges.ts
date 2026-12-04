@@ -22,7 +22,8 @@ function processesOn(tree: ModelParameters, custom: CustomParams | null | undefi
  * The small badges of the navigation (ADR 0053):
  * - "N left" on a section of a draft that starts from a WBM code version, for each input the checklist still
  *   says is missing there (`required_input`), and on Where and when for a run period that is not settled;
- * - "N on" on Processes, for the processes that are on, with "N changed" for the routing method and process settings the draft changes;
+ * - "N changed" on Where and when, for the routing method and the run period the draft changes;
+ * - "N on" on Processes, for the processes that are on, with "N changed" for the process settings the draft changes;
  * - "N changed" on Model parameters, for the coefficients and parameters the draft changes ("N set" from a WBM code version);
  * - "Fix" on a section that holds something wrong the client knows of, when it has no "N left";
  * - "N core(s)" on Compute, once the cores are known.
@@ -35,6 +36,7 @@ export function sectionBadges({
   isCode,
   cores,
   problemSteps = [],
+  periodChanged = false,
 }: {
   tree: ModelParameters | null;
   custom: CustomParams | null | undefined;
@@ -44,6 +46,8 @@ export function sectionBadges({
   cores: number | null;
   /** The steps that hold something wrong the client knows of (what the strip's dots used to flag). */
   problemSteps?: readonly Anchor[];
+  /** The run period differs from the snapshot's (`draftChanges(...).run`): it counts as one change of Where and when. */
+  periodChanged?: boolean;
 }): Partial<Record<SectionId, SectionBadge>> {
   const badges: Partial<Record<SectionId, SectionBadge>> = {};
   if (isCode) {
@@ -65,18 +69,25 @@ export function sectionBadges({
     const on = processesOn(tree, custom);
     const places = custom ? placeByPath(tree) : null;
     const switches = new Set(allModules(tree.groups).map((mod) => mod.path));
-    // the routing method and the settings of processes are changed in this section; from a WBM code version they are just set
+    // the settings of processes are changed in this section; from a WBM code version they are just set
     const changed =
       !isCode && custom && places
         ? Object.keys(custom).filter((path) => {
             const kind = places.get(path)?.kind;
-            return kind === "routing" || (kind === "process" && !switches.has(path));
+            return kind === "process" && !switches.has(path);
           }).length
         : 0;
     if (on > 0 || changed > 0) {
       const parts = [on > 0 ? `${on} on` : "", changed > 0 ? `${changed} changed` : ""].filter(Boolean);
       badges.processes = { text: parts.join(" · "), tone: "info" };
     }
+  }
+  if (!isCode && !badges.where) {
+    // the routing method is a row of Where and when, and so is the run period
+    const places = tree && custom ? placeByPath(tree) : null;
+    const routing = places && custom ? Object.keys(custom).filter((path) => places.get(path)?.kind === "routing").length : 0;
+    const n = routing + (periodChanged ? 1 : 0);
+    if (n > 0) badges.where = { text: `${n} changed`, tone: "info" };
   }
   if (tree && custom && !badges.parameters) {
     const places = placeByPath(tree);

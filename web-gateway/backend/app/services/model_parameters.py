@@ -130,10 +130,32 @@ def _unreadable_by(version: str, init: model_input.InitFile) -> tuple[str | None
     return None, None
 
 
-def _described(meta: dict) -> tuple[str, str]:
-    """The `(name, category)` of a model input's `metadata.json`."""
+def _box_of(coverage: object) -> tuple[float, float, float, float] | None:
+    """`(north, south, east, west)` of a `spatialCoverage` object (`northlimit`...), or None when it is absent or
+    lacks a limit."""
+    if not isinstance(coverage, dict):
+        return None
+    limits = [coverage.get(k) for k in ("northlimit", "southlimit", "eastlimit", "westlimit")]
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in limits):
+        return None
+    return (float(limits[0]), float(limits[1]), float(limits[2]), float(limits[3]))
+
+
+def _described(meta: dict) -> tuple[str, str, tuple[float, float, float, float] | None]:
+    """The `(name, category, box)` of a model input's `metadata.json`: `box` is the extent the input declares as a
+    whole (`coverage.spatialCoverage`, the union of its networks and datasets), None when it declares none."""
     about = meta.get("about") if isinstance(meta.get("about"), dict) else {}
-    return str(about.get("name") or ""), str(meta.get("category") or "")
+    coverage = meta.get("coverage") if isinstance(meta.get("coverage"), dict) else {}
+    return str(about.get("name") or ""), str(meta.get("category") or ""), _box_of(coverage.get("spatialCoverage"))
+
+
+def _network_box(path: str, networks: object) -> tuple[float, float, float, float] | None:
+    """The `spatialCoverage` of the `networks[]` entry for the file at `path` within the input, or None when no entry
+    lists it or the entry states none."""
+    for e in networks if isinstance(networks, list) else []:
+        if isinstance(e, dict) and e.get("file") == path:
+            return _box_of(e.get("spatialCoverage"))
+    return None
 
 
 async def _candidate(
@@ -141,7 +163,7 @@ async def _candidate(
     version: str,
     mi_id: str,
     entry: dict,
-    info: tuple[str, str],
+    info: tuple[str, str, tuple[float, float, float, float] | None],
     linked: bool,
 ) -> choices_mod.Candidate | None:
     """One `datasets[]` entry of the input `mi_id` as a candidate, read through `source` (the snapshot's
@@ -158,6 +180,7 @@ async def _candidate(
     name = str(entry.get("name") or code or relative.rsplit("/", 1)[-1]).strip()
     series = str(entry.get("timeSeries") or "")
     repair, first_missing = None, ()
+    file = var = ""
     try:
         init = await model_input.read_init(location)
     except model_input.NotFound:
@@ -175,6 +198,7 @@ async def _candidate(
         code = init.get("Code_Name") or code
         series = init.get("Time_Series") or series
         unit = init.get("Units") or unit
+        file, var = init.get("File_Path").strip(), init.get("Var_Name").strip()
     covered = entry.get("temporalCoverage")
     coverage = (
         (str(covered["start"]), str(covered["end"]))
@@ -184,7 +208,7 @@ async def _candidate(
     return choices_mod.Candidate(
         path, code, name, series, unit, reason, repair, first_missing,
         mi_id, info[0], info[1], str(entry.get("subcategory") or ""), coverage, linked,
-        category=str(entry.get("category") or ""),
+        category=str(entry.get("category") or ""), spatial=info[2], file=file, var=var,
     )
 
 
@@ -212,7 +236,7 @@ def _network_facts(path: str, networks: object) -> choices_mod.NetworkFacts | No
 
 
 async def _block_candidate(
-    version: str, own: model_input.Source, mi_id: str, relative: str, entry: dict, info: tuple[str, str], linked: bool
+    version: str, own: model_input.Source, mi_id: str, relative: str, entry: dict, info: tuple[str, str, tuple[float, float, float, float] | None], linked: bool
 ) -> choices_mod.Candidate | None:
     """The descriptor of a block (`Reservoirs => '/wbm/data_init/dams/x.init'`) as a candidate for a module whose key
     holds the path of such a file: valued by the descriptor's container path, with the reason WBM cannot use it:
@@ -265,12 +289,12 @@ async def _block_candidate(
     return choices_mod.Candidate(
         path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
         str(entry.get("subcategory") or ""), None, linked, "block", _label_of(entry), f"{mi_id}/{relative}",
-        category=str(entry.get("category") or ""),
+        category=str(entry.get("category") or ""), spatial=info[2],
     )
 
 
 async def _file_candidates(
-    snapshot_id: str, mi_id: str, entry: dict, info: tuple[str, str], linked: bool, networks: object = None,
+    snapshot_id: str, mi_id: str, entry: dict, info: tuple[str, str, tuple[float, float, float, float] | None], linked: bool, networks: object = None,
     version: str | None = None,
 ) -> list[choices_mod.Candidate]:
     """The files a descriptor names (ADR 0047): one candidate per kind (the first `File_Path` entry that is a raster,
@@ -310,12 +334,17 @@ async def _file_candidates(
         groups: tuple[str, ...] = ()
         if kind == "table" and reason is None and entry.get("subcategory") == table_header.CROP_TABLE_LABEL:
             groups = tuple((await table_header.read_groups(location)).groups)
+        is_network = kind == "raster" and any(
+            isinstance(e, dict) and e.get("file") == location.path for e in (networks if isinstance(networks, list) else [])
+        )
         out.append(
             choices_mod.Candidate(
                 path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
                 str(entry.get("subcategory") or ""), None, linked, kind, _label_of(entry), f"{mi_id}/{relative}",
                 _network_facts(location.path, networks) if kind == "raster" else None,
                 columns, note, groups, str(entry.get("category") or ""),
+                # A river network is placed by the entry that lists it, never by the input's union of them.
+                _network_box(location.path, networks) if is_network else info[2],
             )
         )
     return out

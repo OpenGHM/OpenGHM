@@ -16,8 +16,8 @@ export interface StartExample {
 const CARD =
   "group/card relative flex flex-col overflow-hidden rounded-card border border-border bg-card shadow-card transition-[border-color,box-shadow] duration-200 hover:border-primary hover:ring-[3px] hover:ring-primary/15 has-[button[data-start]:focus-visible]:ring-[3px] has-[button[data-start]:focus-visible]:ring-ring/50";
 const PREVIEW = "relative h-[212px] overflow-hidden border-b border-border bg-gradient-to-br from-secondary/70 to-muted";
-const EYEBROW = "font-mono text-[12px] font-medium tracking-[0.05em] text-muted-foreground uppercase";
-const TAG = "inline-flex min-h-7 items-center rounded-full bg-muted px-2.5 text-[13px] font-medium text-foreground/80";
+const EYEBROW = "font-mono text-[13px] font-medium tracking-[0.05em] text-muted-foreground uppercase";
+const TAG = "inline-flex min-h-7 items-center rounded-full bg-muted px-2.5 text-[14px] font-medium text-foreground/80";
 // The whole card is the one button: its `after` layer covers the card, the way a snapshot card's title does.
 const START_BUTTON =
   "text-left outline-none after:absolute after:inset-0 after:content-[''] disabled:cursor-not-allowed";
@@ -74,7 +74,7 @@ function Fan({ examples }: { examples: readonly StartExample[] }) {
               showLabel={false}
               className="aspect-[2/1] rounded-[10px] border-[1.5px] border-data-1/70"
             />
-            <p className="truncate text-[12px] font-semibold text-foreground">{example.title}</p>
+            <p className="truncate text-[13px] font-semibold text-foreground">{example.title}</p>
           </div>
         ) : null
       )}
@@ -106,7 +106,7 @@ export function SnapshotStartCard({
       <div className="flex flex-1 flex-col gap-3 px-6 pt-6 pb-6 sm:px-7">
         <div className="flex flex-wrap items-center gap-2">
           <p className={EYEBROW}>Most runs start here</p>
-          <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[12px] font-semibold text-secondary-foreground">
+          <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[13px] font-semibold text-secondary-foreground">
             Recommended
           </span>
         </div>
@@ -126,7 +126,7 @@ export function SnapshotStartCard({
           ))}
         </ul>
         <div className="mt-auto flex items-center justify-between gap-3 border-t border-border/80 pt-3">
-          <span className="text-[13px] text-muted-foreground">Published snapshots of the repository</span>
+          <span className="text-[14px] text-muted-foreground">Published snapshots of the repository</span>
           <Go />
         </div>
       </div>
@@ -185,9 +185,9 @@ export function ScratchStartCard({
     <article className={CARD}>
       <div aria-hidden="true" className={PREVIEW}>
         <div className="absolute top-6 left-1/2 flex w-[300px] max-w-[88%] -translate-x-1/2 flex-col gap-2 rounded-2xl border border-border bg-card px-3.5 py-3 shadow-card">
-          <p className="font-mono text-[12px] font-medium tracking-[0.05em] text-muted-foreground uppercase">Essentials</p>
+          <p className="font-mono text-[13px] font-medium tracking-[0.05em] text-muted-foreground uppercase">Essentials</p>
           {ESSENTIALS.map((e) => (
-            <div key={e} className="flex items-center gap-2 text-[12px] text-foreground/85">
+            <div key={e} className="flex items-center gap-2 text-[13px] text-foreground/85">
               <span className="size-3.5 shrink-0 rounded-full border-[1.5px] border-input" />
               {e}
             </div>
@@ -219,7 +219,7 @@ export function ScratchStartCard({
           ))}
         </ul>
         {readable && blocked.length > 0 && (
-          <details className="relative z-10 text-[13px] text-muted-foreground">
+          <details className="relative z-10 text-[14px] text-muted-foreground">
             <summary className="w-fit cursor-pointer font-medium text-foreground">
               {blocked.length === 1 ? "1 WBM version cannot start a snapshot" : `${blocked.length} WBM versions cannot start a snapshot`}
             </summary>
@@ -234,7 +234,7 @@ export function ScratchStartCard({
           </details>
         )}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border/80 pt-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted-foreground">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[14px] text-muted-foreground">
             {line}
             {readable && startable.length > 1 && version !== null && (
               <select
@@ -242,7 +242,7 @@ export function ScratchStartCard({
                 value={version}
                 disabled={disabled}
                 onChange={(e) => setChosen(e.target.value)}
-                className="relative z-10 min-h-10 rounded-lg border border-input bg-card px-2.5 text-[13px] font-medium text-foreground sm:min-h-9"
+                className="relative z-10 min-h-10 rounded-lg border border-input bg-card px-2.5 text-[14px] font-medium text-foreground sm:min-h-9"
               >
                 {startable.map((o) => (
                   <option key={o.version} value={o.version}>

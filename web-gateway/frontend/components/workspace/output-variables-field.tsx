@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { AlertTriangle, Search, X } from "lucide-react";
 import { draftField } from "@/components/workspace/draft-field";
+import type { TrackingGroup } from "@/lib/workspace/tracking-outputs";
 import {
   FLAT_LIST_LIMIT,
   groupVariables,
@@ -19,7 +20,7 @@ export interface VariableOption extends VariableItem {
 
 const CHECKBOX = "size-4 shrink-0 rounded border-border accent-primary";
 const TEXT_BUTTON =
-  "inline-flex min-h-10 items-center rounded px-1.5 text-xs font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:text-muted-foreground disabled:no-underline sm:min-h-7";
+  "inline-flex min-h-10 items-center rounded px-1.5 text-[13px] font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:text-muted-foreground disabled:no-underline sm:min-h-7";
 
 function Option({
   option,
@@ -35,15 +36,124 @@ function Option({
   return (
     <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm sm:min-h-8">
       <input type="checkbox" checked={checked} onChange={() => onToggle(option.name)} className={CHECKBOX} />
-      <span className="min-w-0 truncate font-mono text-[13px]" title={option.title ?? option.name}>
+      <span className="min-w-0 truncate font-mono text-[14px]" title={option.title ?? option.name}>
         {option.name}
       </span>{" "}
       {!option.listed && showUnlisted && (
-        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
+        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[13px] text-muted-foreground">
           not in this snapshot
         </span>
       )}
     </label>
+  );
+}
+
+/** Each reason the group's unchosen outputs cannot be chosen, said once: for the whole group when every one shares it,
+ *  else naming the outputs it holds back (by their suffix when they share one). */
+function blockedNotes(group: TrackingGroup, chosen: ReadonlySet<string>): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const o of group.options) {
+    if (o.disabled === null || chosen.has(o.name)) continue;
+    byReason.set(o.disabled, [...(byReason.get(o.disabled) ?? []), o.name]);
+  }
+  return [...byReason].map(([reason, names]) => {
+    if (names.length === group.options.length) return `${reason}.`;
+    const suffixes = [...new Set(names.map((n) => n.slice(n.lastIndexOf("_"))))];
+    const which = suffixes.length === 1 ? `The ${suffixes[0]} outputs` : names.join(", ");
+    return `${which}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}.`;
+  });
+}
+
+/** The tracking outputs, one small group per process WBM turns on from them: a heading, what choosing them does, a
+ *  warning where WBM would cancel it, and the checkboxes. An output the draft cannot run is left out until the switch
+ *  by the heading shows it, disabled with its reason (one already ticked is always listed and can be unticked). */
+function TrackingOutputs({
+  groups,
+  chosen,
+  onToggle,
+}: {
+  groups: readonly TrackingGroup[];
+  chosen: ReadonlySet<string>;
+  onToggle: (name: string) => void;
+}) {
+  const [showBlocked, setShowBlocked] = useState(false);
+  const listId = useId();
+  const isBlocked = (o: TrackingGroup["options"][number]) => o.disabled !== null && !chosen.has(o.name);
+  const blockedCount = groups.reduce((n, g) => n + g.options.filter(isBlocked).length, 0);
+  const shown = groups
+    .map((g) => ({ ...g, options: showBlocked ? g.options : g.options.filter((o) => !isBlocked(o)) }))
+    .filter((g) => g.options.length > 0);
+  return (
+    <section aria-label="Tracking outputs" data-tracking-outputs className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-foreground">Tracking outputs</h4>
+        {blockedCount > 0 && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showBlocked}
+            aria-controls={listId}
+            onClick={() => setShowBlocked((v) => !v)}
+            className="inline-flex min-h-8 items-center gap-2 rounded-md px-1 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-[18px] w-8 shrink-0 rounded-full transition-colors motion-reduce:transition-none ${showBlocked ? "bg-primary" : "bg-muted-foreground/30"}`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 size-3.5 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${showBlocked ? "translate-x-3.5" : ""}`}
+              />
+            </span>
+            Show {blockedCount} that can&apos;t be chosen
+          </button>
+        )}
+      </div>
+      <div id={listId} className="space-y-3 rounded-xl border bg-muted/40 p-3.5">
+        {shown.length === 0 && (
+          <p className="text-[13px] text-muted-foreground">None of these can run with the data in the repository.</p>
+        )}
+        {shown.map((group) => (
+          <div key={group.key} role="group" aria-label={group.name} data-tracking-group={group.key} className="space-y-1">
+            <p className="text-sm font-medium text-foreground">{group.name}</p>
+            <p className="text-[13px] text-muted-foreground">{group.note}</p>
+            {group.warning && (
+              <p className="flex items-start gap-1.5 text-[13px] text-warning">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {group.warning}
+              </p>
+            )}
+            {showBlocked && blockedNotes(group, chosen).map((note) => (
+              <p key={note} className="text-[13px] text-muted-foreground">
+                {note}
+              </p>
+            ))}
+            <ul className={`${GRID} pl-0`}>
+              {group.options.map((o) => {
+                const checked = chosen.has(o.name);
+                const blocked = o.disabled !== null && !checked;
+                return (
+                  <li key={o.name}>
+                    <label
+                      title={blocked ? (o.disabled ?? undefined) : undefined}
+                      className={`flex min-h-10 items-center gap-2 text-sm sm:min-h-8 ${blocked ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer"}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={blocked}
+                        onChange={() => onToggle(o.name)}
+                        className={CHECKBOX}
+                      />
+                      <span className="min-w-0 truncate font-mono text-[14px]">{o.name}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -76,7 +186,7 @@ function GroupToggle({
         className={CHECKBOX}
       />
       {base}
-      <span className="text-xs font-normal text-muted-foreground">
+      <span className="text-[13px] font-normal text-muted-foreground">
         {chosen} of {total}
       </span>
     </label>
@@ -94,12 +204,15 @@ export function VariablesChooser({
   options,
   selected,
   hasSnapshot,
+  tracking = [],
   onChange,
   describedBy,
 }: {
   options: readonly VariableOption[];
   selected: readonly string[];
   hasSnapshot: boolean;
+  /** Outputs the snapshot does not list that turn on a tracking process (`trackingGroups`): their own group. */
+  tracking?: readonly TrackingGroup[];
   onChange: (names: string[]) => void;
   describedBy?: string;
 }) {
@@ -117,6 +230,11 @@ export function VariablesChooser({
     const set = new Set(names);
     onChange(on ? [...new Set([...selected, ...names])] : selected.filter((n) => !set.has(n)));
   };
+
+  // a search narrows the tracking outputs as it does the list
+  const shownTracking = tracking
+    .map((g) => ({ ...g, options: searching ? g.options.filter((o) => matchesVariable({ name: o.name, title: null }, query)) : g.options }))
+    .filter((g) => g.options.length > 0);
 
   const groups = long ? groupVariables(shown) : [{ base: null, items: [...shown] }];
   const grouped = long && groups.some((g) => g.base !== null);
@@ -175,12 +293,12 @@ export function VariablesChooser({
       )}
 
       {options.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No output variables are known for this draft.</p>
-      ) : shown.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">No output variables are known for this draft.</p>
+      ) : shown.length === 0 && shownTracking.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">
           No variable matches &lsquo;{query.trim()}&rsquo;.
         </p>
-      ) : (
+      ) : shown.length === 0 ? null : (
         <div
           {...(long ? {} : draftField("variables"))}
           className={
@@ -222,6 +340,7 @@ export function VariablesChooser({
           })}
         </div>
       )}
+      {shownTracking.length > 0 && <TrackingOutputs groups={shownTracking} chosen={chosen} onToggle={toggle} />}
     </fieldset>
   );
 }

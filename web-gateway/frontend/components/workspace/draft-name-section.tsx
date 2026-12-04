@@ -68,7 +68,7 @@ export function DraftNameSection({
           </p>
         )}
         {serverErrors.name && (
-          <p id={`${id}-name-error`} className="text-xs text-destructive">
+          <p id={`${id}-name-error`} className="text-[13px] text-destructive">
             {serverErrors.name}
           </p>
         )}
@@ -89,7 +89,7 @@ export function DraftNameSection({
           className="w-full resize-y rounded-lg border-[1.5px] border-input bg-card px-3.5 py-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/12 aria-invalid:border-destructive md:text-[14px]"
         />
         {serverErrors.description && (
-          <p id={`${id}-description-error`} className="text-xs text-destructive">
+          <p id={`${id}-description-error`} className="text-[13px] text-destructive">
             {serverErrors.description}
           </p>
         )}

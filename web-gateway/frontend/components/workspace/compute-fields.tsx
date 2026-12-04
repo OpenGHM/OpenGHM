@@ -5,7 +5,7 @@ import { AlertTriangle, Minus, Plus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { draftField } from "@/components/workspace/draft-field";
-import { DraftSection, FIELD_INPUT, FIELD_LABEL } from "@/components/workspace/draft-section";
+import { DraftSection } from "@/components/workspace/draft-section";
 import {
   ANVIL_SHARED_MB_PER_CORE,
   describeCoresBelowRecommended,
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 function Warning({ id, short, why }: { id?: string; short: string; why: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div id={id} className="text-xs text-warning">
+    <div id={id} className="text-[13.5px] text-warning">
       <p className="flex items-start gap-2">
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 break-words">
@@ -42,7 +42,7 @@ function Warning({ id, short, why }: { id?: string; short: string; why: string }
 }
 
 const STEP_BUTTON =
-  "inline-flex size-[46px] shrink-0 items-center justify-center rounded-lg border-[1.5px] border-input bg-background text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-4 focus-visible:ring-primary/12 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none";
+  "inline-flex h-12 w-11 shrink-0 items-center justify-center bg-muted text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-4 focus-visible:ring-primary/12 disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none";
 
 /** The numbers the quick choices offer besides the recommendation. */
 const QUICK_CORES = [2, 4, 8];
@@ -59,26 +59,30 @@ function MemoryBlock({ neededBytes, cores }: { neededBytes: number; cores: numbe
   const given = sharedMemoryGb(cores);
   const label = `The run needs about ${needed} GB; ${cores} ${cores === 1 ? "core gives" : "cores give"} ${given} GB`;
   return (
-    <div className="space-y-2.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <h4 className="text-sm font-semibold text-foreground">Memory</h4>
-        <p className="text-[13px] text-muted-foreground">
+        <h4 className="text-[14px] font-[650] text-foreground">Memory</h4>
+        <p className="text-[14px] text-muted-foreground">
           {needed} GB needed of {given} GB
         </p>
       </div>
       <div role="img" aria-label={label} className="relative h-3 overflow-hidden rounded-full bg-muted">
-        <span className="absolute inset-y-0 left-0 rounded-full bg-primary/20" style={{ width: `${(givenMb / scale) * 100}%` }} />
+        <span className="absolute inset-y-0 left-0 rounded-full bg-primary/[0.22]" style={{ width: `${(givenMb / scale) * 100}%` }} />
         <span className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${(neededMb / scale) * 100}%` }} />
       </div>
-      <p className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13.5px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
-          <i aria-hidden="true" className="size-2.5 rounded-sm bg-primary" />
+          <i aria-hidden="true" className="size-2.5 rounded-[3px] bg-primary" />
           Needed by this run
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <i aria-hidden="true" className="size-2.5 rounded-sm bg-primary/20" />
+          <i aria-hidden="true" className="size-2.5 rounded-[3px] bg-primary/[0.22]" />
           Given by {cores} {cores === 1 ? "core" : "cores"} ({sharedMemoryGb(1)} GB each)
         </span>
+      </p>
+      <p className="text-[13.5px] leading-[1.5] text-muted-foreground">
+        On Anvil&apos;s shared partition memory comes with cores. Fewer than recommended may stop the run for lack of memory; more only uses
+        more of your allocation.
       </p>
     </div>
   );
@@ -88,7 +92,7 @@ function MemoryBlock({ neededBytes, cores }: { neededBytes: number; cores: numbe
  * The Compute section of the settings page: the one thing a user may change about how SLURM runs the draft, the
  * cores, as a stepper with quick choices under it (the snapshot's recommendation first, 2, 4 and 8); the memory the
  * run needs against what the cores give, when an estimate says what it needs; and `children`, the figures the
- * cores lead to (estimated time, what SLURM asks for, the input cache), then the note on what is the gateway's.
+ * cores lead to (estimated time, what Time limit, the input cache), then the note on what is the gateway's.
  *
  * Left empty, the cores mean the snapshot's recommendation (the placeholder, and the recommended chip, which
  * empties it). The limit is the input's own (`max`) and is spoken of only when a value is over it. The walltime is
@@ -129,14 +133,14 @@ export function ComputeSection({
   const givenCores = estimate?.cores ?? current;
   const chip = (pressed: boolean) =>
     cn(
-      "inline-flex min-h-10 items-center rounded-full border px-3.5 text-[13px] font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8",
-      pressed ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+      "inline-flex min-h-10 items-center rounded-full border px-[11px] text-[13.5px] font-semibold outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8",
+      pressed ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground"
     );
 
   return (
     <DraftSection help="compute" className="space-y-0 divide-y divide-border p-0 sm:p-0">
-      <div className="grid gap-6 px-5 py-6 sm:px-[30px] sm:py-[26px] lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-        <div className="space-y-3">
+      <div className="grid items-center gap-x-8 gap-y-6 px-6 py-[22px] lg:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="space-y-2">
           {coresWarning && (
             <Warning
               id={coresWarningId}
@@ -144,10 +148,10 @@ export function ComputeSection({
               why={describeCoresBelowRecommended(config, recommended) as string}
             />
           )}
-          <Label htmlFor={`${id}-cores`} className={FIELD_LABEL}>
+          <Label htmlFor={`${id}-cores`} className="text-[14px] leading-snug font-semibold text-foreground">
             Cores
           </Label>
-          <div className="flex items-center gap-2">
+          <div role="group" aria-label="Stepper" className="inline-flex items-center overflow-hidden rounded-xl border-[1.5px] border-input bg-card">
             <button
               type="button"
               aria-label="Fewer cores"
@@ -165,7 +169,7 @@ export function ComputeSection({
               min={1}
               max={MAX_CORES}
               step={1}
-              className={`${FIELD_INPUT} w-24 text-center text-lg font-mono md:text-lg`}
+              className="h-12 w-16 rounded-none border-0 bg-card px-0 text-center text-[22px] font-bold tabular-nums shadow-none focus-visible:ring-0 md:text-[22px]"
               placeholder={recommended ? String(recommended.cores) : "Recommended"}
               value={config.cores ?? ""}
               aria-invalid={coresError !== undefined}
@@ -183,11 +187,11 @@ export function ComputeSection({
             </button>
           </div>
           {coresError && (
-            <p id={errorId} className="text-xs text-destructive">
+            <p id={errorId} className="text-[13.5px] text-destructive">
               {coresError}
             </p>
           )}
-          <div role="group" aria-label="Quick choices" className="flex flex-wrap gap-2">
+          <div role="group" aria-label="Quick choices" className="mt-2.5 flex flex-wrap gap-1.5">
             {recommended && (
               <button
                 type="button"

@@ -89,7 +89,7 @@ describe("DraftSubmitCard: in the Run panel", () => {
     expect(screen.queryByRole("heading", { name: "Submit" })).toBeNull();
     expect(submitButton().className).toContain("w-full");
     expect(submitButton().className).not.toContain("sm:w-auto");
-    expect(screen.getByText(/Submitting saves your changes first/)).toBeTruthy();
+    expect(screen.queryByText(/Submitting saves your changes first/)).toBeNull();
   });
 
   it("is the same card as a rerun of published results, still the width of the panel", () => {
@@ -97,7 +97,7 @@ describe("DraftSubmitCard: in the Run panel", () => {
     const run = screen.getByRole("button", { name: "Run simulation" });
     expect(run.className).toContain("w-full");
     expect(run.className).not.toContain("sm:w-auto");
-    expect(screen.getByText(/Already published/)).toBeTruthy();
+    expect(screen.queryByText(/Already published/)).toBeNull();
   });
 
   it("still lists what is in the way, with the way to fix each", () => {

@@ -1,7 +1,11 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { DraftCollapsible, DraftPanel, DraftSection } from "@/components/workspace/draft-section";
+import {
+  DraftCollapsible,
+  DraftPanel,
+  DraftSection,
+} from "@/components/workspace/draft-section";
 import { SummaryRow as Row } from "@/components/workspace/draft-summary";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import { ModelInputsSection } from "@/components/workspace/model-inputs-section";
@@ -12,8 +16,26 @@ import {
 } from "@/components/workspace/model-parameters/model-parameters-section";
 import { listDiffers, type InputInfo } from "@/lib/workspace/dataset-choices";
 import { draftChanges } from "@/lib/workspace/draft-changes";
-import type { DraftContext, DraftField, DraftLocal } from "@/lib/workspace/draft-state";
-import { STEP_LABELS, type DraftStep } from "@/lib/workspace/draft-wizard";
+import type {
+  DraftContext,
+  DraftField,
+  DraftLocal,
+} from "@/lib/workspace/draft-state";
+import {
+  DRAFT_STEPS,
+  SETTINGS_SECTIONS,
+  STEP_LABELS,
+  sectionOfStep,
+  type DraftStep,
+} from "@/lib/workspace/draft-wizard";
+
+/** A step as the settings page names it: its section ("Where and when"), and the step too where a section holds two
+ *  ("Processes · Water use"). */
+function stepTitle(step: DraftStep): string {
+  const section = SETTINGS_SECTIONS.find((s) => s.id === sectionOfStep(step));
+  if (!section) return STEP_LABELS[step];
+  return section.steps.length > 1 ? `${section.label} · ${STEP_LABELS[step]}` : section.label;
+}
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 function EditLink({
@@ -71,7 +93,10 @@ export function DraftChangesTab({
   onParametersChange: (parameters: DraftLocal["parameters"]) => void;
   /** A model input of the snapshot was swapped for another of its category: the new list, with the
    *  parameters repointed to it. */
-  onSwapModelInput: (parameters: DraftLocal["parameters"], modelInputIds: string[]) => void;
+  onSwapModelInput: (
+    parameters: DraftLocal["parameters"],
+    modelInputIds: string[],
+  ) => void;
   /** Every published model input, for the swaps. */
   inputCatalogue?: InputInfo[];
   /** What the server said about each custom parameter it refused, by init key path. */
@@ -84,16 +109,31 @@ export function DraftChangesTab({
   disabled?: boolean;
 }) {
   const { parameters } = local;
-  const tree = modelParameters?.status === "ready" ? modelParameters.tree : null;
-  const { byStep, count } = draftChanges(ctx, parameters, tree);
+  const tree =
+    modelParameters?.status === "ready" ? modelParameters.tree : null;
+  const { byStep, run, count } = draftChanges(
+    ctx,
+    parameters,
+    tree,
+    local.modelInputIds,
+  );
   const found = ctx.snapshotState === "found" ? ctx.dataset : null;
   const base = found?.uses.modelInputs.map((m) => m.id) ?? [];
   const listed = local.modelInputIds ?? base;
   const isCode = !!ctx.code;
-  const setParameters = (custom_params: DraftLocal["parameters"]["custom_params"], forks?: DraftLocal["parameters"]["forks"]) =>
-    onParametersChange(forks === undefined ? { ...parameters, custom_params } : { ...parameters, custom_params, forks });
+  const setParameters = (
+    custom_params: DraftLocal["parameters"]["custom_params"],
+    forks?: DraftLocal["parameters"]["forks"],
+  ) =>
+    onParametersChange(
+      forks === undefined
+        ? { ...parameters, custom_params }
+        : { ...parameters, custom_params, forks },
+    );
   const modelInputsChanged =
-    local.modelInputIds && local.modelInputIds.length > 0 && (isCode || (found && listDiffers(base, local.modelInputIds)));
+    local.modelInputIds &&
+    local.modelInputIds.length > 0 &&
+    (isCode || (found && listDiffers(base, local.modelInputIds)));
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-4 border-0 p-0">
@@ -110,30 +150,69 @@ export function DraftChangesTab({
               {modelInputsChanged && local.modelInputIds && (
                 <Row
                   label="Model inputs"
-                  edit={<EditLink step="review" field="modelInput" label="model inputs" onEditStep={onEditStep} />}
-                >
-                  <ModelInputChanges ids={local.modelInputIds} base={isCode ? [] : base} />
-                </Row>
-              )}
-              {byStep.map(({ step, changes }) => (
-                <Row
-                  key={step}
-                  label={STEP_LABELS[step]}
                   edit={
                     <EditLink
-                      step={step}
-                      field="custom"
-                      label={`${STEP_LABELS[step].toLowerCase()} parameters`}
+                      step="review"
+                      field="modelInput"
+                      label="model inputs"
                       onEditStep={onEditStep}
                     />
                   }
                 >
-                  <span className="font-medium">
-                    {changes.length} {isCode ? "set" : "changed"}
-                  </span>
-                  <ChangeList changes={changes} />
+                  <ModelInputChanges
+                    ids={local.modelInputIds}
+                    base={isCode ? [] : base}
+                  />
                 </Row>
-              ))}
+              )}
+              {DRAFT_STEPS.map((step) => ({
+                step,
+                run: run.filter((r) => r.step === step),
+                changes: byStep.find((e) => e.step === step)?.changes ?? [],
+              }))
+                .filter((e) => e.run.length > 0 || e.changes.length > 0)
+                .map(({ step, run: runChanges, changes }) => (
+                  <Row
+                    key={step}
+                    label={stepTitle(step)}
+                    edit={
+                      <EditLink
+                        step={step}
+                        field={
+                          changes.length === 0 ? runChanges[0].field : "custom"
+                        }
+                        label={`${stepTitle(step).toLowerCase()} ${changes.length === 0 ? "settings" : "parameters"}`}
+                        onEditStep={onEditStep}
+                      />
+                    }
+                  >
+                    <span className="font-medium">
+                      {changes.length + runChanges.length}{" "}
+                      {isCode ? "set" : "changed"}
+                    </span>
+                    {runChanges.length > 0 && (
+                      <ul className="mt-1 space-y-2">
+                        {runChanges.map((r) => (
+                          <li
+                            key={r.field}
+                            className="min-w-0 text-[14px] font-normal"
+                          >
+                            <p className="[overflow-wrap:anywhere]">
+                              <span className="mr-1.5">{r.label}</span>
+                              <span className="text-muted-foreground">
+                                · {r.value}
+                              </span>
+                            </p>
+                            <p className="text-[13px] text-muted-foreground">
+                              was: {r.was}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {changes.length > 0 && <ChangeList changes={changes} />}
+                  </Row>
+                ))}
             </dl>
           )}
         </DraftSection>
@@ -146,7 +225,11 @@ export function DraftChangesTab({
           listed={listed}
           inputCatalogue={inputCatalogue}
           error={serverErrors.modelInput}
-          onChange={({ custom: next, forks: nextForks, modelInputIds: swapped }) => {
+          onChange={({
+            custom: next,
+            forks: nextForks,
+            modelInputIds: swapped,
+          }) => {
             const nextParameters =
               nextForks === undefined
                 ? { ...parameters, custom_params: next }
@@ -190,9 +273,10 @@ export function DraftChangesTab({
         )}
 
         {isCode && (
-          <p className="px-1 text-xs text-muted-foreground">
-            After the run you can publish it as a new snapshot that is not based on another one; until then the
-            results stay on Anvil until they are purged.
+          <p className="px-1 text-[13px] text-muted-foreground">
+            After the run you can publish it as a new snapshot that is not based
+            on another one; until then the results stay on Anvil until they are
+            purged.
           </p>
         )}
       </DraftPanel>

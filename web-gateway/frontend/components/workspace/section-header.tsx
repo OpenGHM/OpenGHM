@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { SECTION_TITLE, sectionHeadingId } from "@/components/workspace/draft-step-heading";
+import { SectionHead, sectionHeadingId } from "@/components/workspace/draft-step-heading";
 import { SETTINGS_SECTIONS, type SectionId } from "@/lib/workspace/draft-wizard";
 
 /**
@@ -20,14 +20,13 @@ export function SectionHeader({
 }) {
   const label = SETTINGS_SECTIONS.find((s) => s.id === section)?.label ?? "";
   return (
-    <header className="flex items-start justify-between gap-3 px-1">
-      <div className="min-w-0 space-y-1">
-        <h2 id={sectionHeadingId(section)} tabIndex={-1} className={SECTION_TITLE}>
-          {label}
-        </h2>
-        <p className="text-sm text-muted-foreground">{children}</p>
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 flex-1">
+        <SectionHead section={section} title={label} headingProps={{ id: sectionHeadingId(section), tabIndex: -1 }}>
+          {children}
+        </SectionHead>
       </div>
-      {action && <div className="shrink-0">{action}</div>}
-    </header>
+      {action && <div className="shrink-0 self-center">{action}</div>}
+    </div>
   );
 }

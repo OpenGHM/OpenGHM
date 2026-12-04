@@ -135,26 +135,22 @@ const runSimulation = () => screen.getByRole("button", { name: "Run simulation" 
 const resultsCard = () => screen.queryByRole("heading", { name: "This simulation has already been run" });
 
 describe("the Run panel, for a stored draft", () => {
-  it("asks about the parameters on screen, once, and shows the results card instead of the submit card", async () => {
+  it("asks about the parameters on screen, once, and shows the normal submit card, no notice or results card", async () => {
     stored();
     // Looking up: a skeleton, and nothing to submit yet.
     expect(screen.getByText(/Checking whether this is already published/).parentElement?.getAttribute("aria-busy")).toBe("true");
     expect(submitButton()).toBeNull();
-    expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
     expect(publishedAnswer).toHaveBeenCalledWith(dataset.id, PARAMETERS, null);
-    // The card in the panel is the rerun one: it asks before anything is saved.
-    expect(screen.queryByText(/Submitting saves your changes first/)).toBeNull();
-    const panel = within(screen.getByRole("region", { name: "Run" }));
-    expect(panel.getByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
-    fireEvent.click(panel.getByRole("button", { name: "Show files" }));
-    expect(screen.getByRole("link", { name: "Download daily 2001" }).getAttribute("href")).toBe("https://s3.example.org/d.nc");
-    expect(screen.getByText("WBM_test")).toBeTruthy();
+    expect(resultsCard()).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Published results" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show files" })).toBeNull();
   });
 
   it("keeps Save draft in the hero and the Run panel, off until there is something to save", async () => {
     stored();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
+    await screen.findByRole("button", { name: "Run simulation" });
     const saves = screen.getAllByRole("button", { name: "Save draft" }) as HTMLButtonElement[];
     expect(saves).toHaveLength(2);
     expect(saves.every((save) => save.disabled)).toBe(true);
@@ -197,23 +193,10 @@ describe("the Run panel, for a stored draft", () => {
     expect(screen.getByText(/couldn't check/)).toBeTruthy();
   });
 
-  it("says the years come from the published simulation when the draft starts later than it", async () => {
-    publishedAnswer.mockResolvedValue({ ok: true, data: { ...ANSWERED, period: { start: "2000-01-01", end: "2001-12-31" } } });
-    stored();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
-    expect(screen.getByText(/whose spinup began earlier/)).toBeTruthy();
-  });
-
-  it("does not say it when the draft starts with the published simulation", async () => {
-    stored();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
-    expect(screen.queryByText(/whose spinup began earlier/)).toBeNull();
-  });
-
   it("Run simulation asks first (nothing is saved), then Run anyway submits with rerun: true and no second confirmation", async () => {
     submitDraft.mockResolvedValue({ ok: true, data: { ...STORED, status: "PENDING" } });
     stored();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
+    await screen.findByRole("button", { name: "Run simulation" });
     fireEvent.click(runSimulation());
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByRole("heading", { name: "Nothing has changed" })).toBeTruthy();
@@ -228,7 +211,7 @@ describe("the Run panel, for a stored draft", () => {
 
   it("Cancel in that dialog runs nothing", async () => {
     stored();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
+    await screen.findByRole("button", { name: "Run simulation" });
     fireEvent.click(runSimulation());
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -236,7 +219,7 @@ describe("the Run panel, for a stored draft", () => {
     expect(submitDraft).not.toHaveBeenCalled();
   });
 
-  it("shows the results card when a submit is refused as answered (the page was out of step)", async () => {
+  it("asks again when a submit is refused as answered (the page was out of step), without a card", async () => {
     publishedAnswer.mockResolvedValueOnce({ ok: true, data: NOT_ANSWERED });
     publishedAnswer.mockResolvedValueOnce({ ok: true, data: ANSWERED });
     submitDraft.mockResolvedValue({
@@ -250,8 +233,8 @@ describe("the Run panel, for a stored draft", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Run simulation" }));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Run simulation" }));
-    expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
-    expect(publishedAnswer).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(publishedAnswer).toHaveBeenCalledTimes(2));
+    expect(resultsCard()).toBeNull();
     expect(submitDraft).toHaveBeenCalledWith("job-1");
     expect(screen.getByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -259,7 +242,7 @@ describe("the Run panel, for a stored draft", () => {
 
   it("asks again after the run period is edited, and not when nothing changed", async () => {
     stored();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
+    await screen.findByRole("button", { name: "Run simulation" });
     // To the Changes tab and back with nothing changed: no new question.
     fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
     fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
@@ -269,25 +252,25 @@ describe("the Run panel, for a stored draft", () => {
     fireEvent.change(screen.getByLabelText("Start"), { target: { value: "2001-02-01" } });
     // the dates are staged in the drawer: nothing is asked until Apply
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     await waitFor(() => expect(publishedAnswer).toHaveBeenCalledTimes(2));
     expect(publishedAnswer.mock.calls[1][1]).toMatchObject({ temporal_range_start: "2001-02-01" });
   });
 });
 
 describe("the Run panel, for a new snapshot draft that is not saved", () => {
-  it("asks with the preview's parameters and shows the results card; nothing is saved by looking", async () => {
+  it("asks with the preview's parameters; nothing is saved by looking", async () => {
     fresh();
-    expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledWith(dataset.id, PARAMETERS, null);
     expect(deriveDraft).not.toHaveBeenCalled();
     expect(updateDraft).not.toHaveBeenCalled();
     expect(screen.getByText("Not saved")).toBeTruthy();
   });
 
-  it("keeps Save as draft working beside the results card", async () => {
+  it("keeps Save as draft working beside the Run button", async () => {
     fresh();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
+    await screen.findByRole("button", { name: "Run simulation" });
     const save = screen.getAllByRole("button", { name: "Save as draft" })[0] as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
@@ -299,7 +282,7 @@ describe("the Run panel, for a new snapshot draft that is not saved", () => {
   it("Run anyway saves the draft first, then submits it with rerun: true", async () => {
     submitDraft.mockResolvedValue({ ok: true, data: { ...CREATED, status: "PENDING" } });
     fresh();
-    await screen.findByRole("heading", { name: "This simulation has already been run" });
+    await screen.findByRole("button", { name: "Run simulation" });
     fireEvent.click(runSimulation());
     const dialog = await screen.findByRole("alertdialog");
     // Nothing is created for the question, only after "Run anyway".
@@ -320,7 +303,7 @@ describe("the Run panel, for a new snapshot draft that is not saved", () => {
 
   it("asks once when the page opens, wherever it opens at", async () => {
     fresh("region_period");
-    expect(await screen.findByRole("heading", { name: "This simulation has already been run" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run simulation" })).toBeTruthy();
     expect(publishedAnswer).toHaveBeenCalledTimes(1);
   });
 
@@ -345,21 +328,15 @@ describe("the Run panel, for a new snapshot draft that is not saved", () => {
 });
 
 describe("the published results in the Run panel", () => {
-  it("shows the card compact: a line per time step folder, the files behind Show files", async () => {
+  it("does not show the card, for a stored draft or a new snapshot draft", async () => {
     stored();
-    await screen.findByRole("heading", { name: "Published results" });
-    expect(screen.getByText(/^Daily · 1 file · /)).toBeTruthy();
-    expect(screen.getByText(/^Monthly · 1 file · /)).toBeTruthy();
-    expect(screen.getByText(/^Yearly · 1 file · /)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Download daily 2001" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show files" }));
-    expect(screen.getByRole("link", { name: "Download daily 2001" })).toBeTruthy();
-  });
-
-  it("is the same for a new snapshot draft that opens at the top", async () => {
+    await screen.findByRole("button", { name: "Run simulation" });
+    expect(screen.queryByRole("heading", { name: "Published results" })).toBeNull();
+    cleanup();
     fresh(null);
-    await screen.findByRole("heading", { name: "Published results" });
-    expect(screen.getByRole("button", { name: "Show files" })).toBeTruthy();
+    await screen.findByRole("button", { name: "Run simulation" });
+    expect(screen.queryByRole("heading", { name: "Published results" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show files" })).toBeNull();
   });
 
   it("says the cores in the Run panel and has the one Cores field in Compute", async () => {

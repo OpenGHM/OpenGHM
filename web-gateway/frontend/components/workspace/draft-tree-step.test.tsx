@@ -71,7 +71,7 @@ function step(props: Partial<React.ComponentProps<typeof DraftTreeStep>> = {}, p
 const marked = (field: string) => document.querySelector(`[data-draft-field="${field}"]`) as HTMLElement | null;
 /** What the section does not draw as a row is behind "More settings in this section". */
 const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More settings in this section" }));
-const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+const apply = () => fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
 
 describe("a draft step that is a tree group: what is on it", () => {
   it("has the heading of the step, and nothing of the other steps", () => {

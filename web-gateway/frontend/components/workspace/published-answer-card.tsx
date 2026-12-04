@@ -36,7 +36,7 @@ function FileRow({ file, label }: { file: PublishedFile; label: string }) {
   return (
     <li className="flex min-h-10 items-center justify-between gap-3 border-t border-border/60 px-1 first:border-t-0 sm:min-h-9">
       <span className="font-mono text-sm text-foreground">{file.year}</span>
-      <span className="ml-auto text-xs text-muted-foreground">{formatBytes(file.size)}</span>
+      <span className="ml-auto text-[13px] text-muted-foreground">{formatBytes(file.size)}</span>
       <a
         href={file.url}
         target="_blank"
@@ -122,7 +122,7 @@ export function PublishedAnswerCard({
         <dl className="grid gap-2 sm:grid-cols-2">
           {answer.period && (
             <div className="rounded-xl bg-muted px-3.5 py-3">
-              <dt className="text-xs text-muted-foreground">Published period</dt>
+              <dt className="text-[13px] text-muted-foreground">Published period</dt>
               <dd className="font-mono text-sm font-medium text-foreground">
                 {answer.period.start} → {answer.period.end}
               </dd>
@@ -130,7 +130,7 @@ export function PublishedAnswerCard({
           )}
           {answer.run_id && (
             <div className="rounded-xl bg-muted px-3.5 py-3">
-              <dt className="text-xs text-muted-foreground">Simulation</dt>
+              <dt className="text-[13px] text-muted-foreground">Simulation</dt>
               <dd className="break-all font-mono text-sm font-medium text-foreground">{answer.run_id}</dd>
             </div>
           )}
@@ -179,7 +179,7 @@ export function PublishedAnswerCard({
                 <section key={group} aria-label={`${title} files`} className="space-y-2">
                   <h4 className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-semibold text-foreground">
                     <span>{title}</span>
-                    <span className="text-xs font-normal text-muted-foreground">
+                    <span className="text-[13px] font-normal text-muted-foreground">
                       {files.length} {files.length === 1 ? "file" : "files"} ·{" "}
                       {formatBytes(files.reduce((n, f) => n + f.size, 0))}
                     </span>
@@ -188,7 +188,7 @@ export function PublishedAnswerCard({
                     {blocksOf(files).map((block) => (
                       <div key={block.variable ?? "all"}>
                         {block.variable && (
-                          <div className="pt-2 font-mono text-xs font-semibold text-muted-foreground">
+                          <div className="pt-2 font-mono text-[13px] font-semibold text-muted-foreground">
                             {block.variable}
                           </div>
                         )}
@@ -208,7 +208,7 @@ export function PublishedAnswerCard({
               ))}
             </div>
 
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[13px] text-muted-foreground">
               Files are per year, and a daily file holds every published variable, not only the ones you chose.
             </p>
           </div>

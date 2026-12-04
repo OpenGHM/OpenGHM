@@ -62,7 +62,7 @@ export function JobDeleteButton({
           setOpen(true);
           onOpenChange?.(true);
         }}
-        className="min-h-10 shrink-0 gap-2 rounded-xl border-hero-error/45 bg-transparent px-4 text-[13.5px] font-semibold text-hero-error hover:border-hero-error/60 hover:bg-hero-error/12 hover:text-hero-error"
+        className="min-h-10 shrink-0 gap-2 rounded-xl border-hero-error/45 bg-transparent px-4 text-[14.5px] font-semibold text-hero-error hover:border-hero-error/60 hover:bg-hero-error/12 hover:text-hero-error"
       >
         <Trash2 aria-hidden="true" />
         Delete snapshot draft

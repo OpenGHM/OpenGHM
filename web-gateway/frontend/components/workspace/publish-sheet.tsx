@@ -42,7 +42,7 @@ const TEXTAREA =
 /** A problem under its field. */
 function FieldError({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <p id={id} className="text-xs text-destructive">
+    <p id={id} className="text-[13px] text-destructive">
       {children}
     </p>
   );
@@ -259,7 +259,7 @@ function PublishForm({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${id}-name`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-name`} className="text-[13px] text-muted-foreground">
             Name
           </Label>
           <Input
@@ -274,7 +274,7 @@ function PublishForm({
             onChange={(e) => set({ name: e.target.value })}
           />
           {baseLine && (
-            <ClampedName as="p" lines={2} title={baseLine} className="text-xs text-muted-foreground" id={`${id}-name-base`}>
+            <ClampedName as="p" lines={2} title={baseLine} className="text-[13px] text-muted-foreground" id={`${id}-name-base`}>
               {baseLine}
             </ClampedName>
           )}
@@ -282,7 +282,7 @@ function PublishForm({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${id}-description`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-description`} className="text-[13px] text-muted-foreground">
             Description
           </Label>
           <textarea
@@ -302,7 +302,7 @@ function PublishForm({
         </div>
 
         <fieldset className="space-y-2" aria-describedby={creatorProblem ? `${id}-creator-error` : undefined}>
-          <legend className="text-xs font-medium text-muted-foreground">Creators</legend>
+          <legend className="text-[13px] font-medium text-muted-foreground">Creators</legend>
           <ul className="space-y-3">
             {values.creators.map((creator, index) => {
               const row = tried ? errors.creators[index] : undefined;
@@ -310,7 +310,7 @@ function PublishForm({
                 <li key={index} className="space-y-2 rounded-xl border bg-card p-3">
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1 space-y-1.5">
-                      <Label htmlFor={`${id}-creator-${index}-name`} className="text-xs text-muted-foreground">
+                      <Label htmlFor={`${id}-creator-${index}-name`} className="text-[13px] text-muted-foreground">
                         Creator name
                       </Label>
                       <Input
@@ -339,7 +339,7 @@ function PublishForm({
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor={`${id}-creator-${index}-email`} className="text-xs text-muted-foreground">
+                      <Label htmlFor={`${id}-creator-${index}-email`} className="text-[13px] text-muted-foreground">
                         Email <span className="font-normal">(optional)</span>
                       </Label>
                       <Input
@@ -355,7 +355,7 @@ function PublishForm({
                       {row?.email && <FieldError id={`${id}-creator-${index}-email-error`}>{row.email}</FieldError>}
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor={`${id}-creator-${index}-orcid`} className="text-xs text-muted-foreground">
+                      <Label htmlFor={`${id}-creator-${index}-orcid`} className="text-[13px] text-muted-foreground">
                         ORCID <span className="font-normal">(optional)</span>
                       </Label>
                       <Input
@@ -389,7 +389,7 @@ function PublishForm({
         </fieldset>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${id}-license`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-license`} className="text-[13px] text-muted-foreground">
             License <span className="font-normal">(an SPDX identifier)</span>
           </Label>
           <Input
@@ -414,7 +414,7 @@ function PublishForm({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${id}-keywords`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-keywords`} className="text-[13px] text-muted-foreground">
             Keywords <span className="font-normal">(separate with commas)</span>
           </Label>
           <Input
@@ -432,7 +432,7 @@ function PublishForm({
         </div>
 
         <fieldset className="space-y-1.5" aria-describedby={describedBy("tags")}>
-          <legend className="text-xs font-medium text-muted-foreground">Tags</legend>
+          <legend className="text-[13px] font-medium text-muted-foreground">Tags</legend>
           <div className="grid gap-x-4 sm:grid-cols-2">
             {ABOUT_TAGS.map((tag) => (
               <label

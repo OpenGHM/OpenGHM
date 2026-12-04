@@ -101,7 +101,7 @@ export function NaturalFlowPreset({
               <Droplets className="size-3.5 shrink-0" aria-hidden="true" />
               Natural-flow baseline
             </p>
-            <p className="text-xs leading-normal text-muted-foreground">
+            <p className="text-[13px] leading-normal text-muted-foreground">
               Human water use changes the flow: switch it off to compare the simulation against a natural-flow
               baseline. On now: {mods.map((mod) => mod.name).join(", ")}.
             </p>
@@ -121,7 +121,7 @@ export function NaturalFlowPreset({
 
       {asking && removed.length > 0 && (
         <div role="group" aria-label="Confirm the natural-flow baseline" className="space-y-2 border-t border-border/60 pt-2.5">
-          <p className="text-xs text-foreground">
+          <p className="text-[13px] text-foreground">
             This also removes {removed.length === 1 ? "an output variable that needs" : `${removed.length} output variables that need`}{" "}
             these modules:{" "}
             <span className="font-mono text-muted-foreground">{removed.join(", ")}</span>. Undo puts them back.
@@ -142,7 +142,7 @@ export function NaturalFlowPreset({
           role="status"
           className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/60 pt-2.5 first:border-t-0 first:pt-0"
         >
-          <p className="min-w-0 text-xs text-foreground">
+          <p className="min-w-0 text-[13px] text-foreground">
             Switched off: {applied.names.join(", ")}.
             {applied.removedVariables.length > 0 && (
               <span className="text-muted-foreground"> Removed from the output: {applied.removedVariables.join(", ")}.</span>

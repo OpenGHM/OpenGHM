@@ -148,15 +148,15 @@ export function DeleteDraftDialog({
                     <dl className="space-y-2">
                       {paths.map((p) => (
                         <div key={p.path} className="min-w-0 rounded-lg bg-muted p-2.5">
-                          <dt className="text-xs text-muted-foreground">
+                          <dt className="text-[13px] text-muted-foreground">
                             {p.label}
                             {p.purged ? " (Anvil's purge already removed it)" : ""}
                           </dt>
-                          <dd className="mt-0.5 break-all font-mono text-xs text-foreground">
+                          <dd className="mt-0.5 break-all font-mono text-[13px] text-foreground">
                             {p.path}
                           </dd>
                           {p.earlier ? (
-                            <dd className="mt-1 text-xs text-muted-foreground">
+                            <dd className="mt-1 text-[13px] text-muted-foreground">
                               …and the job directories of the {earlierJobs} earlier{" "}
                               {earlierJobs === 1 ? "job" : "jobs"}
                             </dd>
@@ -165,7 +165,7 @@ export function DeleteDraftDialog({
                       ))}
                     </dl>
                   ) : (
-                    <p className="rounded-lg bg-muted p-2.5 text-xs">
+                    <p className="rounded-lg bg-muted p-2.5 text-[13px]">
                       No directories on Anvil are recorded for this snapshot draft.
                     </p>
                   )}

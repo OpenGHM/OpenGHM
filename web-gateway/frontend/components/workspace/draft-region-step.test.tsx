@@ -5,7 +5,7 @@ import type { JobParameters } from "@/lib/jobs/types";
 import { DraftRegionStep } from "@/components/workspace/draft-region-step";
 import { ShowAdvancedProvider } from "@/components/workspace/settings-advanced";
 import type { DraftContext } from "@/lib/workspace/draft-state";
-import { fakeDataset, fakeParamField } from "@/lib/workspace/fixtures";
+import { fakeChoiceTree, fakeDataset, fakeParamField } from "@/lib/workspace/fixtures";
 import type { ModelParameters, ParamGroup } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
@@ -17,6 +17,8 @@ afterEach(cleanup);
 // 2001-01-01 .. 2001-12-31, one file per year.
 const dataset = fakeDataset({ runStartAlignment: "year" });
 const FOUND: DraftContext = { dataset, snapshotState: "found" };
+// The same period with a file per month: the dates are typed, there are no years to choose.
+const MONTHLY: DraftContext = { dataset: fakeDataset({ runStartAlignment: "month" }), snapshotState: "found" };
 const NO_SNAPSHOT: DraftContext = { dataset: null, snapshotState: "unavailable" };
 
 /** The `region_period` group as the backend serves it: the run period's group (its calendar; the dates are drawn
@@ -109,9 +111,10 @@ function step(props: Partial<React.ComponentProps<typeof DraftRegionStep>> = {},
 
 /** The run period is a row; its dates are in the drawer the row's Edit opens, and are written by Apply. */
 const openPeriod = () => fireEvent.click(screen.getByRole("button", { name: "Edit Run period" }));
-const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-const start = () => screen.getByLabelText("Start") as HTMLInputElement;
-const end = () => screen.getByLabelText("End") as HTMLInputElement;
+const apply = () => fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
+/** The start and end controls: a year select when the snapshot's runs start on January 1, else a date input. */
+const start = () => screen.getByLabelText(/^Start( year)?$/) as HTMLInputElement;
+const end = () => screen.getByLabelText(/^End( year)?$/) as HTMLInputElement;
 /** The row's own lines, the saved dates and what is wrong with them. */
 const inDrawer = () => within(screen.getByRole("dialog"));
 const periodRow = () => screen.getByRole("button", { name: "Edit Run period" }).closest("li")!;
@@ -124,31 +127,85 @@ describe("the draft region step: dates", () => {
     expect(heading.getAttribute("tabindex")).toBe("-1");
   });
 
-  it("is a row with the saved dates, how long that is and what the snapshot covers", () => {
+  it("is a row with the saved dates and how long that is, without restating what the snapshot covers", () => {
     step();
     const row = periodRow();
     expect(within(row).getByText("2001-01-01 → 2001-12-31")).toBeTruthy();
-    expect(row.textContent).toContain("1 year · the snapshot covers 2001");
-    expect(screen.queryByLabelText("Start")).toBeNull();
+    expect(row.textContent).toContain("1 year");
+    expect(row.textContent).not.toMatch(/covers/);
+    expect(screen.queryByLabelText(/^Start/)).toBeNull();
   });
 
-  it("bounds the dates by the snapshot's coverage and states the rule", () => {
-    step();
+  it("bounds the typed dates by the snapshot's coverage, and states no rule while nothing is wrong", () => {
+    step({ ctx: MONTHLY });
     openPeriod();
+    expect(start().type).toBe("date");
     expect(start().min).toBe("2001-01-01");
     expect(start().max).toBe("2001-12-31");
     expect(end().min).toBe("2001-01-01");
-    // The limits are said once, in one line under the two dates.
-    expect(screen.getByText("Start on January 1 · Coverage 2001-01-01 → 2001-12-31")).toBeTruthy();
-    expect(screen.queryByText(/one file per year/)).toBeNull();
+    expect(inDrawer().queryByText(/Coverage 2001/)).toBeNull();
+    expect(inDrawer().queryByText(/Start on January 1 ·/)).toBeNull();
     expect(start().getAttribute("aria-invalid")).toBeNull();
-    expect(start().getAttribute("aria-describedby")).toBe(end().getAttribute("aria-describedby"));
+    expect(start().getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("chooses a start year and an end year when the snapshot's runs start on January 1", () => {
+    const yearly = fakeDataset({
+      runStartAlignment: "year",
+      simulation: { ...dataset.simulation, temporalCoverage: { start: "2000-01-01", end: "2003-12-31" } },
+    });
+    const { onParametersChange } = step({
+      ctx: { dataset: yearly, snapshotState: "found" },
+      parameters: { ...PARAMETERS, temporal_range_start: "2000-01-01", temporal_range_end: "2001-12-31" },
+    });
+    openPeriod();
+    const years = (select: HTMLElement) => Array.from((select as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(start().tagName).toBe("SELECT");
+    expect(end().tagName).toBe("SELECT");
+    expect(screen.queryByLabelText("Start")).toBeNull();
+    expect(years(start())).toEqual(["2000", "2001", "2002", "2003"]);
+    expect(years(end())).toEqual(["2000", "2001", "2002", "2003"]);
+    expect(start().value).toBe("2000-01-01");
+    expect(end().value).toBe("2001-12-31");
+    fireEvent.change(start(), { target: { value: "2001-01-01" } });
+    fireEvent.change(end(), { target: { value: "2003-12-31" } });
+    apply();
+    expect(onParametersChange).toHaveBeenCalledWith({
+      ...PARAMETERS,
+      temporal_range_start: "2001-01-01",
+      temporal_range_end: "2003-12-31",
+    });
+  });
+
+  it("keeps a date input for an end that is neither a December 31 nor the snapshot's own", () => {
+    step({ parameters: { ...PARAMETERS, temporal_range_end: "2001-06-30" } });
+    openPeriod();
+    expect(start().tagName).toBe("SELECT");
+    expect(end().tagName).toBe("INPUT");
+    expect(end().type).toBe("date");
+  });
+
+  it("offers no year the aggregation window would break", () => {
+    // aggregating from 2001: a start no later than 2001, an end of 2001-12-31 or later
+    const aggregated = fakeDataset({
+      runStartAlignment: "year",
+      aggregationStartYear: 2001,
+      simulation: { ...dataset.simulation, temporalCoverage: { start: "2000-01-01", end: "2003-12-31" } },
+    });
+    step({
+      ctx: { dataset: aggregated, snapshotState: "found" },
+      parameters: { ...PARAMETERS, temporal_range_start: "2000-01-01", temporal_range_end: "2003-12-31" },
+    });
+    openPeriod();
+    const years = (select: HTMLElement) => Array.from((select as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(years(start())).toEqual(["2000", "2001"]);
+    expect(years(end())).toEqual(["2001", "2002", "2003"]);
   });
 
   it("stages an edited date and passes it on with Apply, and nothing else of the parameters", () => {
-    const { onParametersChange } = step();
+    const { onParametersChange } = step({ ctx: MONTHLY });
     openPeriod();
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(end(), { target: { value: "2001-06-30" } });
     expect(onParametersChange).not.toHaveBeenCalled();
     apply();
@@ -158,7 +215,7 @@ describe("the draft region step: dates", () => {
   });
 
   it("discards the dates with Cancel and with Escape, and gives focus back to the row's button", async () => {
-    const { onParametersChange } = step();
+    const { onParametersChange } = step({ ctx: MONTHLY });
     openPeriod();
     fireEvent.change(end(), { target: { value: "2001-06-30" } });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -180,7 +237,7 @@ describe("the draft region step: dates", () => {
     expect(periodRow().textContent).toContain("Start on January 1.");
     openPeriod();
     expect(start().getAttribute("aria-invalid")).toBe("true");
-    const error = document.getElementById(start().getAttribute("aria-describedby")!.split(" ")[1]);
+    const error = document.getElementById(start().getAttribute("aria-describedby")!.split(" ").pop()!);
     expect(error?.textContent).toContain("Start on January 1.");
     fireEvent.click(screen.getByRole("button", { name: "Use 2001-01-01" }));
     apply();
@@ -272,9 +329,9 @@ describe("the draft region step: dates", () => {
     openPeriod();
     expect(end().getAttribute("aria-invalid")).toBe("true");
     // Red under the field, short; the line under the dates says the limit once.
-    const message = document.getElementById(end().getAttribute("aria-describedby")!.split(" ")[1])?.textContent;
+    const message = document.getElementById(end().getAttribute("aria-describedby")!.split(" ").pop()!)?.textContent;
     expect(message).toBe("End on 2001-12-31.");
-    expect(inDrawer().getByText("Start on January 1 · End on 2001-12-31 · Coverage 2000-01-01 → 2001-12-31")).toBeTruthy();
+    expect(inDrawer().queryByText(/Coverage 2000/)).toBeNull();
     expect(screen.queryByText(/allowed:/)).toBeNull();
     expect(start().getAttribute("aria-invalid")).toBeNull();
   });
@@ -324,7 +381,7 @@ describe("the draft region step: dates", () => {
     expect(inDrawer().getByText("Start is not a date.")).toBeTruthy();
     expect(inDrawer().getByText("End is too late.")).toBeTruthy();
     expect(end().getAttribute("aria-invalid")).toBe("true");
-    expect(document.getElementById(end().getAttribute("aria-describedby")!.split(" ")[1])?.textContent).toBe(
+    expect(document.getElementById(end().getAttribute("aria-describedby")!.split(" ").pop()!)?.textContent).toBe(
       "End is too late."
     );
   });
@@ -363,6 +420,27 @@ describe("the draft region step: the parts, in order", () => {
   });
 });
 
+describe("the draft region step: the spin-up follows the start", () => {
+  it("moves a snapshot's spin-up with the run start", () => {
+    const tree = regionTree();
+    const spin = (path: string, current: string) => {
+      const field = (tree.groups[0] as ParamGroup).children.flatMap((g) => (g.kind === "group" ? g.children : [])).find((f) => f.kind === "field" && f.path === path);
+      (field as { current: string | null }).current = current;
+    };
+    spin("Spinup.Loops", "10");
+    spin("Spinup.Start", "2000-01-01");
+    spin("Spinup.End", "2000-12-31");
+    const parameters = { ...PARAMETERS, temporal_range_start: "2000-01-01", temporal_range_end: "2001-12-31" };
+    const { onParametersChange } = step({ ctx: MONTHLY, parameters, modelParameters: { status: "ready", tree } });
+    openPeriod();
+    fireEvent.change(start(), { target: { value: "2005-01-01" } });
+    apply();
+    const next = onParametersChange.mock.calls[0][0] as JobParameters;
+    expect(next.temporal_range_start).toBe("2005-01-01");
+    expect(next.custom_params).toEqual({ "Spinup.Start": "2005-01-01", "Spinup.End": "2005-12-31" });
+  });
+});
+
 describe("the draft region step: the spin-up", () => {
   const openSpinup = () => fireEvent.click(screen.getByRole("button", { name: "Edit Spin-up" }));
   const spinupRow = () => screen.getByRole("button", { name: "Edit Spin-up" }).closest("li")!;
@@ -389,8 +467,26 @@ describe("the draft region step: the spin-up", () => {
     expect(spinupRow().textContent).toContain("2 loops");
     expect(within(spinupRow()).getByText("was No spin-up")).toBeTruthy();
     openSpinup();
-    expect((screen.getByLabelText("Spin-up start") as HTMLInputElement).value).toBe("2001-01-01");
-    expect(screen.getByLabelText("Spin-up end")).toBeTruthy();
+    expect((screen.getByLabelText("Spin-up start, year") as HTMLInputElement).value).toBe("2001");
+    expect((screen.getByLabelText("Spin-up start, month") as HTMLSelectElement).value).toBe("1");
+    expect(screen.getByLabelText("Spin-up end, month")).toBeTruthy();
+  });
+
+  it("chooses the spin-up's years among the ones the climate forcing covers, and no end before the start", () => {
+    const tree = regionTree();
+    tree.groups.push(...fakeChoiceTree().groups);
+    step({
+      modelParameters: { status: "ready", tree },
+      parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } },
+    });
+    openSpinup();
+    const years = (label: string) =>
+      Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => Number(o.value)).filter(Boolean);
+    // the snapshot's climate data covers 2000 to 2015
+    expect(years("Spin-up start, year")[0]).toBe(2000);
+    expect(years("Spin-up start, year").at(-1)).toBe(2015);
+    // the end begins at the start's year (2001)
+    expect(years("Spin-up end, year")[0]).toBe(2001);
   });
 
   it("keeps Save_Vars, the advanced field, under More settings, only where the tree has it", () => {
@@ -418,8 +514,10 @@ describe("the draft region step: the spin-up", () => {
     const withLoops = { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } };
     const again = step({ modelParameters: TREE, parameters: withLoops });
     openSpinup();
-    fireEvent.change(screen.getByLabelText("Spin-up start"), { target: { value: "1990-01-01" } });
-    fireEvent.change(screen.getByLabelText("Spin-up end"), { target: { value: "1995-12-31" } });
+    fireEvent.change(screen.getByLabelText("Spin-up start, year"), { target: { value: "1990" } });
+    fireEvent.change(screen.getByLabelText("Spin-up start, month"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Spin-up end, year"), { target: { value: "1995" } });
+    fireEvent.change(screen.getByLabelText("Spin-up end, month"), { target: { value: "12" } });
     apply();
     expect(again.onParametersChange).toHaveBeenLastCalledWith({
       ...PARAMETERS,
@@ -490,6 +588,7 @@ describe("the draft region step: the spin-up", () => {
   it("says so, with a retry on an error, when the tree could not be read; the dates still work", () => {
     const retry = vi.fn();
     const { onParametersChange } = step({
+      ctx: MONTHLY,
       modelParameters: { status: "error", message: "Could not load." },
       onRetryModelParameters: retry,
     });
@@ -583,5 +682,61 @@ describe("the draft region step: what a submit refuses", () => {
     const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(titles.at(-1)).toBe("Settings that can't run yet");
     expect(screen.getByText("Not supported.")).toBeTruthy();
+  });
+});
+
+/** The tree with the river routing group of the real tree beside the region's: the method (an enum) and one other key. */
+function withRouting(): ModelParametersState {
+  const tree = regionTree();
+  tree.groups.push({
+    kind: "group",
+    key: "rivers_groundwater",
+    label: "Rivers, lakes and groundwater",
+    doc: null,
+    tier: "basic",
+    children: [
+      {
+        kind: "group",
+        key: "routing",
+        label: "River routing",
+        doc: null,
+        tier: "basic",
+        children: [
+          fakeParamField("Routing.method", {
+            key: "method",
+            label: "Routing method",
+            type: "enum",
+            current: "LRR",
+            default: "LRR",
+            options: ["LRR", "Muskingum", "Flush"].map((value) => ({ value, label: value })),
+          }),
+        ],
+      },
+    ],
+  });
+  return { status: "ready", tree };
+}
+
+describe("the draft region step: the river routing method", () => {
+  it("is a row after the region, with the method in force", () => {
+    step({ modelParameters: withRouting() });
+    const row = screen.getByRole("button", { name: "Change River routing" }).closest("li")!;
+    expect(row.getAttribute("data-setting-row")).toBe("Routing.method");
+    expect(row.textContent).toContain("LRR");
+    const rows = Array.from(row.parentElement!.children).map((li) => li.getAttribute("data-setting-row"));
+    expect(rows.indexOf("Routing.method")).toBeLessThan(rows.findIndex((r) => r?.includes("Run period") || r === "period"));
+  });
+
+  it("writes the method chosen in the drawer, and Reset takes it back", async () => {
+    const { onParametersChange } = step({ modelParameters: withRouting() });
+    fireEvent.click(screen.getByRole("button", { name: "Change River routing" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Muskingum/ }));
+    apply();
+    expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Routing.method": "Muskingum" } });
+  });
+
+  it("is not drawn when the tree has no routing method", () => {
+    step({ modelParameters: TREE });
+    expect(screen.queryByRole("button", { name: "Change River routing" })).toBeNull();
   });
 });

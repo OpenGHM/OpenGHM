@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode, Ref } from "react";
-import { Lock, RotateCcw } from "lucide-react";
+import { ChevronRight, Lock, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { revealsDraftField } from "@/components/workspace/draft-field";
 import { useSectionHelp } from "@/components/workspace/wizard-help-context";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { DraftField } from "@/lib/workspace/draft-state";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 
-const PILL = "rounded-full px-2 py-0.5 text-xs leading-none font-semibold";
+const PILL = "rounded-full px-2 py-0.5 text-[12.5px] leading-[1.2] font-semibold";
 
 /** The attribute that names a row's action button, for a drawer to give focus back to it when it closes. */
 const ACTION_ATTRIBUTE = "data-setting-action";
@@ -133,12 +133,12 @@ export function SettingRow({
   const name = `${title}`;
   const helpProps = useSectionHelp(help);
   return (
-    <li {...helpProps} data-setting-row={id} data-dataset-path={dataPath} data-changed={changed || undefined} className="px-5 py-4">
-      <div className="grid gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-        <div className="min-w-0 space-y-1">
+    <li {...helpProps} data-setting-row={id} data-dataset-path={dataPath} data-changed={changed || undefined} className="px-5 py-4 hover:bg-[#fafbfc]">
+      <div className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div className="min-w-0 space-y-0.5">
           <p
             className={cn(
-              "flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-snug font-semibold text-muted-foreground",
+              "mb-[3px] flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] leading-snug font-[550] text-muted-foreground",
               struck && "line-through"
             )}
           >
@@ -146,20 +146,20 @@ export function SettingRow({
             {changed && !was && <RowPill tone="changed">Changed</RowPill>}
           </p>
           {state === "locked" ? (
-            <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <p className="flex items-center gap-2 text-[15px] font-[550] text-foreground">
               <RowPill tone="locked">
                 <Lock aria-hidden="true" className="size-3" />
                 Locked
               </RowPill>
             </p>
           ) : state === "required" ? (
-            <p className="text-sm font-semibold text-foreground">
+            <p className="text-[15px] font-[550] text-foreground">
               <RowPill tone="required">Required</RowPill>
             </p>
           ) : (
             <p
               className={cn(
-                "flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-snug font-semibold break-words text-foreground",
+                "flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] leading-[1.4] font-[550] break-words text-foreground",
                 mono && "font-mono"
               )}
             >
@@ -167,19 +167,19 @@ export function SettingRow({
               {was && <RowPill tone="was">was {was}</RowPill>}
             </p>
           )}
-          {state === "locked" && lockedReason && <p className="text-xs leading-normal text-muted-foreground">{lockedReason}</p>}
-          {state === "required" && requiredHint && <p className="text-xs leading-normal text-muted-foreground">{requiredHint}</p>}
+          {state === "locked" && lockedReason && <p className="text-[13.5px] leading-normal text-muted-foreground">{lockedReason}</p>}
+          {state === "required" && requiredHint && <p className="text-[13.5px] leading-normal text-muted-foreground">{requiredHint}</p>}
           {state !== "locked" && state !== "required" && meta && (
-            <p className="text-xs leading-normal break-words text-muted-foreground">{meta}</p>
+            <p className="text-[13.5px] leading-normal break-words text-muted-foreground">{meta}</p>
           )}
           {children}
-          {warning && <p className="text-xs font-medium text-warning">{warning}</p>}
+          {warning && <p className="text-[13.5px] font-medium text-warning">{warning}</p>}
           {note && (
-            <p role="status" className="text-xs leading-normal text-muted-foreground">
+            <p role="status" className="text-[13.5px] leading-normal text-muted-foreground">
               {note}
             </p>
           )}
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && <p className="text-[13.5px] text-destructive">{error}</p>}
         </div>
         {(action || onReset || trailing) && (
           <div className="flex items-center gap-1.5 sm:justify-end">
@@ -189,7 +189,7 @@ export function SettingRow({
                 aria-label={`Reset ${name}`}
                 title="Back to the snapshot's value"
                 onClick={onReset}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[10px] px-3 text-[14.5px] font-semibold text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8"
               >
                 <RotateCcw aria-hidden="true" className="size-3.5" />
                 Reset
@@ -199,17 +199,22 @@ export function SettingRow({
               <Button
                 ref={actionRef}
                 type="button"
-                variant={action.primary ? "default" : "outline"}
+                variant={action.primary ? "default" : "ghost"}
                 size="sm"
                 aria-label={`${action.label} ${name}`}
                 aria-haspopup="dialog"
                 aria-expanded={action.expanded ?? false}
                 {...{ [ACTION_ATTRIBUTE]: id }}
                 {...(action.reveals ? revealsDraftField(...action.reveals) : {})}
-                className="min-h-10 sm:min-h-8"
+                className={
+                  action.primary
+                    ? "min-h-10 rounded-xl px-4 text-[14.5px] font-semibold sm:min-h-9"
+                    : "min-h-10 gap-1.5 rounded-[10px] px-3 text-[14.5px] font-semibold text-primary hover:bg-primary/5 hover:text-primary"
+                }
                 onClick={action.onClick}
               >
                 {action.label}
+                <ChevronRight aria-hidden="true" className="size-4" />
               </Button>
             )}
             {trailing}

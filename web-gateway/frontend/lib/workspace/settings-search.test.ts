@@ -59,7 +59,7 @@ describe("the search index", () => {
     expect(index.some((e) => e.target.kind === "process-setting")).toBe(true);
   });
 
-  it("finds the routing method as a row of Processes", () => {
+  it("finds the routing method as a row of Where and when", () => {
     const tree = fakeModelParameters();
     tree.groups.push({
       kind: "group",
@@ -85,7 +85,7 @@ describe("the search index", () => {
       ],
     });
     const entry = find(buildSearchIndex(tree), "field:Routing.method");
-    expect(entry?.section).toBe("processes");
+    expect(entry?.section).toBe("where");
     expect(entry?.target).toEqual({ kind: "row", rowId: "Routing.method" });
     expect(searchSettings(buildSearchIndex(tree), "river routing").groups.flatMap((g) => g.entries.map((e) => e.id))).toContain(
       "field:Routing.method"

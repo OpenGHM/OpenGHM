@@ -18,6 +18,7 @@ import {
   isColumnField,
   isEditableField,
   isInitUnavailable,
+  isRemoved,
   isSwitchedOn,
   moduleIsOn,
   pruneColumns,
@@ -182,6 +183,15 @@ describe("describeChanges", () => {
       { kind: "change", path: "wbmParam.Infiltration", label: "Infiltration method", value: "HBV", shown: "HBV" },
       { kind: "change", path: "wbmParam.maxRffStorage", label: "Runoff storage limit", value: "500", shown: "500 mm" },
     ]);
+  });
+
+  it("says a scalar set to an empty value is removed from the init, with WBM's default", () => {
+    const [change] = describeChanges({ "wbmParam.maxRffStorage": "" }, tree);
+    expect(change.label).toBe("Runoff storage limit");
+    expect(change.shown).toMatch(/^removed( \(WBM default .+\))?$/);
+    expect(isRemoved(indexByPath(tree).get("wbmParam.maxRffStorage") as ParamField, { "wbmParam.maxRffStorage": "" })).toBe(true);
+    // a module's empty value is a switch-off, not a removal
+    expect(describeChanges({ Glaciers: "" }, tree)[0].shown).toBe("switched off");
   });
 
   it("lists keys as they are without the tree, and nothing for no changes", () => {

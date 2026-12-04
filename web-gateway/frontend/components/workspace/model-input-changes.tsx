@@ -62,7 +62,7 @@ export function ModelInputChanges({
       <span>{snapshot.length === 0 ? "Chosen for this draft" : "Different from the snapshot's"}</span>
       <ul className="mt-1 space-y-1">
         {lines.map((line) => (
-          <li key={line.id} className="min-w-0 text-[13px] font-normal break-words">
+          <li key={line.id} className="min-w-0 text-[14px] font-normal break-words">
             {line.name}
             {line.category ? <span className="text-muted-foreground"> ({line.category})</span> : null}
             {line.kind === "added" && <span className="text-muted-foreground"> · added by this draft</span>}
@@ -71,7 +71,7 @@ export function ModelInputChanges({
         ))}
       </ul>
       {snapshot.length > 0 && (
-        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+        <span className="mt-1 block text-[13px] font-normal text-muted-foreground">
           It builds its own spool, so it takes longer.
         </span>
       )}

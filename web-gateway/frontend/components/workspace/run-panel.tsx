@@ -1,12 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Info, Loader2, Settings2 } from "lucide-react";
+import { Check, ChevronRight, Info, Loader2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnswerSkeleton } from "@/components/workspace/draft-run-notes";
-import { DraftNameSection } from "@/components/workspace/draft-name-section";
-import { PublishedAnswerCard, PublishedAnswerNotice } from "@/components/workspace/published-answer-card";
-import type { DraftField, DraftLocal } from "@/lib/workspace/draft-state";
 import type { RunFigures } from "@/lib/workspace/run-figures";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
 import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer";
@@ -14,45 +11,78 @@ import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer"
 /** One line of the panel's list: what it is, and its value. */
 function PanelRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-2 text-sm">
+    <div className="contents">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-right font-medium text-foreground">{children}</dd>
+      <dd className="min-w-0 text-right font-[550] text-foreground">{children}</dd>
     </div>
   );
 }
 
+/** The status disc: a ring with a mark in it, as the design's `.vd` (done: filled green; not ready: the count in warning). */
+const DISC = "grid size-8 shrink-0 place-items-center rounded-full border-[1.5px] text-[14px]";
+const HEADLINE = "text-[16px] font-[650] text-foreground";
+const SUB = "mt-0.5 text-[13.5px] leading-[1.5] text-muted-foreground";
+
 /** Whether the draft can run, in a word and a line: what is wrong is listed by the submit card below it. */
-function Readiness({ blockers, checks }: { blockers: number; checks: DraftChecksState }) {
+function Readiness({
+  blockers,
+  checks,
+  essentialsLeft,
+}: {
+  blockers: number;
+  checks: DraftChecksState;
+  essentialsLeft?: readonly string[];
+}) {
+  if (blockers > 0 && essentialsLeft && essentialsLeft.length > 0) {
+    return (
+      <div className="flex items-start gap-3">
+        <span className={`${DISC} border-warning text-warning`} aria-hidden="true">
+          {essentialsLeft.length}
+        </span>
+        <div>
+          <p className={HEADLINE}>Not ready yet</p>
+          <p className={SUB}>
+            {essentialsLeft.length === 1 ? "1 essential left" : `${essentialsLeft.length} essentials left`}:{" "}
+            {essentialsLeft.join(", ")}.
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (blockers > 0) {
     return (
-      <div className="flex items-start gap-2.5">
-        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
+      <div className="flex items-start gap-3">
+        <span className={`${DISC} border-warning text-warning`} aria-hidden="true">
+          {blockers}
+        </span>
         <div>
-          <p className="text-[18px] font-[650] tracking-[-0.01em] text-foreground">Not ready to run</p>
-          <p className="text-sm text-muted-foreground">
-            {blockers === 1 ? "One thing to fix, below." : `${blockers} things to fix, below.`}
-          </p>
+          <p className={HEADLINE}>Not ready to run</p>
+          <p className={SUB}>{blockers === 1 ? "One thing to fix, below." : `${blockers} things to fix, below.`}</p>
         </div>
       </div>
     );
   }
   if (checks.status === "loading") {
     return (
-      <div role="status" className="flex items-start gap-2.5">
-        <Loader2 className="mt-0.5 size-5 shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+      <div role="status" className="flex items-start gap-3">
+        <span className={`${DISC} border-input text-muted-foreground`} aria-hidden="true">
+          <Loader2 className="size-4 motion-safe:animate-spin" />
+        </span>
         <div>
-          <p className="text-[18px] font-[650] tracking-[-0.01em] text-foreground">Checking the run</p>
-          <p className="text-sm text-muted-foreground">Looking at whether the datasets cover it.</p>
+          <p className={HEADLINE}>Checking the run</p>
+          <p className={SUB}>Looking at whether the datasets cover it.</p>
         </div>
       </div>
     );
   }
   return (
-    <div className="flex items-start gap-2.5">
-      <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden="true" />
+    <div className="flex items-start gap-3">
+      <span className={`${DISC} border-success bg-success text-white`} aria-hidden="true">
+        <Check className="size-4" />
+      </span>
       <div>
-        <p className="text-[18px] font-[650] tracking-[-0.01em] text-foreground">Ready to run</p>
-        <p className="text-sm text-muted-foreground">
+        <p className={HEADLINE}>Ready to run</p>
+        <p className={SUB}>
           {checks.status === "ready"
             ? "Every check passes."
             : "The datasets could not be checked here; the submit checks them too."}
@@ -77,16 +107,12 @@ export function RunPanel({
   figures,
   changes,
   fromCode,
+  essentialsLeft,
+  wbmVersion,
   publishedAnswer,
-  parameters,
   submitCard,
   saveButton,
   saveStatus,
-  name,
-  description,
-  serverErrors = {},
-  onNameChange,
-  onDescriptionChange,
   onShowChanges,
   onChangeCores,
   disabled = false,
@@ -98,32 +124,31 @@ export function RunPanel({
   /** How many parameters the draft changes (sets, for a draft from a WBM code version). */
   changes: number;
   fromCode: boolean;
+  /** The essentials a draft from a WBM code version still lacks (their names), when it has the checks. */
+  essentialsLeft?: readonly string[];
+  /** The WBM code version of a draft that starts from one. */
+  wbmVersion?: string | null;
   publishedAnswer: PublishedAnswerState;
-  parameters: DraftLocal["parameters"];
   /** The submit card, in its panel form: for a published answer, the rerun one. */
   submitCard: ReactNode;
   saveButton: ReactNode;
   /** `SaveStatus` or `NewDraftStatus`, on a light surface. */
   saveStatus: ReactNode;
-  name: string;
-  description: string;
-  serverErrors?: Partial<Record<DraftField, string>>;
-  onNameChange: (name: string) => void;
-  onDescriptionChange: (description: string) => void;
   onShowChanges: () => void;
   onChangeCores: () => void;
   disabled?: boolean;
 }) {
   return (
-    <section aria-labelledby="draft-run-heading" className="space-y-5 rounded-card bg-card p-5 text-card-foreground shadow-raised">
-      <h2 id="draft-run-heading" tabIndex={-1} className="font-mono text-xs tracking-[0.06em] text-primary uppercase outline-none">
+    <section aria-labelledby="draft-run-heading" className="flex flex-col gap-[18px] rounded-card bg-card px-6 py-[22px] text-card-foreground shadow-raised">
+      <h2 id="draft-run-heading" tabIndex={-1} className="font-mono text-[13px] tracking-[0.06em] text-primary uppercase outline-none">
         Run
       </h2>
 
-      <Readiness blockers={blockers} checks={checks} />
+      <Readiness blockers={blockers} checks={checks} essentialsLeft={essentialsLeft} />
 
-      <fieldset disabled={disabled} className="min-w-0 space-y-5 border-0 p-0">
-        <dl className="divide-y">
+      <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-[18px] border-0 p-0">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 border-t pt-4 text-[14.5px]">
+          {wbmVersion && <PanelRow label="WBM">{wbmVersion}</PanelRow>}
           <PanelRow label="Changes">
             {changes === 0 ? (
               <span className="text-muted-foreground">None</span>
@@ -132,64 +157,56 @@ export function RunPanel({
                 type="button"
                 variant="link"
                 onClick={onShowChanges}
-                className="h-auto min-h-8 p-0 text-sm font-medium"
+                className="h-auto min-h-8 p-0 text-[14.5px] font-[550]"
               >
                 {changes} {fromCode ? "set" : "from the snapshot"}
               </Button>
             )}
           </PanelRow>
           <PanelRow label="Cores">
-            <span className="font-mono">{figures.cores ?? "Not known"}</span>
-            {figures.recommended && <span className="font-sans text-muted-foreground"> · recommended</span>}
+            {figures.cores === null && essentialsLeft && essentialsLeft.length > 0 ? (
+              <span className="text-muted-foreground">Recommended after the essentials</span>
+            ) : (
+              <>
+                <span>{figures.cores ?? "Not known"}</span>
+                {figures.recommended && <span className="text-muted-foreground"> · recommended</span>}
+              </>
+            )}
           </PanelRow>
           <PanelRow label="Estimated time">
-            <span className="font-mono">{figures.time}</span>
+            {figures.cores === null && essentialsLeft && essentialsLeft.length > 0 ? (
+              <span className="text-muted-foreground">After the essentials</span>
+            ) : (
+              <span>{figures.time}</span>
+            )}
           </PanelRow>
           {figures.slurm && (
-            <PanelRow label="SLURM asks for">
-              <span className="font-mono">{figures.slurm}</span>
+            <PanelRow label="Time limit">
+              <span>{figures.slurm}</span>
             </PanelRow>
           )}
           {figures.cache && <PanelRow label="Input cache">{figures.cache}</PanelRow>}
         </dl>
 
-        <Button type="button" variant="link" onClick={onChangeCores} className="h-auto min-h-8 gap-1.5 p-0 text-sm">
-          <Settings2 aria-hidden="true" />
+        <Button type="button" variant="link" onClick={onChangeCores} className="-mt-2 h-auto min-h-8 gap-1.5 self-start p-0 text-[14.5px] font-semibold">
+          <Settings2 aria-hidden="true" className="size-[15px]" />
           Change cores
+          <ChevronRight aria-hidden="true" className="size-3.5" />
         </Button>
       </fieldset>
 
-      {publishedAnswer.status === "answered" && (
-        <div className="space-y-3">
-          <PublishedAnswerNotice />
-          <PublishedAnswerCard answer={publishedAnswer.answer} draftStart={parameters.temporal_range_start} compact />
-        </div>
-      )}
       {publishedAnswer.status === "loading" && <AnswerSkeleton />}
       {publishedAnswer.status === "error" && (
-        <p role="status" className="flex items-start gap-2 text-xs text-muted-foreground">
+        <p role="status" className="flex items-start gap-2 text-[13.5px] leading-[1.5] text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           We couldn&apos;t check whether this is already published. You can still submit it.
         </p>
       )}
       {publishedAnswer.status !== "loading" && submitCard}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <div className="min-w-0">{saveStatus}</div>
-        {saveButton}
-      </div>
-
-      <div className="border-t pt-4">
-        <fieldset disabled={disabled} className="min-w-0 border-0 p-0">
-          <DraftNameSection
-            bare
-            name={name}
-            description={description}
-            serverErrors={serverErrors}
-            onNameChange={onNameChange}
-            onDescriptionChange={onDescriptionChange}
-          />
-        </fieldset>
+      <div className="flex flex-col gap-3">
+        <div className="[&>span]:flex [&>span]:w-full [&_button]:min-h-[42px] [&_button]:w-full [&_button]:rounded-[14px]">{saveButton}</div>
+        <div className="min-w-0 text-[13.5px] text-muted-foreground">{saveStatus}</div>
       </div>
     </section>
   );

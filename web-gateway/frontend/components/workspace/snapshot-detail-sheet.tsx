@@ -62,7 +62,7 @@ export function SnapshotDetailSheet({
         <SheetBody className="space-y-4">
           <SheetDescription className="leading-relaxed">{dataset.about.description}</SheetDescription>
 
-          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[13px] text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <Calendar aria-hidden="true" className="size-3.5" />
               {start} – {end}
@@ -75,7 +75,7 @@ export function SnapshotDetailSheet({
 
           <BoundingBoxMap north={northlimit} south={southlimit} east={eastlimit} west={westlimit} />
 
-          <p className="text-xs font-medium text-muted-foreground">
+          <p className="text-[13px] font-medium text-muted-foreground">
             {dataset.uses.modelInputs.length > 1 ? "Model inputs" : "Model input"}:{" "}
             {modelInputPresent === null
               ? "checking…"
@@ -86,7 +86,7 @@ export function SnapshotDetailSheet({
 
           {dataset.simulation.outputVariables.length > 0 && (
             <div>
-              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Output variables</p>
+              <p className="mb-1.5 text-[13px] font-medium text-muted-foreground">Output variables</p>
               <OutputVariablesTable variables={dataset.simulation.outputVariables} />
             </div>
           )}

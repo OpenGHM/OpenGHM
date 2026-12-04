@@ -6,8 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
 import { isCodeRef } from "@/lib/jobs/basis";
+import { CandidateChoice } from "@/components/workspace/processes/process-candidate-choice";
 import { cn } from "@/lib/utils";
-import { addsNote, initName } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
   calibrationBar,
@@ -17,14 +17,14 @@ import {
   columnChoice,
   hasCandidates,
   isColumnField,
-  isFileField,
   isChanged,
   isConstantForDataset,
   isEditableField,
+  isRemovable,
+  isRemoved,
   valueType,
   type ColumnChoice,
   type CustomParams,
-  type DatasetCandidate,
   type FieldType,
   type ParamField,
 } from "@/lib/workspace/model-parameters";
@@ -41,13 +41,24 @@ export interface FieldControlProps {
   onChange: (value: string) => void;
   /** A column field: what it is chosen among (`columnChoice`). */
   columns?: ColumnChoice | null;
+  /** A date the run keeps inside a span (the spin-up, inside the climate data's coverage): the year and month are
+   *  chosen among what the span allows. Null or absent: the year is typed. */
+  dateRange?: DateRange | null;
+  /** What an empty box shows, in grey: WBM's default for a key the draft removes from the init. */
+  placeholder?: string;
+}
+
+/** The dates a date field may take, as ISO dates, either end optional. */
+export interface DateRange {
+  start: string | null;
+  end: string | null;
 }
 
 const CONTROL_INPUT = "h-10 rounded-lg font-mono md:text-sm";
 
 /** A number, or an integer (`step` 1: the browser flags a fraction). `min` and
  *  `max` are the tree's; the unit sits inside the box, at its right end. */
-function NumberControl({ field, id, value, describedBy, invalid, onChange }: FieldControlProps) {
+function NumberControl({ field, id, value, describedBy, invalid, onChange, placeholder }: FieldControlProps) {
   const unit = field.unit;
   return (
     <div className="relative min-w-0 flex-1">
@@ -56,7 +67,7 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange }: Fie
         type="number"
         inputMode={field.type === "int" ? "numeric" : "decimal"}
         step={field.type === "int" ? 1 : "any"}
-        placeholder={field.edit_as === "number" ? "Constant" : undefined}
+        placeholder={field.edit_as === "number" ? "Constant" : placeholder}
         min={field.min ?? undefined}
         max={field.max ?? undefined}
         value={value}
@@ -70,7 +81,7 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange }: Fie
         onChange={(e) => onChange(e.target.value)}
       />
       {unit && (
-        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[13px] text-muted-foreground">
+        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[14px] text-muted-foreground">
           {unit}
         </span>
       )}
@@ -128,73 +139,22 @@ function EnumControl({ field, id, value, describedBy, invalid, onChange }: Field
   );
 }
 
-/** What a dataset is called in a list: its name, time step and unit. `ambiguous` is true when another dataset of
- *  the list has the same name (the glacier area files of one input share a name, a 6 arc-minute and a 1 km
- *  file among them): the file's name is then added, so the choice can be told apart. */
-const candidateLabel = (c: DatasetCandidate, ambiguous = false) =>
-  (c.kind !== undefined
-    ? [c.name, c.model_input?.name].filter(Boolean).join(" · ")
-    : `${c.name} · ${c.time_series || "no time series"} · ${c.unit || "no unit"}${
-        // a dataset of an input the draft does not link yet: choosing it adds that input (ADR 0046)
-        c.linked === false && c.model_input ? ` · adds ${c.model_input.name}` : ""
-      }`) + (ambiguous ? ` · ${initName(c.value)}` : "");
-
-/** The names that more than one candidate of a list carries. */
-const sharedNames = (candidates: DatasetCandidate[]): Set<string> => {
-  const seen = new Set<string>();
-  const shared = new Set<string>();
-  for (const c of candidates) (seen.has(c.name) ? shared : seen).add(c.name);
-  return shared;
-};
-
 /** One of the datasets of the snapshot's model input, all in the field's unit, or, where the field
  *  also takes a number (`edit_as`), a constant typed beside the select: both write the same key. A
  *  dataset WBM cannot read is listed, greyed and not chosen (the reason is under the field). A
  *  required field has no "not set". */
-function CandidateControl({ field, id, value, describedBy, invalid, onChange }: FieldControlProps) {
-  const candidates = field.candidates ?? [];
-  const shared = sharedNames(candidates);
-  const takesNumber = field.edit_as === "number";
-  const listed = candidates.some((c) => c.value === value);
-  const constant = takesNumber && value !== "" && !listed && Number.isFinite(Number(value));
+function CandidateControl({ field, value, describedBy, invalid, onChange }: FieldControlProps) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <SelectBox
-        id={id}
-        value={constant ? "" : value}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="" disabled={field.required === true && !takesNumber}>
-          {field.required ? (isFileField(field) ? "Choose a file…" : "Choose a dataset…") : "Not set"}
-        </option>
-        {value !== "" && !listed && !constant && (
-          // the value is not a candidate: the snapshot's own dataset (the repository does not offer it), else as it is
-          <option value={value}>{value === field.current ? `${initName(value)} · the snapshot's own` : value}</option>
-        )}
-        {candidates.map((c) => (
-          <option key={c.value} value={c.value} disabled={c.disabled !== null} title={c.disabled ?? undefined}>
-            {candidateLabel(c, shared.has(c.name))}
-            {c.disabled !== null && " (cannot be used)"}
-          </option>
-        ))}
-      </SelectBox>
-      {takesNumber && (
-        <Input
-          type="number"
-          inputMode="decimal"
-          step="any"
-          placeholder="or a constant"
-          aria-label={`${field.label}, a constant`}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
-          value={constant ? value : ""}
-          className={CONTROL_INPUT}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </div>
+    <CandidateChoice
+      field={field}
+      label={field.label}
+      ariaLabel={field.label}
+      optional={field.required !== true}
+      invalid={invalid}
+      describedBy={describedBy}
+      value={value}
+      onChange={onChange}
+    />
   );
 }
 
@@ -252,17 +212,18 @@ function BoolControl({ field, id, value, describedBy, invalid, onChange }: Field
           <span className="absolute top-[3px] left-[3px] size-[18px] rounded-full bg-white shadow-xs transition-transform motion-reduce:transition-none" />
         </span>
       </span>
-      <span className="text-[13px] text-muted-foreground">{displayValue(field, value === "" ? null : value)}</span>
+      <span className="text-[14px] text-muted-foreground">{displayValue(field, value === "" ? null : value)}</span>
     </>
   );
 }
 
-function StringControl({ id, value, describedBy, invalid, onChange }: FieldControlProps) {
+function StringControl({ id, value, describedBy, invalid, onChange, placeholder }: FieldControlProps) {
   return (
     <Input
       id={id}
       type="text"
       autoComplete="off"
+      placeholder={placeholder}
       value={value}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
@@ -272,7 +233,136 @@ function StringControl({ id, value, describedBy, invalid, onChange }: FieldContr
   );
 }
 
-function DateControl({ id, value, describedBy, invalid, onChange }: FieldControlProps) {
+/**
+ * The fields WBM reads to the month only: the spin-up's start is moved to the 1st of its month and its end to the last
+ * day of its month (`add_spinup_dates` in images/wbm-tools-lite/wbm/model/RIMS/WBM.pm), so they are a year and a month,
+ * written as the day WBM would use.
+ */
+const MONTH_FIELDS: Readonly<Record<string, "first" | "last">> = { "Spinup.Start": "first", "Spinup.End": "last" };
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** The day a year and a month are written as: the 1st, or the last day of the month. */
+export function monthDate(year: string, month: number, edge: "first" | "last"): string {
+  const y = Number(year);
+  const day = edge === "first" ? 1 : new Date(Date.UTC(y, month, 0)).getUTCDate();
+  return `${year.padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** The first and last month (year * 12 + month - 1) a date field may take in a span: a start is the 1st of its month, an
+ *  end the last day, so a span that begins after the 1st leaves its first month to the end only, and one that ends
+ *  before the last day leaves its last month to the start only. */
+function monthBounds(range: DateRange | null, edge: "first" | "last"): { lo: number; hi: number } {
+  const index = (date: string | null): { y: number; m: number; d: number } | null => {
+    const found = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
+    return found ? { y: Number(found[1]), m: Number(found[2]), d: Number(found[3]) } : null;
+  };
+  const from = index(range?.start ?? null);
+  const to = index(range?.end ?? null);
+  const lo = from ? from.y * 12 + from.m - 1 + (edge === "first" && from.d > 1 ? 1 : 0) : -Infinity;
+  const hi = to
+    ? to.y * 12 + to.m - 1 - (edge === "last" && to.d < new Date(Date.UTC(to.y, to.m, 0)).getUTCDate() ? 1 : 0)
+    : Infinity;
+  return { lo, hi };
+}
+
+function MonthControl({ field, id, value, describedBy, invalid, onChange, dateRange }: FieldControlProps) {
+  const edge = MONTH_FIELDS[field.path];
+  const match = /^(\d{4})-(\d{2})/.exec(value);
+  const [year, setYear] = useState(match ? match[1] : "");
+  const month = match ? Number(match[2]) : 0;
+  const { lo, hi } = monthBounds(dateRange ?? null, edge);
+  const bounded = Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo;
+  const write = (y: string, m: number) => {
+    if (/^\d{4}$/.test(y) && m >= 1 && m <= 12) onChange(monthDate(y, m, edge));
+  };
+  const allowed = (y: number, m: number) => y * 12 + m - 1 >= lo && y * 12 + m - 1 <= hi;
+  const years: number[] = [];
+  if (bounded) {
+    for (let y = Math.floor(lo / 12); y <= Math.floor(hi / 12); y++) years.push(y);
+    // a year the value has that the span does not offer is listed as it is, so the select shows it
+    if (/^\d{4}$/.test(year) && !years.includes(Number(year))) years.push(Number(year));
+    years.sort((a, b) => a - b);
+  }
+  const chooseYear = (text: string) => {
+    setYear(text);
+    const y = Number(text);
+    if (!bounded || !month || allowed(y, month)) return write(text, month);
+    // the month is outside the span in this year: the nearest one inside it
+    const nearest = Math.min(12, Math.max(1, Math.min(Math.max(y * 12 + month - 1, lo), hi) - y * 12 + 1));
+    write(text, nearest);
+  };
+  const monthSelect = "h-10 w-full appearance-none rounded-lg border border-input bg-card pr-9 pl-3 text-[14px] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  return (
+    <div className="flex min-w-0 flex-1 gap-2">
+      <div className="relative min-w-0 flex-1">
+        <select
+          id={id}
+          value={month || ""}
+          aria-label={`${field.label ?? field.path}, month`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          className={monthSelect}
+          onChange={(e) => write(year, Number(e.target.value))}
+        >
+          {!month && <option value="">Month</option>}
+          {MONTHS.map((name, i) => (
+            <option key={name} value={i + 1} disabled={bounded && /^\d{4}$/.test(year) && !allowed(Number(year), i + 1) && i + 1 !== month}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+      </div>
+      {bounded ? (
+        <div className="relative w-28 shrink-0">
+          <select
+            value={year}
+            aria-label={`${field.label ?? field.path}, year`}
+            aria-invalid={invalid || undefined}
+            className={monthSelect}
+            onChange={(e) => chooseYear(e.target.value)}
+          >
+            {!/^\d{4}$/.test(year) && <option value="">Year</option>}
+            {years.map((y) => (
+              <option key={y} value={String(y).padStart(4, "0")}>
+                {y}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+        </div>
+      ) : (
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={9999}
+          step={1}
+          placeholder="Year"
+          value={year}
+          aria-label={`${field.label ?? field.path}, year`}
+          aria-invalid={invalid || undefined}
+          className={cn(CONTROL_INPUT, "w-28 shrink-0")}
+          onChange={(e) => {
+            setYear(e.target.value);
+            write(e.target.value, month);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DateControl(props: FieldControlProps) {
+  if (MONTH_FIELDS[props.field.path]) return <MonthControl {...props} />;
+  const { id, value, describedBy, invalid, onChange } = props;
   return (
     <Input
       id={id}
@@ -307,14 +397,14 @@ function ReadOnlyControl({ field, id, describedBy }: FieldControlProps) {
       className="min-w-0 flex-1 rounded-lg bg-muted/50 px-2.5 py-1.5"
     >
       {text === null ? (
-        <code className="block font-mono text-[12px] text-muted-foreground">Not set</code>
+        <code className="block font-mono text-[13px] text-muted-foreground">Not set</code>
       ) : path ? (
         <>
-          <code className="block truncate font-mono text-[12px] text-foreground">{path.name}</code>
-          <span className="block truncate font-mono text-[12px] text-muted-foreground">{path.dir}</span>
+          <code className="block truncate font-mono text-[13px] text-foreground">{path.name}</code>
+          <span className="block truncate font-mono text-[13px] text-muted-foreground">{path.dir}</span>
         </>
       ) : (
-        <code className="block font-mono text-[12px] break-all text-foreground">{text}</code>
+        <code className="block font-mono text-[13px] break-all text-foreground">{text}</code>
       )}
     </div>
   );
@@ -355,8 +445,21 @@ export function FieldControl(props: FieldControlProps) {
   return <Control {...props} />;
 }
 
-const MUTED = "text-xs leading-normal text-muted-foreground";
-const PILL = "rounded-full px-2 py-0.5 text-[12px] leading-none font-semibold";
+/** WBM's default as a control holds it, for a field the snapshot does not set: only for a number, a choice among the
+ *  tree's options, a switch or a text; null for anything else, or when there is no default. */
+function defaultShown(field: ParamField, scalar: boolean): string | null {
+  if (!scalar || field.default === null) return null;
+  const text = String(field.default);
+  const type = valueType(field);
+  if (type === "enum") return (field.options ?? []).some((o) => o.value === text) ? text : null;
+  if (type === "number" || type === "int") return Number.isFinite(Number(text)) ? text : null;
+  if (type === "bool01") return text === "0" || text === "1" ? text : null;
+  if (type === "string") return text;
+  return null;
+}
+
+const MUTED = "text-[13px] leading-normal text-muted-foreground";
+const PILL = "rounded-full px-2 py-0.5 text-[13px] leading-none font-semibold";
 
 function Range({ lo, hi, unit }: { lo: number | null; hi: number | null; unit: string | null }) {
   const u = unit ? ` ${unit}` : "";
@@ -392,7 +495,7 @@ function Doc({ id, text }: { id: string; text: string }) {
   const long = text.length > 140;
   return (
     <div className="mt-1">
-      <p id={id} className={cn("text-[12px] leading-normal text-muted-foreground", long && !expanded && "line-clamp-2")}>
+      <p id={id} className={cn("text-[13px] leading-normal text-muted-foreground", long && !expanded && "line-clamp-2")}>
         {text}
       </p>
       {long && (
@@ -401,7 +504,7 @@ function Doc({ id, text }: { id: string; text: string }) {
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded(!expanded)}
-          className="mt-0.5 rounded text-xs font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="mt-0.5 rounded text-[13px] font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {expanded ? "Less" : "More"}
         </button>
@@ -487,9 +590,12 @@ export function ParamFieldRow({
   onChange,
   onReset,
   onForkChange,
+  dateRange = null,
 }: {
   field: ParamField;
   custom: CustomParams | null;
+  /** The span a spin-up date lies in (see `FieldControlProps.dateRange`). */
+  dateRange?: DateRange | null;
   fork?: DatasetFork | null;
   datasetId?: string;
   /** The backend's message for this path. */
@@ -521,9 +627,19 @@ export function ParamFieldRow({
   const columns = editable ? columnChoice(field, custom) : null;
   const unusable = (field.candidates ?? []).filter((c) => c.disabled !== null);
   const own = effectiveValue(field, custom) ?? "";
+  // The draft removes this key from the init (`""` on a scalar's path): WBM's default applies. A box that types
+  // (number, text) is empty and shows the default as its placeholder, so clearing it to retype does not fill it;
+  // a choice or a switch shows the default itself.
+  const removed = isRemoved(field, custom);
+  const removable = isRemovable(field) && !removed;
+  const typed = valueType(field) === "number" || field.type === "int" || field.type === "string";
   // A dataset's value is a path, which a number box cannot hold: the box is empty until
   // the draft sets a constant.
-  const value = constant && !valueChanged && !Number.isFinite(Number(own)) ? "" : own;
+  const stored = constant && !valueChanged && !Number.isFinite(Number(own)) ? "" : own;
+  // A key the snapshot does not set runs with WBM's default: the control shows that value (as the coefficient card
+  // does), not an empty box. Nothing is written until the person changes it.
+  const fallback = defaultShown(field, editable && !pickable) ?? "";
+  const value = removed ? (typed ? "" : fallback) : own === "" && !valueChanged ? fallback : stored;
   const forkable = field.forkable === true && datasetId !== undefined && onForkChange !== undefined && isDataInit(own);
   // A dataset only a copy can use (WBM 23.9.0 refuses the file itself) is chosen with its copy.
   const repair = field.candidates?.find((c) => c.value === own)?.repair ?? null;
@@ -532,7 +648,7 @@ export function ParamFieldRow({
   const calibration = numeric ? field.calibration : null;
   const outside = calibration !== null && calibrationBar(calibration, { min: field.min, max: field.max }, field.current, value).outside;
   // The control shows the snapshot's value itself, unless the draft changed it or the box cannot hold it.
-  const snapshotShown = !fromCode && (valueChanged || value !== (field.current ?? ""));
+  const snapshotShown = !fromCode && (valueChanged || stored !== (field.current ?? ""));
   const snapshot = displayValue(field, field.current);
   const whenText = when === undefined ? (field.show_if ? `Applies when ${field.show_if}` : null) : when;
   const ids = {
@@ -549,7 +665,11 @@ export function ParamFieldRow({
   // What goes in the line under the control, in this order.
   const facts: { key: string; node: ReactNode; tone?: "warning" }[] = [];
   if (snapshotShown) facts.push({ key: "snapshot", node: <>Snapshot: {snapshot}</> });
-  if (!changed && defaultDiffers(field)) facts.push({ key: "default", node: <>WBM default: {displayValue(field, field.default)}</> });
+  if (removed) facts.push({ key: "removed", node: <>Removed from the init: WBM&apos;s default applies.</> });
+  // A key the init does not set runs with WBM's default, which the control already shows.
+  const notInInit = !changed && !removed && field.current === null && field.default !== null;
+  if (notInInit) facts.push({ key: "default", node: <>Not in the init: WBM&apos;s default.</> });
+  else if (!changed && defaultDiffers(field)) facts.push({ key: "default", node: <>WBM default: {displayValue(field, field.default)}</> });
   if (editable && hasRange) {
     facts.push({
       key: "allowed",
@@ -566,15 +686,13 @@ export function ParamFieldRow({
       node: (
         <>
           Suggested range <Range lo={calibration[0]} hi={calibration[1]} unit={field.unit} />
-          {field.calibration_source ? ` (${field.calibration_source})` : null}
         </>
       ),
     });
   }
   if (outside) facts.push({ key: "outside", node: <>Outside the suggested range</>, tone: "warning" });
   if (warning) facts.push({ key: "warning", node: <>{warning}</>, tone: "warning" });
-  const adds = pickable ? field.candidates?.find((c) => c.value === own && c.linked === false && c.model_input) : undefined;
-  if (adds?.model_input) facts.push({ key: "adds", node: <>{addsNote(adds.model_input)}</> });
+  // which input a choice adds is said on the candidate's own card
   if (constant) facts.push({ key: "constant", node: <>A number replaces the dataset with a constant everywhere.</> });
   if (columns?.table === null) {
     facts.push({ key: "columns", node: <>Choose the polygons first: the columns are those of the polygon attribute table.</> });
@@ -595,17 +713,31 @@ export function ParamFieldRow({
         <div className={cn("min-w-0", forkable && "sm:row-span-2")}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {editable ? (
-              <Label htmlFor={id} className="text-[13px] leading-snug font-semibold text-foreground">
+              <Label htmlFor={id} className="text-[14px] leading-snug font-semibold text-foreground">
                 <span>
                   <Highlighted text={field.label} query={highlight} />
                 </span>
               </Label>
             ) : (
-              <span className="text-[13px] leading-snug font-semibold text-foreground">
+              <span className="text-[14px] leading-snug font-semibold text-foreground">
                 <Highlighted text={field.label} query={highlight} />
               </span>
             )}
             {changed && !fromCode && <span className={cn(PILL, "bg-primary/10 text-primary")}>Changed</span>}
+            {changed && (
+              // On the label line, in the left column: never beside the control, where the pointer is while a number's
+              // spinner is clicked. It appears with the Changed mark, on a line that is already there.
+              <button
+                type="button"
+                aria-label={`Reset ${field.label}`}
+                title={fromCode ? "Clear this value" : "Back to the snapshot's value"}
+                onClick={onReset}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-primary/40 bg-card px-2 text-[12.5px] font-semibold text-primary outline-none transition-colors hover:bg-primary/10 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <RotateCcw aria-hidden="true" className="size-3.5" />
+                Reset
+              </button>
+            )}
             {!editable && (
               <span title="Read-only in the wizard" className="inline-flex items-center text-muted-foreground">
                 <Lock aria-hidden="true" className="size-3.5" />
@@ -620,13 +752,13 @@ export function ParamFieldRow({
             )}
           </div>
           {showKeys && (
-            <code className="mt-0.5 block font-mono text-[12px] leading-snug break-all text-muted-foreground">{field.path}</code>
+            <code className="mt-0.5 block font-mono text-[13px] leading-snug break-all text-muted-foreground">{field.path}</code>
           )}
           {field.doc && <Doc id={ids.doc} text={field.doc} />}
         </div>
 
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className={cn("flex items-center gap-1.5", removed && !typed && "opacity-60")}>
             <FieldControl
               field={field}
               id={id}
@@ -635,18 +767,9 @@ export function ParamFieldRow({
               invalid={Boolean(error)}
               onChange={onChange}
               columns={columns}
+              dateRange={dateRange}
+              placeholder={removed && typed && fallback !== "" ? fallback : undefined}
             />
-            {changed && (
-              <button
-                type="button"
-                aria-label={`Reset ${field.label}`}
-                title={fromCode ? "Clear this value" : "Back to the snapshot's value"}
-                onClick={onReset}
-                className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8 sm:min-w-8"
-              >
-                <RotateCcw aria-hidden="true" className="size-4" />
-              </button>
-            )}
           </div>
           {calibration && (
             <CalibrationBar
@@ -659,13 +782,24 @@ export function ParamFieldRow({
           )}
           {/* One fact a line: the column is narrow, and a wrapped "·" list starts lines with a dot. */}
           <p id={ids.facts} className={cn(MUTED, "mt-1.5 flex flex-col gap-y-0.5")}>
-            {!snapshotShown && !fromCode && <span className="sr-only">In this snapshot: {snapshot}.</span>}
+            {!snapshotShown && !fromCode && !notInInit && <span className="sr-only">In this snapshot: {snapshot}.</span>}
             {facts.map((fact) => (
               <span key={fact.key} className={cn(fact.tone === "warning" && "font-medium text-warning")}>
                 {fact.node}
               </span>
             ))}
           </p>
+          {removable && (
+            <button
+              type="button"
+              aria-label={`Remove from init: ${field.label}`}
+              title="Take this key out of the snapshot's init; WBM's default applies"
+              onClick={() => onChange("")}
+              className="mt-1 rounded text-[13px] text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              Remove from init
+            </button>
+          )}
         </div>
 
         {forkable && (
@@ -704,7 +838,7 @@ export function ParamFieldRow({
           </p>
         )}
         {error && (
-          <p id={ids.error} className="text-xs text-destructive">
+          <p id={ids.error} className="text-[13px] text-destructive">
             {error}
           </p>
         )}

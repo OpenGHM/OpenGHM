@@ -36,7 +36,8 @@ from typing import Awaitable, Callable, Iterable, Mapping, NamedTuple, Sequence
 
 from app.models.job import JobParameters
 from app.services import job_script, model_parameters
-from app.wbm_init import forks, model_input, raster_grid, reader, table_header, tree, validate
+from app.wbm_init import forks, model_input, raster_grid, reader, required, table_header, tree, validate
+from app.wbm_init.changes import Unset
 
 logger = logging.getLogger(__name__)
 
@@ -103,12 +104,26 @@ def _fmt_number(value: float) -> str:
     return format(value, "g")
 
 
+def _remove(values: dict, path: str) -> None:
+    *parents, last = path.split(".")
+    node: object = values
+    for name in parents:
+        node = node.get(name) if isinstance(node, dict) else None
+    if isinstance(node, dict):
+        node.pop(last, None)
+
+
 def apply_changes(values: dict, changes: Mapping[str, object]) -> dict:
     """A copy of `values` with `changes` (init key path -> value) set as the toolkit's editor
-    sets them: a missing block is made, a plain string that stands for a block (`PET => 'Hamon'`)
+    sets them (`UNSET` removes the key, before anything is set): a missing block is made, a plain string that stands for a block (`PET => 'Hamon'`)
     becomes the block holding it as its `method`, a number is its text."""
     out = copy.deepcopy(values)
     for path, value in changes.items():
+        if isinstance(value, Unset):  # the toolkit removes these first, then writes the rest
+            _remove(out, path)
+    for path, value in changes.items():
+        if isinstance(value, Unset):
+            continue
         text = _fmt_number(value) if isinstance(value, float) else str(value)
         *parents, last = path.split(".")
         node = out
@@ -1967,6 +1982,60 @@ def _finding(rule_id: str, level: str, issues: list[Issue]) -> Finding:
     return Finding(rule_id, level, " ".join(i.message for i in issues), paths)
 
 
+async def _period_outside_forcing(
+    snapshot: dict,
+    snapshot_id: str,
+    loaded: model_parameters.Loaded,
+    run: Run,
+    catalogue: Sequence[tuple[str, dict]] | None,
+    model_input_ids: Sequence[str] | None,
+) -> list[Finding]:
+    """`run_period_outside_forcing` (the code-basis draft's rule, `required.outside_forcing`) for a snapshot
+    draft: a run or spin-up date the draft changed that leaves the common coverage of the forcing it reads
+    (precipitation and air temperature, as their model inputs declare it). A date equal to the snapshot's own
+    is never judged, and a forcing whose coverage cannot be determined judges nothing."""
+    keys = (RUN_START, RUN_END, SPINUP_START, SPINUP_END)
+
+    def text(values: dict, key: str) -> str:
+        value = reader.lookup(values, key)
+        return value.strip() if isinstance(value, str) else ""
+
+    if all(text(run.values, k) == text(loaded.values, k) for k in keys) or not catalogue:
+        return []
+    values = copy.deepcopy(run.values)
+    try:
+        loaded = await model_parameters.with_choices(snapshot, snapshot_id, loaded, catalogue, model_input_ids)
+    except (model_input.ModelInputError, model_parameters.Unavailable):
+        return []
+    for path in (required.PRECIP, required.AIR_MEAN, required.AIR_MIN, required.AIR_MAX):
+        node = run.resolved.fields.get(path)
+        value = reader.lookup(values, path)
+        if node is None or not isinstance(value, str) or not value or loaded.choices is None:
+            continue
+        found = tree.field_choices(node, values, loaded.choices, run.resolved)
+        current = tree.current_candidate(found, node, values)
+        if current is not None and current.path != value:
+            values = apply_changes(values, {path: current.path})
+    covered = required.forcing_coverage(
+        values, bool(text(values, required.AIR_MEAN)), catalogue
+    )
+    if covered is None:
+        return []
+
+    def judged(key: str, end: bool) -> date | None:
+        # only a date the draft changed: the snapshot's own period is not this rule's to refuse
+        if text(run.values, key) == text(loaded.values, key):
+            return None
+        return required.date_of(text(run.values, key), end=end) if text(run.values, key) else None
+
+    problems = required.outside_forcing(
+        covered,
+        (judged(RUN_START, False), judged(RUN_END, True)),
+        (judged(SPINUP_START, False), judged(SPINUP_END, True)),
+    )
+    return [Finding(p.rule, "error", p.message, p.paths) for p in problems]
+
+
 async def check(
     snapshot_id: str,
     snapshot: dict,
@@ -2009,4 +2078,5 @@ async def check(
             issues = list(evaluator(ctx)) if evaluator else []
         if issues:
             out.append(_finding(rule_id, entry["level"], issues))
+    out.extend(await _period_outside_forcing(snapshot, snapshot_id, loaded, run, catalogue, model_input_ids))
     return Checks(tuple(out), checked)

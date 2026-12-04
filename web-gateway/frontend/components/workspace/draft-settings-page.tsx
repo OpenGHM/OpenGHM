@@ -13,7 +13,7 @@ import { DraftOutputStep } from "@/components/workspace/draft-output-step";
 import { DraftRegionStep } from "@/components/workspace/draft-region-step";
 import { SettingsPageProvider, sectionHeadingId } from "@/components/workspace/draft-step-heading";
 import { DraftTreeStep } from "@/components/workspace/draft-tree-step";
-import { ALL_PARAMETERS_ID } from "@/components/workspace/parameters/all-parameters-drawer";
+import { ALL_PARAMETERS_ID, requestDrawerKey } from "@/components/workspace/parameters/all-parameters-drawer";
 import { ParametersSection } from "@/components/workspace/parameters/parameters-section";
 import { ADD_PROCESS_ID } from "@/components/workspace/processes/processes-drawer";
 import { processRowId } from "@/components/workspace/processes/process-row";
@@ -28,7 +28,7 @@ import type { ComputeEstimate, SlurmConfig } from "@/lib/jobs/types";
 import { dateMessages } from "@/lib/workspace/draft-checks";
 import type { InputInfo } from "@/lib/workspace/dataset-choices";
 import type { DraftChanges } from "@/lib/workspace/draft-changes";
-import type { DraftContext, DraftField, DraftLocal } from "@/lib/workspace/draft-state";
+import { type DraftContext, type DraftField, type DraftLocal } from "@/lib/workspace/draft-state";
 import { PROCESSES_ANCHOR, sectionElementId, type Anchor, type SectionId } from "@/lib/workspace/draft-wizard";
 import { essentials, type Essential } from "@/lib/workspace/essentials";
 import { coefficientItems } from "@/lib/workspace/parameter-list";
@@ -98,8 +98,6 @@ export function DraftSettingsPage({
   onParametersChange,
   onSwapModelInput,
   onSlurmChange,
-  onNameChange,
-  onDescriptionChange,
   onShowChanges,
   onTabChange,
   searchOpen,
@@ -143,8 +141,6 @@ export function DraftSettingsPage({
   onParametersChange: (parameters: DraftLocal["parameters"]) => void;
   onSwapModelInput: (parameters: DraftLocal["parameters"], modelInputIds: string[]) => void;
   onSlurmChange: (slurm: SlurmConfig) => void;
-  onNameChange: (name: string) => void;
-  onDescriptionChange: (description: string) => void;
   /** The "N from the snapshot" of the Run panel: open the Changes tab. */
   onShowChanges: () => void;
   /** A pick of the search needs the Settings tab. */
@@ -222,6 +218,9 @@ export function DraftSettingsPage({
         allParametersId: ALL_PARAMETERS_ID,
         coefficientRowId: (path) => `parameter:${path}`,
       });
+      // the drawer lists what the init sets: a key it does not set is listed once the search asks for it
+      if (entry.target.kind === "parameter" || (entry.target.kind === "coefficient" && action.kind === "row" && action.rowId === ALL_PARAMETERS_ID))
+        requestDrawerKey(entry.target.path);
       if (action.kind === "reveal" && action.advanced) setShowAdvanced(true);
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -254,11 +253,11 @@ export function DraftSettingsPage({
     <SettingsPageProvider value>
       <ShowAdvancedProvider value={{ showAdvanced, setShowAdvanced }}>
       <RevealProvider value={request}>
-      <div className="lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-x-6 lg:gap-y-5 xl:grid-cols-[12.5rem_minmax(0,1fr)_21.5rem]">
+      <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-5 xl:grid-cols-[200px_minmax(0,1fr)_320px]">
         <div
           className={
             tab === "settings"
-              ? "mb-4 lg:sticky lg:top-5 lg:col-start-1 lg:row-start-1 lg:mb-0 lg:self-start"
+              ? "mb-4 lg:sticky lg:top-6 lg:col-start-1 lg:row-start-1 lg:mb-0 lg:self-start"
               : "hidden"
           }
         >
@@ -267,17 +266,16 @@ export function DraftSettingsPage({
             badges={badges}
             hrefFor={hrefFor}
             onSelect={onSelectSection}
-            advanced={{ checked: showAdvanced, onChange: setShowAdvanced }}
           />
         </div>
 
-        <div className="min-w-0 space-y-10 lg:col-start-2 lg:row-start-1 lg:col-end-3">
+        <div className="min-w-0 space-y-9 lg:col-start-2 lg:row-start-1 lg:col-end-3">
           <div
             role="tabpanel"
             id={tabPanelId("settings")}
             aria-labelledby={tabId("settings")}
             hidden={tab !== "settings"}
-            className="space-y-10"
+            className="space-y-9"
           >
             <BasisNotice ctx={ctx} />
 
@@ -358,6 +356,7 @@ export function DraftSettingsPage({
                 customErrors={rowErrors}
                 customError={wholeSetError("outputs")}
                 hidden={elsewhere}
+                opened={opened}
                 modelParameters={modelParameters}
                 onRetryModelParameters={onRetryModelParameters}
                 onParametersChange={setParameters}
@@ -415,23 +414,19 @@ export function DraftSettingsPage({
           </div>
         </div>
 
-        <div id="draft-run-panel" className="mt-6 min-w-0 scroll-mt-4 lg:col-start-2 lg:row-start-2 lg:mt-0 xl:col-start-3 xl:row-start-1 xl:sticky xl:top-5 xl:max-h-[calc(100dvh-2.5rem)] xl:self-start xl:overflow-y-auto">
+        <div id="draft-run-panel" className="mt-6 min-w-0 scroll-mt-4 lg:col-start-2 lg:row-start-2 lg:mt-0 xl:col-start-3 xl:row-start-1 xl:sticky xl:top-6 xl:max-h-[calc(100dvh-3rem)] xl:self-start xl:overflow-y-auto">
           <RunPanel
             blockers={blockers}
             checks={checks}
             figures={figures}
             changes={changes.count}
             fromCode={!!ctx.code}
+            essentialsLeft={ctx.code && ready ? required.items.filter((item) => !item.done).map((item) => item.label) : undefined}
+            wbmVersion={ctx.code?.version ?? null}
             publishedAnswer={publishedAnswer}
-            parameters={parameters}
             submitCard={submitCard}
             saveButton={saveButton}
             saveStatus={saveStatus}
-            name={local.name}
-            description={local.description}
-            serverErrors={serverErrors}
-            onNameChange={onNameChange}
-            onDescriptionChange={onDescriptionChange}
             onShowChanges={onShowChanges}
             onChangeCores={() => onEditStep("review", "cores")}
             disabled={disabled}

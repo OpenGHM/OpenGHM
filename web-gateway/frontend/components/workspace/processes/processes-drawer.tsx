@@ -1,9 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Search, X } from "lucide-react";
+import { ChevronRight, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { ProcessCard } from "@/components/workspace/processes/process-card";
 import type { ProcessCtx } from "@/components/workspace/processes/process-context";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
@@ -26,21 +33,28 @@ const FILTERS: readonly { value: ProcessFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "on", label: "On" },
   { value: "can_add", label: "Can be added" },
-  { value: "output", label: "Turned on by an output" },
   { value: "unavailable", label: "Not available yet" },
 ];
 
 /** The heading of a group of the list. */
-const GROUPS: readonly { value: Exclude<ProcessFilter, "all">; label: string; hint?: string }[] = [
+const GROUPS: readonly {
+  value: Exclude<ProcessFilter, "all">;
+  label: string;
+  hint?: string;
+}[] = [
   { value: "on", label: "On" },
   { value: "can_add", label: "Can be added" },
-  { value: "output", label: "Turned on by an output" },
-  { value: "unavailable", label: "Not available yet", hint: "The repository has no data for these" },
+  {
+    value: "unavailable",
+    label: "Not available yet",
+    hint: "The repository has no data for these",
+  },
 ];
 
 /**
  * The drawer that lists every process of this WBM version (ADR 0055): those that are on, those that can be added with
- * the data the repository publishes, those an output variable turns on, and those that are not available yet and why.
+ * the data the repository publishes, and those that are not available yet and why. A process an output turns on is not
+ * here: it is chosen in Outputs.
  * A search looks in names, init keys and what a process needs; the filters show one kind, each with its count. Add opens
  * the process's card in place (`ProcessAddCard`); nothing is written until that card's Add, which writes it and closes the drawer. It is a dialog: focus stays
  * in it, Escape closes it, and focus returns to the "Add a process" button.
@@ -48,15 +62,17 @@ const GROUPS: readonly { value: Exclude<ProcessFilter, "all">; label: string; hi
 export function ProcessesDrawer({
   entries,
   ctx,
-  version,
   onAdd,
   onClose,
 }: {
   entries: readonly ProcessEntry[];
   ctx: ProcessCtx;
-  version: string;
   /** A process was added: the new `custom_params` and forks. */
-  onAdd: (entry: ProcessEntry, custom: CustomParams | null, forks: DatasetFork[] | null) => void;
+  onAdd: (
+    entry: ProcessEntry,
+    custom: CustomParams | null,
+    forks: DatasetFork[] | null,
+  ) => void;
   onClose: () => void;
 }) {
   const help = useSectionHelp("rivers");
@@ -64,12 +80,13 @@ export function ProcessesDrawer({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ProcessFilter>("all");
   const [adding, setAdding] = useState<string | null>(null);
+  const [showUnavailable, setShowUnavailable] = useState(false);
   const counts = processCounts(entries);
   const shown = filterProcesses(entries, filter, query);
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent
-        className="sm:max-w-xl"
+        className="sm:max-w-[720px]"
         onCloseAutoFocus={(event) => {
           if (opener?.isConnected) {
             event.preventDefault();
@@ -78,11 +95,17 @@ export function ProcessesDrawer({
         }}
       >
         <SheetHeader>
-          <p className="text-xs font-semibold tracking-wide text-primary uppercase">Processes</p>
-          <SheetTitle className="text-[18px] font-[650] tracking-[-0.02em]">Add a process</SheetTitle>
+          <p className="text-[13px] font-semibold tracking-wide text-primary uppercase">
+            Processes
+          </p>
+          <SheetTitle className="text-[18px] font-[650] tracking-[-0.02em]">
+            Add a process
+          </SheetTitle>
           <SheetDescription>
-            All {entries.length} processes of WBM {version}. A process brings the data it needs, filled in from the repository where
-            only one dataset fits. Whether one can be added is decided by the datasets published in the repository.
+            All {entries.length} processes. A process brings
+            the data it needs, filled in from the repository where only one
+            dataset fits. Whether one can be added is decided by the datasets
+            published in the repository.
           </SheetDescription>
         </SheetHeader>
         <SheetBody {...help} className="space-y-4">
@@ -119,7 +142,11 @@ export function ProcessesDrawer({
               </button>
             )}
           </div>
-          <div role="group" aria-label="Show processes" className="flex flex-wrap gap-1.5">
+          <div
+            role="group"
+            aria-label="Show processes"
+            className="flex flex-wrap gap-1.5"
+          >
             {FILTERS.map(({ value, label }) => (
               <button
                 key={value}
@@ -127,10 +154,10 @@ export function ProcessesDrawer({
                 aria-pressed={filter === value}
                 onClick={() => setFilter(value)}
                 className={cn(
-                  "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8",
+                  "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-[14px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:min-h-8",
                   filter === value
                     ? "border-primary/40 bg-primary/10 text-primary"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
                 {label}
@@ -139,21 +166,64 @@ export function ProcessesDrawer({
             ))}
           </div>
           {shown.length === 0 ? (
-            <p role="status" className="py-6 text-center text-sm text-muted-foreground">
-              No process matches{query.trim() !== "" ? ` “${query.trim()}”` : ""}.
+            <p
+              role="status"
+              className="py-6 text-center text-sm text-muted-foreground"
+            >
+              No process matches
+              {query.trim() !== "" ? ` “${query.trim()}”` : ""}.
             </p>
           ) : (
             GROUPS.map((group) => {
-              const items = shown.filter((entry) => filterOf(entry.state) === group.value);
+              const items = shown.filter(
+                (entry) => filterOf(entry.state) === group.value,
+              );
               if (items.length === 0) return null;
+              // what cannot be added yet is folded away in the whole list, until its arrow opens it; the filter of its
+              // own and a search show it
+              const foldable = group.value === "unavailable" && filter === "all" && query.trim() === "";
+              const open = !foldable || showUnavailable;
+              const listId = `process-group-${group.value}`;
+              const heading = (
+                <>
+                  {group.label}
+                  <span className="ml-1.5 font-normal tabular-nums">
+                    {items.length}
+                  </span>
+                </>
+              );
               return (
-                <section key={group.value} aria-label={group.label} className="space-y-1">
-                  <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    {group.label}
-                    <span className="ml-1.5 font-normal tabular-nums">{items.length}</span>
+                <section
+                  key={group.value}
+                  aria-label={group.label}
+                  className="space-y-1"
+                >
+                  <h3 className="text-[13px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    {foldable ? (
+                      <button
+                        type="button"
+                        aria-label={`${open ? "Hide" : "Show"} processes not available yet (${items.length})`}
+                        aria-expanded={open}
+                        aria-controls={listId}
+                        onClick={() => setShowUnavailable((v) => !v)}
+                        className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 uppercase outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                      >
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn("size-4 transition-transform motion-reduce:transition-none", open && "rotate-90")}
+                        />
+                        {heading}
+                      </button>
+                    ) : (
+                      heading
+                    )}
                   </h3>
-                  {group.hint && filter === "all" && <p className="text-xs text-muted-foreground">{group.hint}</p>}
-                  <ul className="divide-y divide-border">
+                  {open && group.hint && filter === "all" && (
+                    <p className="text-[13px] text-muted-foreground">
+                      {group.hint}
+                    </p>
+                  )}
+                  {open && <ul id={listId} className="divide-y divide-border">
                     {items.map((entry) => (
                       <ProcessCard
                         key={entry.id}
@@ -166,13 +236,9 @@ export function ProcessesDrawer({
                           onAdd(entry, custom, forks);
                           onClose();
                         }}
-                        onChooseOutputs={() => {
-                          onClose();
-                          ctx.onChooseOutputs();
-                        }}
                       />
                     ))}
-                  </ul>
+                  </ul>}
                 </section>
               );
             })

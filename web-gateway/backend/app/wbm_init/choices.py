@@ -86,6 +86,13 @@ class Candidate:
     #: The dataset's `category` label (`metadata.json`, required there): a dataset with no `subcategory` is of the field's kind
     #: when this is the category the field is marked with (`categories.fits`).
     category: str = ""
+    #: Where it is, `(north, south, east, west)` in degrees, as the metadata declares it: the model input's whole
+    #: extent for a dataset, the `networks[]` entry's own box for a river network (None when the entry has none).
+    spatial: tuple[float, float, float, float] | None = None
+    #: A dataset candidate: the descriptor's `File_Path` and `Var_Name` ("" when it states none), what a field
+    #: that holds the data file itself (`NETCDF:<file>:<variable>`) is matched to it by (`reads_file`).
+    file: str = ""
+    var: str = ""
 
 
 @dataclass(frozen=True)
@@ -186,6 +193,37 @@ def same_dataset_path(a: str, b: str) -> bool:
     def norm(p: str) -> str:
         return "/wbm/data_init/" + p[len("/wbm/data/data_init/"):] if p.startswith("/wbm/data/data_init/") else p
     return norm(a) == norm(b)
+
+
+def file_ref(value: str) -> tuple[str, str]:
+    """`(file, variable)` a field value names when it is a data file rather than a descriptor: a plain path, or the
+    GDAL netCDF subdataset form `NETCDF:<file>:<variable>` (the variable is "" for a plain path). `("", "")` for
+    a descriptor (`.init`) or an empty value."""
+    text = value.strip()
+    var = ""
+    if text.upper().startswith("NETCDF:"):
+        body = text[len("NETCDF:"):].strip().strip('"')
+        file, _, var = body.rpartition(":")
+        if not file:  # no variable: the whole text is the file
+            file, var = var, ""
+    else:
+        file = text
+    file = file.strip().strip('"').strip("'")
+    if not file or file.endswith(".init"):
+        return "", ""
+    return file, var.strip().strip('"')
+
+
+def reads_file(candidate: "Candidate", value: str) -> bool:
+    """Whether a field whose value is a data file (`file_ref`) reads the file the candidate's descriptor names
+    (`File_Path`). A descriptor path with date patterns (`{year}`) names many files and matches none. When both
+    sides name a variable they must agree."""
+    file, var = file_ref(value)
+    if not file or not candidate.file or "{" in candidate.file:
+        return False
+    if file_ref(candidate.file)[0] != file:
+        return False
+    return not (var and candidate.var and var != candidate.var)
 
 
 def units_agree(a: str | None, b: str | None) -> bool:

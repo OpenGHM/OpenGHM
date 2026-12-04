@@ -98,6 +98,14 @@ def test_wyomings_network_is_offered_the_five_networks_with_their_input(api, sna
     assert by_value[MERRIMACK] is None
 
 
+def test_a_network_candidate_carries_the_box_of_its_own_entry_and_one_without_a_box_none(api, snapshots, catalogue):
+    found = {c["value"]: c["spatial_coverage"] for c in served(api, snapshots, "wyoming")["Network"]["candidates"]}
+    assert found[WYOMING] == {"north": 52.9167, "south": 28.9167, "east": -77.8333, "west": -123.75}
+    assert found[CONUS] == {"north": 57.1667, "south": 21.75, "east": -60.5833, "west": -127.8333}
+    # not the input's union of its networks: the recorded entries of these two state no box
+    assert found[GLOBAL] is None and found[MERRIMACK] is None
+
+
 def test_a_network_candidate_carries_the_resolution_and_cells_of_its_entry_and_one_without_an_entry_none(bucket):
     meta = copy.deepcopy(published("4f39c9fa"))
     next(n for n in meta["networks"] if n["file"] == "network/Wyoming_05min_flwdir.asc")["cells"] = 67480
@@ -182,7 +190,7 @@ def test_a_save_takes_a_network_candidate_and_refuses_what_no_candidate_names(bu
         assert check(loaded, {"Network": value})["Network"] == (
             "This is not a file this field is offered (Digital river network flow direction)."
         ), value
-    assert check(loaded, {"Network": ""}) == {"Network": "Choose a dataset, or leave this one as it is."}
+    assert check(loaded, {"Network": ""}) == {"Network": "WBM needs this key: it cannot be removed."}
 
 
 def test_a_network_whose_file_is_missing_is_refused_with_its_reason(bucket):

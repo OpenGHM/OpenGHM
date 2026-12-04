@@ -104,10 +104,10 @@ export function JobHeader({ job, preview = false }: { job: Job; preview?: boolea
                 label="Duplicate"
                 variant="on-dark"
                 Icon={Copy}
-                className="shrink-0 rounded-xl px-4 text-[13.5px]"
+                className="shrink-0 rounded-xl px-4 text-[14.5px]"
               />
             )}
-            <Button asChild variant="on-dark" className="min-h-10 shrink-0 gap-2 rounded-xl px-4 text-[13.5px] font-semibold">
+            <Button asChild variant="on-dark" className="min-h-10 shrink-0 gap-2 rounded-xl px-4 text-[14.5px] font-semibold">
               <Link href={newFrom.href}>
                 <FlaskConical aria-hidden="true" />
                 {newFrom.label}

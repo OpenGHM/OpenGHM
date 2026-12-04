@@ -9,7 +9,12 @@ import {
   type ProcessFieldsContext,
 } from "@/components/workspace/processes/process-fields";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
-import type { CustomParams, ParamField, ParamModule, ParamNode } from "@/lib/workspace/model-parameters";
+import type {
+  CustomParams,
+  ParamField,
+  ParamModule,
+  ParamNode,
+} from "@/lib/workspace/model-parameters";
 
 /**
  * The settings of a process that is on, in a drawer (ADR 0055): its own dataset and its settings, drawn with the
@@ -37,7 +42,10 @@ export function ProcessSettingsDrawer({
   onApply: (custom: CustomParams | null, forks: DatasetFork[] | null) => void;
   onClose: () => void;
 }) {
-  const [staged, setStaged] = useState<{ custom: CustomParams | null; forks: readonly DatasetFork[] | null }>({
+  const [staged, setStaged] = useState<{
+    custom: CustomParams | null;
+    forks: readonly DatasetFork[] | null;
+  }>({
     custom: ctx.custom,
     forks: ctx.forks,
   });
@@ -46,10 +54,15 @@ export function ProcessSettingsDrawer({
     ...ctx,
     custom: staged.custom,
     forks: staged.forks,
-    update: (custom, forks) => setStaged((now) => ({ custom, forks: forks === undefined ? now.forks : forks })),
+    update: (custom, forks) =>
+      setStaged((now) => ({
+        custom,
+        forks: forks === undefined ? now.forks : forks,
+      })),
   };
   const dirty =
-    JSON.stringify(staged.custom ?? null) !== JSON.stringify(ctx.custom ?? null) ||
+    JSON.stringify(staged.custom ?? null) !==
+      JSON.stringify(ctx.custom ?? null) ||
     JSON.stringify(staged.forks ?? null) !== JSON.stringify(ctx.forks ?? null);
   return (
     <SettingDrawer
@@ -57,13 +70,29 @@ export function ProcessSettingsDrawer({
       title={mod.name}
       subtitle={mod.path}
       help="rivers"
+      className="sm:max-w-[720px]"
       returnTo={returnTo}
       canApply={dirty}
-      onApply={() => onApply(staged.custom, staged.forks === null ? null : [...(staged.forks ?? [])])}
+      onApply={() =>
+        onApply(
+          staged.custom,
+          staged.forks === null ? null : [...(staged.forks ?? [])],
+        )
+      }
       onClose={onClose}
     >
-      <ShowAdvancedSwitch checked={showAdvanced} total={advancedTotal(nodes, ctx)} onChange={setShowAdvanced} />
-      <ProcessFields nodes={nodes} own={own} parent={mod.key} ctx={staging} showAdvanced={showAdvanced} />
+      <ShowAdvancedSwitch
+        checked={showAdvanced}
+        total={advancedTotal(nodes, ctx)}
+        onChange={setShowAdvanced}
+      />
+      <ProcessFields
+        nodes={nodes}
+        own={own}
+        parent={mod.key}
+        ctx={staging}
+        showAdvanced={showAdvanced}
+      />
     </SettingDrawer>
   );
 }

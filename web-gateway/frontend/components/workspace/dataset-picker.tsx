@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { CoverageThumbnail } from "@/components/repository/coverage-thumbnail";
 import { CoverageView } from "@/components/workspace/coverage-bar";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
 import { RowPill } from "@/components/workspace/setting-row";
@@ -22,8 +23,6 @@ import {
   describeCoverageMeta,
   regionName,
   rowTitle,
-  sharedAxis,
-  validPeriod,
   type Period,
 } from "@/lib/workspace/data-view";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
@@ -47,7 +46,7 @@ function initialChoice(field: ParamField, value: string): Choice {
  * datasets of the field's subcategory, grouped by the model input that holds them, the inputs the run uses first, and
  * within a group the datasets that cover the run period before those that do not. Each is a card with its name, badges
  * (In this snapshot, Longer declared period), its time step, unit and declared period ("Daily · mm/day · declares
- * 2000–2015"), that period as a bar against the run period on one axis for every card, and the file it is read from.
+ * 2000–2015"), that period as a bar against the run period (the same bar as the row's), and the file it is read from.
  * A dataset of an input the run does not use yet says that choosing it adds that input. The river network is chosen as
  * a region ("Choose a region"). A dataset WBM cannot read is listed, greyed, with its reason; one only a copy can use
  * says what the copy repairs. A field that takes a number also offers a constant.
@@ -142,11 +141,6 @@ function PickerBody({
     ...g,
     candidates: coveringFirst(g.candidates, period),
   }));
-  // One time axis for every bar, so their coverages can be compared at a glance.
-  const axis = sharedAxis(
-    groups.flatMap((g) => g.candidates.map((c) => c.temporal_coverage)),
-    period
-  );
   const own = (field.candidates ?? []).find((c) => c.current === true) ?? null;
   const isRegion = field.path === NETWORK_PATH;
   // What a candidate is called in the list: a river network by its region.
@@ -186,46 +180,41 @@ function PickerBody({
               field.unit ? ` in ${field.unit}` : ""
             }, from every model input in the repository.`
       }
+      applyLabel={isRegion ? "Use this region" : isFileField(field) ? "Use this file" : "Use this dataset"}
       canApply={dirty && ready}
       onApply={() => onChoose(chosen, forkEdit, reset)}
       onClose={onClose}
     >
-      {validPeriod(period) && (
-        <p className="rounded-xl bg-muted/60 px-4 py-3 text-[13px] leading-normal text-foreground">
-          Your run: <span className="font-semibold">{period.start} → {period.end}</span>.
-          {!isFileField(field) && " The darker mark on each bar is your run period."}
-        </p>
-      )}
       {changed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-4 py-3 text-[13px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-4 py-3 text-[14px]">
           <span className="min-w-0 break-words">
             Snapshot&apos;s own: <span className="font-semibold">{nameOf(snapshotDatasetName(field))}</span>
           </span>
           <button
             type="button"
             onClick={toSnapshot}
-            className="inline-flex min-h-10 items-center rounded-lg border bg-card px-3 text-[13px] font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
+            className="inline-flex min-h-10 items-center rounded-lg border bg-card px-3 text-[14px] font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
           >
             Use the snapshot&apos;s dataset
           </button>
         </div>
       )}
       {copied && (
-        <p className="text-xs text-warning">
+        <p className="text-[13px] text-warning">
           This field has a copy of the dataset it reads now (Edit dataset). Choosing another dataset drops the copy.
         </p>
       )}
       <div role="radiogroup" aria-label={rowTitle(field)} className="space-y-5">
         {groups.map((group) => (
           <section key={group.input.id} aria-label={group.input.name} className="space-y-2">
-            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <h3 className="text-[13px] font-semibold tracking-wide text-muted-foreground uppercase">
               {group.input.name}
               {group.input.category && !group.input.name.toLowerCase().includes(group.input.category.toLowerCase())
                 ? ` · ${group.input.category}`
                 : ""}
-              <span className="ml-1.5 font-normal tracking-normal normal-case">
-                {group.linked ? "used by this run" : "not used by this run yet"}
-              </span>
+              {!group.linked && (
+                <span className="ml-1.5 font-normal tracking-normal normal-case">not used by this run yet</span>
+              )}
             </h3>
             <ul className="space-y-2">
               {group.candidates.map((c) => (
@@ -234,13 +223,13 @@ function PickerBody({
                   c={c}
                   title={nameOf(c.name)}
                   group={name}
+                  map={isRegion}
                   selected={choice.kind === "dataset" && choice.value === c.value}
                   inDraft={changed && c.value === value}
                   longer={declaresLonger(c, own)}
                   adds={group.linked ? null : addsNote(group.input)}
                   fallbackUnit={field.unit}
                   period={period}
-                  axis={axis}
                   onSelect={() => select({ kind: "dataset", value: c.value })}
                 />
               ))}
@@ -264,7 +253,6 @@ function PickerBody({
       )}
       {forkable && (
         <div className="space-y-2.5 border-t pt-4">
-          <p className="text-[13px] font-semibold text-muted-foreground">For init writers</p>
           <DatasetForkPanel
             key={chosen}
             datasetId={datasetId}
@@ -280,29 +268,30 @@ function PickerBody({
   );
 }
 
-function CandidateCard({
+export function CandidateCard({
   c,
   title,
   group,
+  map,
   selected,
   inDraft,
   longer,
   adds,
   fallbackUnit,
   period,
-  axis,
   onSelect,
 }: {
   c: DatasetCandidate;
   title: string;
   group: string;
+  /** A river network shows where it is on a small map: the region is what is chosen. A dataset does not. */
+  map: boolean;
   selected: boolean;
   inDraft: boolean;
   longer: boolean;
   adds: string | null;
   fallbackUnit: string | null;
   period: Period | null;
-  axis: Period | null;
   onSelect: () => void;
 }) {
   const id = useId();
@@ -315,7 +304,7 @@ function CandidateCard({
         title={c.disabled ?? undefined}
         className={cn(
           "flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] px-4 py-3.5 transition-colors has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50 motion-reduce:transition-none",
-          selected ? "border-primary bg-primary/[0.04]" : "border-border hover:bg-accent",
+          selected ? "border-primary bg-primary/[0.04]" : "border-border bg-card hover:bg-accent",
           unusable && "cursor-not-allowed opacity-60 hover:bg-transparent"
         )}
       >
@@ -324,6 +313,7 @@ function CandidateCard({
           name={group}
           checked={selected}
           disabled={unusable}
+          value={c.value}
           aria-labelledby={`${id}-name`}
           aria-describedby={`${id}-meta`}
           onChange={onSelect}
@@ -337,27 +327,32 @@ function CandidateCard({
             {c.current === true && <RowPill tone="was">In this snapshot</RowPill>}
             {inDraft && c.current !== true && <RowPill tone="was">In this draft</RowPill>}
             {longer && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-xs leading-none font-semibold text-muted-foreground">
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[13px] leading-none font-semibold text-muted-foreground">
                 Longer declared period
               </span>
             )}
           </span>
-          <span id={`${id}-meta`} className="block text-xs leading-normal text-muted-foreground">
+          <span id={`${id}-meta`} className="block text-[13px] leading-normal text-muted-foreground">
             {meta}
           </span>
-          <CoverageView coverage={c.temporal_coverage} period={period} axis={axis} className="pt-0.5" />
-          <code className="block font-mono text-xs leading-snug break-all text-muted-foreground">{c.value}</code>
-          {adds && <span className="block text-xs font-medium text-primary">{adds}</span>}
-          {c.repair && !unusable && <span className="block text-xs text-muted-foreground">{c.repair}</span>}
-          {unusable && <span className="block text-xs text-destructive">{c.disabled}</span>}
+          <CoverageView coverage={c.temporal_coverage} period={period} className="pt-0.5" />
+          <code className="block font-mono text-[13px] leading-snug break-all text-muted-foreground">{c.value.split("/").pop()}</code>
+          {adds && <span className="block text-[13px] font-medium text-primary">{adds}</span>}
+          {c.repair && !unusable && <span className="block text-[13px] text-muted-foreground">{c.repair}</span>}
+          {unusable && <span className="block text-[13px] text-destructive">{c.disabled}</span>}
         </span>
+        {map && c.spatial_coverage && (
+          <span aria-hidden="true" className="w-20 shrink-0 sm:w-24">
+            <CoverageThumbnail box={c.spatial_coverage} aspect="wide" showLabel={false} className="w-full rounded-lg" />
+          </span>
+        )}
       </label>
     </li>
   );
 }
 
 /** A field that takes a number is also given a constant: one value for every grid cell. */
-function ConstantCard({
+export function ConstantCard({
   group,
   selected,
   text,
@@ -379,7 +374,7 @@ function ConstantCard({
     <div
       className={cn(
         "flex items-start gap-3 rounded-2xl border-[1.5px] px-4 py-3.5",
-        selected ? "border-primary bg-primary/[0.04]" : "border-border"
+        selected ? "border-primary bg-primary/[0.04]" : "border-border bg-card"
       )}
     >
       <input
@@ -394,7 +389,7 @@ function ConstantCard({
         <p id={`${id}-name`} className="text-sm leading-snug font-semibold text-foreground">
           A constant
         </p>
-        <p className="text-xs leading-normal text-muted-foreground">One number{unit ? ` in ${unit}` : ""} replaces the dataset everywhere.</p>
+        <p className="text-[13px] leading-normal text-muted-foreground">One number{unit ? ` in ${unit}` : ""} replaces the dataset everywhere.</p>
         <Input
           type="number"
           inputMode="decimal"

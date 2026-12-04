@@ -37,7 +37,7 @@ function ClockTime({ iso, className }: { iso: string; className?: string }) {
 export function RunDay({ iso }: { iso: string }) {
   const hydrated = useHydrated();
   return (
-    <time dateTime={iso} className="font-mono text-xs text-muted-foreground">
+    <time dateTime={iso} className="font-mono text-[13px] text-muted-foreground">
       {hydrated ? `${formatLocalDate(iso)} · ${localZoneName(iso)}` : `${formatUtcDate(iso)} · UTC`}
     </time>
   );
@@ -93,7 +93,7 @@ export function RunTimeline() {
         />
       </div>
       <div
-        className="grid text-[12.5px] text-muted-foreground"
+        className="grid text-[13.5px] text-muted-foreground"
         style={{
           gridTemplateColumns: queued !== null ? `${Math.max(queued, 1)}fr ${Math.max(ran, 1)}fr` : "1fr",
         }}

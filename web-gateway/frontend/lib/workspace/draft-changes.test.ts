@@ -20,7 +20,7 @@ const parameters = (custom_params: JobParameters["custom_params"]): JobParameter
 
 describe("draftChanges", () => {
   it("has none for a draft that changes nothing", () => {
-    expect(draftChanges(ctx, parameters(null), null)).toEqual({ changes: [], byStep: [], count: 0 });
+    expect(draftChanges(ctx, parameters(null), null)).toEqual({ changes: [], byStep: [], run: [], modelInputs: false, count: 0 });
   });
 
   it("counts a changed parameter and files it under the step that holds its key", () => {
@@ -36,5 +36,42 @@ describe("draftChanges", () => {
     const result = draftChanges(ctx, parameters({ "Not.Known": "1" }), null);
     expect(result.count).toBe(1);
     expect(result.byStep.map((e) => e.step)).toEqual(["land"]);
+  });
+
+  describe("run settings against the snapshot", () => {
+    const withRun = (over: Partial<JobParameters>): JobParameters => ({ ...parameters(null), ...over });
+
+    it("counts a changed run period, with what the snapshot had", () => {
+      const result = draftChanges(ctx, withRun({ temporal_range_end: "2001-06-30" }), null);
+      expect(result.count).toBe(1);
+      expect(result.run).toEqual([
+        { field: "start", step: "region_period", label: "Run period", value: "2001-01-01 → 2001-06-30", was: "2001-01-01 → 2001-12-31" },
+      ]);
+    });
+
+    it("counts added and removed output variables, in any order", () => {
+      const result = draftChanges(ctx, withRun({ variables: ["runoff"] }), null);
+      expect(result.run).toMatchObject([{ field: "variables", step: "outputs", value: "+runoff, −discharge", was: "discharge" }]);
+      expect(draftChanges(ctx, withRun({ variables: ["discharge"] }), null).count).toBe(0);
+    });
+
+    it("counts a post-processing choice only when it differs from the snapshot's", () => {
+      expect(draftChanges(ctx, withRun({ post_processing: "standard" }), null).count).toBe(0);
+      const result = draftChanges(ctx, withRun({ post_processing: "climatology" }), null);
+      expect(result.run).toMatchObject([{ field: "postProcessing", value: "climatology", was: "standard" }]);
+    });
+
+    it("counts a changed model input list once, and not again beside a swapped dataset", () => {
+      const own = ctx.dataset.uses.modelInputs.map((m) => m.id);
+      expect(draftChanges(ctx, parameters(null), null, own).count).toBe(0);
+      const swapped = draftChanges(ctx, parameters(null), null, [...own, "extra-input"]);
+      expect(swapped.modelInputs).toBe(true);
+      expect(swapped.count).toBe(1);
+    });
+
+    it("compares nothing for a draft from a WBM code version", () => {
+      const code = { ...ctx, dataset: null, code: {} } as never;
+      expect(draftChanges(code, withRun({ temporal_range_end: "2001-06-30" }), null).count).toBe(0);
+    });
   });
 });

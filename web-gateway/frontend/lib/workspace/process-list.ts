@@ -1,14 +1,17 @@
 /**
  * The processes of a draft as the Processes section lists them (ADR 0055): every module of the parameter tree, wherever
- * the tree puts it, and the processes an output variable turns on (`derived_modules`), each with the state that decides
- * how it is drawn:
+ * the tree puts it, and the processes an output variable of the draft turns on (`derived_modules`), each with the state
+ * that decides how it is drawn:
  *
  * - `on`: the draft has it on. A row of the section, with a trash button (greyed with a reason while an output variable
  *   keeps it on) and, when it has settings, Edit;
  * - `switched_off`: the snapshot had it on and the draft switched it off. Its row stays, struck through, with Undo;
  * - `can_add`: off, and everything it needs can be chosen from the model input: Add in the drawer;
- * - `output`: an output variable turns it on, and none does yet;
  * - `unavailable`: off, and the repository lacks what it needs: the reason is shown.
+ *
+ * A process an output turns on has no switch and is not offered to be added here: it is an entry only while a variable
+ * of the draft turns it on (`on`, read-only, its tile points to Outputs). Choosing one of the outputs that would is
+ * done in Outputs (`tracking-outputs.ts`).
  *
  * Pure: no React, no network.
  */
@@ -33,7 +36,7 @@ import {
   type ParamModule,
 } from "@/lib/workspace/model-parameters";
 
-export type ProcessState = "on" | "switched_off" | "can_add" | "output" | "unavailable";
+export type ProcessState = "on" | "switched_off" | "can_add" | "unavailable";
 
 export interface ProcessEntry {
   /** The module's init key path, or `derived:<key>`. */
@@ -45,7 +48,7 @@ export interface ProcessEntry {
   state: ProcessState;
   /** What it needs to be added ("Needs crop area and crop parameters"), for one that can be. */
   needs: string | null;
-  /** Why it cannot be added (`unavailable`), or what turns it on (`output`). */
+  /** Why it cannot be added (`unavailable`), or which output it needs. */
   reason: string | null;
   /** The output variables of the draft that keep it on (it cannot be switched off while they are listed). */
   lockedBy: string[];
@@ -54,7 +57,7 @@ export interface ProcessEntry {
 }
 
 /** The filters of the drawer. */
-export type ProcessFilter = "all" | "on" | "can_add" | "output" | "unavailable";
+export type ProcessFilter = "all" | "on" | "can_add" | "unavailable";
 
 /** The filter a state belongs to: a process the draft switched off is still "on" for the list (its row is there). */
 export const filterOf = (state: ProcessState): Exclude<ProcessFilter, "all"> =>
@@ -77,6 +80,14 @@ export function triggerText(derived: DerivedModule): string {
 }
 
 /** The output variables of the draft that turn a derived process on. */
+/** "…_rr, …_bf and …_sm", "streamAge": the outputs that would turn a derived process on, short, for a reason. */
+export function triggerNames(derived: DerivedModule): string {
+  const { output_match: match, output_suffix: suffixes } = derived.on_if;
+  if (suffixes && suffixes.length > 0) return suffixes.map((s) => `…${s}`).join(", ");
+  const named = match?.match(/^\^(\w+)\$$/);
+  return named ? named[1] : (match ?? "an output");
+}
+
 export function matchingVariables(derived: DerivedModule, variables: readonly string[]): string[] {
   return variables.filter((name) => derivedModuleOn(derived, [name]));
 }
@@ -188,27 +199,31 @@ export function processEntries(
     if (mod.switch_on === true) return { ...base, state: "can_add", needs: needsText(tree, mod), reason: null };
     return { ...base, state: "unavailable", needs: null, reason: mod.switch_on_reason ?? "Not available for this snapshot yet." };
   });
-  const derived = (tree.derived_modules ?? []).map((d): ProcessEntry => {
+  // a process an output turns on is listed while one of the draft's variables does; it is chosen in Outputs
+  const derived = (tree.derived_modules ?? []).flatMap((d): ProcessEntry[] => {
     const by = matchingVariables(d, variables);
-    return {
-      id: `derived:${d.key}`,
-      name: d.name,
-      doc: d.doc,
-      mod: null,
-      derived: d,
-      state: by.length > 0 ? "on" : "output",
-      needs: null,
-      reason: triggerText(d),
-      lockedBy: by,
-      changed: false,
-    };
+    if (by.length === 0) return [];
+    return [
+      {
+        id: `derived:${d.key}`,
+        name: d.name,
+        doc: d.doc,
+        mod: null,
+        derived: d,
+        state: "on",
+        needs: null,
+        reason: `${triggerText(d)} turns it on. Change the outputs in Outputs.`,
+        lockedBy: by,
+        changed: false,
+      },
+    ];
   });
   return [...modules, ...derived];
 }
 
 /** How many of each filter, for the chips of the drawer. */
 export function processCounts(entries: readonly ProcessEntry[]): Record<ProcessFilter, number> {
-  const counts: Record<ProcessFilter, number> = { all: entries.length, on: 0, can_add: 0, output: 0, unavailable: 0 };
+  const counts: Record<ProcessFilter, number> = { all: entries.length, on: 0, can_add: 0, unavailable: 0 };
   for (const entry of entries) counts[filterOf(entry.state)] += 1;
   return counts;
 }

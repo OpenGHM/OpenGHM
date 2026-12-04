@@ -36,7 +36,7 @@ from typing import Any, Sequence
 import yaml
 
 from app.wbm_init import categories
-from app.wbm_init.choices import Candidate, Choices, field_reason, same_dataset_path, unit_fits, unit_matches
+from app.wbm_init.choices import Candidate, Choices, field_reason, file_ref, reads_file, same_dataset_path, unit_fits, unit_matches
 from app.wbm_init.reader import lookup
 
 TREE_FILE = Path(__file__).with_name("param_tree.yaml")
@@ -52,8 +52,17 @@ BLOCK_TEXT = "{...}"
 
 #: A block WBM also reads as a plain string that stands for one of its keys: `Routing => 'LRR'`
 #: is `Routing => { method => 'LRR' }`. The string is shown as that key's current value; the
-#: key is not editable while the init has the string form (`block_is_file`).
+#: key is editable all the same (`block_is_file`).
 _PLAIN_STRING_FORM = {"Routing.method": "Routing"}
+
+#: The blocks that have that form. A string in one of them is not a block file: its keys are editable, and a
+#: change to one writes the block with the string kept as its method (`validate.typed_changes`).
+PLAIN_STRING_BLOCKS = frozenset(_PLAIN_STRING_FORM.values())
+
+
+def plain_string_keys() -> dict[str, str]:
+    """`{the key a plain string stands for: its block}`, `{"Routing.method": "Routing"}`."""
+    return dict(_PLAIN_STRING_FORM)
 
 
 @dataclass(frozen=True)
@@ -374,6 +383,10 @@ def resolve(version: str) -> Resolved:
                     derived.append({
                         "key": raw["module"], "name": raw.get("name") or _label(raw["module"]),
                         "doc": _pick(raw.get("doc"), version), "on_if": raw["on_if"],
+                        "suggested_outputs": list(raw.get("suggested_outputs") or ()),
+                        "_requires": list(raw.get("requires") or ()),
+                        "_requires_for_output": dict(raw.get("requires_for_output") or {}),
+                        "_warn_unless": list(raw.get("warn_unless") or ()),
                     })
                 continue
             if is_module or children_raw or "group" in raw:
@@ -602,11 +615,13 @@ def available_options(node: Node, values: dict) -> tuple[tuple[str, str], ...] |
 def block_is_file(path: str, values: dict) -> bool:
     """Whether a block above `path` is a string in the init (`Reservoirs => '/wbm/...'`, a block
     file), so the keys inside it are not in the init to change. An empty string (`wbmParam =>
-    ''`) is no block yet: a change to a key in it writes the block."""
+    ''`) is no block yet: a change to a key in it writes the block. Nor is the plain-string form of a
+    block (`Routing => 'LRR'`, `PLAIN_STRING_BLOCKS`): it is a block that holds its method."""
     names = path.split(".")
     for i in range(1, len(names)):
-        above = lookup(values, ".".join(names[:i]))
-        if isinstance(above, str) and above != "":
+        name = ".".join(names[:i])
+        above = lookup(values, name)
+        if isinstance(above, str) and above != "" and name not in PLAIN_STRING_BLOCKS:
             return True
     return False
 
@@ -811,6 +826,21 @@ def is_current(candidate: Candidate, node: Node, values: dict) -> bool:
     """Whether the field reads this dataset now."""
     current = current_text(node, values)
     return bool(current) and same_dataset_path(candidate.path, current)
+
+
+def current_candidate(found: list[Candidate], node: Node, values: dict) -> Candidate | None:
+    """The one candidate the field reads now: the one whose init is the field's value, else, when the value is
+    the data file itself (a plain path or `NETCDF:<file>:<variable>`), the one whose descriptor names that file,
+    preferring one whose `Var_Name` is the value's variable, else the first."""
+    current = current_text(node, values)
+    if not current:
+        return None
+    by_init = next((c for c in found if same_dataset_path(c.path, current)), None)
+    if by_init is not None:
+        return by_init
+    same = [c for c in found if reads_file(c, current)]
+    var = file_ref(current)[1]
+    return next((c for c in same if var and c.var == var), same[0] if same else None)
 
 
 def column_tables(
@@ -1026,6 +1056,13 @@ def needs_choices(custom_params: Any, resolved: Resolved, values: dict) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _spatial_json(c: Candidate) -> dict | None:
+    """`spatial_coverage` of a candidate: `{north, south, east, west}`, or None when its metadata declares no box."""
+    if c.spatial is None:
+        return None
+    return dict(zip(("north", "south", "east", "west"), c.spatial))
+
+
 def _candidates_json(node: Node, choices: Choices) -> list[dict] | None:
     """The datasets `node` is offered when its module is switched on (`offered_candidates`: those in its unit, the
     linked inputs' first), in the shape of `_choices_json`'s, or None when there are none. `linked` says
@@ -1038,6 +1075,7 @@ def _candidates_json(node: Node, choices: Choices) -> list[dict] | None:
             "model_input": {"id": c.input_id, "name": c.input_name, "category": c.input_category},
             "subcategory": c.subcategory,
             "temporal_coverage": {"start": c.coverage[0], "end": c.coverage[1]} if c.coverage else None,
+            "spatial_coverage": _spatial_json(c),
             "current": False,
             "linked": c.linked,
         }
@@ -1062,7 +1100,8 @@ def _choices_json(node: Node, values: dict, choices: Choices, resolved: Resolved
             "model_input": {"id": c.input_id, "name": c.input_name, "category": c.input_category},
             "subcategory": c.subcategory,
             "temporal_coverage": {"start": c.coverage[0], "end": c.coverage[1]} if c.coverage else None,
-            "current": is_current(c, node, values),
+            "spatial_coverage": _spatial_json(c),
+            "current": c is current_candidate(found, node, values),
             "linked": c.linked,
         }
         if file_kind(node) is not None:
@@ -1098,11 +1137,50 @@ def needs_average(groups: Sequence[str]) -> bool:
     )
 
 
+def _requirement(resolved: Resolved, ref: str) -> dict:
+    """One condition of a derived module as the frontend can judge it: `{path, kind, label}`. `ref` is the tree's
+    text, a key (`...wind_u`, a field or a block that must have a value) or `<module>@enabled` (a module that must
+    be on); the key after the last dot names the node, whatever group the text spells before it. `path` is its init
+    key path (for a block, the key the paths of its fields start with: a value is set when one of them has one), or
+    None when this version's tree has no such node (the frontend then counts the condition as not met)."""
+    enabled = ref.endswith("@enabled")
+    key = ref.removesuffix("@enabled").rsplit(".", 1)[-1]
+
+    def leaves(node: Node) -> list[str]:
+        return [node.path] if node.kind == "field" and node.path else [p for c in node.children for p in leaves(c)]
+
+    def walk(nodes: Sequence[Node]):
+        for node in nodes:
+            yield node
+            yield from walk(node.children)
+
+    kinds = ("module",) if enabled else ("field", "group")
+    found = next((n for n in walk(resolved.groups) if n.key == key and n.kind in kinds), None)
+    path = None
+    if found is not None:
+        path = found.path or (leaves(found)[0].rsplit(".", 1)[0] if leaves(found) else None)
+    return {"path": path, "kind": "module" if enabled else "field", "label": found.label if found else _label(key)}
+
+
 def derived_modules(resolved: Resolved) -> list[dict]:
     """The derived modules of the version, as the `derived_modules` of GET .../model-parameters: each
-    `{key, name, doc, on_if}`, `on_if` being `{output_match}` (a regex) or `{output_suffix}` (a list).
-    They have no switch: an output variable of the draft turns them on."""
-    return [dict(item) for item in resolved.derived]
+    `{key, name, doc, on_if, suggested_outputs, requires, requires_for_output, warn_unless}`, `on_if` being
+    `{output_match}` (a regex) or `{output_suffix}` (a list). They have no switch: an output variable of the draft
+    turns them on. `suggested_outputs` are the names the Outputs section offers for it (none for a module whose
+    names the tree does not list). `requires` must all hold for any of its outputs, `requires_for_output` maps a
+    suffix to what that suffix also needs, and `warn_unless` holds what WBM cancels the process without; each
+    condition is `_requirement`."""
+    out = []
+    for item in resolved.derived:
+        item = dict(item)
+        item["requires"] = [_requirement(resolved, r) for r in item.pop("_requires", [])]
+        item["requires_for_output"] = {
+            suffix: [_requirement(resolved, r) for r in ([refs] if isinstance(refs, str) else refs)]
+            for suffix, refs in item.pop("_requires_for_output", {}).items()
+        }
+        item["warn_unless"] = [_requirement(resolved, r) for r in item.pop("_warn_unless", [])]
+        out.append(item)
+    return out
 
 
 def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> list[dict]:

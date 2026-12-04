@@ -2,22 +2,31 @@
 
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NaturalFlowPreset } from "@/components/workspace/model-parameters/natural-flow-preset";
 import { ProcessRow } from "@/components/workspace/processes/process-row";
-import { ProcessesDrawer, ADD_PROCESS_ID } from "@/components/workspace/processes/processes-drawer";
+import {
+  ProcessesDrawer,
+  ADD_PROCESS_ID,
+} from "@/components/workspace/processes/processes-drawer";
 import type { ProcessCtx } from "@/components/workspace/processes/process-context";
-import { ChoiceSettingRow } from "@/components/workspace/setting-choice-row";
 import { SectionHeader } from "@/components/workspace/section-header";
-import { SettingsCard } from "@/components/workspace/setting-row";
 import { isCodeRef } from "@/lib/jobs/basis";
 import type { JobParameters } from "@/lib/jobs/types";
-import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
-import { forksIfChanged, type DatasetFork } from "@/lib/workspace/dataset-forks";
-import { naturalFlowModules, type CustomParams } from "@/lib/workspace/model-parameters";
+import {
+  forksIfChanged,
+  type DatasetFork,
+} from "@/lib/workspace/dataset-forks";
+import {
+  naturalFlowModules,
+  type CustomParams,
+} from "@/lib/workspace/model-parameters";
 import { placedFields } from "@/lib/workspace/placement";
-import { processCounts, processEntries, type ProcessEntry } from "@/lib/workspace/process-list";
+import {
+  processCounts,
+  processEntries,
+  type ProcessEntry,
+} from "@/lib/workspace/process-list";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 /**
@@ -69,28 +78,30 @@ export function ProcessesSection({
           ? placedFields(tree)
               .filter((p) => p.place.kind === "coefficient")
               .map((p) => p.field.path)
-          : []
+          : [],
       ),
-    [tree]
-  );
-  // the river routing method (placement.ts: its place is "routing"), a row above the list of processes
-  const routing = useMemo(
-    () => (tree ? (placedFields(tree).find((p) => p.place.kind === "routing")?.field ?? null) : null),
-    [tree]
+    [tree],
   );
   const entries = useMemo(
-    () => (tree ? processEntries(tree, custom, parameters.variables, opened) : []),
-    [tree, custom, parameters.variables, opened]
+    () =>
+      tree ? processEntries(tree, custom, parameters.variables, opened) : [],
+    [tree, custom, parameters.variables, opened],
   );
-  const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
+  const set = (change: Partial<JobParameters>) =>
+    onParametersChange({ ...parameters, ...change });
 
   if (state.status === "loading") {
     return (
       <div className="space-y-4">
         <SectionHeader section="processes">
-          Parts of the model that are on in this run. Each brings the data it needs.
+          Parts of the model that are on in this run. Each brings the data it
+          needs.
         </SectionHeader>
-        <div role="status" aria-busy="true" className="space-y-3 rounded-2xl border border-border bg-card px-5 py-4">
+        <div
+          role="status"
+          aria-busy="true"
+          className="space-y-3 rounded-2xl border border-border bg-card px-5 py-4"
+        >
           <span className="sr-only">Loading the processes…</span>
           <Skeleton className="h-4 w-1/2" />
           <Skeleton className="h-10 w-full" />
@@ -102,9 +113,13 @@ export function ProcessesSection({
     return (
       <div className="space-y-4">
         <SectionHeader section="processes">
-          Parts of the model that are on in this run. Each brings the data it needs.
+          Parts of the model that are on in this run. Each brings the data it
+          needs.
         </SectionHeader>
-        <p role="status" className="rounded-2xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+        <p
+          role="status"
+          className="rounded-2xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground"
+        >
           {state.status === "unavailable"
             ? "The processes can't be shown right now: this snapshot's init could not be read. You can still set everything else and submit."
             : state.status === "error"
@@ -126,76 +141,85 @@ export function ProcessesSection({
     opened,
     setOpened,
     update: (next: CustomParams | null, nextForks?: DatasetFork[] | null) =>
-      set(nextForks === undefined ? { custom_params: next } : { custom_params: next, forks: nextForks }),
+      set(
+        nextForks === undefined
+          ? { custom_params: next }
+          : { custom_params: next, forks: nextForks },
+      ),
     fromCode: isCodeRef(datasetId),
     disabled,
     onChooseOutputs,
   };
-  const listed = entries.filter((e) => e.state === "on" || e.state === "switched_off");
+  const listed = entries.filter(
+    (e) => e.state === "on" || e.state === "switched_off",
+  );
   const addable = processCounts(entries).can_add;
   const natural = naturalFlowModules(tree.groups, custom, opened);
-  const added = (entry: ProcessEntry, nextCustom: CustomParams | null, nextForks: DatasetFork[] | null) => {
+  const added = (
+    entry: ProcessEntry,
+    nextCustom: CustomParams | null,
+    nextForks: DatasetFork[] | null,
+  ) => {
     const forks = forksIfChanged(parameters.forks, nextForks);
     if (entry.mod) setOpened(entry.mod.path, true);
-    set(forks === undefined ? { custom_params: nextCustom } : { custom_params: nextCustom, forks });
+    set(
+      forks === undefined
+        ? { custom_params: nextCustom }
+        : { custom_params: nextCustom, forks },
+    );
   };
 
   return (
     <div className="space-y-4">
       <SectionHeader section="processes">
-        Parts of the model that are on in this run. Each brings the data it needs.
+        Parts of the model that are on in this run. Each brings the data it
+        needs.
       </SectionHeader>
       <fieldset disabled={disabled} className="min-w-0 space-y-3 border-0 p-0">
-        {error && <p className="text-xs text-destructive">{error}</p>}
-        {routing && routing.type === "enum" && routing.editable && (
-          <SettingsCard label="River routing">
-            <ChoiceSettingRow
-              title={routing.label}
-              eyebrow="Processes"
-              field={routing}
-              custom={custom}
-              fromCode={ctx.fromCode}
-              error={errors[routing.path]}
-              onApply={(value) => {
-                const change = chooseChange(tree, custom, forks, routing, value);
-                ctx.update(change.custom, change.forks);
-              }}
-              onReset={() => {
-                const change = resetChange(tree, custom, forks, routing);
-                ctx.update(change.custom, change.forks);
-              }}
-            />
-          </SettingsCard>
-        )}
-        <SettingsCard label="Processes that are on">
-          {listed.length === 0 ? (
-            <li className="px-5 py-4 text-sm text-muted-foreground">
-              None on yet. Those the published data supports can be added.
-            </li>
-          ) : (
-            listed.map((entry) => <ProcessRow key={entry.id} entry={entry} ctx={ctx} />)
-          )}
-        </SettingsCard>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
-          <Button
+        {error && <p className="text-[13px] text-destructive">{error}</p>}
+        <div className="grid grid-cols-1 gap-2 min-[900px]:grid-cols-2">
+          <ul aria-label="Processes that are on" className="contents">
+            {listed.length === 0 ? (
+              <li className="col-span-full rounded-xl border border-dashed border-border px-4 py-4 text-sm text-muted-foreground">
+                None on yet. Those the published data supports can be added.
+              </li>
+            ) : (
+              listed.map((entry) => (
+                <ProcessRow key={entry.id} entry={entry} ctx={ctx} />
+              ))
+            )}
+          </ul>
+          <button
             type="button"
-            variant="outline"
-            size="sm"
+            aria-label="Add a process"
             aria-haspopup="dialog"
             aria-expanded={adding}
             data-setting-action={ADD_PROCESS_ID}
-            className="min-h-10 sm:min-h-8"
+            className="flex min-h-[58px] items-center gap-3 rounded-xl border border-dashed border-border bg-transparent px-3.5 py-[9px] text-left text-primary outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 enabled:hover:bg-primary/[0.04] disabled:opacity-50"
             onClick={() => setAdding(true)}
           >
-            <Plus aria-hidden="true" />
-            Add a process
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            {addable === 0
-              ? "No more can be added with the published data"
-              : `${addable} more can be added with the published data`}
-          </p>
+            <span className="grid size-[26px] shrink-0 place-items-center rounded-lg bg-secondary">
+              <Plus aria-hidden="true" className="size-3.5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm leading-snug font-semibold">
+                Add a process
+              </span>
+              <span className="block truncate text-[13.5px] leading-snug font-normal text-muted-foreground">
+                {addable === 0
+                  ? "No more can be added with the published data"
+                  : `${addable} more can be added with the published data`}
+              </span>
+            </span>
+          </button>
         </div>
+        <p className="px-1 text-[13.5px] leading-normal text-muted-foreground">
+          The trash button turns a process off. Its tile stays here, struck
+          through, until you save the draft; Undo brings it back as it was. A
+          process marked From an output has its trash greyed out: it is on
+          because of that output, so you turn it off by removing the output in
+          Outputs.
+        </p>
         {/* it draws itself while a human water-use process is on, or a baseline is there to undo, and nothing else */}
         <NaturalFlowPreset
           mods={natural}
@@ -211,14 +235,19 @@ export function ProcessesSection({
                     custom_params: next,
                     forks: nextForks,
                     variables: nextVariables,
-                  }
+                  },
             )
           }
           onOpenedChange={setOpened}
         />
       </fieldset>
       {adding && (
-        <ProcessesDrawer entries={entries} ctx={ctx} version={tree.code_version} onAdd={added} onClose={() => setAdding(false)} />
+        <ProcessesDrawer
+          entries={entries.filter((e) => !e.derived)}
+          ctx={ctx}
+          onAdd={added}
+          onClose={() => setAdding(false)}
+        />
       )}
     </div>
   );

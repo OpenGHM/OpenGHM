@@ -54,7 +54,7 @@ export function describeSubmitFailure(
 function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-0.5 rounded-md bg-muted/40 px-3 py-2 sm:grid-cols-[8rem_1fr] sm:gap-3">
-      <dt className="text-xs text-muted-foreground sm:pt-0.5">{label}</dt>
+      <dt className="text-[13px] text-muted-foreground sm:pt-0.5">{label}</dt>
       <dd className="min-w-0 break-words font-medium text-foreground">{children}</dd>
     </div>
   );
@@ -157,7 +157,7 @@ export function SubmitSummary({
             model snapshot&apos;s recommendation
           </Recommendation>
           {coresWarning && (
-            <span className="mt-1 block text-xs font-normal text-warning">{coresWarning}</span>
+            <span className="mt-1 block text-[13px] font-normal text-warning">{coresWarning}</span>
           )}
         </SummaryRow>
         <SummaryRow label="Estimated run time">
@@ -171,12 +171,12 @@ export function SubmitSummary({
             {estimatedRunLabel(estimateIncludesPostProcessing)}
           </Recommendation>
           {estimate && (
-            <span className="mt-1 block text-xs font-normal text-muted-foreground">
+            <span className="mt-1 block text-[13px] font-normal text-muted-foreground">
               {describeEstimateWalltime(estimate)}
             </span>
           )}
           {cached?.notes.map((note) => (
-            <span key={note} className="mt-1 block text-xs font-normal text-muted-foreground">
+            <span key={note} className="mt-1 block text-[13px] font-normal text-muted-foreground">
               {note}
             </span>
           ))}

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { choose as pick, chosen } from "@/lib/workspace/radio-test-helpers";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { JobParameters } from "@/lib/jobs/types";
 import type { Dataset, PostProcessingSettings } from "@/lib/repository/types";
@@ -92,7 +93,7 @@ function renderStep(props: Partial<React.ComponentProps<typeof DraftOutputStep>>
 const step = renderStep;
 
 const checkbox = (name: string | RegExp) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
-const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+const apply = () => fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
 /** The row's Edit (Choose, while none is chosen) opens the chooser in a drawer. */
 const openVariables = () => fireEvent.click(screen.getByRole("button", { name: /^(Edit|Choose) Output variables$/ }));
 
@@ -239,9 +240,9 @@ describe("the draft output step: the output variables drawer", () => {
   it("changes nothing on Cancel, and Apply waits for a change", () => {
     const { onParametersChange } = step();
     openVariables();
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(checkbox("runoff"));
-    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onParametersChange).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -390,7 +391,7 @@ describe("the draft output step: a long list of output variables", () => {
 describe("the draft output step: the Post-processing choice", () => {
   const CHECKBOX = "Run post-processing after the simulation";
   const box = () => screen.getByRole("checkbox", { name: CHECKBOX }) as HTMLInputElement;
-  const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  const apply = () => fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
   /** The row's button opens the drawer that holds the checkbox: every test below reads it there. */
   const step = (props: Partial<React.ComponentProps<typeof DraftOutputStep>> = {}) => {
     const view = renderStep(props);
@@ -745,8 +746,7 @@ describe("the draft output step: the tracking group of the tree, and what moved"
     };
   }
   const TREE = outputsTree();
-  const select = (path: string) =>
-    within(document.querySelector<HTMLElement>(`[data-param-path="${path}"]`)!).getByRole("combobox") as HTMLSelectElement;
+  const row = (path: string) => document.querySelector<HTMLElement>(`[data-param-path="${path}"]`)!;
 
   it("has a heading of its own and a Help button, and no name, period or datasets", () => {
     step({ modelParameters: TREE });
@@ -781,9 +781,9 @@ describe("the draft output step: the tracking group of the tree, and what moved"
     const { onParametersChange } = step({ modelParameters: TREE });
     fireEvent.click(screen.getByRole("button", { name: "More settings in this section" }));
     fireEvent.click(screen.getByRole("button", { name: "Show settings of Source water tracking by land area" }));
-    expect(select("Runoff_mask.maskFile").value).toBe(MASK_STATE);
+    expect(chosen(row("Runoff_mask.maskFile"), "Polygon ID raster")).toBe(MASK_STATE);
     expect(document.querySelector('[data-dataset-path="Runoff_mask.attFile"]')).toBeNull();
-    fireEvent.change(select("Runoff_mask.maskFile"), { target: { value: MASK_OTHER } });
+    pick(row("Runoff_mask.maskFile"), "Polygon ID raster", MASK_OTHER);
     expect(onParametersChange).toHaveBeenCalledWith({
       ...PARAMETERS,
       custom_params: { "Runoff_mask.maskFile": MASK_OTHER, "Runoff_mask.attFile": TABLE_OTHER },
@@ -825,5 +825,85 @@ describe("the draft output step: the tracking group of the tree, and what moved"
     step({ modelParameters: tree });
     expect(document.querySelector("[data-derived-modules]")).toBeNull();
     expect(screen.queryByText("Turned on by output variables")).toBeNull();
+  });
+
+  describe("tracking outputs", () => {
+    const trackingTree = (): ModelParametersState => {
+      const state = outputsTree();
+      if (state.status !== "ready") throw new Error("ready");
+      state.tree.derived_modules = [
+        { key: "water_age", name: "Water age", doc: null, on_if: { output_match: "^streamAge$" }, suggested_outputs: ["streamAge"] },
+        {
+          key: "runoff_source_tracking",
+          name: "Runoff source tracking",
+          doc: null,
+          on_if: { output_suffix: ["_rr", "_bf"] },
+          suggested_outputs: ["runoff_rr", "runoff_bf"],
+        },
+        {
+          key: "water_temperature",
+          name: "Water temperature",
+          doc: null,
+          on_if: { output_suffix: ["_twt"] },
+          suggested_outputs: ["discharge_twt"],
+          requires: [{ path: "MT_windU", kind: "field", label: "Wind speed U" }],
+        },
+        { key: "green_blue_water", name: "Green and blue water", doc: null, on_if: { output_match: "Moist" }, suggested_outputs: [] },
+      ];
+      return state;
+    };
+    const section = () => document.querySelector<HTMLElement>("[data-tracking-outputs]")!;
+
+    it("offers a group of tracking outputs in the chooser, one per process, without those the snapshot lists", () => {
+      step({ modelParameters: trackingTree() });
+      openVariables();
+      expect(within(section()).getByRole("heading", { name: "Tracking outputs" })).toBeTruthy();
+      const groups = Array.from(section().querySelectorAll("[data-tracking-group]")).map((g) => g.getAttribute("data-tracking-group"));
+      // water age is the snapshot's own streamAge: it stays in the main list; no names: no group; water temperature cannot
+      // run here, so it is folded away until its arrow opens it
+      expect(groups).toEqual(["runoff_source_tracking"]);
+      fireEvent.click(within(section()).getByRole("switch", { name: /^Show 1 that can.t be chosen/ }));
+      expect(
+        Array.from(section().querySelectorAll("[data-tracking-group]")).map((g) => g.getAttribute("data-tracking-group"))
+      ).toEqual(["runoff_source_tracking", "water_temperature"]);
+      const runoff = within(section()).getByRole("group", { name: "Runoff source tracking" });
+      expect(runoff.textContent).toContain("the run takes longer and needs more memory");
+      expect(within(runoff).getAllByRole("checkbox").map((c) => c.closest("label")!.textContent)).toEqual(["runoff_rr", "runoff_bf"]);
+      expect(within(section()).queryByRole("checkbox", { name: "streamAge" })).toBeNull();
+    });
+
+    it("writes a chosen tracking output to the variables like any other, once Apply is pressed", () => {
+      const { onParametersChange } = step({ modelParameters: trackingTree() });
+      openVariables();
+      fireEvent.click(within(section()).getByRole("checkbox", { name: "runoff_rr" }));
+      apply();
+      expect(onParametersChange).toHaveBeenCalledOnce();
+      expect(onParametersChange.mock.calls[0][0].variables).toEqual(["discharge", "runoff", "streamAge", "runoff_rr"]);
+    });
+
+    it("folds away the outputs of a process the draft cannot run, and shows them disabled with the reason", () => {
+      step({ modelParameters: trackingTree() });
+      openVariables();
+      expect(within(section()).queryByRole("checkbox", { name: "discharge_twt" })).toBeNull();
+      fireEvent.click(within(section()).getByRole("switch", { name: /^Show 1 that can.t be chosen/ }));
+      const box = within(section()).getByRole("checkbox", { name: "discharge_twt" }) as HTMLInputElement;
+      expect(box.disabled).toBe(true);
+      expect(within(section()).getByText("Needs wind speed U.")).toBeTruthy();
+    });
+
+    it("keeps a stored tracking output in its group, not marked as missing from the snapshot, and lets it be unticked", () => {
+      const { onParametersChange } = step({
+        modelParameters: trackingTree(),
+        parameters: { ...PARAMETERS, variables: [...PARAMETERS.variables, "runoff_rr"] },
+      });
+      expect(screen.getByText("3 of 3 variables, 1 tracking")).toBeTruthy();
+      expect(screen.queryByText(/not in this snapshot/)).toBeNull();
+      openVariables();
+      const box = within(section()).getByRole("checkbox", { name: "runoff_rr" }) as HTMLInputElement;
+      expect(box.checked).toBe(true);
+      fireEvent.click(box);
+      apply();
+      expect(onParametersChange.mock.calls[0][0].variables).toEqual(["discharge", "runoff", "streamAge"]);
+    });
   });
 });

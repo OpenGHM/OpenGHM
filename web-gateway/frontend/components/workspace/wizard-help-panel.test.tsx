@@ -413,7 +413,7 @@ describe("the sections of the editing steps", () => {
     expect(shown()).toBe("Spin-up");
     // and inside the drawers, which are not inside their rows
     fireEvent.click(screen.getByRole("button", { name: "Edit Run period" }));
-    fireEvent.focus(screen.getByLabelText("End"));
+    fireEvent.focus(screen.getByLabelText(/^End( year)?$/));
     expect(shown()).toBe("Run period");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Spin-up" }));

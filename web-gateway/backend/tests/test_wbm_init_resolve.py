@@ -168,7 +168,8 @@ def test_wyomings_current_values():
     assert f["Spinup.Loops"]["current"] == "2"
     assert f["Spinup.Start"]["current"] == "2000-01-01"
     assert f["Routing.method"]["current"] == "LRR"  # `Routing => 'LRR'`, the plain-string form
-    assert f["Routing.method"]["editable"] is False  # the toolkit cannot add keys under a string
+    assert f["Routing.method"]["editable"] is True  # a change turns the string into the block (`typed_changes`)
+    assert f["Routing.velocity"]["editable"] is True
     assert f["wbmParam.outputScale"]["current"] == "Cell"
     assert f["wbmParam.compBalance"]["current"] == "0"
     assert f["wbmParam.alpha"]["current"] is None and f["wbmParam.alpha"]["default"] == 5
@@ -315,6 +316,26 @@ def test_derived_modules_are_served_beside_the_tree_with_their_triggers():
     assert "endorheic_components" in names
     assert "endorheic_components" not in {d["key"] for d in tree.derived_modules(tree.resolve("22.1.1"))}
     assert not [n for n in walk(rendered("23.9.0", V2)) if n.get("key") == "water_age"]
+
+
+def test_derived_modules_carry_the_outputs_they_suggest_and_what_those_need():
+    names = {d["key"]: d for d in tree.derived_modules(tree.resolve("26.10.0"))}
+    assert names["water_age"]["suggested_outputs"] == ["streamAge"]
+    assert names["water_temperature"]["suggested_outputs"] == ["discharge_twt"]
+    # a module whose names the tree does not list is not offered
+    assert names["green_blue_water"]["suggested_outputs"] == []
+    assert names["endorheic_components"]["suggested_outputs"] == []
+    # conditions are resolved to init key paths: a module, a field, a block of fields
+    assert names["primary_source_tracking"]["requires_for_output"] == {
+        "_pg": [{"path": "Glaciers", "kind": "module", "label": "Runoff from Glaciated Areas"}]
+    }
+    assert [r["path"] for r in names["irrigation_reuse_tracking"]["warn_unless"]] == ["Irrigation"]
+    assert [r["path"] for r in names["water_temperature"]["requires"]] == [
+        "airT_yc", "MT_windU", "MT_windV", "MT_humidity", "MT_cloudFr", "canopyHt", "MT_LAI",
+    ]
+    assert names["water_age"]["requires"] == [] and names["water_age"]["requires_for_output"] == {}
+    # nothing the tree says is left unresolved or private
+    assert not [k for d in names.values() for k in d if k.startswith("_")]
 
 
 def test_a_module_says_which_outputs_need_it():

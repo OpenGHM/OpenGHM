@@ -79,11 +79,13 @@ groups (`customStep`).
   there: Choose outputs goes to the output variables.
 - The Compute section is as it was.
 
-## Amendment (2026-12-03): the routing method is a row of Processes
+## Amendment (2026-12-03): the routing method is a row of Where and when
 
 Processes had no visible River routing row: `Routing.method` (LRR, Muskingum, Flush) was only in the All parameters drawer. It is
-now a row at the top of Processes, above the list of what is on (a choice row with its drawer, "was" and Reset, as the choices of
-ADR 0054), and has a place of its own, `{ kind: "routing" }` in `placeByPath`, so it is no longer a `parameter` and is not in the
+now the "River routing" row of Where and when, after the region, as the design draws it (a choice row with its drawer, "was" and
+Reset, as the choices of ADR 0054; where a WBM code version does not let the method change, the row only says which one is in
+force). It has a place of its own, `{ kind: "routing" }` in `placeByPath`, so it is no longer a `parameter` and is not in the
 All parameters drawer. The other routing keys (velocity method, velocity, shape parameter, weighted length) stay parameters or
-coefficients. A problem with the key links to Processes; the search finds it as a row of Processes; the Changes tab still groups it
-by the tree's `rivers_groundwater` group. The one-place check counts five kinds.
+coefficients. A problem with the key links to Where and when; the search finds it as a row of Where and when; a change to it shows
+as the changed dot on Where and when; the Changes tab still groups it by the tree's `rivers_groundwater` group. The one-place check
+counts five kinds.

@@ -125,7 +125,7 @@ function RunningBody() {
                 barClass="bg-primary"
               />
             )}
-            {words.note && <p className="text-xs text-muted-foreground">{words.note}</p>}
+            {words.note && <p className="text-[13px] text-muted-foreground">{words.note}</p>}
           </>
         ) : (
           <p className="text-sm text-muted-foreground">{words.note}</p>
@@ -165,7 +165,7 @@ function FreshnessLine({ preview }: { preview: boolean }) {
 
   if (lastError !== null) {
     return (
-      <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
         <WifiOff className="size-3.5 shrink-0 text-status-cancelling" aria-hidden="true" />
         <span>
           {lastError} — retrying in {retryInSeconds ?? 0} s
@@ -175,7 +175,7 @@ function FreshnessLine({ preview }: { preview: boolean }) {
           variant="outline"
           size="sm"
           onClick={refresh}
-          className="min-h-10 px-3 text-xs sm:min-h-8"
+          className="min-h-10 px-3 text-[13px] sm:min-h-8"
         >
           <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
           Retry now
@@ -189,7 +189,7 @@ function FreshnessLine({ preview }: { preview: boolean }) {
   const hydrated = now !== null;
   const checkedMs = checkedIso ? new Date(checkedIso).getTime() : 0;
   return (
-    <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+    <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
         <Radio className="size-3.5" aria-hidden="true" />
         {checkedIso === null ? (
@@ -212,7 +212,7 @@ function FreshnessLine({ preview }: { preview: boolean }) {
           variant="ghost"
           size="sm"
           onClick={refresh}
-          className="-my-1 min-h-10 px-2 text-xs sm:min-h-8"
+          className="-my-1 min-h-10 px-2 text-[13px] sm:min-h-8"
         >
           <RefreshCw className="mr-1 size-3.5" aria-hidden="true" />
           Refresh
@@ -237,7 +237,7 @@ function GoneNotice() {
         <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div className="space-y-0.5">
           <p className="font-medium">This snapshot draft no longer exists.</p>
-          <p className="text-xs">
+          <p className="text-[13px]">
             It was deleted, so what is shown above is out of date and is no longer being updated.
           </p>
         </div>
@@ -284,7 +284,7 @@ function useHeadline(job: Job, viewerEmail: string | null, shown: DisplayStatus)
           <>
             {describeQueueReason(live?.queue_reason ?? null)}
             {live && (
-              <span className="ml-2 font-mono text-xs">SLURM: {live.queue_reason ?? "no reason given"}</span>
+              <span className="ml-2 font-mono text-[13px]">SLURM: {live.queue_reason ?? "no reason given"}</span>
             )}
             {live?.estimated_start && (
               <>

@@ -44,6 +44,8 @@ export function ChoiceSettingRow({
   const isDefault = shown !== null && shown === defaultValue;
   const meta = isDefault ? "WBM's default" : defaultValue !== null ? `WBM's default is ${displayValue(field, defaultValue)}` : null;
   const snapshot = field.current ?? defaultValue;
+  // nothing to choose and nothing the draft changed: a lone option is only WBM's default, which nobody can alter
+  if ((field.options ?? []).length < 2 && !changed) return null;
   return (
     <>
       <SettingRow
@@ -151,14 +153,14 @@ function OptionCard({
     <label
       className={cn(
         "flex cursor-pointer items-center gap-3 rounded-2xl border-[1.5px] px-4 py-3.5 transition-colors has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50 motion-reduce:transition-none",
-        selected ? "border-primary bg-primary/[0.04]" : "border-border hover:bg-accent"
+        selected ? "border-primary bg-card bg-[linear-gradient(var(--tint),var(--tint))] [--tint:color-mix(in_srgb,var(--primary)_4%,transparent)]" : "border-border bg-card hover:bg-accent"
       )}
     >
       <input type="radio" name={group} checked={selected} onChange={onSelect} className="size-[18px] shrink-0 accent-primary" />
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-sm font-semibold text-foreground">{label}</span>
         {isDefault && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-xs leading-none font-semibold text-muted-foreground">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[13px] leading-none font-semibold text-muted-foreground">
             WBM&apos;s default
           </span>
         )}

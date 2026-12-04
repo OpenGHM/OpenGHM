@@ -1,11 +1,9 @@
 /**
- * What a snapshot allows of the run period, said once, as the hint under the
- * Start and End fields: where a simulation may start (`run-start.ts`), where it must
- * end (`aggregation-window.ts`), and the period the snapshot covers. A date
- * that breaks one is told on its own field; this is the line that states the
- * constraint, so nothing else has to repeat it.
+ * The one thing the run period's drawer says by itself: that the snapshot's date rules could not be read. A date that
+ * breaks a rule (`run-start.ts`, `aggregation-window.ts`) is told on its own field.
  */
-import { runStartRulePhrase } from "@/lib/jobs/run-start";
+import { checkAggregationWindowFor } from "@/lib/jobs/aggregation-window";
+import { checkRunStartFor, isRealDate } from "@/lib/jobs/run-start";
 import type { Dataset } from "@/lib/repository/types";
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -23,29 +21,63 @@ export const RUN_DATES_UNCHECKED =
   "couldn't read the model's date rules just now, so start and end aren't checked yet — reload to try again, or the model checks them when the run starts";
 
 /**
- * The constraints as one line of short phrases: `Start on January 1 · End on
- * 2001-12-31 · Coverage 2000-01-01 → 2001-12-31`. A limit the coverage already
- * implies is left out (an aggregation year past the coverage's end asks nothing
- * of the start). When the rules could not be read, says so instead of a rule
- * (`RUN_DATES_UNCHECKED`). Null when there is no snapshot to say anything about.
+ * What the drawer says under the dates, and only when something is off: that the model's date rules could not be read
+ * (`RUN_DATES_UNCHECKED`, capitalised). The rules themselves are not restated: the start and end fields offer only
+ * what the snapshot allows (year selects), or say what is wrong with a date once it is typed, and the bar shows the
+ * coverage. Null when nothing is wrong, and when there is no snapshot to say anything about.
  */
 export function describeRunPeriodLimits(snapshot: Dataset | null): string | null {
   if (!snapshot) return null;
-  const { start: lo, end: hi } = snapshot.simulation.temporalCoverage;
-  const parts: string[] = [];
+  return snapshot.runStartAlignment === null || snapshot.runStartAlignment === undefined
+    ? capitalize(RUN_DATES_UNCHECKED)
+    : null;
+}
 
-  const rule = runStartRulePhrase(snapshot.runStartAlignment ?? null);
-  const year = snapshot.aggregationStartYear;
-  const edge = year === null || year === undefined ? null : `${String(year).padStart(4, "0")}-12-31`;
-  const startLimit = edge !== null && edge < hi ? `no later than ${edge}` : null;
-  const startPhrase = rule ? (startLimit ? `${rule}, ${startLimit}` : rule) : startLimit ? `start ${startLimit}` : null;
-  if (startPhrase) parts.push(startPhrase);
-  if (edge !== null && edge > lo) parts.push(edge === hi ? `end on ${edge}` : `end on or after ${edge}`);
-  if (snapshot.runStartAlignment === null || snapshot.runStartAlignment === undefined) {
-    parts.push(RUN_DATES_UNCHECKED);
+export interface YearOption {
+  /** The date the option writes: January 1 (the start) or December 31 (the end) of the year, or the snapshot's own edge. */
+  value: string;
+  year: number;
+}
+
+const yearOf = (iso: string) => Number(iso.slice(0, 4));
+const pad = (year: number) => String(year).padStart(4, "0");
+
+/**
+ * The years a run may start in, when the snapshot's runs start on January 1 (`runStartAlignment` "year"): one per year of the
+ * coverage, each as the date it writes (January 1, or the snapshot's own start for a first year that is cut short), left out
+ * when the multi-year aggregation of the model would break it. Empty for a coverage that is not two real dates.
+ */
+export function startYearOptions(
+  dataset: Dataset | null,
+  coverage: { start: string; end: string } | null,
+  end: string
+): YearOption[] {
+  if (!coverage || !isRealDate(coverage.start) || !isRealDate(coverage.end)) return [];
+  const options: YearOption[] = [];
+  for (let year = yearOf(coverage.start); year <= yearOf(coverage.end); year++) {
+    const value = `${pad(year)}-01-01` < coverage.start ? coverage.start : `${pad(year)}-01-01`;
+    if (value > coverage.end || checkRunStartFor(dataset, value) !== null) continue;
+    if (checkAggregationWindowFor(dataset, value, end).start !== null) continue;
+    options.push({ value, year });
   }
+  return options;
+}
 
-  const phrases = parts.map(capitalize);
-  phrases.push(`Coverage ${lo} → ${hi}`);
-  return phrases.join(" · ");
+/**
+ * The years a run may end in, as the December 31 each writes (the snapshot's own end for a last year that is cut short),
+ * left out when the aggregation window would break it with this `start`.
+ */
+export function endYearOptions(
+  dataset: Dataset | null,
+  coverage: { start: string; end: string } | null,
+  start: string
+): YearOption[] {
+  if (!coverage || !isRealDate(coverage.start) || !isRealDate(coverage.end)) return [];
+  const options: YearOption[] = [];
+  for (let year = yearOf(coverage.start); year <= yearOf(coverage.end); year++) {
+    const value = `${pad(year)}-12-31` > coverage.end ? coverage.end : `${pad(year)}-12-31`;
+    if (value < coverage.start || checkAggregationWindowFor(dataset, start, value).end !== null) continue;
+    options.push({ value, year });
+  }
+  return options;
 }

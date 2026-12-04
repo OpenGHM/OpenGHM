@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { choose as pick } from "@/lib/workspace/radio-test-helpers";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComputeEstimate, JobParameters } from "@/lib/jobs/types";
 
@@ -83,7 +84,7 @@ function stepOf(step: "climate" | "land", props: Partial<React.ComponentProps<ty
 }
 
 const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More settings in this section" }));
-const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+const apply = () => fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
 const row = (path: string) => document.querySelector<HTMLElement>(`[data-dataset-path="${path}"]`)!;
 const field = (path: string) => document.querySelector<HTMLElement>(`[data-param-path="${path}"]`)!;
 
@@ -106,7 +107,7 @@ describe("the region: the river network row", () => {
     const { onParametersChange } = region();
     fireEvent.click(screen.getByRole("button", { name: "Change Region" }));
     const sheet = screen.getByRole("dialog");
-    expect(within(sheet).getByText("Choose a region")).toBeTruthy();
+    expect(within(sheet).getByText("Region")).toBeTruthy();
     expect(within(sheet).getByText("Global 5 arc-minute")).toBeTruthy();
     expect(sheet.textContent).not.toContain("flow direction");
     fireEvent.click(within(sheet).getByRole("radio", { name: "Global 5 arc-minute" }));
@@ -137,13 +138,13 @@ describe("the region: the river network row", () => {
     expect(screen.getByText(/run time and cores are scaled to this river network/)).toBeTruthy();
   });
 
-  it("chooses the basin IDs and a crop file on their own rows, with a select, a file with the file it pairs with", () => {
+  it("chooses the basin IDs and a crop file on their own rows, with radio cards, a file with the file it pairs with", () => {
     const { onParametersChange } = region();
     openMore();
     const basin = field("Runoff_mask.basinIDFile");
-    fireEvent.change(within(basin).getByRole("combobox"), { target: { value: BASIN_GLOBAL } });
+    pick(basin, "Basin ID raster", BASIN_GLOBAL);
     expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Runoff_mask.basinIDFile": BASIN_GLOBAL } });
-    fireEvent.change(within(field("Irrigation.CropParFile")).getByRole("combobox"), { target: { value: CROP_CSV_OTHER } });
+    pick(field("Irrigation.CropParFile"), "Crop parameter file", CROP_CSV_OTHER);
     expect(onParametersChange).toHaveBeenLastCalledWith({ ...PARAMETERS, custom_params: { "Irrigation.CropParFile": CROP_CSV_OTHER } });
   });
 
@@ -186,14 +187,14 @@ describe("the climate forcing rows", () => {
     fireEvent.click(within(rain).getByRole("button", { name: "Change Precipitation" }));
     const sheet = within(screen.getByRole("dialog"));
     expect(sheet.getByText("MT_Precip.Primary")).toBeTruthy();
-    expect(sheet.getByText("/wbm/data/climate/precip/a_precip.init")).toBeTruthy();
+    expect(sheet.getAllByText("a_precip.init").length).toBeGreaterThan(0);
     expect(sheet.getByText(/declares 2000–2015 · Climate A/)).toBeTruthy();
   });
 
   it("draws the dataset's coverage with the run period over it, and says nothing when it covers the run", () => {
     stepOf("climate");
     const rain = row("MT_Precip.Primary");
-    expect(within(rain).getByTestId("coverage-bar").getAttribute("aria-hidden")).toBe("true");
+    expect(within(rain).getByTestId("coverage-bar").closest("[aria-hidden='true']")).not.toBeNull();
     expect(within(rain).getByTestId("coverage-period").getAttribute("data-covered")).toBe("true");
     expect(rain.textContent).not.toMatch(/before your run|after your run/);
   });
@@ -297,7 +298,7 @@ describe("the other datasets: a row of their own, chosen in the drawer", () => {
     expect(within(soil).getByText("Soil water")).toBeTruthy();
     fireEvent.click(within(soil).getByRole("button", { name: "Change Soil water" }));
     const choices = within(screen.getByRole("dialog")).getAllByRole("radio");
-    fireEvent.click(choices.find((r) => r.closest("label")!.textContent!.includes(AWC_S))!);
+    fireEvent.click(choices.find((r) => r.closest("label")!.textContent!.includes(AWC_S.split("/").pop()!))!);
     apply();
     expect(first.onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, custom_params: { soilAWCapacity: AWC_S } });
     first.unmount();

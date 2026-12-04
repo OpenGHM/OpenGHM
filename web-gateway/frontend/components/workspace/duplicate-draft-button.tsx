@@ -83,7 +83,7 @@ export function DuplicateDraftButton({
       </p>
       {error?.kind === "session-expired" && <SessionExpiredBanner className="w-full max-w-md" />}
       {error?.kind === "error" && (
-        <p role="alert" className={cn("text-xs", variant === "on-dark" ? "text-hero-error" : "text-status-failed")}>
+        <p role="alert" className={cn("text-[13px]", variant === "on-dark" ? "text-hero-error" : "text-status-failed")}>
           {message}
         </p>
       )}

@@ -174,8 +174,8 @@ describe("DraftComputeStep: the estimate from the recommendation", () => {
   it("shows the compute it will ask for, and where an unset value comes from", () => {
     compute();
     expect(tile("Estimated time").textContent).toContain("15 minModel snapshot's recommendation");
-    expect(tile("SLURM asks for").textContent).toContain("22 min 30 sThe estimate plus 50%, set by the gateway.At most 96 h a job.");
-    expect(tile("SLURM asks for").textContent).not.toContain("more than one job");
+    expect(tile("Time limit").textContent).toContain("22 min 30 sHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.At most 96 h a job.");
+    expect(tile("Time limit").textContent).not.toContain("more than one job");
     expect(screen.queryByText("Input cache")).toBeNull();
     expect(chip("16 · recommended").getAttribute("aria-pressed")).toBe("false");
     cleanup();
@@ -187,8 +187,8 @@ describe("DraftComputeStep: the estimate from the recommendation", () => {
     compute({ local: { ...LOCAL, slurm: { cores: null } }, recommended: { cores: 16, walltime: "111:30:00" } });
     expect(tile("Estimated time").textContent).toContain("4 d 15 hModel snapshot's recommendation");
     expect(tile("Estimated time").textContent).not.toMatch(/limit for one job|\d+ jobs/);
-    expect(tile("SLURM asks for").textContent).toContain("4 dThe estimate plus 50%");
-    expect(tile("SLURM asks for").textContent).toContain("the run goes on in more than one job");
+    expect(tile("Time limit").textContent).toContain("4 dHow long SLURM lets the job run: the estimate plus 50%");
+    expect(tile("Time limit").textContent).toContain("the run goes on in more than one job");
   });
 
   it("adds the post-processing time to the estimate of a climatology choice, and says so", () => {
@@ -210,7 +210,7 @@ describe("DraftComputeStep: the estimate from the recommendation", () => {
     compute({ ctx: { dataset: null, snapshotState: "gone" }, recommended: null });
     expect((screen.getByLabelText("Cores") as HTMLInputElement).value).toBe("8");
     expect(tile("Estimated time").textContent).toContain("Not known");
-    expect(screen.queryByText("SLURM asks for")).toBeNull();
+    expect(screen.queryByText("Time limit")).toBeNull();
   });
 
   it("says what is the gateway's, and that a longer run continues in the next job", () => {
@@ -296,7 +296,7 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     compute({ checks: ready(ESTIMATE) });
     expect(tile("Estimated time").textContent).toContain("4 h 30 minMeasured for this model snapshot");
     expect(tile("Estimated time").textContent).not.toContain("recommendation");
-    expect(tile("SLURM asks for").textContent).toContain("6 h 45 minThe estimate plus 50%, set by the gateway.");
+    expect(tile("Time limit").textContent).toContain("6 h 45 minHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.");
   });
 
   it("draws the memory the run needs against what the cores give, from the estimate", () => {
@@ -317,7 +317,7 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     const text = tile("Estimated time").textContent ?? "";
     expect(text).toContain("2 h 30 min – 4 h 30 minMeasured for this model snapshot");
     expect(text).toContain("the shorter time is when the cache already holds this draft's inputs");
-    expect(tile("SLURM asks for").textContent).toContain("6 h 45 min");
+    expect(tile("Time limit").textContent).toContain("6 h 45 min");
   });
 
   it("shows the single time without a shorter one", () => {
@@ -338,7 +338,7 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
 
   it("says a run cut to one job's limit goes on in more than one job", () => {
     compute({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("SLURM asks for").textContent).toContain("4 dThe estimate plus 50%, set by the gateway.At most 96 h a job; the run goes on in more than one job.");
+    expect(tile("Time limit").textContent).toContain("4 dHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.At most 96 h a job; the run goes on in more than one job.");
   });
 
   describe("with the spool check's answer (ADR 0049)", () => {

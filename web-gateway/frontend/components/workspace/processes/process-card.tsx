@@ -8,10 +8,11 @@ import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import type { CustomParams } from "@/lib/workspace/model-parameters";
 import { processValue, type ProcessEntry } from "@/lib/workspace/process-list";
 
-const BADGE = "shrink-0 rounded-full px-2 py-0.5 text-xs leading-none font-semibold";
+const BADGE =
+  "shrink-0 rounded-full px-2 py-0.5 text-[13px] leading-none font-semibold";
 
 /** One process in the Add a process drawer: its name, a line on its state (what it needs, why it cannot be added, what
- *  turns it on) and the one thing to do with it: Add, Choose outputs, or the mark that it is on. Add opens
+ *  turns it on) and the one thing to do with it: Add, or the mark that it is on. Add opens
  *  `ProcessAddCard` in its place. */
 export function ProcessCard({
   entry,
@@ -19,7 +20,6 @@ export function ProcessCard({
   adding,
   onAdding,
   onAdd,
-  onChooseOutputs,
 }: {
   entry: ProcessEntry;
   ctx: ProcessCtx;
@@ -27,12 +27,16 @@ export function ProcessCard({
   adding: boolean;
   onAdding: (on: boolean) => void;
   onAdd: (custom: CustomParams | null, forks: DatasetFork[] | null) => void;
-  onChooseOutputs: () => void;
 }) {
   if (adding && entry.mod) {
     return (
       <li data-process={entry.id}>
-        <ProcessAddCard mod={entry.mod} ctx={ctx} onAdd={onAdd} onCancel={() => onAdding(false)} />
+        <ProcessAddCard
+          mod={entry.mod}
+          ctx={ctx}
+          onAdd={onAdd}
+          onCancel={() => onAdding(false)}
+        />
       </li>
     );
   }
@@ -47,10 +51,17 @@ export function ProcessCard({
           ? (entry.needs ?? "Nothing to choose: it can be added as it is")
           : entry.reason;
   return (
-    <li data-process={entry.id} className="flex items-start justify-between gap-3 px-1 py-3.5">
+    <li
+      data-process={entry.id}
+      className="flex items-start justify-between gap-3 px-1 py-3.5"
+    >
       <div className="min-w-0 space-y-0.5">
         <p className="text-sm font-semibold text-foreground">{entry.name}</p>
-        {line && <p className="text-xs leading-normal break-words text-muted-foreground">{line}</p>}
+        {line && (
+          <p className="text-[13px] leading-normal break-words text-muted-foreground">
+            {line}
+          </p>
+        )}
       </div>
       {entry.state === "can_add" && (
         <Button
@@ -64,13 +75,15 @@ export function ProcessCard({
           Add
         </Button>
       )}
-      {entry.state === "output" && (
-        <Button type="button" variant="outline" size="sm" className="min-h-10 shrink-0 sm:min-h-8" onClick={onChooseOutputs}>
-          Choose outputs
-        </Button>
-      )}
       {(entry.state === "on" || entry.state === "switched_off") && (
-        <span className={cn(BADGE, entry.state === "on" ? "bg-success/10 text-success" : "bg-muted text-muted-foreground")}>
+        <span
+          className={cn(
+            BADGE,
+            entry.state === "on"
+              ? "bg-success/10 text-success"
+              : "bg-muted text-muted-foreground",
+          )}
+        >
           {entry.state === "on" ? "On" : "Off"}
         </span>
       )}

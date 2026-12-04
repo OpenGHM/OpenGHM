@@ -268,12 +268,15 @@ export function DraftSubmitCard({
   const body = (
     <>
       {blocked && !done && (
-        <div id={noteId} className="space-y-2">
-          <p className="text-sm text-foreground">
+        <details id={noteId} open={!panel || problems.length <= 3} className="group space-y-2">
+          <summary className="cursor-pointer list-none text-[14.5px] font-[550] text-foreground marker:content-none">
             {problems.length === 1
               ? "Fix this to submit:"
               : `Fix these ${problems.length} things to submit:`}
-          </p>
+            {panel && problems.length > 3 && (
+              <span className="ml-1.5 text-[13.5px] font-normal text-muted-foreground group-open:hidden">(show)</span>
+            )}
+          </summary>
           <ul className="space-y-1.5">
             {problems.map((problem, i) => (
               <li
@@ -301,7 +304,7 @@ export function DraftSubmitCard({
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
 
       {sessionExpired && !done && <SessionExpiredBanner />}
@@ -337,7 +340,7 @@ export function DraftSubmitCard({
         )
       ) : (
         <div className={panel ? "flex flex-col gap-3" : "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"}>
-          {rerun ? (
+          {panel ? null : rerun ? (
             <p className="flex items-start gap-2 text-sm text-warning">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">
@@ -345,7 +348,7 @@ export function DraftSubmitCard({
               </span>
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[13px] text-muted-foreground">
               Submitting saves your changes first, then runs it on Anvil and uses compute time.
             </p>
           )}
@@ -356,7 +359,7 @@ export function DraftSubmitCard({
             disabled={blocked || stage !== "idle"}
             aria-describedby={blocked ? noteId : undefined}
             onClick={start}
-            className={cn("w-full shrink-0", !panel && "sm:w-auto")}
+            className={cn("w-full shrink-0", panel ? "min-h-[46px] rounded-[14px] text-[14px]" : "sm:w-auto")}
           >
             {stage === "flushing" ? (
               <>

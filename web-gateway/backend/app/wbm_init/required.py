@@ -64,7 +64,11 @@ _REQUIRED = (
 #: The tree's cross rules that only say, of a code-basis draft, what the checklist already says about
 #: the same key: a run with no start, no end, no network or no soil. `superseded` drops them when the
 #: checklist reports one of their keys, so the person is not told the same thing twice.
-SUPERSEDED_RULES = frozenset({"run_start_or_spinup_start", "run_end_airT", "network_routing", "soil_fc_wp"})
+SUPERSEDED_RULES = frozenset({
+    "run_start_or_spinup_start", "run_end_airT", "network_routing", "soil_fc_wp",
+    # the snapshot drafts' own forcing-coverage finding (`cross_rules.check`), which this module gives too
+    PERIOD_OUTSIDE,
+})
 
 
 @dataclass(frozen=True)
@@ -85,7 +89,7 @@ def _set(parameters: JobParameters, composed: Composed, path: str) -> bool:
     return isinstance(value, str) and value.strip() != ""
 
 
-def _date_of(text: str, *, end: bool) -> date | None:
+def date_of(text: str, *, end: bool) -> date | None:
     """`YYYY-MM-DD`, `YYYY-MM` or `YYYY` as a date; a period given by month or year starts on its first day
     and ends on its last. None when it is none of them."""
     parts = text.strip().split("-")
@@ -116,8 +120,8 @@ def _coverage_of(path: str, catalogue: Sequence[tuple[str, dict]]) -> tuple[str,
             if container is None or not same_dataset_path(container, path):
                 continue
             covered = entry.get("temporalCoverage")
-            start = _date_of(str(covered.get("start") or ""), end=False) if isinstance(covered, dict) else None
-            end = _date_of(str(covered.get("end") or ""), end=True) if isinstance(covered, dict) else None
+            start = date_of(str(covered.get("start") or ""), end=False) if isinstance(covered, dict) else None
+            end = date_of(str(covered.get("end") or ""), end=True) if isinstance(covered, dict) else None
             if start is None or end is None:
                 return None
             name = str(entry.get("name") or entry.get("code") or relative.rsplit("/", 1)[-1])
@@ -131,10 +135,18 @@ def _forcing_coverage(
     """The common coverage `(start, end, who)` of the forcing the draft chose (precipitation and the
     air-temperature dataset or datasets), `who` naming the two limits; None when no chosen dataset declares
     one."""
-    paths = [PRECIP, AIR_MEAN] if _set(parameters, composed, AIR_MEAN) else [PRECIP, AIR_MIN, AIR_MAX]
+    return forcing_coverage(composed.values, _set(parameters, composed, AIR_MEAN), catalogue)
+
+
+def forcing_coverage(
+    values: dict, air_mean: bool, catalogue: Sequence[tuple[str, dict]]
+) -> tuple[date, date, str] | None:
+    """`_forcing_coverage` for an init's `values`; `air_mean` says whether air temperature is given as a mean
+    (else as a minimum and a maximum). The datasets are named by their init paths."""
+    paths = [PRECIP, AIR_MEAN] if air_mean else [PRECIP, AIR_MIN, AIR_MAX]
     found = []
     for path in paths:
-        value = lookup(composed.values, path)  # a refused value is not in the init: its coverage is not judged
+        value = lookup(values, path)  # a refused value is not in the init: its coverage is not judged
         covered = _coverage_of(value, catalogue) if isinstance(value, str) and value else None
         if covered is not None:
             found.append(covered)
@@ -144,6 +156,28 @@ def _forcing_coverage(
     end = min(found, key=lambda c: c[2])
     who = start[0] if start[0] == end[0] else f"{start[0]} and {end[0]}"
     return start[1], end[2], who
+
+
+def outside_forcing(
+    covered: tuple[date, date, str],
+    run: tuple[date | None, date | None],
+    spinup: tuple[date | None, date | None],
+) -> list[Problem]:
+    """A `run_period_outside_forcing` problem for each of the run's and the spin-up's dates (start, end) that
+    is given and lies outside the common coverage `covered`."""
+    low, high, who = covered
+    span = f"{low.isoformat()} to {high.isoformat()}"
+    out: list[Problem] = []
+    for name, dates, paths in (("run", run, (RUN_START, RUN_END)), ("spin-up", spinup, (SPINUP_START, SPINUP_END))):
+        for side, d, path in zip(("start", "end"), dates, paths):
+            if d is not None and not low <= d <= high:
+                out.append(Problem(
+                    PERIOD_OUTSIDE,
+                    f"The {name} {side} date {d.isoformat()} is outside the chosen forcing's common coverage "
+                    f"({span}, limited by {who}).",
+                    (path,),
+                ))
+    return out
 
 
 def problems(
@@ -178,8 +212,8 @@ def problems(
 def _period(
     parameters: JobParameters, composed: Composed, catalogue: Sequence[tuple[str, dict]]
 ) -> list[Problem]:
-    start = _date_of(parameters.temporal_range_start, end=False) if parameters.temporal_range_start else None
-    end = _date_of(parameters.temporal_range_end, end=True) if parameters.temporal_range_end else None
+    start = date_of(parameters.temporal_range_start, end=False) if parameters.temporal_range_start else None
+    end = date_of(parameters.temporal_range_end, end=True) if parameters.temporal_range_end else None
     unset = [(RUN_START, "start"), (RUN_END, "end")]
     missing = [(path, name) for (path, name), d in zip(unset, (start, end)) if d is None]
     if missing:
@@ -204,33 +238,17 @@ def _period(
     covered = _forcing_coverage(parameters, composed, catalogue)
     if covered is None:
         return out
-    low, high, who = covered
-    span = f"{low.isoformat()} to {high.isoformat()}"
-    for name, d, path, side in (("run", start, RUN_START, "start"), ("run", end, RUN_END, "end")):
-        if d is not None and not low <= d <= high:
-            out.append(Problem(
-                PERIOD_OUTSIDE,
-                f"The {name} {side} date {d.isoformat()} is outside the chosen forcing's common coverage "
-                f"({span}, limited by {who}).",
-                (path,),
-            ))
-    for path, side, d in (
-        (SPINUP_START, "start", _spinup_date(composed, SPINUP_START, end=False)),
-        (SPINUP_END, "end", _spinup_date(composed, SPINUP_END, end=True)),
-    ):
-        if d is not None and not low <= d <= high:
-            out.append(Problem(
-                PERIOD_OUTSIDE,
-                f"The spin-up {side} date {d.isoformat()} is outside the chosen forcing's common coverage "
-                f"({span}, limited by {who}).",
-                (path,),
-            ))
+    out.extend(outside_forcing(
+        covered,
+        (start, end),
+        (_spinup_date(composed, SPINUP_START, end=False), _spinup_date(composed, SPINUP_END, end=True)),
+    ))
     return out
 
 
 def _spinup_date(composed: Composed, path: str, *, end: bool) -> date | None:
     value = lookup(composed.values, path)
-    return _date_of(value, end=end) if isinstance(value, str) and value.strip() else None
+    return date_of(value, end=end) if isinstance(value, str) and value.strip() else None
 
 
 def superseded(rule: str, paths: Sequence[str], found: Sequence[Problem]) -> bool:

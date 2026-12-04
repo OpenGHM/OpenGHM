@@ -49,7 +49,7 @@ const LogRowView = memo(function LogRowView({ kind, number, text, severity, retr
             variant="outline"
             size="sm"
             onClick={() => onRetry(retry)}
-            className="my-1 min-h-10 border-white/20 bg-white/10 text-xs text-hero-text not-italic hover:bg-white/15 hover:text-white sm:min-h-8"
+            className="my-1 min-h-10 border-white/20 bg-white/10 text-[13px] text-hero-text not-italic hover:bg-white/15 hover:text-white sm:min-h-8"
           >
             <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
             Retry
@@ -92,7 +92,7 @@ function FoldMark({ hidden, expanded, onToggle }: { hidden: number; expanded: bo
         size="sm"
         aria-expanded={expanded}
         onClick={onToggle}
-        className="my-1 min-h-10 border-white/20 bg-white/10 text-xs text-hero-text not-italic hover:bg-white/15 hover:text-white sm:min-h-8"
+        className="my-1 min-h-10 border-white/20 bg-white/10 text-[13px] text-hero-text not-italic hover:bg-white/15 hover:text-white sm:min-h-8"
       >
         {expanded ? "Hide" : "Show"}
       </Button>
@@ -162,7 +162,7 @@ export function LogBlock({
         aria-label={label}
         tabIndex={0}
         onScroll={onScroll}
-        className="relative max-h-[440px] min-h-24 overflow-auto rounded-[14px] bg-hero py-4 font-mono text-[12.5px] leading-[1.75] text-hero-text outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="relative max-h-[440px] min-h-24 overflow-auto rounded-[14px] bg-hero py-4 font-mono text-[13.5px] leading-[1.75] text-hero-text outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         {items.map((row, i) => {
           if (row.kind === "folded") {

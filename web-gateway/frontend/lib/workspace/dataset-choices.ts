@@ -159,7 +159,12 @@ export function datasetRows(
   for (const field of markedFields(tree, custom)) {
     const value = effectiveValue(field, custom);
     if (value === null || value.trim() === "") continue;
-    const candidate = (field.candidates ?? []).find((c) => c.value === value && isChoice(c)) ?? null;
+    // the snapshot's own value may name the data file itself (`NETCDF:<file>:<var>`): the backend marks the dataset that
+    // reads that file `current`
+    const candidate =
+      (field.candidates ?? []).find((c) => c.value === value && isChoice(c)) ??
+      (value === field.current ? (field.candidates ?? []).find((c) => c.current === true && isChoice(c)) : undefined) ??
+      null;
     const category = isFileField(field)
       ? FILES_CATEGORY
       : candidate?.model_input?.category ??
@@ -311,9 +316,9 @@ export function resetChange(
 
 /** The title of the picker for a field. */
 export function pickerTitle(field: ParamField): string {
-  if (field.path === NETWORK_PATH) return "Choose a region";
-  if (field.path === "Runoff_mask.maskFile" || field.path === "Runoff_mask.attFile") return "Choose aggregation polygons";
-  return `Choose ${isFileField(field) ? "a file" : "a dataset"} for ${fieldTitle(field)}`;
+  if (field.path === NETWORK_PATH) return "Region";
+  if (field.path === "Runoff_mask.maskFile" || field.path === "Runoff_mask.attFile") return "Aggregation polygons";
+  return fieldTitle(field);
 }
 
 // ─── The candidates of a field, as the picker groups them ─────────────────────
@@ -606,3 +611,21 @@ export function describeInputs(
 
 /** The run uses other model inputs than the snapshot's. */
 export const listDiffers = (base: readonly string[], list: readonly string[]): boolean => !sameInputs(base, list);
+
+/**
+ * What the drawer starts with selected: the value the row reads when it is one of the listed datasets; else the dataset
+ * the backend says the field reads now (`current`), whose value is spelled differently from the init's (a layer suffix,
+ * a path); else WBM's default when that is listed. The value itself when none of these is a card (a constant, a file the
+ * catalogue does not list).
+ */
+export function startingValue(field: ParamField, value: string): string {
+  const candidates = field.candidates ?? [];
+  if (candidates.some((c) => c.value === value)) return value;
+  const now = candidates.find((c) => c.current === true);
+  if (now) return now.value;
+  if (value === "" && field.default !== null && field.default !== undefined) {
+    const fallback = String(field.default);
+    if (candidates.some((c) => c.value === fallback)) return fallback;
+  }
+  return value;
+}

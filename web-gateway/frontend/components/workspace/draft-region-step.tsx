@@ -7,14 +7,22 @@ import { DraftPanel, DraftSection } from "@/components/workspace/draft-section";
 import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
 import { ModelParametersSection } from "@/components/workspace/model-parameters/model-parameters-section";
 import { RunPeriodSetting } from "@/components/workspace/run-period-setting";
+import { ChoiceSettingRow } from "@/components/workspace/setting-choice-row";
 import { SettingsCard } from "@/components/workspace/setting-row";
 import { describeRunPeriodLimits } from "@/lib/jobs/run-period";
 import type { ComputeEstimate, JobParameters } from "@/lib/jobs/types";
+import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
 import { stepGroup } from "@/lib/workspace/model-parameters";
-import { forcingCoverage, wholeYears, withSpinupDefault } from "@/lib/workspace/code-basis";
+import { placedFields } from "@/lib/workspace/placement";
+import { forcingCoverage, wholeYears, withSpinupFollowingStart } from "@/lib/workspace/code-basis";
 import type { DraftContext, DraftField } from "@/lib/workspace/draft-state";
 import { SETTINGS_SECTIONS } from "@/lib/workspace/draft-wizard";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
+
+/** The span from the earlier start to the later end of two periods (ISO dates compare as text). */
+function spanOf(a: { start: string; end: string }, b: { start: string; end: string }): { start: string; end: string } {
+  return { start: a.start < b.start ? a.start : b.start, end: a.end > b.end ? a.end : b.end };
+}
 
 /**
  * The "Where and when" section of the draft, the tree's `region_period` group: where the simulation runs (the
@@ -22,9 +30,11 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
  *
  * - **Region.** The river network, named as a region: a row whose drawer lists the published networks
  *   (`ModelParametersSection` draws it, ADR 0054).
- * - **Run period.** A row (`RunPeriodSetting`) between the region and the spin-up: its drawer holds the two dates with
- *   the limits the snapshot allows, stated once in the line under them (`describeRunPeriodLimits`); a date that breaks
- *   them says so in red, and a bad start offers the nearest good one.
+ * - **Run period.** A row (`RunPeriodSetting`) between the region and the spin-up: its drawer holds the two dates (years to choose
+ *   while the snapshot's runs start on January 1); a date that breaks the snapshot's rules says so in red, and a bad
+ *   start offers the nearest good one. The dates lie within what the chosen precipitation and air temperature cover
+ *   (`forcingCoverage`), and the snapshot's own period is always allowed. The line under them (`describeRunPeriodLimits`) is only there when the rules
+ *   could not be read.
  * - **Spin-up.** A row of the tree's own spin-up fields (loops, start, end), edited together in its drawer.
  * - Everything else the tree places here (the calendar, grid elevation, Save_Vars) is under "More settings in this
  *   section".
@@ -32,7 +42,13 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
  * A draft that starts from a WBM code version (`ctx.code`, ADR 0050) has no snapshot to take a period
  * from: the run period is offered within the common coverage of the forcing chosen on Climate (the bar,
  * the date inputs' limits and a button for the whole years), and picking the start gives the spin-up its
- * default, ten loops over the run's first year (`withSpinupDefault`), which stays editable.
+ * default, ten loops over the run's first year, which stays editable.
+ *
+ * In both kinds of draft, moving the run start moves the spin-up with it (`withSpinupFollowingStart`): WBM repeats
+ * the spin-up period before the run and does not tie it to the run, but the convention is that it covers the run's
+ * first year, so its state matches the run's start. It follows only while it is attached to the old start (it starts
+ * in that month): a spin-up the person set elsewhere stays, and one that would leave the forcing's coverage is cut
+ * at its end.
  *
  * It also has to deal with what a draft can hold that no screen creates, so that it can be taken away (a
  * submit refuses it, ADR 0025): a stored spatial subset, shown under "Settings that can't run yet" only when
@@ -81,18 +97,19 @@ export function DraftRegionStep({
   const SECTION_LABEL = SETTINGS_SECTIONS.find((section) => section.id === "where")?.label;
   const isCode = !!ctx.code;
   const tree = modelParameters?.status === "ready" ? modelParameters.tree : null;
-  const forcing = isCode ? forcingCoverage(tree, parameters.custom_params) : null;
-  const coverage = isCode ? forcing : (dataset?.simulation.temporalCoverage ?? null);
+  // The run lies inside what the chosen climate data covers. A snapshot's draft is not held to the snapshot's own
+  // published period: that period stays allowed (the published run had it), and the forcing's whole coverage is offered
+  // beside it.
+  const forcing = forcingCoverage(tree, parameters.custom_params);
+  const own = isCode ? null : (dataset?.simulation.temporalCoverage ?? null);
+  const coverage = isCode ? forcing : forcing && own ? spanOf(forcing, own) : (forcing ?? own);
   const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
   const spatial = parameters.spatial_domain;
-  // The start of a code-basis run gives the spin-up its default; the end is the person's.
-  const startChange = (value: string): Partial<JobParameters> =>
-    isCode
-      ? {
-          temporal_range_start: value,
-          custom_params: withSpinupDefault(parameters.custom_params, parameters.temporal_range_start, value),
-        }
-      : { temporal_range_start: value };
+  // Moving the start moves the spin-up with it, unless the person set a spin-up of their own.
+  const startChange = (value: string): Partial<JobParameters> => ({
+    temporal_range_start: value,
+    custom_params: withSpinupFollowingStart(parameters.custom_params, tree, parameters.temporal_range_start, value, forcing, isCode),
+  });
   const offered = forcing ? wholeYears(forcing) : null;
 
   const { temporal_range_start: start, temporal_range_end: end } = parameters;
@@ -113,7 +130,7 @@ export function DraftRegionStep({
       coverage={coverage}
       limits={limits}
       offered={offered}
-      coverageOf={isCode ? "the climate data" : "the snapshot"}
+      coverageOf={isCode || forcing ? "the climate data" : "the snapshot"}
       startRefusal={startRefusal}
       serverErrors={serverErrors}
       checks={checks}
@@ -127,6 +144,29 @@ export function DraftRegionStep({
       }
     />
   );
+
+  // the river routing method (placement.ts: its place is "routing"): a row of this section, after the region
+  const routing = tree ? (placedFields(tree).find((p) => p.place.kind === "routing")?.field ?? null) : null;
+  const forks = parameters.forks ?? null;
+  const routingRow =
+    tree && routing && routing.type === "enum" && routing.editable ? (
+      <ChoiceSettingRow
+        title="River routing"
+        eyebrow={SECTION_LABEL}
+        field={routing}
+        custom={parameters.custom_params}
+        fromCode={isCode}
+        error={customErrors?.[routing.path]}
+        onApply={(value) => {
+          const change = chooseChange(tree, parameters.custom_params, forks, routing, value);
+          set(change.forks === undefined ? { custom_params: change.custom } : { custom_params: change.custom, forks: change.forks });
+        }}
+        onReset={() => {
+          const change = resetChange(tree, parameters.custom_params, forks, routing);
+          set(change.forks === undefined ? { custom_params: change.custom } : { custom_params: change.custom, forks: change.forks });
+        }}
+      />
+    ) : null;
 
   // The section draws the row when it has the tree's group; without it (loading, unreadable, none) the row stands alone.
   const drawn = tree !== null && stepGroup(tree.groups, "region_period") !== null;
@@ -151,7 +191,7 @@ export function DraftRegionStep({
             period={{ start, end }}
             estimate={estimate}
             rows
-            slots={{ period }}
+            slots={{ period, routing: routingRow }}
             locked={needsForcing ? { spinup: "Set with the run period." } : undefined}
             onChange={(custom_params, forks) =>
               set(forks === undefined ? { custom_params } : { custom_params, forks })
@@ -164,7 +204,7 @@ export function DraftRegionStep({
 
         {spatial !== null && (
           <DraftSection title="Settings that can't run yet">
-            <div className="flex flex-col gap-2 text-xs text-warning sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex flex-col gap-2 text-[13px] text-warning sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0 space-y-1">
                 <p className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

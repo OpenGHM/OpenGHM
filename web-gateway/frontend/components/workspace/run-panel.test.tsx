@@ -10,13 +10,6 @@ afterEach(cleanup);
 
 const FIGURES: RunFigures = { cores: 1, recommended: true, time: "9 min 15 s", slurm: "13 min 52 s", cache: "Cached" };
 const READY: DraftChecksState = { status: "ready", errors: [], warnings: [], filesChecked: true, compute: null };
-const PARAMETERS = {
-  temporal_range_start: "2000-01-01",
-  temporal_range_end: "2001-12-31",
-  spatial_domain: null,
-  variables: ["discharge"],
-  custom_params: null,
-};
 const ANSWER: PublishedAnswer = {
   answered: true,
   reasons: [],
@@ -27,8 +20,6 @@ const ANSWER: PublishedAnswer = {
 
 function panel(props: Partial<React.ComponentProps<typeof RunPanel>> = {}) {
   const handlers = {
-    onNameChange: vi.fn(),
-    onDescriptionChange: vi.fn(),
     onShowChanges: vi.fn(),
     onChangeCores: vi.fn(),
   };
@@ -40,12 +31,9 @@ function panel(props: Partial<React.ComponentProps<typeof RunPanel>> = {}) {
       changes={2}
       fromCode={false}
       publishedAnswer={{ status: "none" }}
-      parameters={PARAMETERS}
       submitCard={<div data-testid="submit-card">submit here</div>}
       saveButton={<button type="button">Save draft</button>}
       saveStatus={<span>Saved</span>}
-      name="My run"
-      description=""
       {...handlers}
       {...props}
     />
@@ -102,13 +90,13 @@ describe("RunPanel: the figures", () => {
     expect(within(row("Changes")).getByRole("button", { name: "2 from the snapshot" })).toBeTruthy();
     expect(row("Cores").textContent).toBe("Cores1 · recommended");
     expect(row("Estimated time").textContent).toBe("Estimated time9 min 15 s");
-    expect(row("SLURM asks for").textContent).toBe("SLURM asks for13 min 52 s");
+    expect(row("Time limit").textContent).toBe("Time limit13 min 52 s");
     expect(row("Input cache").textContent).toBe("Input cacheCached");
   });
 
   it("leaves out SLURM's time and the cache when they are not known", () => {
     panel({ figures: { ...FIGURES, slurm: null, cache: null, recommended: false, cores: null } });
-    expect(screen.queryByText("SLURM asks for")).toBeNull();
+    expect(screen.queryByText("Time limit")).toBeNull();
     expect(screen.queryByText("Input cache")).toBeNull();
     expect(row("Cores").textContent).toBe("CoresNot known");
   });
@@ -133,16 +121,12 @@ describe("RunPanel: the figures", () => {
 describe("RunPanel: published results", () => {
   const answered: PublishedAnswerState = { status: "answered", answer: ANSWER };
 
-  it("puts the notice and the compact card before the submit card when the snapshot already has the results", () => {
+  it("renders neither the notice nor the card, and still renders the submit card", () => {
     panel({ publishedAnswer: answered });
-    const notice = screen.getByRole("heading", { name: "This simulation has already been run" });
-    const card = screen.getByRole("heading", { name: "Published results" });
-    const submit = screen.getByTestId("submit-card");
-    expect(notice.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(card.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // compact: the files are behind Show files
-    expect(screen.queryAllByRole("link", { name: /Download/ })).toHaveLength(0);
-    expect(screen.getByRole("button", { name: /Show files/ })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "This simulation has already been run" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Published results" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show files/ })).toBeNull();
+    expect(screen.getByTestId("submit-card")).toBeTruthy();
   });
 
   it("shows a skeleton and no submit card while the results are looked up", () => {
@@ -170,17 +154,8 @@ describe("RunPanel: saving and the name", () => {
     expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
   });
 
-  it("has the Name and Description of the draft, and reports what is typed", () => {
-    const { onNameChange, onDescriptionChange } = panel();
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
-    expect(onNameChange).toHaveBeenCalledWith("Renamed");
-    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: "Why" } });
-    expect(onDescriptionChange).toHaveBeenCalledWith("Why");
-  });
-
-  it("switches the changes link, Change cores and the name off while a submit is under way", () => {
+  it("switches Change cores off while a submit is under way", () => {
     panel({ disabled: true });
     expect(screen.getByRole("button", { name: "Change cores" }).matches(":disabled")).toBe(true);
-    expect(screen.getByLabelText("Name").matches(":disabled")).toBe(true);
   });
 });

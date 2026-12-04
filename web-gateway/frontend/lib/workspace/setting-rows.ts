@@ -20,6 +20,7 @@ export type RowSpec =
 export const STEP_ROWS: Readonly<Record<string, readonly RowSpec[]>> = {
   region_period: [
     { kind: "dataset", path: "Network", title: "Region" },
+    { kind: "slot", id: "routing" },
     { kind: "slot", id: "period" },
     { kind: "fields", id: "spinup", title: "Spin-up", paths: ["Spinup.Loops", "Spinup.Start", "Spinup.End"] },
   ],

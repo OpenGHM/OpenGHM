@@ -25,10 +25,10 @@ export function EssentialsBanner({
   return (
     <section aria-labelledby="essentials-heading" className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded-2xl border border-border bg-card px-[22px] py-5">
       <div className="min-w-[min(100%,20rem)] flex-1">
-        <h2 id="essentials-heading" className="text-lg leading-snug font-[650] tracking-[-0.02em] text-foreground">
+        <h2 id="essentials-heading" className="text-[17px] leading-snug font-[650] tracking-[-0.02em] text-foreground">
           {left} of {ESSENTIAL_COUNT} essentials left
         </h2>
-        <p className="mt-1 text-[13px] leading-normal text-muted-foreground">
+        <p className="mt-1 text-[14px] leading-normal text-muted-foreground">
           A run needs these before WBM can start. They are filled in order: each offers only what fits the choices before it.
         </p>
         <div aria-hidden="true" className="mt-3 flex gap-1">

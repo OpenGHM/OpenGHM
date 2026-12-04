@@ -61,12 +61,12 @@ export function ModelInputsSection({
   return (
     <DraftSection>
       {differs && (
-        <p role="status" className="flex items-start gap-1.5 text-xs text-muted-foreground">
+        <p role="status" className="flex items-start gap-1.5 text-[13px] text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>This run uses other model inputs than the snapshot, so it builds its own spool and takes longer.</span>
         </p>
       )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && <p className="text-[13px] text-destructive">{error}</p>}
       <div {...draftField("modelInput")}>
         <button
           type="button"

@@ -169,8 +169,8 @@ export function buildSearchIndex(tree: ModelParameters | null): SearchEntry[] {
       entries.push({
         ...base,
         kind: "setting",
-        section: "processes",
-        anchor: section("processes").anchor,
+        section: "where",
+        anchor: section("where").anchor,
         target: { kind: "row", rowId: field.path },
         haystack: lower(reads, "river routing"),
       });

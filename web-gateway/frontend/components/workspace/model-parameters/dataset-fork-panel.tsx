@@ -138,7 +138,7 @@ export function DatasetForkPanel({
       className={cn("space-y-3 rounded-xl border border-border/70 bg-muted/30 p-3.5", openClassName)}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
+        <p className="flex min-w-0 items-center gap-2 text-[14px] font-semibold text-foreground">
           <FileCog aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0">
             Your copy of <code className="font-mono break-all">{fileName(original)}</code>
@@ -170,13 +170,13 @@ export function DatasetForkPanel({
           )}
         </div>
       </div>
-      <p className="text-xs leading-normal text-muted-foreground">
+      <p className="text-[13px] leading-normal text-muted-foreground">
         The run uses its own copy with the values you set. The original in the snapshot&apos;s model inputs is not changed, and its
         dates and files stay as they are.
         {repair && <span> {repair}</span>}
       </p>
       {state.status === "error" && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-[13px] text-muted-foreground">
           {state.message} You can still set the values.
         </p>
       )}
@@ -188,10 +188,10 @@ export function DatasetForkPanel({
           return (
             <div key={key} className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
               <div className="min-w-0">
-                <Label htmlFor={boxId} className="font-mono text-[12px] font-semibold text-foreground">
+                <Label htmlFor={boxId} className="font-mono text-[13px] font-semibold text-foreground">
                   {key}
                 </Label>
-                <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{HUMAN[key]}</p>
+                <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{HUMAN[key]}</p>
               </div>
               <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -207,7 +207,7 @@ export function DatasetForkPanel({
                     className="h-10 min-w-40 flex-1 rounded-lg font-mono md:text-sm"
                     onChange={(e) => write(key, e.target.value)}
                   />
-                  <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12px] leading-none text-muted-foreground sm:w-36">
+                  <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[13px] leading-none text-muted-foreground sm:w-36">
                     Original
                     <span className="min-w-0 font-mono font-medium break-all text-foreground">
                       {originalValue(key, init)}
@@ -216,7 +216,7 @@ export function DatasetForkPanel({
                 </div>
                 {key === "Var_Scale" && canMultiply && (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <Label htmlFor={factorId} className="text-xs font-normal text-muted-foreground">
+                    <Label htmlFor={factorId} className="text-[13px] font-normal text-muted-foreground">
                       Multiply the original Var_Scale by
                     </Label>
                     <Input
@@ -227,13 +227,13 @@ export function DatasetForkPanel({
                       placeholder="e.g. 1.1"
                       value={factor}
                       aria-invalid={factorBad || undefined}
-                      className="h-8 w-24 rounded-lg font-mono text-xs md:text-xs"
+                      className="h-8 w-24 rounded-lg font-mono text-[13px] md:text-[13px]"
                       onChange={(e) => multiply(e.target.value)}
                     />
-                    {product !== null && <span className="font-mono text-xs text-muted-foreground">= {product}</span>}
+                    {product !== null && <span className="font-mono text-[13px] text-muted-foreground">= {product}</span>}
                   </div>
                 )}
-                <p id={`${boxId}-hint`} className={problem ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                <p id={`${boxId}-hint`} className={problem ? "text-[13px] text-destructive" : "text-[13px] text-muted-foreground"}>
                   {problem ?? HINTS[key]}
                 </p>
               </div>

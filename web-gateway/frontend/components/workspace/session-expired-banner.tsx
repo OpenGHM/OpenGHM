@@ -39,7 +39,7 @@ export function SessionExpiredBanner({ className }: { className?: string }) {
         <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div className="space-y-0.5">
           <p className="font-medium">Your session has expired.</p>
-          <p className="text-xs text-warning">
+          <p className="text-[13px] text-warning">
             Sign in again to keep going. Simulations that are already in progress
             keep running on Anvil while you are signed out.
           </p>

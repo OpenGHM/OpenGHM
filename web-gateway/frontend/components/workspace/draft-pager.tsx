@@ -39,7 +39,7 @@ export function DraftPager({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-[18px] bg-card p-3 text-card-foreground shadow-card sm:pl-[22px]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13.5px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[14.5px] text-muted-foreground">
         <nav aria-label="Rows per page" className="flex items-center gap-3">
           <span>Rows per page</span>
           <ul className="flex gap-0.5 rounded-xl bg-muted p-1">
@@ -51,7 +51,7 @@ export function DraftPager({
                     href={href(1, size)}
                     aria-current={selected ? "true" : undefined}
                     className={cn(
-                      "relative grid min-h-10 min-w-[38px] place-items-center rounded-[9px] px-2.5 font-mono text-[13px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8",
+                      "relative grid min-h-10 min-w-[38px] place-items-center rounded-[9px] px-2.5 font-mono text-[14px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8",
                       selected ? "bg-hero text-white" : "text-foreground/80 hover:bg-card",
                     )}
                   >

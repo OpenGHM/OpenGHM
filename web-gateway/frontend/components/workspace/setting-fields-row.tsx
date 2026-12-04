@@ -4,12 +4,13 @@ import { useState, type ReactNode } from "react";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 import { SettingRow } from "@/components/workspace/setting-row";
 import { SettingDrawer } from "@/components/workspace/setting-drawer";
-import { ParamFieldRow } from "@/components/workspace/model-parameters/registry";
+import { ParamFieldRow, type DateRange } from "@/components/workspace/model-parameters/registry";
 import { pruneInapplicable, scopeOf, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
 import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { describeShowIf } from "@/lib/workspace/show-if";
-import { isChanged, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
+import { forcingCoverage } from "@/lib/workspace/code-basis";
+import { effectiveValue, isChanged, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 
 /**
  * Several scalar fields of one part of the draft (the spin-up: loops, start, end) as a row (ADR 0054): its title, a
@@ -100,7 +101,7 @@ export function FieldsSettingRow({
   );
 }
 
-function FieldsDrawer({
+export function FieldsDrawer({
   id,
   title,
   eyebrow,
@@ -133,6 +134,15 @@ function FieldsDrawer({
   const env: ShowEnv = { tree, custom: staged, opened: new Set(), chosen: {} };
   const shown = pruneInapplicable(fields, env, errors, parent) as ParamField[];
   const scope = scopeOf(fields, env, parent);
+  // The spin-up lies inside what the chosen climate data covers; its end is not before its start (Spinup.End > Spinup.Start).
+  const coverage = forcingCoverage(tree, staged);
+  const startField = fields.find((f) => f.path === "Spinup.Start");
+  const spinupStart = startField ? effectiveValue(startField, staged) : null;
+  const rangeOf = (path: string): DateRange | null => {
+    if (!coverage || (path !== "Spinup.Start" && path !== "Spinup.End")) return null;
+    const later = path === "Spinup.End" && spinupStart && /^\d{4}-\d{2}-\d{2}/.test(spinupStart) && spinupStart > coverage.start;
+    return { start: later ? spinupStart : coverage.start, end: coverage.end };
+  };
   const dirty = JSON.stringify(staged ?? null) !== JSON.stringify(custom ?? null);
   return (
     <SettingDrawer
@@ -153,6 +163,7 @@ function FieldsDrawer({
             datasetId={datasetId}
             error={errors[field.path]}
             showKeys={false}
+            dateRange={rangeOf(field.path)}
             when={field.show_if ? describeShowIf(field.show_if, scope) : null}
             onChange={(value) => setStaged(chooseChange(tree, staged, forks, field, value).custom)}
             onReset={() => setStaged(resetChange(tree, staged, forks, field).custom)}

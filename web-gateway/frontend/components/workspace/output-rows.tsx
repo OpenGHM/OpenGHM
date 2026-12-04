@@ -11,6 +11,7 @@ import {
   snapshotOutput,
 } from "@/components/workspace/output-choice-field";
 import { VariablesChooser, type VariableOption } from "@/components/workspace/output-variables-field";
+import type { TrackingGroup } from "@/lib/workspace/tracking-outputs";
 import type { PostProcessingChoice } from "@/lib/jobs/types";
 import type { Dataset } from "@/lib/repository/types";
 
@@ -34,6 +35,7 @@ export function OutputVariablesRow({
   selected,
   snapshotNames,
   hasSnapshot,
+  tracking = [],
   error,
   onChange,
 }: {
@@ -42,11 +44,15 @@ export function OutputVariablesRow({
   /** The snapshot's own variables, in its order; empty for a draft from a WBM code version (nothing to change from). */
   snapshotNames: readonly string[];
   hasSnapshot: boolean;
+  /** The tracking outputs offered beside the list (`trackingGroups`). */
+  tracking?: readonly TrackingGroup[];
   error: string | null;
   onChange: (names: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const changed = snapshotNames.length > 0 && !sameSet(selected, snapshotNames);
+  const trackingNames = new Set(tracking.flatMap((g) => g.options.map((o) => o.name)));
+  const tracked = selected.filter((n) => trackingNames.has(n)).length;
   const unlisted = hasSnapshot ? options.filter((o) => !o.listed && selected.includes(o.name)).length : 0;
   return (
     <>
@@ -58,7 +64,7 @@ export function OutputVariablesRow({
         meta={
           options.length === 0
             ? "No output variables are known for this draft."
-            : `${selected.length} of ${options.length} ${options.length === 1 ? "variable" : "variables"}`
+            : `${selected.length - tracked} of ${options.length} ${options.length === 1 ? "variable" : "variables"}${tracked > 0 ? `, ${tracked} tracking` : ""}`
         }
         state={selected.length === 0 ? "required" : null}
         requiredHint="At least one variable"
@@ -67,12 +73,12 @@ export function OutputVariablesRow({
         error={error}
         onReset={changed ? () => onChange([...snapshotNames]) : null}
         action={
-          options.length === 0
+          options.length === 0 && tracking.length === 0
             ? null
             : { label: selected.length === 0 ? "Choose" : "Edit", onClick: () => setOpen(true), expanded: open, reveals: ["variables"], primary: selected.length === 0 }
         }
       />
-      {open && <VariablesDrawer options={options} selected={selected} hasSnapshot={hasSnapshot} onApply={onChange} onClose={() => setOpen(false)} />}
+      {open && <VariablesDrawer options={options} selected={selected} hasSnapshot={hasSnapshot} tracking={tracking} onApply={onChange} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -81,12 +87,14 @@ function VariablesDrawer({
   options,
   selected,
   hasSnapshot,
+  tracking,
   onApply,
   onClose,
 }: {
   options: readonly VariableOption[];
   selected: readonly string[];
   hasSnapshot: boolean;
+  tracking: readonly TrackingGroup[];
   onApply: (names: string[]) => void;
   onClose: () => void;
 }) {
@@ -103,17 +111,17 @@ function VariablesDrawer({
       onClose={onClose}
     >
       {staged.length === 0 && (
-        <p className="flex items-start gap-2 text-xs text-warning">
+        <p className="flex items-start gap-2 text-[13px] text-warning">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           Choose at least one output variable. A snapshot draft with none can&apos;t be submitted.
         </p>
       )}
       {!hasSnapshot && staged.length > 0 && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           Only the variables already chosen are listed: the model snapshot&apos;s own list isn&apos;t available.
         </p>
       )}
-      <VariablesChooser options={options} selected={staged} hasSnapshot={hasSnapshot} onChange={setStaged} />
+      <VariablesChooser options={options} selected={staged} hasSnapshot={hasSnapshot} tracking={tracking} onChange={setStaged} />
     </SettingDrawer>
   );
 }

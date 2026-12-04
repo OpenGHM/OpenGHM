@@ -123,7 +123,9 @@ A key that WBM reads under two names resolves to the one that wins. An init key 
 `aliases` (`Irrigation.SearchDist`, `Irrigation.AqfCoeff`) overrides the native key when the
 init has it, so the current value is read from the alias and a change to the setting is written
 to the alias the init uses. A string that stands for a block key (`Routing => 'LRR'` for
-`Routing.method`) is shown as that key's current value.
+`Routing.method`) is shown as that key's current value, and its keys are editable: a change to one writes the
+block (`unset` of `Routing`, `set` of `Routing.method` to the string, then the key), since the toolkit does not set a
+key inside a string.
 
 ## 4. How a value moves
 
@@ -142,6 +144,10 @@ wizard field ──▶ draft: parameters.custom_params  { init key path: value }
                  openghm sim run --changes   the toolkit's editor writes the staged init
 ```
 
+- **Removing a key.** A field (not a module) whose `custom_params` value is `''` removes its key from the init, and
+  WBM's default applies: it goes to the changes file's `unset`, not `set`. It is refused for a `required` field
+  and dropped when the init has no value there; a module's `''` still switches it off, and so does an enum that
+  lists `''` among its options. A code-basis draft just does not set such a field.
 - **Validation** (`web-gateway/backend/app/wbm_init/validate.py`) runs on a draft's save and on
   its submit, against the tree resolved for the draft's snapshot, with one message per key. It
   refuses:
@@ -305,9 +311,13 @@ a parameter, else the section of its group (`?step=parameters` is the anchor of 
 `water_use` open Processes).
 
 The derived processes (no init key; an output variable turns them on: water age, the tracking families) are not nodes of the
-tree: the response carries them as `derived_modules` (`key`, `name`, `doc`, `on_if`, per code version); they are rows of
-Processes while one of the draft's output variables matches their `on_if` (`derivedModuleOn`), with no key to switch. A module
-also carries `unlocks_outputs`.
+tree: the response carries them as `derived_modules` (`key`, `name`, `doc`, `on_if`, per code version, and for Outputs
+`suggested_outputs`, `requires`, `requires_for_output` and `warn_unless`, the conditions resolved to init key paths); they are
+rows of Processes, read-only, while one of the draft's output variables matches their `on_if` (`derivedModuleOn`), and are never
+offered in "Add a process". They are chosen in Outputs, as a "Tracking outputs" group of the variables chooser
+(`tracking-outputs.ts`): a process's `suggested_outputs` the snapshot does not list, disabled with a reason where `requires` or the
+suffix's `requires_for_output` is not met, with a warning where `warn_unless` is not. A process with no `suggested_outputs` is
+not offered. A module also carries `unlocks_outputs`.
 
 **Natural-flow preset** (`natural-flow-preset.tsx`, `naturalFlowModules`, `planNaturalFlow`). Shown under the list of
 the Processes section while a human water-use process is on and can be switched off (`irrigated_crops`,
@@ -427,7 +437,7 @@ forcing (`MT_Precip`, `MT_airT` and its min and max, wind, humidity, cloud fract
 `openWater.fracOpenWater`, `Impervious`, the three Glaciers datasets and `WaterDemand.PopDensity`. The candidates are the datasets of that subcategory in every model input the
 catalogue holds, linked or not (`model_parameters.read_catalogue`; an unlinked input's files are read through its own
 `Source`), whose unit is the unit of the dataset the field reads now, else the tree's `unit`; a candidate that declares no unit fits. Each carries, beside the
-switch-on keys, its `model_input` (id, name, category), `subcategory`, `temporal_coverage`, `current` and `linked`,
+switch-on keys, its `model_input` (id, name, category), `subcategory`, `temporal_coverage`, `spatial_coverage` (`{north, south, east, west}`, else null: the extent the model input declares for a dataset, the `networks[]` entry's own box for a river network, null when the entry states none), `current` and `linked`,
 and the switch-on rules for files and the 23.9.0 / 26.10.0 repair apply. A save takes a candidate that is not disabled (with its
 repair fork when it needs one) and refuses any other value at the field; a candidate of an unlinked input adds that
 input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). The checks judge coverage with the
@@ -727,7 +737,7 @@ backend with its database catalogue; the local catalogue may hold other inputs.
   `switch_on_reason` (the sentence the card shows when it is false) and, for a module that is itself
   a dataset, `candidates`. Every field has `required`, and a `dataset` field of an offered module has
   `candidates`: `{value (the container path), name, code, time_series, unit, disabled, repair, model_input, subcategory,
-  temporal_coverage, current, linked}`, the input the dataset is in (`model_input`) and whether the snapshot links it
+  temporal_coverage, spatial_coverage, current, linked}`, the input the dataset is in (`model_input`) and whether the snapshot links it
   (`linked`; else a choice adds it); the linked inputs' datasets come first. `disabled` being the reason or null (an init WBM cannot read, a Units rule, a data file missing from the model
   input) and `repair` what a copy repairs or null, listed only for a field with a `unit` (a module that is itself
   a dataset also has `edit_as`, `"number"` where it takes a constant). The tree's attribute

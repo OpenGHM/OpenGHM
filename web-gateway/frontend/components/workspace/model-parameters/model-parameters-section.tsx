@@ -70,6 +70,7 @@ import {
   allFields,
   effectiveValue,
   hasCandidates,
+  isEditableField,
   pathsBelow,
   resetModule,
   resetPath,
@@ -144,7 +145,7 @@ function FormChoice({
 }) {
   return (
     <div role="group" aria-label={spec.label} className="flex flex-wrap items-center gap-2">
-      <span className="text-[12px] leading-normal text-muted-foreground">{spec.label}</span>
+      <span className="text-[13px] leading-normal text-muted-foreground">{spec.label}</span>
       {spec.options.map((o) => (
         <Button
           key={o.value}
@@ -410,17 +411,25 @@ function SubGroup({ group, ctx, depth }: { group: ParamGroup; ctx: Ctx; depth: n
         id={headingId}
         className={cn(
           "font-semibold text-foreground",
-          depth > 2 ? "text-[12px] tracking-wide text-muted-foreground uppercase" : "text-[14px]"
+          depth > 2 ? "text-[13px] tracking-wide text-muted-foreground uppercase" : "text-[14px]"
         )}
       >
         {group.label}
       </h4>
-      {group.doc && <p className="mt-0.5 text-[13px] leading-normal text-muted-foreground">{group.doc}</p>}
+      {group.doc && <p className="mt-0.5 text-[14px] leading-normal text-muted-foreground">{group.doc}</p>}
       <div className="mt-1.5 space-y-3">
         {ctx.leads[group.key]}
         <Level nodes={group.children} ctx={ctx} depth={depth} parent={group.key} />
       </div>
     </section>
+  );
+}
+
+/** The fields the wizard can never change (the tree marks them not editable) and that are not part of a process: on a
+ *  step of rows they are not drawn, since "More settings" would hold only locked lines nobody can use. */
+function readOnlyPaths(nodes: readonly ParamNode[]): string[] {
+  return nodes.flatMap((node) =>
+    node.kind === "field" ? (isEditableField(node) || (node.forkable === true && isDataInit(node.current ?? "")) ? [] : [node.path]) : node.kind === "group" ? readOnlyPaths(node.children) : []
   );
 }
 
@@ -463,14 +472,14 @@ function ClampedText({ text }: { text: string }) {
   const more = first.length < text.length;
   return (
     <div>
-      <p className="text-[13px] leading-normal text-muted-foreground">{expanded || !more ? text : first}</p>
+      <p className="text-[14px] leading-normal text-muted-foreground">{expanded || !more ? text : first}</p>
       {more && (
         <button
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
           className={cn(
-            "inline-flex min-h-8 items-center rounded px-0.5 text-xs font-medium text-primary hover:underline",
+            "inline-flex min-h-8 items-center rounded px-0.5 text-[13px] font-medium text-primary hover:underline",
             FOCUS_RING
           )}
         >
@@ -568,11 +577,11 @@ function ModuleRow({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[12px] font-medium text-muted-foreground">Process</span>
+            <span className="text-[13px] font-medium text-muted-foreground">Process</span>
             <h4 className="text-[14px] font-semibold text-foreground">{mod.name}</h4>
             <span
               className={cn(
-                "rounded-full px-2 py-0.5 text-[12px] font-semibold",
+                "rounded-full px-2 py-0.5 text-[13px] font-semibold",
                 on
                   ? switchedOn
                     ? "bg-primary/10 text-primary"
@@ -585,15 +594,15 @@ function ModuleRow({
               {status}
             </span>
             {changed && !isCodeRef(ctx.datasetId) && (
-              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[12px] font-semibold text-primary">
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[13px] font-semibold text-primary">
                 Changed
               </span>
             )}
           </div>
           {!compact && ctx.showKeys && (
-            <code className="block font-mono text-[12px] break-all text-muted-foreground">{mod.path}</code>
+            <code className="block font-mono text-[13px] break-all text-muted-foreground">{mod.path}</code>
           )}
-          {reason && <p className="text-xs leading-normal text-muted-foreground">{reason}</p>}
+          {reason && <p className="text-[13px] leading-normal text-muted-foreground">{reason}</p>}
         </div>
         {!reason && (
           <span className="flex min-h-6 items-center pt-0.5">
@@ -606,7 +615,7 @@ function ModuleRow({
           <ClampedText text={mod.doc} />
         </div>
       )}
-      {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
+      {error && <p className="mt-1.5 text-[13px] text-destructive">{error}</p>}
       {expandable && (
         <button
           type="button"
@@ -615,7 +624,7 @@ function ModuleRow({
           aria-label={`${open ? "Hide" : "Show"} settings of ${mod.name}`}
           onClick={() => setChosen(!open)}
           className={cn(
-            "mt-2 flex min-h-10 w-full items-center gap-1.5 rounded-md px-1 text-left text-xs text-muted-foreground hover:text-foreground sm:min-h-8",
+            "mt-2 flex min-h-10 w-full items-center gap-1.5 rounded-md px-1 text-left text-[13px] text-muted-foreground hover:text-foreground sm:min-h-8",
             FOCUS_RING
           )}
         >
@@ -659,7 +668,7 @@ function DerivedProcesses({ derived, variables }: { derived: readonly DerivedMod
               key={mod.key}
               title={mod.doc ?? undefined}
               className={cn(
-                "rounded-full px-2.5 py-0.5 text-xs",
+                "rounded-full px-2.5 py-0.5 text-[13px]",
                 on ? "bg-success/10 font-medium text-success" : "bg-muted text-muted-foreground"
               )}
             >
@@ -689,7 +698,7 @@ function UnavailableProcesses({ modules }: { modules: readonly ParamModule[] }) 
         aria-controls={panelId}
         onClick={() => setChosen(!open)}
         className={cn(
-          "flex min-h-10 items-center gap-1.5 rounded-md px-1 text-left text-[13px] font-medium text-muted-foreground hover:text-foreground sm:min-h-8",
+          "flex min-h-10 items-center gap-1.5 rounded-md px-1 text-left text-[14px] font-medium text-muted-foreground hover:text-foreground sm:min-h-8",
           FOCUS_RING
         )}
       >
@@ -705,9 +714,9 @@ function UnavailableProcesses({ modules }: { modules: readonly ParamModule[] }) 
         <ul id={panelId} className="mt-1 divide-y divide-border/60 rounded-xl border border-border/60 bg-muted/20">
           {modules.map((mod) => (
             <li key={mod.path} data-param-path={mod.path} className="px-3.5 py-2">
-              <span className="block text-[13px] font-medium text-foreground">{mod.name}</span>
+              <span className="block text-[14px] font-medium text-foreground">{mod.name}</span>
               {mod.switch_on_reason && (
-                <span className="block text-xs leading-normal text-muted-foreground">{mod.switch_on_reason}</span>
+                <span className="block text-[13px] leading-normal text-muted-foreground">{mod.switch_on_reason}</span>
               )}
             </li>
           ))}
@@ -739,19 +748,19 @@ function ExtraEntries({
   if (keys.length === 0) return null;
   return (
     <div className="space-y-1.5 rounded-[14px] bg-muted/70 px-3.5 py-3">
-      <p className="text-[13px] font-semibold text-foreground">{title}</p>
+      <p className="text-[14px] font-semibold text-foreground">{title}</p>
       <ul className="space-y-1.5">
         {keys.map((key) => {
           const fork = forkAt(ctx.forks, key);
           return (
             <li key={key} className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <code className="block font-mono text-xs break-all text-foreground">
+                <code className="block font-mono text-[13px] break-all text-foreground">
                   {fork && ctx.custom?.[key] === undefined
                     ? `${key}: ${forkSummary(fork)}`
                     : `${key} = ${ctx.custom?.[key] === "" ? "(switched off)" : ctx.custom?.[key]}`}
                 </code>
-                {ctx.errors[key] && <p className="text-xs text-destructive">{ctx.errors[key]}</p>}
+                {ctx.errors[key] && <p className="text-[13px] text-destructive">{ctx.errors[key]}</p>}
               </div>
               <Button
                 type="button"
@@ -877,7 +886,7 @@ export function UnplacedParameters({
         title={state.status === "ready" ? "Changes this snapshot's tree has no field for" : "This draft changes"}
       />
       {strayErrors.length > 0 && (
-        <ul className="space-y-0.5 text-xs text-destructive">
+        <ul className="space-y-0.5 text-[13px] text-destructive">
           {strayErrors.map(([path, message]) => (
             <li key={path} className="break-words">
               <code className="font-mono">{path}</code>: {message}
@@ -1076,7 +1085,7 @@ export function ModelParametersSection({
       pick,
       reset,
     },
-    skip: rowsOn ? drawnPaths(step, fieldMap) : new Set<string>(),
+    skip: rowsOn ? new Set([...drawnPaths(step, fieldMap), ...readOnlyPaths(nodes)]) : new Set<string>(),
     leads: Object.fromEntries(Object.entries(allLeads).filter(([key]) => !consumedLeads.has(key))),
     showKeys: showAdvanced,
     when: (field, siblings, parent) => {
@@ -1166,9 +1175,9 @@ export function ModelParametersSection({
       <div {...draftField("custom")} className="space-y-4">
         {hasHeader && (
           <DraftSection help={help}>
-            {error && <p className="text-xs text-destructive">{error}</p>}
+            {error && <p className="text-[13px] text-destructive">{error}</p>}
             {mixed && (
-              <p role="status" className="flex items-start gap-1.5 text-xs text-muted-foreground">
+              <p role="status" className="flex items-start gap-1.5 text-[13px] text-muted-foreground">
                 <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   Precipitation comes from {mixed.precipitation} and air temperature from {mixed.temperature}. A run

@@ -40,7 +40,7 @@ function AirTemperatureFormChoice({
   return (
     <div className="space-y-2">
       <div role="group" aria-label="Air temperature form" className="flex flex-wrap items-center gap-2">
-        <span className="text-xs leading-normal text-muted-foreground">Air temperature as</span>
+        <span className="text-[13px] leading-normal text-muted-foreground">Air temperature as</span>
         {(["mean", "min-max"] as const).map((option) => {
           const off = option === "min-max" && !minMax;
           return (
@@ -61,7 +61,7 @@ function AirTemperatureFormChoice({
         })}
       </div>
       {!minMax && (
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>
             The repository publishes no minimum or maximum temperature datasets yet, so air temperature is given as a

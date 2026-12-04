@@ -43,8 +43,3 @@ export function coefficientItems(
 export function drawerParameters(tree: ModelParameters): Placed[] {
   return placedFields(tree).filter((placed) => placed.place.kind === "parameter");
 }
-
-/** The sources the calibration ranges of these coefficients come from, without repeats. */
-export function rangeSources(items: readonly CoefficientItem[]): string[] {
-  return [...new Set(items.flatMap((i) => (i.placed.field.calibration_source ? [i.placed.field.calibration_source] : [])))];
-}

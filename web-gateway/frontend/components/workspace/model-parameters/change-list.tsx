@@ -3,10 +3,10 @@ import type { ChangedEntry } from "@/lib/workspace/model-parameters";
 /** The key, small and quiet under the line; where the stored value is a container path it opens to show it. */
 function Key({ change }: { change: ChangedEntry }) {
   const raw = change.kind !== "switched_on" && change.value.includes("/") ? change.value : null;
-  const key = <code className="font-mono text-[12px] break-all text-muted-foreground">{change.path}</code>;
+  const key = <code className="font-mono text-[13px] break-all text-muted-foreground">{change.path}</code>;
   if (raw === null) return <p>{key}</p>;
   return (
-    <details className="text-[12px] text-muted-foreground">
+    <details className="text-[13px] text-muted-foreground">
       <summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">{key}</summary>
       <code className="mt-0.5 block font-mono break-all">= {raw}</code>
     </details>
@@ -31,9 +31,9 @@ export function ChangeList({ changes }: { changes: readonly ChangedEntry[] }) {
       {changes.map((change) => {
         const treeless = change.label === null;
         return (
-          <li key={`${change.kind}:${change.path}`} className="min-w-0 text-[13px] font-normal">
+          <li key={`${change.kind}:${change.path}`} className="min-w-0 text-[14px] font-normal">
             {treeless ? (
-              <code className="font-mono text-xs break-all text-muted-foreground">
+              <code className="font-mono text-[13px] break-all text-muted-foreground">
                 {change.path}
                 {change.kind === "change" && ` = ${change.value === "" ? "''" : change.value}`}
                 {change.kind !== "change" && ` · ${change.shown}`}
@@ -47,7 +47,7 @@ export function ChangeList({ changes }: { changes: readonly ChangedEntry[] }) {
                     {change.choice?.input && ` (${change.choice.input})`}
                   </span>
                 </p>
-                {change.choice?.was && <p className="text-xs text-muted-foreground">was: {change.choice.was}</p>}
+                {change.choice?.was && <p className="text-[13px] text-muted-foreground">was: {change.choice.was}</p>}
                 <Key change={change} />
               </>
             )}

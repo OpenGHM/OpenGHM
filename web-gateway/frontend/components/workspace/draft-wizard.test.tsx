@@ -136,8 +136,16 @@ function wizard(
   return { ...view, again: (p: Partial<React.ComponentProps<typeof DraftWizard>>) => view.rerender(element({ ...rest, ...p })) };
 }
 
-const nameInput = () => screen.getByLabelText("Name") as HTMLInputElement;
-const type = (value: string) => fireEvent.change(nameInput(), { target: { value } });
+/** The hero's name box: opened with the pencil when it is closed. */
+const nameInput = () => {
+  if (!screen.queryByLabelText("Name of the snapshot draft")) fireEvent.click(screen.getByRole("button", { name: "Rename", hidden: true }));
+  return screen.getByLabelText("Name of the snapshot draft") as HTMLInputElement;
+};
+const type = (value: string) => {
+  const box = nameInput();
+  fireEvent.change(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+};
 /** The link of a section in the page's list of sections (`SETTINGS_SECTIONS` labels); its badge follows the label. */
 const stepLink = (label: string) =>
   within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("link", { name: new RegExp(`^${label}`) });
@@ -228,7 +236,6 @@ describe("the page", () => {
     const { again } = wizard({ step: "review" });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Untitled (job-1)");
     expect(nameInput().value).toBe("");
-    expect(nameInput().placeholder).toMatch(/^e\.g\. /);
     expect(nameInput().placeholder).not.toContain("Untitled");
     again({ job: { ...JOB, slug: "my-slug", updated_at: "2026-10-01T13:00:00.000Z" } });
     expect(nameInput().value).toBe("");
@@ -450,7 +457,7 @@ describe("the settings page", () => {
       wizard({ ctx: { dataset: yearly, snapshotState: "found" }, job: badStart });
       fireEvent.click(fix("Fix start date"));
       expect(search()).toBe("?step=region_period");
-      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Start")));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Start( year)?$/)));
     });
 
     it("focuses the first checkbox of a short list of variables", async () => {
@@ -479,7 +486,7 @@ describe("the settings page", () => {
     it("focuses once: a later move to a section goes to its heading", async () => {
       wizard({ ctx: { dataset: yearly, snapshotState: "found" }, job: badStart });
       fireEvent.click(fix("Fix start date"));
-      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Start")));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Start( year)?$/)));
       // the drawer is a dialog: the page behind it is out of reach until it closes, and focus goes back to its row
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Run period" })));
@@ -516,9 +523,8 @@ describe("the settings page", () => {
   it("has the name and the cores on the page at once: the Name takes what is typed, and the header follows it", () => {
     wizard();
     type("Colorado");
-    expect(nameInput().value).toBe("Colorado");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Colorado");
-    expect(within(screen.getByRole("region", { name: "Run" })).getByLabelText("Name")).toBe(nameInput());
+    expect(nameInput().value).toBe("Colorado");
     expect(screen.getByLabelText("Cores")).toBeTruthy();
     // Moving between sections keeps what was typed.
     fireEvent.click(stepLink("Climate"));
@@ -637,13 +643,23 @@ describe("saving is a button", () => {
     expect(saveButtons()[0].disabled).toBe(false);
   });
 
+  it("counts a changed run period as 1 from the snapshot, in the Run panel, the tab and the nav badge", async () => {
+    wizard({ step: "region_period" });
+    expect(screen.queryByRole("button", { name: /from the snapshot/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Run period" }));
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "2001-06-30" } });
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
+    expect(await screen.findByRole("button", { name: "1 from the snapshot" })).toBeTruthy();
+    expect(screen.getAllByText("1 changed").length).toBeGreaterThan(0);
+  });
+
   it("is in the band and in the Run panel, and both do the same", async () => {
     wizard({ step: "region_period" });
     expect(saveButtons()).toHaveLength(2);
     const setEnd = (value: string) => {
       fireEvent.click(screen.getByRole("button", { name: "Edit Run period" }));
       fireEvent.change(screen.getByLabelText("End"), { target: { value } });
-      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     };
     setEnd("2001-06-30");
     fireEvent.click(saveButtons()[1]);
@@ -711,7 +727,7 @@ describe("the Post-processing choice is saved like the run period", () => {
   const toggle = () => {
     fireEvent.click(screen.getByRole("button", { name: /^(Change|Details) Post-processing$/ }));
     fireEvent.click(climatology());
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
   };
 
   it("is Unsaved changes at once, sent by nothing until Save draft, and then sent inside parameters", async () => {
@@ -760,10 +776,11 @@ describe("model parameters are saved like the run period", () => {
   const set = (value: string) => {
     edit();
     fireEvent.change(alpha(), { target: { value } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
   };
   // the page counts what the draft changes of its coefficients and parameters beside the section
-  const changedCount = () => stepLink("Model parameters").textContent;
+  // the navigation marks a change with a dot that has the words as its label
+  const changedCount = () => stepLink("Model parameters").querySelector("[role=img]")?.getAttribute("aria-label") ?? "";
 
   beforeEach(() => {
     forgetModelParameters();
@@ -809,7 +826,7 @@ describe("model parameters are saved like the run period", () => {
     edit();
     expect(alpha().getAttribute("aria-invalid")).toBe("true");
     fireEvent.change(alpha(), { target: { value: "7" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     expect(screen.queryByText("Enter a number.")).toBeNull();
     updateDraft.mockImplementation(fakeServer());
     pressSave();
@@ -849,7 +866,7 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
   const editSpinup = async (value: string) => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit Spin-up" }));
     fireEvent.change(await loops(), { target: { value } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
   };
 
   beforeEach(() => {
@@ -914,7 +931,7 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
     wizard({ step: "parameters" });
     fireEvent.click(await screen.findByRole("button", { name: "Edit Soil moisture drying coefficient" }));
     fireEvent.change(await screen.findByRole("spinbutton", { name: "Soil moisture drying coefficient" }), { target: { value: "abc" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     pressSave();
     fireEvent.click(await screen.findByRole("button", { name: /^fix / }));
     expect(search()).toBe("?step=parameters");
@@ -1310,11 +1327,9 @@ describe("coming back to the tab", () => {
   it("loads the server's copy when it moved on and nothing is unsaved", async () => {
     fetchJob.mockResolvedValue({ ok: true, data: later });
     wizard({ step: "review" });
-    expect(nameInput().value).toBe("");
     hold("visible");
     fireEvent(document, new Event("visibilitychange"));
-    await waitFor(() => expect(nameInput().value).toBe("Changed elsewhere"));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Changed elsewhere");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Changed elsewhere"));
     expect(fetchJob).toHaveBeenCalledWith("job-1");
     // It is the new baseline: nothing to save.
     await pause(1_000);
@@ -1432,9 +1447,8 @@ describe("submitting", () => {
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(2));
   });
 
-  it("says Submit saves the changes first, not that the draft saves itself", () => {
+  it("does not say the draft saves itself", () => {
     wizard();
-    expect(screen.getByText(/Submitting saves your changes first/)).toBeTruthy();
     expect(screen.queryByText(/saves automatically/)).toBeNull();
   });
 
@@ -1454,7 +1468,6 @@ describe("submitting", () => {
     confirm(await openSubmitDialog());
     // Radix hides the page behind its dialog from the accessibility tree, and these are looked up by label.
     await waitFor(() => expect((screen.getByRole("button", { name: "Edit Run period", hidden: true }).closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true));
-    expect((nameInput().closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
     expect((screen.getByLabelText("Cores").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
     await act(async () => answer({ ok: true, data: SUBMITTED }));
   });

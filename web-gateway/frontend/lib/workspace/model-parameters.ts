@@ -4,7 +4,8 @@
  * and the pure rules for editing a draft's `parameters.custom_params` with it.
  *
  * `custom_params` maps an init key path (`wbmParam.alpha`) to a string. A module
- * is switched off by `""` on its own path. A module the snapshot has off is
+ * is switched off by `""` on its own path; a scalar field set to `""` is removed from
+ * the snapshot's init, so WBM's default applies (`isRemoved`). A module the snapshot has off is
  * switched on by the keys it requires: a block module (`Glaciers`) by its fields,
  * each dataset chosen from the model input's `candidates`; a module that is itself
  * a dataset (`Impervious`) by a value on its own path. A key that equals the snapshot's
@@ -63,6 +64,9 @@ export interface DatasetCandidate {
   subcategory?: string;
   /** The coverage the model input declares (`null` for a climatology); the files are the truth. */
   temporal_coverage?: { start: string; end: string } | null;
+  /** Where it is, as the metadata declares: the model input's extent for a dataset, the `networks[]` entry's own box
+   *  for a river network. Null when none is declared (the card then shows no map). */
+  spatial_coverage?: { north: number; south: number; east: number; west: number } | null;
   /** The field reads this dataset now. */
   current?: boolean;
   /** The snapshot links the model input that publishes it. Choosing a dataset of another input adds that input to
@@ -173,6 +177,23 @@ export interface DerivedModule {
   name: string;
   doc: string | null;
   on_if: { output_match?: string; output_suffix?: string[] };
+  /** The output names the Outputs section offers for it (none: the tree lists no name, it is not offered). */
+  suggested_outputs?: string[];
+  /** What must hold in the draft for any of its outputs to run. */
+  requires?: DerivedRequirement[];
+  /** What an output ending in the suffix also needs (`_pg`: glaciated-area runoff on). */
+  requires_for_output?: Record<string, DerivedRequirement[]>;
+  /** What WBM cancels the process without, dropping its outputs with no error. */
+  warn_unless?: DerivedRequirement[];
+}
+
+/** A condition of a derived module, resolved to the init key path the draft is read at: a module that is on
+ *  (`module`) or a field, or block of fields starting with `path`, that has a value (`field`). A null path is a node
+ *  this WBM version's tree does not have: not met. */
+export interface DerivedRequirement {
+  path: string | null;
+  kind: "module" | "field";
+  label: string;
 }
 
 export interface ParamGroup {
@@ -262,6 +283,20 @@ export const isConstantForDataset = (field: ParamField): boolean =>
 
 const has = (custom: CustomParams | null | undefined, path: string): boolean =>
   custom != null && Object.prototype.hasOwnProperty.call(custom, path);
+
+/** A scalar the wizard edits as itself: a number, a choice, a switch or a text (not a date, a dataset, a constant
+ *  that replaces a dataset, a column). Only such a field can be removed from the init. */
+const REMOVABLE_TYPES: ReadonlySet<FieldType> = new Set(["number", "int", "enum", "bool01", "string"]);
+export const isScalarField = (field: ParamField): boolean =>
+  field.editable && REMOVABLE_TYPES.has(field.type) && field.edit_as == null && !hasCandidates(field);
+
+/** Whether the person may remove this key from the init: a scalar the snapshot sets and WBM does not require. */
+export const isRemovable = (field: ParamField): boolean =>
+  isScalarField(field) && field.current !== null && field.required !== true;
+
+/** Whether the draft removes this field from the init (`""` on a field's path): WBM's default applies. */
+export const isRemoved = (field: ParamField, custom: CustomParams | null | undefined): boolean =>
+  isScalarField(field) && has(custom, field.path) && custom![field.path] === "";
 
 // ─── Reading the tree ────────────────────────────────────────────────────────
 
@@ -637,6 +672,10 @@ export function describeChanges(
     if (chosen) {
       // named by what the dataset is ("Precipitation"), as the Datasets card does, not by the tree's "Primary dataset"
       return { kind: "change", path, label: isFileField(node) ? node.label : chosen.subcategory || node.label, value, ...describeDatasetChange(node, chosen, fromCode) };
+    }
+    if (isRemoved(node, custom)) {
+      const wbm = node.default !== null ? ` (WBM default ${displayValue(node, node.default)})` : "";
+      return { kind: "change", path, label: node.label, value, shown: `removed${wbm}` };
     }
     return { kind: "change", path, label: node.label, value, shown: displayValue(node, value) };
   });

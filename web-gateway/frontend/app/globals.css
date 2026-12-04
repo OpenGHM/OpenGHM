@@ -273,6 +273,13 @@
   body {
     @apply bg-background text-foreground;
   }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label:has(input[type="radio"]:not(:disabled)),
+  label:has(input[type="checkbox"]:not(:disabled)) {
+    cursor: pointer;
+  }
 }
 
 /* The dotted texture of the hero band: 1 px dots every 22 px, fading out

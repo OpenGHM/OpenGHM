@@ -41,7 +41,7 @@ export function SummaryRow({
       <dd
         className={cn(
           "order-last col-span-2 min-w-0 break-words text-sm text-foreground sm:order-none sm:col-span-1",
-          mono && "font-mono text-[13px]"
+          mono && "font-mono text-[14px]"
         )}
       >
         {children}
@@ -56,13 +56,13 @@ const upper = (text: string): string => text.charAt(0).toUpperCase() + text.slic
 /** One figure of the Compute section: what it is, its value, and a small line saying where it comes from. */
 function Tile({ label, tone, lines, children }: { label: string; tone?: "success"; lines: readonly string[]; children: ReactNode }) {
   return (
-    <div className="min-w-0 space-y-1 px-5 py-4 sm:px-[30px] md:px-5 md:first:pl-[30px]">
-      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
-      <p className={cn("font-mono text-[18px] leading-snug font-[650] break-words", tone === "success" ? "text-success" : "text-foreground")}>
+    <div className="flex min-w-0 flex-col gap-1 px-5 py-4">
+      <p className="text-[13px] font-semibold tracking-[0.04em] text-muted-foreground uppercase">{label}</p>
+      <p className={cn("text-[20px] leading-snug font-bold tracking-[-0.02em] tabular-nums break-words", tone === "success" ? "text-success" : "text-foreground")}>
         {children}
       </p>
       {lines.map((line) => (
-        <p key={line} className="text-xs leading-normal text-muted-foreground">
+        <p key={line} className="text-[13.5px] leading-[1.45] text-muted-foreground">
           {line}
         </p>
       ))}
@@ -111,7 +111,7 @@ export function RunComputeTiles({
   const asked = measured ? describeDuration(measured.walltime_seconds) : compute.walltime ? describeSlurmTime(compute.walltime) : null;
   const capped = measured ? measured.capped : compute.walltimeCapped;
   const askedLines = [
-    "The estimate plus 50%, set by the gateway.",
+    "How long SLURM lets the job run: the estimate plus 50%, set by the gateway.",
     `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job${capped ? "; the run goes on in more than one job" : ""}.`,
   ];
   const cacheValue =
@@ -126,12 +126,12 @@ export function RunComputeTiles({
             : null;
 
   return (
-    <div className="grid divide-y divide-border md:grid-cols-[repeat(auto-fit,minmax(0,1fr))] md:divide-x md:divide-y-0">
+    <div className="grid divide-y divide-border border-t border-border md:grid-cols-[repeat(auto-fit,minmax(0,1fr))] md:divide-x md:divide-y-0">
       <Tile label="Estimated time" lines={timeLines}>
         {measured ? <span title={ESTIMATE_RANGE_NOTE}>{cached.time}</span> : estimate !== null ? describeDuration(estimate) : "Not known"}
       </Tile>
       {asked !== null && (
-        <Tile label="SLURM asks for" lines={askedLines}>
+        <Tile label="Time limit" lines={askedLines}>
           {asked}
         </Tile>
       )}

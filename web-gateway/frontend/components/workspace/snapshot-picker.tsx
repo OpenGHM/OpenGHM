@@ -149,7 +149,7 @@ export function SnapshotPicker({
           aria-live="polite"
           aria-atomic="true"
           className={cn(
-            "text-[13.5px] text-muted-foreground transition-opacity duration-200",
+            "text-[14.5px] text-muted-foreground transition-opacity duration-200",
             busy && "opacity-60"
           )}
         >
@@ -235,7 +235,7 @@ export function SnapshotPicker({
           />
         )}
         {!error && hiddenNote && snapshots.length > 0 && (
-          <p className="mt-4 text-[13px] text-muted-foreground">{hiddenNote}</p>
+          <p className="mt-4 text-[14px] text-muted-foreground">{hiddenNote}</p>
         )}
         {!error && (
           <Pagination

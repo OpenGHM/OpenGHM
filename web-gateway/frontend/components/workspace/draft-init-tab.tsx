@@ -75,7 +75,7 @@ function InitLine({ line }: { line: InitPreviewLine }) {
         {line.text || " "}
       </span>
       {line.gateway && (
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-sans text-xs font-semibold text-muted-foreground">
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-sans text-[13px] font-semibold text-muted-foreground">
           <Lock aria-hidden="true" className="size-3" />
           set by the gateway
         </span>
@@ -177,7 +177,7 @@ export function InitFileView({ preview, headingId }: { preview: InitPreview; hea
                   aria-pressed={view === value}
                   onClick={() => setView(value)}
                   className={cn(
-                    "inline-flex min-h-10 items-center rounded-md px-3.5 text-[13px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8",
+                    "inline-flex min-h-10 items-center rounded-md px-3.5 text-[14px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8",
                     view === value ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -189,7 +189,7 @@ export function InitFileView({ preview, headingId }: { preview: InitPreview; hea
           <CopyButton
             text={text}
             label="init file"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border bg-background px-3 text-[13px] font-semibold text-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border bg-background px-3 text-[14px] font-semibold text-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8"
           />
           <Button
             type="button"
@@ -213,7 +213,7 @@ export function InitFileView({ preview, headingId }: { preview: InitPreview; hea
           role="region"
           aria-label="Init file"
           tabIndex={0}
-          className="max-h-[70vh] overflow-auto rounded-xl border bg-background py-2 font-mono text-[13px] leading-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="max-h-[70vh] overflow-auto rounded-xl border bg-background py-2 font-mono text-[14px] leading-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {lines.map((line, i) => (
             <InitLine key={`${line.kind}-${line.no ?? "n"}-${i}`} line={line} />
@@ -221,7 +221,7 @@ export function InitFileView({ preview, headingId }: { preview: InitPreview; hea
         </div>
       )}
 
-      <p className="text-xs text-muted-foreground">
+      <p className="text-[13px] text-muted-foreground">
         Lines marked set by the gateway are written when the run starts (the output folders, and the post-processing forks):
         they cannot be changed here. To change a value, use the Settings tab.
       </p>

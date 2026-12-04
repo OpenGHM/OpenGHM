@@ -61,7 +61,7 @@ function PublishedOrStatus({ job }: { job: Job }) {
         href={`/repository/${publish.snapshot_id}`}
         title="Open the published snapshot"
         className={cn(
-          "relative z-10 inline-flex min-h-6 items-center gap-[7px] rounded-full py-[5px] pr-[11px] pl-[9px] text-[12.5px] font-semibold outline-none transition-colors hover:bg-status-completed/20 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "relative z-10 inline-flex min-h-6 items-center gap-[7px] rounded-full py-[5px] pr-[11px] pl-[9px] text-[13.5px] font-semibold outline-none transition-colors hover:bg-status-completed/20 focus-visible:ring-[3px] focus-visible:ring-ring/50",
           HUE.COMPLETED.tile,
           HUE.COMPLETED.icon,
         )}
@@ -75,7 +75,7 @@ function PublishedOrStatus({ job }: { job: Job }) {
     return (
       <span
         className={cn(
-          "inline-flex items-center gap-[7px] rounded-full py-[5px] pr-[11px] pl-[9px] text-[12.5px] font-semibold",
+          "inline-flex items-center gap-[7px] rounded-full py-[5px] pr-[11px] pl-[9px] text-[13.5px] font-semibold",
           HUE.RUNNING.tile,
           HUE.RUNNING.icon,
         )}
@@ -137,7 +137,7 @@ export function DraftTable({
           <button
             type="button"
             onClick={() => setQuery("")}
-            className="inline-flex min-h-10 items-center rounded-[11px] bg-hero px-4 text-[13.5px] font-semibold text-white outline-none transition-colors hover:bg-hero/90 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="inline-flex min-h-10 items-center rounded-[11px] bg-hero px-4 text-[14.5px] font-semibold text-white outline-none transition-colors hover:bg-hero/90 focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             Clear search
           </button>
@@ -188,9 +188,9 @@ export function DraftTable({
                           {shown.text}
                         </Link>
                       </p>
-                      <p className="mt-1.5 flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
+                      <p className="mt-1.5 flex min-w-0 items-center gap-2 text-[14px] text-muted-foreground">
                         {version && (
-                          <span className="shrink-0 rounded-md bg-secondary px-[7px] py-0.5 font-mono text-[11.5px] text-secondary-foreground">
+                          <span className="shrink-0 rounded-md bg-secondary px-[7px] py-0.5 font-mono text-[12.5px] text-secondary-foreground">
                             {version}
                           </span>
                         )}
@@ -198,7 +198,7 @@ export function DraftTable({
                             it came from, so the row says which run it is instead. */}
                         {source.kind === "model-input" && <span className="shrink-0">{kindLabel(source.kind)} ·</span>}
                         {shown.id ? (
-                          <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{shown.id}</span>
+                          <span className="min-w-0 truncate font-mono text-[13px] text-muted-foreground">{shown.id}</span>
                         ) : (
                           <ClampedName lines={1} title={source.title}>
                             {rest}
@@ -209,7 +209,7 @@ export function DraftTable({
                   </div>
 
                   <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-[52px] sm:pl-[62px] lg:contents">
-                    <span className="order-3 font-mono text-[13px] leading-snug text-foreground/85 lg:order-none">
+                    <span className="order-3 font-mono text-[14px] leading-snug text-foreground/85 lg:order-none">
                       {period ? (
                         <>
                           <span className="sr-only">Run period </span>
@@ -223,7 +223,7 @@ export function DraftTable({
                       <span className="sr-only">Status: </span>
                       <PublishedOrStatus job={job} />
                     </span>
-                    <span className="order-2 text-[13px] whitespace-nowrap text-muted-foreground lg:order-none">
+                    <span className="order-2 text-[14px] whitespace-nowrap text-muted-foreground lg:order-none">
                       <span className="sr-only">Updated </span>
                       <TimeStamp value={job.updated_at ?? job.created_at} format="relative" />
                     </span>

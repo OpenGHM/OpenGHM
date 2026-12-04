@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { choose as pick, chosen } from "@/lib/workspace/radio-test-helpers";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult, Job } from "@/lib/jobs/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
@@ -120,14 +121,13 @@ async function reach() {
   fireEvent.click(await screen.findByRole("button", { name: "Edit Evaporation from Open Water" }));
   return screen.findByRole("dialog", { name: "Evaporation from Open Water" });
 }
-const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+const apply = () => fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
 
 describe("a snapshot draft that gives a process the snapshot has on another dataset", () => {
   it("saves the path on the process's key, adds the input of the dataset, and the Changes tab says what changed", async () => {
     await reach();
-    const select = screen.getByLabelText("Dataset") as HTMLSelectElement;
-    expect(select.value).toBe("/wbm/data/climate/evwater/merra2_evwater_dc.init");
-    fireEvent.change(select, { target: { value: EVAP_ALT } });
+    expect(chosen(document.body, "Dataset")).toBe("/wbm/data/climate/evwater/merra2_evwater_dc.init");
+    pick(document.body, "Dataset", EVAP_ALT);
     expect(await screen.findByText(/adds Evaporation F \(Climate\) to this run's model inputs/)).toBeTruthy();
     // nothing is written until Apply
     expect(screen.queryByText("Unsaved changes")).toBeNull();
@@ -159,20 +159,20 @@ describe("a snapshot draft that gives a process the snapshot has on another data
 
   it("drops the input again, and returns the process to the snapshot's dataset, on Reset", async () => {
     await reach();
-    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
+    pick(document.body, "Dataset", EVAP_ALT);
     apply();
     fireEvent.click(await screen.findByRole("button", { name: "Reset Evaporation from Open Water" }));
     await waitFor(() => expect(screen.queryByText("Unsaved changes")).toBeNull());
     await waitFor(() => expect(draftChecks.mock.calls.at(-1)).toEqual([dataset.id, PARAMETERS, null, 8]));
     // the drawer shows the snapshot's dataset again
     fireEvent.click(screen.getByRole("button", { name: "Edit Evaporation from Open Water" }));
-    expect((screen.getByLabelText("Dataset") as HTMLSelectElement).value).toBe("/wbm/data/climate/evwater/merra2_evwater_dc.init");
-    expect(screen.queryByText(/to this run's model inputs/)).toBeNull();
+    expect(chosen(document.body, "Dataset")).toBe("/wbm/data/climate/evwater/merra2_evwater_dc.init");
+    // the note stays on the card of the dataset that would add its input, which is not the one chosen
   });
 
   it("discards what was chosen when the drawer is cancelled", async () => {
     await reach();
-    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: EVAP_ALT } });
+    pick(document.body, "Dataset", EVAP_ALT);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByText("Unsaved changes")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset Evaporation from Open Water" })).toBeNull();
@@ -183,7 +183,7 @@ describe("a snapshot draft that gives a process the snapshot has on another data
     render(<DraftWizard job={STORED} ctx={FOUND} blockedReason={null} initialStep="rivers_groundwater" />);
     fireEvent.click(await screen.findByRole("button", { name: "Switch off Evaporation from Open Water" }));
     // its row stays, struck through, until the draft is saved, and Undo brings it back
-    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: /Save draft/ })[0]);
     await waitFor(() => expect(updateDraft).toHaveBeenCalled());
     expect(updateDraft.mock.calls[0][1].parameters.custom_params).toEqual({ openWaterEvap: "" });

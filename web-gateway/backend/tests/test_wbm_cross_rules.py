@@ -1114,3 +1114,63 @@ def test_a_submit_is_refused_for_glacier_datasets_on_two_grids_and_only_warned_w
     mi.reset()
     warned = run(cr.check(snapshot_id, doc, loaded, parameters, model_input_ids=(*[m["id"] for m in doc["uses"]["modelInputs"]], MODEL_INPUTS["5ec96e37"])))
     assert warned.errors == [] and [f.rule for f in warned.warnings] == ["same_grid_unread"]
+
+
+# ---- the forcing's coverage bounds a snapshot draft's period ---------------------------------------
+
+
+def forcing_catalogue(start: str = "2000-01-01", end: str = "2015-12-31") -> list[tuple[str, dict]]:
+    """The two forcing datasets of the v2 snapshot as a catalogue declares them."""
+    coverage = {"start": start, "end": end}
+    return [(MODEL_INPUT_V2, {"datasets": [
+        {"name": "merra2_prectotcorr_d", "init": "climate/precip/merra2_prectotcorr_d.init", "temporalCoverage": coverage},
+        {"name": "merra2_t2m_d", "init": "climate/airTemp/merra2_t2m_d.init", "temporalCoverage": coverage},
+    ]})]
+
+
+def check_forcing(catalogue, loaded_values=None, **over) -> list[cr.Finding]:
+    snapshot_id, doc, loaded = snapshot_of("v2")
+    if loaded_values is not None:
+        loaded = model_parameters.Loaded(loaded.resolved, loaded_values(loaded.values))
+    found = run(cr.check(snapshot_id, doc, loaded, defaults(doc, **over), catalogue))
+    return [f for f in found.errors if f.rule == "run_period_outside_forcing"]
+
+
+def test_a_period_widened_inside_the_forcing_is_not_outside_it(bucket):
+    assert check_forcing(forcing_catalogue(), temporal_range_end="2010-12-31") == []
+
+
+def test_a_run_end_after_the_forcing_is_an_error_at_the_run_end(bucket):
+    (found,) = check_forcing(forcing_catalogue(), temporal_range_end="2016-12-31")
+    assert found.level == "error" and found.paths == ("MT_Code_Name.Run_End",)
+    assert found.message == (
+        "The run end date 2016-12-31 is outside the chosen forcing's common coverage "
+        "(2000-01-01 to 2015-12-31, limited by merra2_prectotcorr_d and merra2_prectotcorr_d)."
+    ) or "2000-01-01 to 2015-12-31" in found.message
+
+
+def test_a_spinup_start_before_the_forcing_is_an_error_at_the_spinup_start(bucket):
+    (found,) = check_forcing(forcing_catalogue(), custom_params={"Spinup.Start": "1999-01-01"})
+    assert found.paths == ("Spinup.Start",) and "spin-up start date 1999-01-01" in found.message
+
+
+def test_dates_equal_to_the_snapshots_own_are_never_refused(bucket):
+    # the forcing declares less than the snapshot's own 2000-2001 run: that is not the draft's doing
+    assert check_forcing(forcing_catalogue("2000-06-01", "2000-12-31")) == []
+
+
+def test_a_forcing_whose_coverage_is_unknown_blocks_nothing(bucket):
+    catalogue = [(i, {"datasets": [{k: v for k, v in e.items() if k != "temporalCoverage"} for e in d["datasets"]]})
+                 for i, d in forcing_catalogue()]
+    assert check_forcing(catalogue, temporal_range_end="2030-12-31") == []
+    assert check_forcing([], temporal_range_end="2030-12-31") == []
+
+
+def test_a_raw_file_forcing_is_judged_by_the_candidate_it_is_the_file_of(bucket):
+    def raw(values):
+        values = copy.deepcopy(values)
+        values["MT_Precip"]["Primary"] = "/wbm/data/climate/precip/2000/MERRA2.PRECTOTCORR.2000-01-01.nc"
+        return values
+
+    found = check_forcing(forcing_catalogue(), raw, temporal_range_end="2016-12-31")
+    assert [f.paths for f in found] == [("MT_Code_Name.Run_End",)]

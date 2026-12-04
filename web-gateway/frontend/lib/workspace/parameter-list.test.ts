@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coefficientItems, drawerParameters, rangeSources } from "@/lib/workspace/parameter-list";
+import { coefficientItems, drawerParameters } from "@/lib/workspace/parameter-list";
 import { fakeModelParameters, fakeParamField } from "@/lib/workspace/fixtures";
 import { allModules, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 
@@ -65,11 +65,6 @@ describe("the coefficients of the tree", () => {
     glaciers.state = "off";
     expect(coefficientItems(base, null, undefined)[1].applies).toBe(false);
     expect(coefficientItems(base, null, new Set([glaciers.path]))[1].applies).toBe(true);
-  });
-
-  it("names the sources of the ranges once", () => {
-    const items = coefficientItems(tree(), null, undefined);
-    expect(rangeSources(items)).toEqual(["Grogan et al. 2022, Table 1", "A source"]);
   });
 });
 

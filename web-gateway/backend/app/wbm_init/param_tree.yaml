@@ -206,7 +206,7 @@ tree:
           - { key: end, wbm: MT_Code_Name.Run_End, type: date, tier: basic, draft_field: temporal_range_end, rule: "end > start; empty -> climate.forcing.air_temp.primary must be set (the airTmin/airTmax form is not enough)",
               doc: "Last day of the run. If empty, the run ends where the air temperature dataset ends." }
           - { key: calendar, wbm: MT_Code_Name.Calendar, label: "Calendar", type: enum, tier: advanced, editable: true, default: standard, options: [standard, "366", "365"],
-              doc: "'standard' is the 366-day calendar. The 360-day calendar is not offered because WBM cannot run it." }
+              doc: "'standard' is the 366-day calendar." }
           - { key: credits, wbm: MT_Code_Name.credits, type: string, tier: locked, empty_is_value: true, write: never,
               doc: "Never written: when present it overrides WBM's configured default." }
           - { key: mt_id, wbm: MT_Code_Name.MT_ID, tier: locked, empty_is_value: true, value: "{user}_{run_id}", rule: "no leading '/' and no backslash; an empty value stays empty and '_runoff' is appended" }
@@ -228,9 +228,9 @@ tree:
           - { key: loops, wbm: Spinup.Loops, label: "Spin-up loops", type: int, tier: basic, editable: true, default: 0, min: 0, ui_max: 50,
               doc: "Number of spin-up loops; 0 means no spin-up. A non-number counts as 0." }
           - { key: start, wbm: Spinup.Start, label: "Spin-up start", type: date, tier: basic, editable: true, required_if: "loops > 0", show_if: "loops > 0",
-              doc: "Start of the spin-up. The day is forced to the 1st." }
+              doc: "The month the spin-up starts in: WBM starts it on the 1st." }
           - { key: end, wbm: Spinup.End, label: "Spin-up end", type: date, tier: basic, editable: true, required_if: "loops > 0", show_if: "loops > 0", rule: "region_period.spinup.end > region_period.spinup.start",
-              doc: "End of the spin-up. The day is forced to the last day of its month." }
+              doc: "The month the spin-up ends with: WBM ends it on the month's last day." }
           - { key: save_vars, wbm: Spinup.Save_Vars, label: "Save spin-up aggregates", type: enum, tier: advanced, editable: true, versions: ["23.9.0", "26.10.0"], default: 0, options: [0, 1, 2],
               doc: "1 saves monthly and yearly aggregates during spin-up, 2 yearly only, 0 none. WBM 22.1.1 aborts on the key, even with 0." }
           - { key: state_id, wbm: Spinup.State_ID, type: string, tier: locked,
@@ -478,7 +478,7 @@ tree:
           - { key: method, wbm: Routing.method, label: "Routing method", type: enum, tier: basic, editable: true, default: LRR, options: [LRR, Muskingum, Flush], required: true,
               doc: "River routing method; Flush is flow accumulation. On WBM 22.1.1 Muskingum is replaced by LRR (with a warning) when inter-basin transfers, water demand, irrigation or open-water evaporation is on. Muskingum suits coarse grids only." }
           - { key: weighted_length, wbm: Routing.weightedLength, label: "Weighted reach length", type: enum, tier: advanced, editable: true, default: "No", options: ["Yes", "No"], show_if: "method == LRR",
-              doc: "Weighted stream reach length in LRR routing. WBM reads any string without 'No' as yes, so only 'Yes' and 'No' are offered." }
+              doc: "Weighted stream reach length in LRR routing." }
           - { key: velocity_method, wbm: Routing.velMethod, label: "Stream velocity method", type: enum, tier: advanced, editable: true, default: Constant, options: [Constant, AASH],
               doc: "Stream velocity: constant, or at-a-site hydraulics." }
           - { key: velocity, wbm: Routing.velocity, label: "Stream velocity", type: number, tier: advanced, editable: true, default: 2.18, unit: km/h, calibration: {range: [1, 3], source: "Grogan et al. 2022, Table 1"}, show_if: "velocity_method == Constant",
@@ -486,7 +486,7 @@ tree:
           - { key: beta, wbm: Routing.beta, label: "Muskingum shape parameter", type: number, tier: advanced, editable: true, default: 2, show_if: "method == Muskingum",
               doc: "Shape parameter sigma of Muskingum routing." }
           - { key: slope, wbm: Routing.slope, label: "Riverbed slope", type: number, tier: advanced, editable: true, default: 0.0001, unit: "m/m (0.1 m/km)", show_if: "method == Muskingum",
-              doc: "Bed slope S0 in the Muskingum coefficients. Enter it in m/m: the default 0.0001 is the manual's 0.1 m/km. WBM 26.10.0 also reads a slope layer on the grid of the network, which the wizard does not offer, and uses the slope for the sinuosity factor." }
+              doc: "Bed slope S0 in the Muskingum coefficients. Enter it in m/m: the default 0.0001 is the manual's 0.1 m/km. WBM 26.10.0 also uses the slope for the sinuosity factor." }
           - { key: instream_flag, wbm: Routing.InstreamFlag, label: "Instream storage (Muskingum)", type: bool01, tier: advanced, editable: true, versions: ["26.10.0"], default: 0, show_if: "method in [Muskingum, Flush]",
               doc: "Muskingum instream storage method: 1 lets water withdrawals also draw on the water held in the channel, which WBM sizes from the stream geometry; 0 leaves that water in place. WBM reads it only for Muskingum and Flush routing. WBM 26.10.0 only." }
           - { key: sinuosity_flag, wbm: Routing.SinuosityFlag, label: "Channel sinuosity", type: bool01, tier: advanced, editable: true, versions: ["26.10.0"], default: 0,
@@ -573,7 +573,7 @@ tree:
               - group: modflow
                 label: "ModFlow inputs"
                 show_if: "type == ModFlow"
-                doc: "DEM, Net_DEM and Aqf_Thick are required and cannot be constants. DEFAULT datasets are not offered."
+                doc: "DEM, Net_DEM and Aqf_Thick are required and cannot be constants."
                 children:
                   - { key: dem, wbm: Aquifers.DEM, label: "Land surface elevation", type: dataset, unit: m, accepts: [init, raster], required: true }
                   - { key: net_dem, wbm: Aquifers.Net_DEM, label: "Stream network elevation", type: dataset, unit: m, accepts: [init, raster], required: true }

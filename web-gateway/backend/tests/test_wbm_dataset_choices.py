@@ -212,9 +212,11 @@ def test_v2_precipitation_is_offered_both_precipitation_descriptors_and_no_air_t
     assert first["time_series"] == "daily" and first["unit"] == "mm/day"
     assert first["temporal_coverage"] == {"start": "2000-01-01", "end": "2015-12-31"}
     assert found[1]["temporal_coverage"] == {"start": "1980-01-01", "end": "2018-12-31"}
+    # a dataset has no box of its own: it is placed by the extent its model input declares
+    assert first["spatial_coverage"] == {"north": 85.0, "south": -60.0, "east": 180.0, "west": -180.0}
     assert set(first) == {
         "value", "name", "code", "time_series", "unit", "disabled", "repair",
-        "model_input", "subcategory", "temporal_coverage", "current", "linked",
+        "model_input", "subcategory", "temporal_coverage", "spatial_coverage", "current", "linked",
     }
 
 
@@ -316,7 +318,7 @@ def v2_links_crops(monkeypatch):
 #: from (the input, and whether the snapshot links it: a choice from an unlinked one adds its input, ADR 0046).
 SWITCH_ON_KEYS = {
     "value", "name", "code", "time_series", "unit", "disabled", "repair",
-    "model_input", "subcategory", "temporal_coverage", "current", "linked",
+    "model_input", "subcategory", "temporal_coverage", "spatial_coverage", "current", "linked",
 }
 
 
@@ -377,7 +379,7 @@ def test_a_value_that_is_not_one_of_the_fields_candidates_is_refused_at_the_fiel
     for value in ("/wbm/data_init/x.init", "/wbm/data/anything.init", TEMPERATURE, "no", AWC_5MIN):
         message = check(v2, {"MT_Precip.Primary": value})["MT_Precip.Primary"]
         assert message == "This is not a dataset this field is offered (Precipitation).", value
-    assert check(v2, {"MT_Precip.Primary": ""}) == {"MT_Precip.Primary": "Choose a dataset, or leave this one as it is."}
+    assert check(v2, {"MT_Precip.Primary": ""}) == {"MT_Precip.Primary": "WBM needs this key: it cannot be removed."}
 
 
 def test_a_candidate_of_an_input_the_list_lacks_passes_the_field_check_and_the_save_adds_the_input(bucket):
@@ -495,13 +497,13 @@ def test_wyoming_with_another_root_depth_or_water_capacity_passes_the_checks(buc
 def test_v2_precipitation_on_the_1980_descriptor_covers_a_run_to_2016_and_the_default_descriptor_does_not(bucket):
     end = {"temporal_range_end": "2016-12-31"}
     default = checks_of("v2", {}, **end)
-    assert {e.rule for e in default.errors} == {"dataset_file_coverage"}
-    (error,) = default.errors
+    assert {e.rule for e in default.errors} == {"dataset_file_coverage", "run_period_outside_forcing"}
+    (error,) = [e for e in default.errors if e.rule == "dataset_file_coverage"]
     assert "MT_Precip.Primary" in error.paths and "merra2_prectotcorr_d" in error.message and "2016" in error.message
     # the air temperature reads a 2000-2015 descriptor too, so a run to 2016 needs both changed
     assert {p for e in default.errors for p in e.paths} >= {"MT_Precip.Primary"}
     only_precip = checks_of("v2", {"MT_Precip.Primary": PRECIP_1980}, **end)
-    (still,) = only_precip.errors
+    (still,) = [e for e in only_precip.errors if e.rule == "dataset_file_coverage"]
     assert "MT_airT.Primary" in still.paths and "MT_Precip.Primary" not in still.paths
     chosen = checks_of("v2", {"MT_Precip.Primary": PRECIP_1980, "MT_airT.Primary": TEMPERATURE}, **end)
     assert chosen.errors == [] and chosen.files_checked is True
@@ -524,4 +526,44 @@ def test_the_checks_route_judges_a_chosen_dataset_with_the_catalogue(api, db, sn
     ).json()
     assert body == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
     body = ask(api, db, snapshots, "v2", temporal_range_end="2016-12-31").json()
-    assert [e["rule"] for e in body["errors"]] == ["dataset_file_coverage"]
+    assert [e["rule"] for e in body["errors"]] == ["dataset_file_coverage", "run_period_outside_forcing"]
+    assert body["errors"][1]["paths"] == ["MT_Code_Name.Run_End"]
+
+
+# ---- a field that holds the data file itself ----------------------------------------------------
+
+AWC_NC = "/wbm/data/soil/Harmonized-SoilMap_AWC-mm_30min.nc"
+
+
+def _current_of(wyoming, value):
+    node = wyoming.resolved.fields["soilAWCapacity"]
+    values = {**wyoming.values, "soilAWCapacity": value}
+    rendered = tree._choices_json(node, values, wyoming.choices, wyoming.resolved)
+    return [c["value"] for c in rendered if c["current"]]
+
+
+def test_a_field_holding_the_data_file_marks_the_descriptor_that_names_it_current(bucket):
+    _, _, wyoming = loaded_with_catalogue("wyoming")
+    # the descriptor's file, read from the init
+    by_value = {c.path: c for c in tree.field_choices(wyoming.resolved.fields["soilAWCapacity"], wyoming.values, wyoming.choices)}
+    assert by_value[AWC_30MIN].file == AWC_NC
+    for value in (f"NETCDF:{AWC_NC}:layer", AWC_NC, AWC_30MIN):
+        assert _current_of(wyoming, value) == [AWC_30MIN], value
+    assert _current_of(wyoming, "NETCDF:/wbm/data/soil/other.nc:layer") == []
+    assert _current_of(wyoming, "") == []
+
+
+def test_file_references_and_matching_rules():
+    from app.wbm_init.choices import Candidate, file_ref, reads_file
+
+    assert file_ref(f"NETCDF:{AWC_NC}:layer") == (AWC_NC, "layer")
+    assert file_ref(AWC_NC) == (AWC_NC, "")
+    assert file_ref(AWC_30MIN) == ("", "")
+
+    def cand(file, var=""):
+        return Candidate("/x.init", "", "", "", "", file=file, var=var)
+
+    assert reads_file(cand(AWC_NC, "layer"), f"NETCDF:{AWC_NC}:layer")
+    assert not reads_file(cand(AWC_NC, "other"), f"NETCDF:{AWC_NC}:layer")  # both name a variable: they disagree
+    assert reads_file(cand(AWC_NC), f"NETCDF:{AWC_NC}:layer")  # the descriptor names none
+    assert not reads_file(cand("/wbm/data/p/{year}.nc"), "/wbm/data/p/2000.nc")  # a date pattern is no one file
