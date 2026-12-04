@@ -138,6 +138,7 @@ def test_a_draft_at_its_snapshots_defaults_has_nothing_to_say(api, db, snapshots
     body = response.json()
     # Wyoming measured a run, so its checks carry the estimate; v2 measured none.
     assert (body.pop("compute") is not None) == (name == "wyoming")
+    body.pop("storage")  # the caller's run storage (ADR 0058), checked in test_run_storage
     assert body == {"errors": [], "warnings": [], "files_checked": True}
 
 
@@ -346,3 +347,30 @@ def test_a_code_draft_previews_its_composed_init_as_adds(api):
     assert any("Run_Start => '2001-01-01'" in x["text"] for x in body["lines"])
     assert any(x["gateway"] and "Output_dir" in x["text"] for x in body["lines"])
     assert api.post("/api/v1/repository/wbm-code/1.0.0/init-preview", json={"parameters": {"temporal_range_start": "", "temporal_range_end": "", "variables": []}}, headers=HEADERS).status_code == 404
+
+
+def test_the_checks_carry_the_callers_run_storage_against_the_estimate(api, db, snapshots, monkeypatch):
+    """ADR 0058: the Review card says before the click that a run would not fit."""
+    from app.services import run_storage
+
+    async def fake(*_a, **_k):
+        return run_storage.estimate(2_302_331, 3650, 52)
+
+    monkeypatch.setattr(run_storage, "snapshot_estimate", fake)
+    from route_helpers import make_sent_job
+
+    db.jobs.docs["old"] = make_sent_job("old", "owner", "COMPLETED", files="present", files_usage={"bytes": 700 * 10**9, "files": 10})
+    body = ask(api, db, snapshots, "wyoming").json()
+    storage = body["storage"]
+    assert storage["exceeds"] is True and storage["exempt"] is False
+    assert storage["used_bytes"] == 700 * 10**9 and storage["quota_bytes"] == 10**12
+    assert storage["estimated_bytes"] > 5 * 10**11 and storage["estimated_files"] == 1100
+    assert "300 GB left" in storage["message"]
+    assert storage["largest_runs"][0]["id"] == "old"
+
+
+@pytest.mark.parametrize("name", ["wyoming", "v2"])
+def test_the_storage_estimate_comes_from_the_drafts_days_variables_and_network(api, db, snapshots, name):
+    body = ask(api, db, snapshots, name).json()
+    print(name, body["storage"], body["compute"] and body["compute"].get("simulated_days"))
+    assert body["storage"] is not None

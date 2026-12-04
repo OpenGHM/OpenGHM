@@ -513,3 +513,41 @@ def test_the_walltime_leaves_room_for_the_cold_fetch_a_code_basis_job_does_first
     found = ce.estimate_from_cells(ce.CodeShape(31, WYOMING_CELLS))
     assert found.time_seconds == 29                      # WBM's own time, without the fetch
     assert job_script.parse_slurm_time(found.walltime) >= 15 * 60
+
+
+# ---- the run's disk (ADR 0058) ---------------------------------------------------------------
+
+
+def storage_of(wyoming, **parameters):
+    from app.services import run_storage
+
+    snapshot_id, doc, db = wyoming
+    base = job_script.snapshot_defaults(doc).model_dump()
+    return asyncio.run(run_storage.snapshot_estimate(doc, snapshot_id, JobParameters(**{**base, **parameters}), None, db))
+
+
+def test_a_drafts_storage_counts_its_run_days_not_its_spinup(wyoming):
+    found = storage_of(wyoming)
+    assert found.days == 3653 and found.cells == 67480  # the snapshot's own run, its own network
+    assert found.daily_variables >= 1
+
+
+def test_a_month_on_another_network_is_sized_by_that_networks_cells(wyoming):
+    own = storage_of(wyoming, **ONE_MONTH)
+    glob = storage_of(wyoming, **{**ONE_MONTH, "custom_params": {**ONE_MONTH["custom_params"], "Network": GLOBAL}})
+    assert (own.days, glob.days) == (31, 31)
+    assert glob.cells == 2302331 and own.cells == 67480
+    assert glob.bytes > 30 * own.bytes  # cells 34 times as many
+
+
+def test_fewer_variables_and_fewer_days_cost_less(wyoming):
+    base = storage_of(wyoming, **ONE_MONTH)
+    fewer = storage_of(wyoming, **{**ONE_MONTH, "variables": ["runoff", "discharge"]})
+    assert fewer.daily_variables == 2 < base.daily_variables  # the snapshot writes 54
+    assert fewer.bytes < base.bytes and fewer.files < base.files
+    assert storage_of(wyoming).bytes > base.bytes
+
+
+def test_a_network_the_model_input_does_not_describe_has_no_storage_estimate(wyoming):
+    found = storage_of(wyoming, **{**ONE_MONTH, "custom_params": {**ONE_MONTH["custom_params"], "Network": "/wbm/data/network/x.asc"}})
+    assert found is None

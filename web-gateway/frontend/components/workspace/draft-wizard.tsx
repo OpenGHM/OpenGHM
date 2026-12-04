@@ -12,6 +12,7 @@ import { DraftHero, type DraftTab } from "@/components/workspace/draft-hero";
 import { DraftSettingsPage } from "@/components/workspace/draft-settings-page";
 import { snapshotOutput } from "@/components/workspace/output-choice-field";
 import { DraftSubmitCard } from "@/components/workspace/draft-submit-card";
+import { DraftTestRun } from "@/components/workspace/draft-test-run";
 import { JobDeleteButton } from "@/components/workspace/job-delete-button";
 import { LeaveDraftDialog } from "@/components/workspace/leave-draft-dialog";
 import { NewDraftStatus, SaveDraftButton } from "@/components/workspace/new-draft-controls";
@@ -21,7 +22,7 @@ import { WizardHelpProvider } from "@/components/workspace/wizard-help-context";
 import { helpStepOfSection } from "@/lib/workspace/wizard-help";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { describeSubmitFailure } from "@/components/workspace/submit-summary";
-import { fetchJob, submitDraft } from "@/lib/jobs/actions";
+import { cancelTestRun, fetchJob, fetchTestRunLog, startTestRun, submitDraft } from "@/lib/jobs/actions";
 import { displayName } from "@/lib/jobs/display-name";
 import { draftSource } from "@/lib/jobs/draft-source";
 import type { ActionFailure, ActionResult, Job, SubmitError } from "@/lib/jobs/types";
@@ -494,7 +495,8 @@ function WizardBody({
         ctx,
         blockedReason,
         { withheld: isNew ? NO_FIELDS : saver.withheld, saving: false },
-        checks.status === "ready" ? (checks.compute ?? null) : null
+        checks.status === "ready" ? (checks.compute ?? null) : null,
+        checks.status === "ready" ? (checks.storage ?? null) : null
       ).map((problem) =>
         // A model parameter the server refused: the step of the key it refused (a spin-up key is on
         // Region and period, a dataset in Climate), else Land surface and soil.
@@ -780,6 +782,7 @@ function WizardBody({
         lastSubmitError={null}
         recommended={recommended}
         estimate={checks.status === "ready" ? checks.compute : null}
+        storage={checks.status === "ready" ? (checks.storage ?? null) : null}
         spool={spool}
         snapshotOutput={snapshotOutput(ctx.dataset)}
         modelParameters={modelParameters}
@@ -804,6 +807,7 @@ function WizardBody({
         lastSubmitError={lastSubmitError}
         recommended={recommended}
         estimate={checks.status === "ready" ? checks.compute : null}
+        storage={checks.status === "ready" ? (checks.storage ?? null) : null}
         spool={spool}
         snapshotOutput={snapshotOutput(ctx.dataset)}
         modelParameters={modelParameters}
@@ -982,6 +986,20 @@ function WizardBody({
           searchOpen={searchOpen}
           onSearchOpenChange={setSearchOpen}
           submitCard={submitCard(publishedState.status === "answered")}
+          testCard={
+            <DraftTestRun
+              jobId={jobId}
+              initial={initialJob.test_run ?? null}
+              savedAt={saver.state.kind === "saved" ? saver.state.at : null}
+              blocked={submitBlockers.length > 0}
+              unsaved={isNew}
+              flush={flush}
+              start={startTestRun}
+              cancel={cancelTestRun}
+              poll={fetchJob}
+              readLog={fetchTestRunLog}
+            />
+          }
           saveButton={saveButton("outline")}
           saveStatus={isNew ? <NewDraftStatus tone="on-light" state={newStatus} /> : storedStatus("on-light")}
         />

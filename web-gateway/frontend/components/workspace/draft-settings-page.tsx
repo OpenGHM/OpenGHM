@@ -103,6 +103,7 @@ export function DraftSettingsPage({
   searchOpen,
   onSearchOpenChange,
   submitCard,
+  testCard,
   saveButton,
   saveStatus,
 }: {
@@ -150,6 +151,8 @@ export function DraftSettingsPage({
   onSearchOpenChange: (open: boolean) => void;
   /** The Run panel's submit card, in its panel form. */
   submitCard: ReactNode;
+  /** The test run under it (ADR 0057). */
+  testCard?: ReactNode;
   saveButton: ReactNode;
   saveStatus: ReactNode;
 }) {
@@ -425,6 +428,7 @@ export function DraftSettingsPage({
             wbmVersion={ctx.code?.version ?? null}
             publishedAnswer={publishedAnswer}
             submitCard={submitCard}
+            testCard={testCard}
             saveButton={saveButton}
             saveStatus={saveStatus}
             onShowChanges={onShowChanges}

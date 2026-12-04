@@ -6,6 +6,7 @@
  */
 import type { FilesState, JobFailure, JobStatus, LogStream } from "@/lib/jobs/types";
 import { isTerminalStatus } from "@/lib/jobs/types";
+import { filesGone } from "@/lib/jobs/storage";
 import { isEmptyText, MAX_LOG_LINES } from "@/lib/workspace/log-lines";
 import { failureReasonLines, lineRows, markReason, type LogRow } from "@/lib/workspace/log-sections";
 import type { StreamState } from "@/lib/workspace/log-stream";
@@ -65,8 +66,14 @@ export function buildLogBox(input: {
     }
     return { kind: "empty", message: "Logs appear here once SLURM starts the simulation." };
   }
-  if (files === "purged" && all.every((s) => s.loaded && !s.exists)) {
-    return { kind: "empty", message: "Anvil purged this simulation's files after 30 days untouched." };
+  if (filesGone(files) && all.every((s) => s.loaded && !s.exists)) {
+    return {
+      kind: "empty",
+      message:
+        files === "expired"
+          ? "The gateway deleted this simulation's files after the retention period."
+          : "Anvil purged this simulation's files after 30 days untouched.",
+    };
   }
   if (all.every((s) => !s.loaded)) return { kind: "loading" };
 

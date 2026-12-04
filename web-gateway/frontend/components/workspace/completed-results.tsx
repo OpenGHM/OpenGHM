@@ -3,6 +3,13 @@ import { CopyButton } from "@/components/workspace/copy-button";
 import { RunFiles } from "@/components/workspace/run-file-browser";
 import { TimeStamp } from "@/components/common/time-stamp";
 import type { FilesState, OutputManifest } from "@/lib/jobs/types";
+import {
+  describeRunSize,
+  EMPTY_RETENTION,
+  filesGone,
+  retentionSentence,
+  type RetentionFacts,
+} from "@/lib/jobs/storage";
 import { formatBytes, purgeAround, RETENTION_DAYS } from "@/lib/workspace/format";
 
 /**
@@ -18,22 +25,29 @@ export function CompletedResults({
   completedAt,
   output,
   files,
+  retention,
 }: {
   jobId: string;
   workDir: string | null;
   completedAt: string | null;
   output: OutputManifest | null;
   files: FilesState | null;
+  /** When the gateway deletes the files, and what they hold (ADR 0058). */
+  retention?: RetentionFacts;
 }) {
-  if (files === "purged") {
+  if (filesGone(files)) {
     return (
       <p className="mt-5 flex items-start gap-2 text-sm text-muted-foreground">
         <HardDriveDownload className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        Anvil&apos;s scratch purge removed this simulation&apos;s files.
+        {files === "expired"
+          ? (retentionSentence({ ...EMPTY_RETENTION, ...retention, files }) ?? "The files were deleted.")
+          : "Anvil's scratch purge removed this simulation's files."}
       </p>
     );
   }
   const around = purgeAround(completedAt);
+  const kept = retention ? retentionSentence({ ...EMPTY_RETENTION, ...retention, files }) : null;
+  const size = describeRunSize(retention?.storage_bytes, retention?.storage_files);
 
   return (
     <div className="mt-5 space-y-5">
@@ -65,18 +79,26 @@ export function CompletedResults({
         <RunFiles jobId={jobId} />
       </div>
 
+      {size && (
+        <p className="text-sm text-muted-foreground">
+          On scratch: <span className="font-medium text-foreground">{size}</span>
+        </p>
+      )}
+
       <p className="flex items-center gap-2.5 rounded-xl bg-warning/10 px-3.5 py-3 text-[14.5px] leading-normal text-warning">
         <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-queued" />
         <span>
-          {around ? (
+          {kept ? (
+            kept
+          ) : around ? (
             <>
               Anvil deletes these files around{" "}
               <TimeStamp value={around} format="date" className="font-semibold" /> if unused
             </>
           ) : (
             <>Anvil deletes files that are not used for {RETENTION_DAYS} days</>
-          )}{" "}
-          &mdash; copy what you need.
+          )}
+          {!kept && <> &mdash; copy what you need.</>}
         </span>
       </p>
     </div>

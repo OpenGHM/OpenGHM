@@ -25,6 +25,7 @@ const READY = {
   warnings: CHECKS.warnings,
   filesChecked: true,
   compute: null,
+  storage: null,
 };
 
 type Props = { parameters: JobParameters; enabled: boolean };
@@ -39,6 +40,13 @@ beforeEach(() => {
 });
 
 describe("useDraftChecks", () => {
+  it("carries the caller's run storage from the answer (ADR 0058)", async () => {
+    const storage = { used_bytes: 1, exceeds: true };
+    draftChecks.mockResolvedValue({ ok: true, data: { ...CHECKS, storage } });
+    const { result } = hook();
+    await waitFor(() => expect(result.current).toMatchObject({ status: "ready", storage }));
+  });
+
   it("is loading, then ready, and asks with the snapshot and the parameters", async () => {
     const { result } = hook();
     expect(result.current).toEqual({ status: "loading" });
@@ -87,7 +95,7 @@ describe("useDraftChecks", () => {
     draftChecks.mockResolvedValue({ ok: true, data: { errors: [], warnings: [], files_checked: true } });
     rerender({ parameters: edited, enabled: true });
     expect(result.current).toEqual({ status: "loading" });
-    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null }));
+    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null, storage: null }));
     expect(draftChecks).toHaveBeenCalledTimes(2);
     expect(draftChecks.mock.calls[1][1].temporal_range_end).toBe("2001-12-31");
   });
@@ -107,9 +115,9 @@ describe("useDraftChecks", () => {
     const { result, rerender } = hook();
     draftChecks.mockResolvedValueOnce({ ok: true, data: { errors: [], warnings: [], files_checked: true } });
     rerender({ parameters: { ...PARAMS, temporal_range_end: "2001-12-31" }, enabled: true });
-    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null }));
+    await waitFor(() => expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null, storage: null }));
     await act(async () => first({ ok: true, data: CHECKS }));
-    expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null });
+    expect(result.current).toEqual({ status: "ready", errors: [], warnings: [], filesChecked: true, compute: null, storage: null });
   });
 
   it("is an error when the check fails, whatever the failure", async () => {

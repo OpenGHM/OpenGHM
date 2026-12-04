@@ -111,6 +111,7 @@ export function RunPanel({
   wbmVersion,
   publishedAnswer,
   submitCard,
+  testCard = null,
   saveButton,
   saveStatus,
   onShowChanges,
@@ -131,6 +132,8 @@ export function RunPanel({
   publishedAnswer: PublishedAnswerState;
   /** The submit card, in its panel form: for a published answer, the rerun one. */
   submitCard: ReactNode;
+  /** The test run (ADR 0057), under the submit card: one time step, no output. */
+  testCard?: ReactNode;
   saveButton: ReactNode;
   /** `SaveStatus` or `NewDraftStatus`, on a light surface. */
   saveStatus: ReactNode;
@@ -203,6 +206,7 @@ export function RunPanel({
         </p>
       )}
       {publishedAnswer.status !== "loading" && submitCard}
+      {testCard}
 
       <div className="flex flex-col gap-3">
         <div className="[&>span]:flex [&>span]:w-full [&_button]:min-h-[42px] [&_button]:w-full [&_button]:rounded-[14px]">{saveButton}</div>

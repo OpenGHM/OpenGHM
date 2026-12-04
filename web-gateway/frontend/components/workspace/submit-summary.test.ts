@@ -25,6 +25,11 @@ describe("describeSubmitFailure", () => {
     expect(describeSubmitFailure(failure("wbm_code_mismatch", message))).toBe(message);
   });
 
+  it("shows the backend's own sentence for a run that would pass the storage limit", () => {
+    const message = "This simulation is estimated to need about 600 GB of run storage, and you have 300 GB left. Delete finished runs you no longer need.";
+    expect(describeSubmitFailure(failure("storage_quota_exceeded", message))).toBe(message);
+  });
+
   it("still words the older refusals", () => {
     expect(describeSubmitFailure(failure("not_a_draft", "x"))).toContain("Reload the page");
   });

@@ -19,6 +19,9 @@ vi.mock("@/components/landing/header", () => ({ Header: () => null }));
 vi.mock("@/lib/jobs/actions", () => ({
   updateDraft,
   fetchJob,
+  startTestRun: vi.fn(),
+  cancelTestRun: vi.fn(),
+  fetchTestRunLog: vi.fn(),
   submitDraft,
   deleteDraft,
   deriveDraft: vi.fn(),

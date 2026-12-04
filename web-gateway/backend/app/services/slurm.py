@@ -51,7 +51,7 @@ from app.models.job import (
     real_time,
 )
 from app.models.repository import build_envelope
-from app.services import compute_estimate, job_live, publish, run_start, sbatch_refusal
+from app.services import compute_estimate, job_live, publish, run_start, run_storage, sbatch_refusal
 from app.services.job_script import (
     SubmitInputError,
     is_valid_id,
@@ -690,6 +690,9 @@ async def _conclude(doc: dict, *, slurm_state: str | None, info: JobInfo | None,
         fields["slurm_end"] = slurm_end
     if verdict.status == "COMPLETED" or (outcome or {}).get("staged"):
         fields["files"] = "present"
+        # What the work directory holds now, for the user's storage ledger (ADR 0058).
+        if (usage := run_storage.usage_from_outcome(outcome)) is not None:
+            fields["files_usage"] = {**usage, "measured_at": now}
     return await _move(
         doc,
         fields,

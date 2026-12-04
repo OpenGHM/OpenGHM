@@ -402,6 +402,9 @@ def sim_submit_cmd(**p) -> None:
                    "when the run post-processes; required with --code)")
 @changes_option
 @_model_input_option
+@click.option("--test", "test", is_flag=True,
+              help="WBM's -test: one time step and no output, a check that the init starts. Uses a fresh "
+                   "spool, shares nothing with the cache and runs no post-processing")
 @click.option("--user-info", "user_info", default=None,
               help="submitter info recorded in simulation.json (provenance only)")
 @output_options
@@ -424,7 +427,7 @@ def sim_run_cmd(**p) -> None:
         snapshot_dir=p["path"] if p["path"] is not None else ".", code=p["code"],
         simulation_id=p["sim_id"], output_base=p["output_base"], cores=p["cores"],
         walltime=p["walltime"], spool=p["spool"], user_info=p["user_info"], verbose=p["verbose"],
-        model_inputs=list(p["model_input_ids"]) or None,
+        model_inputs=list(p["model_input_ids"]) or None, test=p["test"],
     )
     now = None if p["dry_run"] else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     layout = None
@@ -454,7 +457,7 @@ def sim_run_cmd(**p) -> None:
     post = None
     exit_code = result.exit_code or 0
     if not result.dry_run:
-        if exit_code == 0 and layout is not None:
+        if exit_code == 0 and layout is not None and not opts.test:
             # WBM exits 0 on a resume with nothing to do, and on a run it ended early
             short = continuation.stopped_short(layout)
             if short:

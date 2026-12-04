@@ -7,11 +7,13 @@ import { TimeStamp } from "@/components/common/time-stamp";
 import type { AdminUserDetail } from "@/lib/admin/types";
 import {
   DeleteUserControl,
+  describeUserStorage,
   EditProfileControl,
   EmailVerifiedControl,
   RoleControl,
   RunPermissionControl,
   StatusControl,
+  StorageLimitControl,
 } from "@/components/admin/user-admin-controls";
 
 export function UserRoleStatusCard({
@@ -130,6 +132,23 @@ export function UserRoleStatusCard({
               {runNever && " A guest can never run simulations."}
             </p>
           </div>
+          {user.storage && (
+            <div className="space-y-1.5" data-testid="run-storage">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground">Run storage</span>
+                {canManage && !user.storage.exempt && <StorageLimitControl user={user} disabled={isSelf} />}
+              </div>
+              <p className="text-sm font-medium text-foreground">{describeUserStorage(user.storage)}</p>
+              {!user.storage.exempt && (
+                <p className="text-xs text-muted-foreground">
+                  {user.storage_quota_bytes != null || user.storage_quota_files != null
+                    ? "This user has a limit of their own."
+                    : "The default limit applies."}{" "}
+                  {user.storage.runs} {user.storage.runs === 1 ? "run" : "runs"} on scratch.
+                </p>
+              )}
+            </div>
+          )}
           {canManage && (
             <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
               <EditProfileControl user={user} />

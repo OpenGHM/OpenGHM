@@ -33,6 +33,11 @@ const answer = (status: JobStatus, live: JobStatusResponse["live"] = null): JobS
   cancel_requested_by_email: null,
   files: null,
   output: null,
+  files_expire_at: null,
+  files_expired_at: null,
+  retention_hold: false,
+  storage_bytes: null,
+  storage_files: null,
   live,
 });
 

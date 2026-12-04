@@ -378,6 +378,7 @@ def test_the_run_the_rules_judge_still_reads_the_original_and_the_copys_units_ar
 
 def test_the_copys_units_are_what_the_unit_rules_judge(api, db, snapshots):
     ok = ask(api, db, snapshots, "v2", forks=wire(fork({"Var_Scale": "95040"}))).json()
+    ok.pop("storage")  # the caller's run storage (ADR 0058), checked in test_run_storage
     assert ok == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
     bad = ask(api, db, snapshots, "v2", forks=wire(fork({"Units": "kg/m2/s"}))).json()
     (error,) = bad["errors"]

@@ -21,6 +21,7 @@ import { checkRunStartFor, isRealDate } from "@/lib/jobs/run-start";
 import type {
   AboutUpdate,
   ComputeEstimate,
+  StorageCheck,
   Job,
   JobParameters,
   DraftUpdateRequest,
@@ -554,14 +555,16 @@ const VARIABLE_NAME = /^[A-Za-z0-9_]+$/;
  * before the click. Empty means the draft may be submitted. `withheld` and
  * `saving` come from the save itself: a value that is not saved is not what a
  * submit would run. `compute` is the checks' estimate for the draft, which the
- * two-week limit is held against when there is one.
+ * two-week limit is held against when there is one; `storage` is the checks' run storage, which
+ * a run that would not fit is refused for.
  */
 export function submitProblems(
   local: DraftLocal,
   ctx: DraftContext,
   blockedReason: string | null,
   save: { withheld: readonly DraftField[]; saving: boolean },
-  compute: ComputeEstimate | null = null
+  compute: ComputeEstimate | null = null,
+  storage: StorageCheck | null = null
 ): SubmitProblem[] {
   const whole: SubmitProblem[] = [];
   const byField: SubmitProblem[] = [];
@@ -584,6 +587,12 @@ export function submitProblems(
   const postProcessing = runsClimatology(local.parameters.post_processing, ctx.dataset?.postProcessing);
   const over = runOverLimitFor(recommended, postProcessing, compute);
   if (over !== null) whole.push({ step: "review", message: over.message });
+
+  // The run would not fit in the person's run storage (`storage_quota_exceeded`, ADR 0058): the backend's own
+  // words, which say what is left and what to delete. admin and staff are told in the Review line, never stopped.
+  if (storage && storage.exceeds && !storage.exempt && storage.message) {
+    whole.push({ step: "review", message: storage.message });
+  }
 
   const { temporal_range_start: start, temporal_range_end: end } = local.parameters;
   const startReal = isRealDate(start);

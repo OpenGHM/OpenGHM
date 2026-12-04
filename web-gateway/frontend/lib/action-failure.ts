@@ -1,4 +1,4 @@
-import type { ActionFailure, ActionFieldError } from "@/lib/jobs/types";
+import type { ActionFailure, ActionFieldError, StorageRun } from "@/lib/jobs/types";
 
 /** Shown when the call got no answer at all (connection refused, DNS, reset):
  *  the backend never saw it, so nothing changed. */
@@ -61,6 +61,7 @@ export function describeFailure(error: unknown, notFoundStatuses: number[]): Act
   let conflictReason: string | undefined;
   let errors: ActionFieldError[] | undefined;
   let fieldErrors: Record<string, string> | undefined;
+  let largestRuns: StorageRun[] | undefined;
   if (typeof detail === "string") {
     message = detail;
   } else if (Array.isArray(detail)) {
@@ -81,7 +82,9 @@ export function describeFailure(error: unknown, notFoundStatuses: number[]): Act
       suggested_start?: unknown;
       reason?: unknown;
       errors?: unknown;
+      largest_runs?: unknown;
     };
+    if (Array.isArray(d.largest_runs)) largestRuns = d.largest_runs as StorageRun[];
     if (typeof d.message === "string") message = d.message;
     if (typeof d.code === "string") code = d.code;
     if (Array.isArray(d.fields) && d.fields.every((f) => typeof f === "string")) {
@@ -114,7 +117,7 @@ export function describeFailure(error: unknown, notFoundStatuses: number[]): Act
       message = "Request failed.";
     }
   }
-  return { ok: false, reason: "error", message, status, code, fields, suggestedStart, conflictReason, errors, fieldErrors };
+  return { ok: false, reason: "error", message, status, code, fields, suggestedStart, conflictReason, errors, fieldErrors, ...(largestRuns ? { largestRuns } : {}) };
 }
 
 function noAnswer(code: string | undefined, message: string): ActionFailure {

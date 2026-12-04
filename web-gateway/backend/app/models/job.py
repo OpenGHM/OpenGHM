@@ -9,7 +9,7 @@ three").
 """
 
 import math
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, StringConstraints, create_model, field_validator
@@ -108,8 +108,12 @@ PublishFailureCause = Literal[
     "internal_error",
 ]
 
-#: `purged`: Anvil's 30-day scratch purge removed the work directory (ADR 0026).
-FilesState = Literal["present", "purged"]
+#: Where a draft's test run (ADR 0057) is. Mirrored by the frontend's lib/jobs/types.ts (rule 4).
+TestRunState = Literal["testing", "passed", "failed", "cancelled"]
+
+#: `purged`: Anvil's 30-day scratch purge removed the work directory (ADR 0026). `expired`: the gateway
+#: removed the run's directories itself, `RUN_RETENTION_DAYS` after it ended (ADR 0058).
+FilesState = Literal["present", "purged", "expired"]
 
 #: The three states `app.api.v1.jobs._resolve_model_input` can produce
 #: for "which model inputs does this snapshot draft use" — distinguished at the
@@ -381,6 +385,44 @@ class PublishRecord(BaseModel):
     submitted_by: str
 
 
+class TestRunResult(BaseModel):
+    """What a finished test run says, in the words its owner reads: a `headline` (what happened, one
+    sentence) and, for a failure, `lines`, the last lines WBM or the toolkit printed (at most 12, each
+    cut to 300 characters)."""
+
+    __test__ = False  # not a pytest class
+
+    headline: str
+    lines: list[str] = Field(default_factory=list)
+    exit_code: int | None = None
+
+
+class TestRunRecord(BaseModel):
+    """A snapshot draft's test run (ADR 0057), stored on the job as `test_run` and returned as it is: a
+    second, short SLURM job beside the draft that runs WBM with `-test` (one time step, no output).
+    It never touches the draft's `status` and is not the draft's run: nothing of it is published or
+    counted. `draft_updated_at` is the draft's `updated_at` when the test started, so a draft saved
+    since is known to be changed from what was tested. A newer test replaces the record."""
+
+    __test__ = False  # not a pytest class
+
+    state: TestRunState
+    sim_id: str
+    attempts: int
+    slurm_job_id: str | None = None
+    remote_job_dir: str | None = None
+    stdout_path: str | None = None
+    stderr_path: str | None = None
+    work_dir: str | None = None
+    cores: int
+    walltime: str
+    submitted_at: datetime | None = None
+    finished_at: datetime | None = None
+    draft_updated_at: datetime | None = None
+    result: TestRunResult | None = None
+    submitted_by: str
+
+
 # --- MongoDB document ---
 
 
@@ -478,11 +520,23 @@ class JobDB(BaseModel):
     # The work directory's fate, and when it was last looked for.
     files: FilesState | None = None
     files_checked_at: datetime | None = None
+    # What the run holds on scratch (ADR 0058): the work directory's bytes and regular files as the job
+    # measured them when it ended (`outcome.work`), `{"bytes", "files", "measured_at"}`; and what the
+    # submit estimated, `{"bytes", "files"}`, which a run counts until it has the measure.
+    files_usage: dict | None = None
+    storage_estimate: dict | None = None
+    # When the gateway removed the run's directories (`files: expired`), and when it last tried and
+    # failed; an administrator's wish that this run's files stay (the sweep never removes it).
+    files_expired_at: datetime | None = None
+    retention_attempted_at: datetime | None = None
+    retention_hold: bool = False
     # The WBM log's path on Anvil, stored the first time the logs route finds it
     # from the init files (ADR 0027); once the job has ended `outcome` names it.
     wbm_log_path: str | None = None
     # The publish of a completed draft as a snapshot (ADR 0031); None until one starts.
     publish: PublishRecord | None = None
+    # The draft's test run (ADR 0057); None until one starts.
+    test_run: TestRunRecord | None = None
     # On a draft: a `sim_id` whose submit may have reached SLURM without the
     # gateway learning of it, and whose `scancel --name` has not yet worked.
     orphan_sim_ids: list[str] = Field(default_factory=list)
@@ -619,6 +673,13 @@ class JobVerdictFields(BaseModel):
     cancel_requested_by_email: str | None = None
     files: FilesState | None = None
     output: JobOutputSummary | None = None
+    #: ADR 0058: the day the gateway deletes the run's files (null when they are gone, held or the run
+    #: has not ended), when it did, and what the run holds on scratch (null when not known).
+    files_expire_at: datetime | None = None
+    files_expired_at: datetime | None = None
+    retention_hold: bool = False
+    storage_bytes: int | None = None
+    storage_files: int | None = None
 
 
 #: SLURM reports a time it does not have (a job cancelled while queued never
@@ -665,7 +726,40 @@ def verdict_fields(doc: dict) -> dict:
         "cancel_requested_by_email": doc.get("cancel_requested_by_email"),
         "files": doc.get("files"),
         "output": output,
+        "files_expire_at": expire_at(doc),
+        "files_expired_at": doc.get("files_expired_at"),
+        "retention_hold": bool(doc.get("retention_hold")),
+        **_storage_of(doc),
     }
+
+
+def ended_at(doc: dict) -> datetime | None:
+    """When a finished run ended: `completed_at`, else SLURM's end, else its last change."""
+    value = doc.get("completed_at") or doc.get("slurm_end") or doc.get("updated_at")
+    if isinstance(value, datetime) and value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return real_time(value) if isinstance(value, datetime) else None
+
+
+def expire_at(doc: dict) -> datetime | None:
+    """The day the gateway deletes a finished run's files (`RUN_RETENTION_DAYS` after it ended, ADR 0058),
+    or None when the run has not ended, its files are gone or an administrator keeps them."""
+    from app.core.config import settings
+
+    if doc.get("status") not in TERMINAL_STATUSES or doc.get("files") != "present" or doc.get("retention_hold"):
+        return None
+    ended = ended_at(doc)
+    return ended + timedelta(days=settings.RUN_RETENTION_DAYS) if ended else None
+
+
+def _storage_of(doc: dict) -> dict:
+    from app.services import run_storage
+
+    if doc.get("status") == "DRAFT" or doc.get("files") in run_storage.FILES_GONE:
+        return {"storage_bytes": None, "storage_files": None}
+    size, count = run_storage.footprint(doc)
+    known = isinstance(doc.get("files_usage") or doc.get("storage_estimate"), dict)
+    return {"storage_bytes": size if known else None, "storage_files": count if known else None}
 
 
 class JobRunFields(BaseModel):
@@ -761,6 +855,8 @@ class JobResponse(JobVerdictFields, JobRunFields):
     last_submit_error: SubmitError | None = None
     #: Its publish as a snapshot (ADR 0031), once one has started.
     publish: PublishRecord | None = None
+    #: Its test run (ADR 0057), once one has started.
+    test_run: TestRunRecord | None = None
 
 
 class JobListResponse(BaseModel):
@@ -817,6 +913,8 @@ class JobStatusResponse(JobVerdictFields, JobRunFields):
     live: JobLive | None = None
     #: The publish record, so the polling hook sees it end after the run has.
     publish: PublishRecord | None = None
+    #: The test run's record (ADR 0057), so the polling hook sees it end.
+    test_run: TestRunRecord | None = None
 
 
 class JobStatsResponse(BaseModel):
@@ -944,6 +1042,37 @@ class CellsComputeEstimateResponse(ComputeEstimateResponse):
     modules: list[str]
 
 
+class StorageRunResponse(BaseModel):
+    """One of the caller's runs that holds a lot of scratch: where a person looks to delete."""
+
+    id: str
+    name: str
+    bytes: int
+    files: int
+    finished: bool
+
+
+class StorageCheckResponse(BaseModel):
+    """The caller's run storage against what a submit of the draft would add (ADR 0058). `estimated_*`
+    are null when the run cannot be sized (the network's cells are not known); `exceeds` says the run
+    would not fit, and `exempt` that the account is never refused (admin and staff). `message` is the
+    plain-words reason a submit would give, null when it fits."""
+
+    estimated_bytes: int | None = None
+    estimated_files: int | None = None
+    used_bytes: int
+    used_files: int
+    quota_bytes: int
+    quota_files: int
+    #: An administrator set this user's limit.
+    custom_quota: bool = False
+    runs: int = 0
+    exceeds: bool = False
+    exempt: bool = False
+    message: str | None = None
+    largest_runs: list[StorageRunResponse] = Field(default_factory=list)
+
+
 class DraftChecksResponse(BaseModel):
     """POST /repository/datasets/{id}/checks: the rules of the tree the draft fails. A submit
     refuses for an error (422 `cross_rules_failed`, one entry each); a warning is shown and
@@ -956,6 +1085,8 @@ class DraftChecksResponse(BaseModel):
     files_checked: bool
     #: What a submit would ask SLURM for; `null` when the snapshot has no measured run.
     compute: SerializeAsAny[ComputeEstimateResponse] | None = None
+    #: The caller's run storage against this draft's estimate (ADR 0058); null when it could not be read.
+    storage: StorageCheckResponse | None = None
 
 
 class InitPreviewLine(BaseModel):

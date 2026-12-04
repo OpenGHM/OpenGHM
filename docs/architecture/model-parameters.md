@@ -262,7 +262,12 @@ tree places in the section is under **More settings in this section**, drawn as 
 and what is left of its group (the tracking and output-file parameters) is under More settings. The output variables row
 (`output-rows.tsx`) is the names chosen and a count, the snapshot's list as "was" once changed (with Reset), Required while none
 is chosen, and an Edit that opens the chooser (`VariablesChooser`: search, groups that share a base, Select all and Clear) in
-a drawer; the post-processing row keeps the rule of the checkbox it replaces (not for a draft from a WBM code version; off
+a drawer. On WBM 26.10.0 each chosen variable there has a Daily / Monthly choice (`Output_vars_m`, written monthly only: smaller
+output): the draft's `variables` keep the daily names and the monthly ones are the `custom_params` entry `Output_vars_m`
+(`lib/workspace/monthly-outputs.ts`), a name in one list and never both, and at least one stays daily because WBM needs a non-empty
+`Output_vars`. The backend takes that list as editable (names WBM accepts on the version, none twice, none also daily, up to 8192
+characters; an output there counts for the module switch-off and process checks as a daily one does). 22.1.1 and 23.9.0 have no such key,
+so the drawer offers no choice and says so. The post-processing row keeps the rule of the checkbox it replaces (not for a draft from a WBM code version; off
 and without a button for an init with no post-processing block; "Not available yet" and a drawer that only explains while
 climatology is not available and not already asked for).
 

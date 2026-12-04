@@ -98,6 +98,9 @@ export async function updateUser(
     role?: UserRole;
     is_active?: boolean;
     can_run_simulations?: boolean;
+    /** Run-storage limits (ADR 0058): a number sets one, null goes back to the default. */
+    storage_quota_bytes?: number | null;
+    storage_quota_files?: number | null;
     email_verified?: true;
     name?: string;
     organization?: string;

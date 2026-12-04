@@ -59,6 +59,9 @@ not trust the token. They read the user's document at call time, through
     audited as `user_admin_updated`.
   - no more than `JOB_MAX_ACTIVE_PER_USER` (2) active jobs. Admin and staff are
     exempt.
+  - a run that fits the user's run storage limit (1 TB and 10,000 files unless an admin set
+    another on the user's page, [ADR 0058](../decisions/0058-a-user-has-a-run-storage-quota-and-a-run-has-a-retention-period.md)):
+    `409 storage_quota_exceeded`, decided in the submit route, not here. Admin and staff are exempt.
 - **A mock identity** (`security.py`'s `MOCK_USERS`) never submits, in any
   environment, even if a user document carries its id. It has no document
   unless someone creates one, so it cannot create snapshot drafts either

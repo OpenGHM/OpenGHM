@@ -136,7 +136,7 @@ def test_the_outcome_writer_is_python_3_9_stdlib_only():
         if isinstance(node, (ast.Import, ast.ImportFrom))
         for alias in (node.names if isinstance(node, ast.Import) else [ast.alias(node.module)])
     }
-    assert imported <= {"json", "os", "re", "socket", "sys", "tempfile", "collections", "datetime"}
+    assert imported <= {"json", "os", "re", "socket", "stat", "sys", "tempfile", "collections", "datetime"}
 
 
 def test_a_changed_period_and_variables_become_one_changes_file(v2):

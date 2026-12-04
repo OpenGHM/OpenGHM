@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { deleteUser, updateUser } from "@/lib/admin/actions";
+import { bytesToGb, describeBytes, describeCount, parseLimit } from "@/lib/jobs/storage";
 import type { UserRole } from "@/lib/auth.types";
 
 export const ROLE_OPTIONS: UserRole[] = ["admin", "staff", "user", "guest"];
@@ -464,4 +465,136 @@ export function DeleteUserControl({
       />
     </>
   );
+}
+
+/** "Edit limit", beside a user's run storage (ADR 0058): the bytes the user's runs may hold on Anvil scratch (in
+ *  gigabytes, decimal) and the files they may hold. An empty field is the default limit. */
+export function StorageLimitControl({
+  user,
+  disabled,
+}: {
+  user: {
+    id: string;
+    name: string;
+    storage_quota_bytes?: number | null;
+    storage_quota_files?: number | null;
+  };
+  disabled: boolean;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [gb, setGb] = useState(user.storage_quota_bytes != null ? bytesToGb(user.storage_quota_bytes) : "");
+  const [files, setFiles] = useState(user.storage_quota_files != null ? String(user.storage_quota_files) : "");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const bytes = parseLimit(gb, "gb");
+  const count = parseLimit(files, "files");
+  const valid = bytes !== undefined && count !== undefined;
+
+  const send = async (nextBytes: number | null, nextFiles: number | null) => {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    const result = await updateUser(user.id, { storage_quota_bytes: nextBytes, storage_quota_files: nextFiles });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.message || "Couldn't save the limit. Try again.");
+      return;
+    }
+    setOpen(false);
+    toast.success(nextBytes === null && nextFiles === null ? "The default limit applies." : "Run storage limit updated.");
+    router.refresh();
+  };
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled}
+        aria-label={`Edit ${user.name}'s run storage limit`}
+        onClick={() => {
+          setGb(user.storage_quota_bytes != null ? bytesToGb(user.storage_quota_bytes) : "");
+          setFiles(user.storage_quota_files != null ? String(user.storage_quota_files) : "");
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        Edit limit
+      </Button>
+      <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Run storage limit for {user.name}</DialogTitle>
+            <DialogDescription>
+              How much the runs still on Anvil scratch may hold. A new run is refused when its estimate would pass the
+              limit. Leave a field empty to use the default.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (valid) void send(bytes, count);
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="storage-limit-gb">Storage limit (GB)</Label>
+              <Input
+                id="storage-limit-gb"
+                inputMode="decimal"
+                value={gb}
+                placeholder="Default"
+                onChange={(e) => setGb(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">Decimal gigabytes: 1000 GB is 1 TB.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="storage-limit-files">File limit</Label>
+              <Input
+                id="storage-limit-files"
+                inputMode="numeric"
+                value={files}
+                placeholder="Default"
+                onChange={(e) => setFiles(e.target.value)}
+              />
+            </div>
+            {!valid && (
+              <p role="alert" className="text-sm text-destructive">
+                Use whole numbers, or leave a field empty for the default.
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={pending} onClick={() => void send(null, null)}>
+                Use the default
+              </Button>
+              <Button type="submit" disabled={pending || !valid}>
+                {pending ? "Saving…" : "Save limit"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** The sentence under a user's run storage: usage against the limit in force, and whose limit it is. */
+export function describeUserStorage(storage: {
+  used_bytes: number;
+  used_files: number;
+  quota_bytes: number;
+  quota_files: number;
+  exempt: boolean;
+}): string {
+  return storage.exempt
+    ? `${describeBytes(storage.used_bytes)} used (${describeCount(storage.used_files)} files). Admins and staff are not limited.`
+    : `${describeBytes(storage.used_bytes)} of ${describeBytes(storage.quota_bytes)} used (${describeCount(storage.used_files)} of ${describeCount(storage.quota_files)} files)`;
 }

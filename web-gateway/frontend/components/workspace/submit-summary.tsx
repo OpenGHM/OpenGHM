@@ -11,7 +11,8 @@ import {
 } from "@/lib/jobs/compute";
 import { ClampedName } from "@/components/common/clamped-name";
 import { describeOutput } from "@/components/workspace/output-choice-field";
-import type { ActionFailure, ComputeEstimate, PostProcessingChoice, SpoolCheck } from "@/lib/jobs/types";
+import { describeBytes, storageLine } from "@/lib/jobs/storage";
+import type { ActionFailure, ComputeEstimate, PostProcessingChoice, SpoolCheck, StorageCheck } from "@/lib/jobs/types";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import type { ChangedEntry } from "@/lib/workspace/model-parameters";
@@ -37,6 +38,9 @@ export function describeSubmitFailure(
       // The backend's sentence says how long the run is estimated to take and
       // what the limit is; for the two code refusals, which WBM code version
       // and why (the reason it was withdrawn).
+      return failure.message;
+    case "storage_quota_exceeded":
+      // The backend's sentence says what the run needs, what is left and what to delete.
       return failure.message;
     case "answered_by_published":
       return "The model snapshot already publishes these results, so nothing was run. Use Run anyway if you want to run it again.";
@@ -93,6 +97,7 @@ export function SubmitSummary({
   estimateIncludesPostProcessing = false,
   coresWarning = null,
   estimate = null,
+  storage = null,
   spool = null,
 }: {
   snapshotTitle: string;
@@ -122,6 +127,8 @@ export function SubmitSummary({
   /** What the snapshot's measured run says a submit asks for (ADR 0048); when present it
    *  replaces the cores and the run time above with its own. */
   estimate?: ComputeEstimate | null;
+  /** The caller's run storage against the draft's estimate (ADR 0058). */
+  storage?: StorageCheck | null;
   /** The spool check's answer, "pending" while asked, or none (ADR 0049). */
   spool?: SpoolCheck | "pending" | null;
 }) {
@@ -181,6 +188,12 @@ export function SubmitSummary({
             </span>
           ))}
         </SummaryRow>
+        {storageLine(storage) && (
+          <SummaryRow label="Run storage">
+            {describeBytes(storage?.estimated_bytes ?? 0)}
+            <span className="mt-1 block text-[13px] font-normal text-muted-foreground">{storageLine(storage)}</span>
+          </SummaryRow>
+        )}
       </dl>
       <p className="text-sm text-muted-foreground">Runs on the shared ees260008 allocation.</p>
     </>

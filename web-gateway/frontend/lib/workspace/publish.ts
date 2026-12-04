@@ -14,6 +14,7 @@ import type {
   PublishAbout,
   PublishRecord,
 } from "@/lib/jobs/types";
+import { filesGone } from "@/lib/jobs/storage";
 import { ABOUT_TAGS, type AboutTag } from "@/lib/repository/catalogue";
 
 /** The `about` fields a person writes, in the order the form lists them. */
@@ -53,7 +54,7 @@ export function canPublish(job: {
   publish: PublishRecord | null | undefined;
 }): boolean {
   if (job.status !== "COMPLETED" || job.failure) return false;
-  if (job.files === "purged") return false;
+  if (filesGone(job.files)) return false;
   return !job.publish || job.publish.state === "failed";
 }
 

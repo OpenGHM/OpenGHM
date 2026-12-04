@@ -120,12 +120,16 @@ def _matches(doc: dict, query: dict) -> bool:
             for op, arg in cond.items():
                 if op == "$in":
                     ok = value in arg
+                elif op == "$nin":
+                    ok = value not in arg
                 elif op == "$ne":
                     ok = value != arg
                 elif op == "$exists":
                     ok = (found is not _ABSENT) == arg
                 elif op == "$gte":
                     ok = value is not None and value >= arg
+                elif op == "$lte":
+                    ok = value is not None and value <= arg
                 elif op == "$lt":
                     ok = value is not None and value < arg
                 elif op == "$elemMatch":

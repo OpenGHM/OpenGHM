@@ -14,11 +14,13 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 
 import {
   DeleteUserControl,
+  describeUserStorage,
   EditProfileControl,
   EmailVerifiedControl,
   RoleControl,
   RunPermissionControl,
   StatusControl,
+  StorageLimitControl,
 } from "@/components/admin/user-admin-controls";
 
 afterEach(() => {
@@ -342,5 +344,56 @@ describe("deleting an account", () => {
   it("is disabled for your own account", () => {
     render(<DeleteUserControl user={user} disabled />);
     expect((screen.getByRole("button", { name: "Delete Ada Lovelace's account" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("the run storage limit", () => {
+  const user = { id: "u1", name: "Ada Lovelace", storage_quota_bytes: null, storage_quota_files: null };
+
+  it("sends decimal bytes and the file count", async () => {
+    updateUser.mockResolvedValue({ ok: true });
+    render(<StorageLimitControl user={user} disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ada Lovelace's run storage limit" }));
+    fireEvent.change(await screen.findByLabelText("Storage limit (GB)"), { target: { value: "2500" } });
+    fireEvent.change(screen.getByLabelText("File limit"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save limit" }));
+    await waitFor(() => expect(updateUser).toHaveBeenCalledWith("u1", { storage_quota_bytes: 2.5e12, storage_quota_files: 50000 }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  it("sends null for an empty field, the default", async () => {
+    updateUser.mockResolvedValue({ ok: true });
+    render(<StorageLimitControl user={{ ...user, storage_quota_bytes: 3e12 }} disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /run storage limit/ }));
+    const gb = (await screen.findByLabelText("Storage limit (GB)")) as HTMLInputElement;
+    expect(gb.value).toBe("3000");
+    fireEvent.change(gb, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save limit" }));
+    await waitFor(() => expect(updateUser).toHaveBeenCalledWith("u1", { storage_quota_bytes: null, storage_quota_files: null }));
+  });
+
+  it("goes back to the default for both with one button", async () => {
+    updateUser.mockResolvedValue({ ok: true });
+    render(<StorageLimitControl user={{ ...user, storage_quota_bytes: 3e12, storage_quota_files: 9 }} disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /run storage limit/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use the default" }));
+    await waitFor(() => expect(updateUser).toHaveBeenCalledWith("u1", { storage_quota_bytes: null, storage_quota_files: null }));
+  });
+
+  it("refuses text that is not a number, and is off for your own account", async () => {
+    render(<StorageLimitControl user={user} disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /run storage limit/ }));
+    fireEvent.change(await screen.findByLabelText("Storage limit (GB)"), { target: { value: "lots" } });
+    expect(screen.getByText(/Use whole numbers/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save limit" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    render(<StorageLimitControl user={user} disabled />);
+    expect((screen.getByRole("button", { name: /run storage limit/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("words the usage against the limit in force", () => {
+    expect(describeUserStorage({ used_bytes: 312e9, used_files: 1100, quota_bytes: 1e12, quota_files: 10000, exempt: false })).toBe(
+      "312 GB of 1 TB used (1,100 of 10,000 files)"
+    );
   });
 });

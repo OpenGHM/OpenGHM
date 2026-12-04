@@ -12,7 +12,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { describeBytes } from "@/lib/jobs/storage";
 import { cn } from "@/lib/utils";
 import { NothingChangedDialog } from "@/components/workspace/nothing-changed-dialog";
 import { DraftSection, STEP_CARD } from "@/components/workspace/draft-section";
@@ -27,7 +29,7 @@ import {
   type Recommended,
   spoolForDisplay,
 } from "@/lib/jobs/compute";
-import type { ActionResult, ComputeEstimate, Job, PostProcessingChoice, SubmitError } from "@/lib/jobs/types";
+import type { ActionResult, ComputeEstimate, Job, PostProcessingChoice, StorageCheck, StorageRun, SubmitError } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
 import { FIELD_LABELS, type Anchor } from "@/lib/workspace/draft-wizard";
 import { basisTitleOf } from "@/lib/jobs/basis";
@@ -86,6 +88,7 @@ export function DraftSubmitCard({
   lastSubmitError,
   recommended,
   estimate = null,
+  storage = null,
   spool,
   snapshotOutput = "standard",
   modelParameters,
@@ -111,6 +114,8 @@ export function DraftSubmitCard({
   recommended: Recommended | null;
   /** What the snapshot's measured run says the submit asks for (ADR 0048), shown in the summary. */
   estimate?: ComputeEstimate | null;
+  /** The caller's run storage against this draft's estimate (ADR 0058), shown in the summary. */
+  storage?: StorageCheck | null;
   /** Whether the spool cache holds the draft's days (`useSpoolCheck`, ADR 0049): refines the run time. */
   spool?: SpoolCheckState;
   /** What the snapshot computes on its own (`snapshotOutput`), for a draft with no choice. */
@@ -145,6 +150,8 @@ export function DraftSubmitCard({
   // A rerun's "Run simulation" opens the nothing-changed dialog before anything is saved.
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The biggest runs a storage refusal names (ADR 0058), linked so the person can open one and delete it.
+  const [largestRuns, setLargestRuns] = useState<StorageRun[]>([]);
   const [sessionExpired, setSessionExpired] = useState(false);
   // Once Confirm was pressed the stored reason of an earlier submit is history.
   const [attempted, setAttempted] = useState(false);
@@ -213,6 +220,7 @@ export function DraftSubmitCard({
 
     let message: string | null = null;
     let thrown = false;
+    setLargestRuns([]);
     try {
       const result = await submit(jobId);
       if (result.ok) {
@@ -224,6 +232,7 @@ export function DraftSubmitCard({
       else if (result.reason === "not_found") message = "This snapshot draft no longer exists.";
       else {
         message = describeSubmitFailure(result);
+        if (result.largestRuns) setLargestRuns(result.largestRuns.filter((r) => r.finished));
         // No answer within the timeout: the backend may have gone on and
         // submitted. Look, as for a thrown error (`describeFailure` folds a
         // timeout into data, so it is not thrown).
@@ -315,7 +324,21 @@ export function DraftSubmitCard({
           className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/5 p-3 text-sm text-status-failed"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <p className="min-w-0 break-words">{shownError}</p>
+          <div className="min-w-0">
+            <p className="min-w-0 break-words">{shownError}</p>
+            {error && largestRuns.length > 0 && (
+              <ul className="mt-1.5 space-y-0.5 text-[13px]">
+                {largestRuns.map((run) => (
+                  <li key={run.id}>
+                    <Link href={`/workspace/${encodeURIComponent(run.id)}`} className="underline underline-offset-2">
+                      {run.name || run.id}
+                    </Link>{" "}
+                    ({describeBytes(run.bytes)})
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
 
@@ -420,6 +443,7 @@ export function DraftSubmitCard({
               estimateIncludesPostProcessing={postProcessingShare(recommended, postProcessing) > 0}
               coresWarning={estimate ? null : describeCoresBelowRecommended(saved.slurm_config, recommended)}
               estimate={estimate}
+              storage={storage}
               spool={spoolForDisplay(spool)}
             />
           )}

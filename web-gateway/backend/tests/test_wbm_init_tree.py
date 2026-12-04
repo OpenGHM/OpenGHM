@@ -275,13 +275,18 @@ def test_draft_fields_exist_and_own_the_expected_keys(doc):
             assert owned and "editable" not in n, n
 
 
+#: The one list a draft may change: the monthly-only output names, which the Outputs section edits as a Daily /
+#: Monthly choice beside each variable (`validate._check_names`).
+EDITABLE_LISTS = {"Output_vars_m"}
+
+
 def test_editable_is_what_the_header_says(doc):
     editable = 0
     for n, tier, owned, inert in walk(doc["tree"]):
         want = None
         if "wbm" in n and not owned and not inert and tier != "locked" and n.get("write") != "never" \
                 and not n.get("derived") and not n.get("ui_only"):
-            if n.get("type") in SCALAR_TYPES:
+            if n.get("type") in SCALAR_TYPES or n.get("wbm") in EDITABLE_LISTS:
                 want = True
             elif ("module" in n or n.get("switch")) and n.get("on_if") == "key_present":
                 want = "switch_off"
@@ -292,7 +297,7 @@ def test_editable_is_what_the_header_says(doc):
 
 def test_dataset_file_column_and_list_fields_are_read_only(doc):
     for n in nodes(doc):
-        if n.get("type") in {"dataset", "file", "column", "list", "block"}:
+        if n.get("type") in {"dataset", "file", "column", "list", "block"} and n.get("wbm") not in EDITABLE_LISTS:
             assert n.get("editable") is not True, n  # a module's off-switch is "switch_off"
 
 

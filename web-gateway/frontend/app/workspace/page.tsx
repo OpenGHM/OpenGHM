@@ -17,7 +17,8 @@ import { DraftTable } from "@/components/workspace/draft-table";
 import { ListEmptyCard } from "@/components/workspace/list-card";
 import { ListToolbar } from "@/components/workspace/list-toolbar";
 import { WorkspaceHeader } from "@/components/workspace/workspace-header";
-import { fetchJobs, fetchJobStats } from "@/lib/jobs/actions";
+import { RunStorageUsage } from "@/components/workspace/run-storage-usage";
+import { fetchJobs, fetchJobStats, fetchRunStorage } from "@/lib/jobs/actions";
 import {
   PAGE_SIZES,
   listHref,
@@ -81,9 +82,10 @@ async function DraftList({
   pageSize: number;
   sort: ListSort;
 }) {
-  const [data, stats] = await Promise.allSettled([
+  const [data, stats, storage] = await Promise.allSettled([
     fetchJobs(page, statusFilter, undefined, { pageSize, sort }),
     fetchJobStats(),
+    fetchRunStorage(),
   ]);
 
   // A 401 with a session that looked fine: the backend no longer accepts the
@@ -110,6 +112,7 @@ async function DraftList({
 
   return (
     <DraftSearchProvider>
+      <RunStorageUsage storage={storage.status === "fulfilled" ? storage.value : null} />
       <ListToolbar>
         <DraftListTabs active={tab} stats={statsData} view={view} />
         {hasRows && (

@@ -14,6 +14,7 @@ import {
   type DraftContext,
   type DraftField,
 } from "@/lib/workspace/draft-state";
+import { allOutputNames, monthlyField, monthlyNames, snapshotMonthly, withMonthly, MONTHLY_PATH } from "@/lib/workspace/monthly-outputs";
 import { trackingGroups } from "@/lib/workspace/tracking-outputs";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
@@ -73,6 +74,14 @@ export function DraftOutputStep({
   const dataset = ctx.dataset;
   const set = (change: Partial<JobParameters>) => onParametersChange({ ...parameters, ...change });
 
+  // WBM 26.10.0 can write a variable monthly only (`Output_vars_m`): then every chosen name is daily (the draft's own
+  // `variables`) or monthly only (that init key in `custom_params`), never both. Another version has no such choice.
+  const tree = modelParameters?.status === "ready" ? modelParameters.tree : null;
+  const monthlyOf = monthlyField(tree);
+  const monthly = monthlyOf ? monthlyNames(monthlyOf, parameters.custom_params) : null;
+  const written = allOutputNames(parameters.variables, monthly ?? []);
+  const hiddenHere = monthlyOf ? new Set([...(hidden ?? []), MONTHLY_PATH]) : hidden;
+
   // Variables: the snapshot's, in its order, then the stored ones it does not list.
   const named = dataset?.simulation.outputVariables ?? ctx.code?.variables ?? [];
   const listed: VariableOption[] = named.map((v) => ({
@@ -87,12 +96,12 @@ export function DraftOutputStep({
     parameters.custom_params,
     [...known],
     opened,
-    parameters.variables,
+    written,
   );
   const tracked = new Set(tracking.flatMap((g) => g.options.map((o) => o.name)));
   const options: VariableOption[] = [
     ...listed,
-    ...parameters.variables
+    ...written
       .filter((name) => !known.has(name) && !tracked.has(name))
       .map((name) => ({ name, title: null, listed: false })),
   ];
@@ -102,12 +111,22 @@ export function DraftOutputStep({
     variables: (
       <OutputVariablesRow
         options={options}
-        selected={parameters.variables}
+        selected={written}
+        monthly={monthly}
+        snapshotMonthly={snapshotMonthly(monthlyOf)}
+        monthlyUnavailable={tree !== null && monthlyOf === null}
         snapshotNames={snapshotNames}
         hasSnapshot={dataset !== null || (ctx.code?.variables.length ?? 0) > 0}
         tracking={tracking}
-        error={serverErrors.variables ?? null}
-        onChange={(names) => set({ variables: orderVariables(names, snapshotVariableOrder(ctx)) })}
+        error={serverErrors.variables ?? customErrors?.[MONTHLY_PATH] ?? null}
+        onChange={(names, months) => {
+          if (!monthlyOf || months === undefined) return set({ variables: orderVariables(names, snapshotVariableOrder(ctx)) });
+          const daily = names.filter((n) => !months.includes(n));
+          set({
+            variables: orderVariables(daily, snapshotVariableOrder(ctx)),
+            custom_params: withMonthly(monthlyOf, parameters.custom_params, months),
+          });
+        }}
       />
     ),
     ...(ctx.code
@@ -148,7 +167,7 @@ export function DraftOutputStep({
             errors={customErrors}
             error={customError}
             listed={modelInputIds ?? dataset?.uses.modelInputs.map((m) => m.id) ?? []}
-            hidden={hidden}
+            hidden={hiddenHere}
             rows
             slots={slots}
             onChange={(custom_params, forks) =>

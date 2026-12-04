@@ -843,6 +843,7 @@ def glacier_grids(bucket, *, melt=0.1, area=0.1, volume=0.1) -> None:
 def test_the_checks_pass_the_datasets_of_a_module_switched_on_that_the_model_input_holds(api, db, snapshots, bucket):
     glacier_grids(bucket)
     body = ask(api, db, snapshots, "v2", custom_params={**GLACIERS_ON, "Glaciers.glVolume": VOLUME}).json()
+    body.pop("storage")  # the caller's run storage (ADR 0058), checked in test_run_storage
     assert body == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
 
 

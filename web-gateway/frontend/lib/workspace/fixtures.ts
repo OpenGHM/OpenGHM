@@ -107,6 +107,11 @@ export function fakeDraft(status: JobStatus, overrides: Partial<Job> = {}): Job 
     cancel_requested_by_email: null,
     files: null,
     output: null,
+    files_expire_at: null,
+    files_expired_at: null,
+    retention_hold: false,
+    storage_bytes: null,
+    storage_files: null,
     publish: null,
     previous_jobs: [],
     job_number: 1,
@@ -490,6 +495,10 @@ export function previewDraftJob(
         output: fakeOutput(),
       });
       if (variant === "purged") return { ...base, files: "purged" };
+      if (variant === "expired") return { ...base, files: "expired", files_expired_at: "2026-11-20T00:00:00Z" };
+      if (variant === "expiring") {
+        return { ...base, files_expire_at: "2026-12-12T00:00:00Z", storage_bytes: 312e9, storage_files: 1100 };
+      }
       if (variant === "legacy") {
         return { ...base, work_dir: null, remote_job_dir: null, files: null, output: null };
       }

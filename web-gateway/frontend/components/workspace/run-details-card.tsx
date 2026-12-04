@@ -20,6 +20,7 @@ import {
 import { basisOf, basisRef, basisTitleOf } from "@/lib/jobs/basis";
 import type { Job } from "@/lib/jobs/types";
 import { isTerminalStatus } from "@/lib/jobs/types";
+import { filesGone } from "@/lib/jobs/storage";
 import { runPeriodLabel } from "@/lib/jobs/run-period-label";
 import { waitingSince } from "@/lib/workspace/job-runs";
 import { secondsBetween, shortDuration } from "@/lib/workspace/timeline";
@@ -247,7 +248,7 @@ export function RunDetailsCard({
   const workDir = view.work_dir ?? job.work_dir;
   const files = view.files ?? job.files;
   // A completed run's results (and their path) are the status summary's.
-  const summaryHasPath = status === "COMPLETED" && files !== "purged";
+  const summaryHasPath = status === "COMPLETED" && !filesGone(files);
   const slurmJobId = view.slurm_job_id ?? job.slurm_job_id;
   // How much of the walltime a finished run used: the run (SLURM's own start
   // and end when it has them) against the limit shown above. Nothing is drawn

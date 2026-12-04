@@ -23,13 +23,19 @@ from datetime import date
 from typing import Mapping, Sequence
 
 from app.models.job import DatasetFork
-from app.wbm_init import tree
+from app.wbm_init import output_vars_list, tree
 from app.wbm_init import reader
 from app.wbm_init.changes import UNSET, ChangeValue, Unset
 from app.wbm_init.choices import Choices, same_dataset_path, unit_fits, unit_matches
 
 #: The longest value a custom parameter may carry, in characters: a path or a title fits.
 MAX_LENGTH = 256
+#: The longest a list value (the monthly output names) may be: a few hundred names fit.
+MAX_LIST_LENGTH = 8192
+
+#: The monthly-only output list of WBM 26.10.0. WBM appends it to `Output_vars` before it reads either, so a name
+#: in both is the draft's mistake: the draft's own variable list is the daily names, this is the monthly ones.
+OUTPUT_VARS_MONTHLY = "Output_vars_m"
 
 # WBM's own number form (`isNumber`): a digit before the point, so `.5` is not a number to it.
 _NUMBER_RE = re.compile(r"^[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+(\.[0-9]*)?)?$")
@@ -106,10 +112,20 @@ def validate(
     )
     decisions = tree.switch_on_decisions(resolved, values, choices)
     errors: dict[str, str] = {}
+    monthly = monthly_names(custom_params, values) if OUTPUT_VARS_MONTHLY in resolved.fields else ()
+    written = (*variables, *monthly)
     for path, value in custom_params.items():
         message = _check(path, value, resolved, values, off_in_save, decisions, choices, copies, custom_params)
         if message is None and path in off_in_save:
-            message = _outputs_need(resolved.fields[path], variables)
+            message = _outputs_need(resolved.fields[path], written)
+        if message is None and path == OUTPUT_VARS_MONTHLY and value != "":
+            both = [n for n in dict.fromkeys(value.split()) if n in variables]
+            if both:
+                message = (
+                    "These are also in the output variables, which write them daily: "
+                    + ", ".join(both)
+                    + ". A variable is daily or monthly only, not both."
+                )
         if message:
             errors[path] = message
     for path, message in _unmet(custom_params, resolved, decisions).items():
@@ -230,8 +246,9 @@ def _check(
         return "The value must be text."
     if not value.isascii():
         return "Use ASCII characters only: WBM cannot read anything else."
-    if len(value) > MAX_LENGTH:
-        return f"The value is too long (at most {MAX_LENGTH} characters)."
+    limit = MAX_LIST_LENGTH if node.type == "list" else MAX_LENGTH
+    if len(value) > limit:
+        return f"The value is too long (at most {limit} characters)."
 
     if node.kind == "field" and tree.under_block_choice(node, resolved) and any(
         tree.module_state(m, values) == "off" and tree.file_kind(resolved.fields[m]) == "block"
@@ -297,7 +314,36 @@ def _check(
         return _check_column(node, value, values, choices, resolved, pending or {})
     if chosen:
         return _check_chosen(node, value, values, choices, copies, resolved)
+    if node.type == "list":
+        return _check_names(value, resolved.version)
     return _check_value(node, value, values)
+
+
+def _check_names(value: str, version: str) -> str | None:
+    """A list of output variable names (`Output_vars_m`): whitespace-separated, each a name WBM accepts on the
+    version, none twice. Empty text is not a list: removing the key is `''`, handled before."""
+    if _CONTROL_RE.search(value.replace("\t", " ")):
+        return "Use a single line of text."
+    names = value.split()
+    if not names:
+        return "Name at least one output variable, or remove the list."
+    known = set(output_vars_list.names(tree.tree_version(version)))
+    unknown = [n for n in dict.fromkeys(names) if n not in known]
+    if unknown:
+        return "WBM does not write these output variables: " + ", ".join(unknown) + "."
+    if len(set(names)) != len(names):
+        return "A variable is listed twice."
+    return None
+
+
+def monthly_names(custom_params: Mapping[str, str], values: dict) -> tuple[str, ...]:
+    """The monthly-only output names the draft ends with: its own `Output_vars_m` (removed by `''`), else the
+    snapshot's init."""
+    if OUTPUT_VARS_MONTHLY in custom_params:
+        text = custom_params[OUTPUT_VARS_MONTHLY]
+    else:
+        text = reader.lookup(values, OUTPUT_VARS_MONTHLY)
+    return tuple(text.split()) if isinstance(text, str) else ()
 
 
 def _check_removal(node: tree.Node, values: dict, off_in_save: frozenset) -> str | None:

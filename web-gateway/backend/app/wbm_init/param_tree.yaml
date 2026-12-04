@@ -34,7 +34,8 @@
 #                          inert, write: never, ui_only or owned by a draft_field
 #             switch_off   a module (or switch group) with on_if: key_present, which the
 #                          wizard can switch off when the snapshot's init has it on
-#             Dataset, file, column, list and block fields have no `editable`: they are
+#             Dataset, file, column, list and block fields have no `editable` (the one list
+#             that has it is Output_vars_m, edited as a Daily or Monthly choice): they are
 #             shown read-only, except those the wizard chooses (`subcategory`, `column_of`). A module the init has off is
 #             switched on by the wizard when everything its `required` children need can be given
 #             from the draft's model input: a scalar at its default, a dataset that accepts `init`
@@ -854,8 +855,8 @@ tree:
         children:
           - { key: variables, wbm: Output_vars, type: list, tier: basic, draft_field: variables, default: [runoff, discharge], required: true, options_from: {"26.10.0": output_vars/26.10.0.txt, "23.9.0": output_vars/23.9.0.txt, "22.1.1": output_vars/22.1.1.txt}, rejects: [empty, whitespace_only], processes_triggered_by_names: [water_age, runoff_source_tracking, primary_source_tracking, irrigation_reuse_tracking, water_temperature, din_tracking, green_blue_water, endorheic_components],
               doc: "The output variables, as a whitespace-separated list. Never empty." }
-          - { key: variables_monthly, wbm: Output_vars_m, label: "Monthly output variables", type: list, tier: advanced, versions: ["26.10.0"], options_from: {"26.10.0": output_vars/26.10.0.txt}, rejects: [whitespace_only],
-              doc: "Output variables written as monthly values only, a whitespace-separated list from the same names as the output variables. WBM adds them to the output variables, so a name here also switches on what it triggers. WBM 26.10.0 only." }
+          - { key: variables_monthly, wbm: Output_vars_m, label: "Monthly output variables", type: list, tier: advanced, editable: true, versions: ["26.10.0"], options_from: {"26.10.0": output_vars/26.10.0.txt}, rejects: [whitespace_only],
+              doc: "Output variables written as monthly values only, a whitespace-separated list from the same names as the output variables. WBM adds them to the output variables, so a name here also switches on what it triggers. A name is in one list or the other, never both: the draft's output variable list keeps the daily ones. The Outputs section edits it as a Daily or Monthly choice beside each chosen variable. WBM 26.10.0 only." }
       - group: tracking
         label: "Tracking"
         children:

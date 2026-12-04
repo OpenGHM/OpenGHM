@@ -430,7 +430,7 @@ def resolve(version: str) -> Resolved:
                 "field", raw["key"], raw.get("label") or _label(raw["key"]), _pick(raw.get("doc"), version), shown,
                 path=path,
                 type=kind_type,
-                editable=(raw.get("editable") is True and kind_type in SCALAR_TYPES)
+                editable=(raw.get("editable") is True and kind_type in (*SCALAR_TYPES, "list"))
                 or edit_as is not None,
                 edit_as=edit_as,
                 default=default if isinstance(default, (str, int, float)) else None,

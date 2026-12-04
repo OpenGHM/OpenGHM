@@ -36,6 +36,7 @@ it (the frontend gets `JobResponse.failure` and `.output`)::
       "output": {"nc_count": 16, "total_bytes": 123, "file_count": 17,
                  "files": [{"path": "wbm_output/<sim_id>/daily/x.nc", "bytes": 1}],
                  "truncated": false},
+      "work": {"bytes": 123, "files": 1100},
       "post_processing": null | {"ok": false, "tail": ["last 40 lines", "..."], ...},
       "spool_first": true | false | null,
       "ok": true
@@ -64,7 +65,9 @@ null when the init did not ask or the file holds none. `classify` reads its
 itself, whatever the steps' exit codes. `spool_first` is `simulation.json`'s
 `spool.first` (the run fetched or built a day or a `glAreaFrac.tif`, so it was the first of its
 spool variant); null when the file holds none, which publish reads as first. `output.files` is capped at 5000 and its paths
-are relative to the work directory, under `wbm_output/<sim_id>/` only. `ok` is
+are relative to the work directory, under `wbm_output/<sim_id>/` only. `work` is the whole work
+directory's regular files and their bytes, which the gateway keeps as the run's footprint on scratch
+(`run_storage`, ADR 0058). `ok` is
 the script's own judgement and only sets its exit code, so SLURM agrees.
 """
 
@@ -116,7 +119,7 @@ WBM_MARKERS = ("Failed to warp", "Nothing to do")
 #: annotations. Its inputs are environment variables the body exports
 #: (`OG_*`), never text interpolated into it. Exits 0 for a record that says `ok`, 10 for one that
 #: does not, and anything else (a traceback) when the record was not written.
-_OUTCOME_PY = r'''import json, os, re, socket, sys, tempfile
+_OUTCOME_PY = r'''import json, os, re, socket, stat, sys, tempfile
 from collections import deque
 from datetime import datetime, timezone
 
@@ -199,6 +202,22 @@ output = {
     "files": files, "truncated": count > len(files),
 }
 
+# What the whole work directory holds, for the user's storage ledger (ADR 0058): regular files, a hard
+# link counted once, symbolic links not followed (like `du -sb` and `find -type f`).
+work_bytes = work_files = 0
+seen = set()
+for root, dirs, names in os.walk(work):
+    for n in names:
+        try:
+            st = os.lstat(os.path.join(root, n))
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) in seen:
+            continue
+        seen.add((st.st_dev, st.st_ino))
+        work_files += 1
+        work_bytes += st.st_size
+
 signal = E.get("OG_SIGNAL") or None
 restart = E.get("SLURM_RESTART_COUNT") or ""
 restart_count = int(restart) if re.fullmatch(r"\d+", restart) else 0
@@ -228,6 +247,7 @@ record = {
     "staged": staged,
     "wbm": wbm,
     "output": output,
+    "work": {"bytes": work_bytes, "files": work_files},
     "post_processing": post,
     "spool_first": (sim.get("spool") or {}).get("first") if isinstance(sim.get("spool"), dict) else None,
     "ok": ok,
@@ -331,6 +351,81 @@ finish() {
 }"""
 
 
+# A test run's record (ADR 0057). The same facts as `_OUTCOME_PY` holds for a run (steps, signal,
+# restart count, WBM's log and markers), without what a run with output has: a test run writes none,
+# so `ok` cannot ask for `All Done!` or a `.nc` file, only for the steps and no failure marker. Same
+# rules as there: Python 3.9, stdlib only, inputs from `OG_*`. Exits 0 for `ok`, 10 for a record that is
+# not, and anything else when it was not written.
+_TEST_OUTCOME_PY = r"""import json, os, re, socket, sys, tempfile
+from collections import deque
+from datetime import datetime, timezone
+
+E = os.environ
+MARKERS = @MARKERS@
+sim_id = E["OG_SIM_ID"]
+work = E["OG_WORK_DIR"]
+steps = {}
+for name in ("fetch", "run"):
+    v = E.get("OG_RC_" + name)
+    if v is not None:
+        steps[name] = {"exit_code": int(v) if re.fullmatch(r"\d+", v) else None}
+try:
+    with open(os.path.join(work, "simulation.json")) as f:
+        sim = json.load(f)
+except (OSError, ValueError):
+    sim = {}
+sim = sim if isinstance(sim, dict) else {}
+out_dir = os.path.join(work, "wbm_output", sim_id)
+logs = [n for n in sorted(os.listdir(out_dir)) if n.endswith(".log")] if os.path.isdir(out_dir) else []
+wbm = {"log": None, "markers": [], "tail": []}
+if len(logs) == 1:
+    found = set()
+    tail = deque(maxlen=40)
+    with open(os.path.join(out_dir, logs[0]), errors="replace") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            found.update(m for m in MARKERS if m in line)
+            tail.append(line[:500])
+    wbm = {"log": logs[0], "markers": [m for m in MARKERS if m in found], "tail": list(tail)}
+signal = E.get("OG_SIGNAL") or None
+restart = E.get("SLURM_RESTART_COUNT") or ""
+restart_count = int(restart) if re.fullmatch(r"\d+", restart) else 0
+ok = (
+    "fetch" in steps and "run" in steps
+    and all(s["exit_code"] == 0 for s in steps.values())
+    and signal is None and restart_count == 0 and not wbm["markers"]
+)
+record = {
+    "schema": 1, "test": True, "sim_id": sim_id, "snapshot_id": E["OG_SNAPSHOT_ID"],
+    "code": E.get("OG_CODE") or None, "toolkit_commit": E["OG_COMMIT"], "host": socket.gethostname(),
+    "slurm_job_id": E.get("SLURM_JOB_ID") or None, "started_at": E["OG_STARTED"],
+    "ended_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "phase": E["OG_PHASE"], "signal": signal, "restart_count": restart_count, "steps": steps,
+    "staged": sim.get("exit_code") is not None, "wbm": wbm, "ok": ok,
+}
+dest = E.get("SLURM_SUBMIT_DIR") or os.getcwd()
+fd, tmp = tempfile.mkstemp(dir=dest, prefix=".outcome.", suffix=".tmp")
+with os.fdopen(fd, "w") as f:
+    json.dump(record, f)
+    f.flush()
+    os.fsync(f.fileno())
+os.replace(tmp, os.path.join(dest, "outcome.json"))
+print("outcome: " + ("ok" if ok else "fail"))
+sys.exit(0 if ok else 10)
+"""
+TEST_OUTCOME_PY = _TEST_OUTCOME_PY.replace(
+    "@MARKERS@", "(" + ", ".join(json.dumps(m) for m in WBM_MARKERS) + ")"
+)
+
+# `finish` of a test run: `_FINISH` with the test's record, and the work directory removed after it
+# is written (the test leaves nothing on scratch but slurmly's own directory, which holds the logs).
+# `OG_WORK_DIR` was checked in `render_job_body` to be `<base>/<sim_id>`.
+_FINISH_TEST = _FINISH.replace(OUTCOME_PY, TEST_OUTCOME_PY).replace(
+    "  local verdict=$?\n",
+    '  local verdict=$?\n  rm -rf -- "$OG_WORK_DIR"\n',
+)
+
+
 # SLURM requeues a batch job after a node failure (`JobRequeue=1`, up to
 # `MaxBatchRequeue=5` times on Anvil, read on 2026-10-07), and the requeued run
 # would write the same `sim_id` into the same work directory, on top of what the
@@ -369,6 +464,7 @@ def render_job_body(
     snapshot_model_input_ids: Sequence[str] = (),
     code: str | None = None,
     cores: int | None = None,
+    test: bool = False,
 ) -> str:
     """The job's bash body. `changes` are the init edits the draft makes, init key
     path -> value (`RunOverrides.changes`): the caller gives only what differs from
@@ -417,6 +513,11 @@ def render_job_body(
     None here: the caller's), `--cores` (`cores`, required) and the same `--walltime`, `--changes` (the
     changes file with `"base": "empty"`, built by the caller: `changes` is the run's whole init) and
     `--spool cache`.
+
+    `test` makes it a test run (ADR 0057): `sim run --test` (WBM's `-test`, one time step and no output)
+    on `--spool fresh`, so it neither reads nor feeds the spool cache, a verdict of its own
+    (`TEST_OUTCOME_PY`: it holds no output to judge) and the work directory removed once that is written.
+    Nothing else of the body differs: the same fetch, the same changes file, the same toolkit.
     """
     if code is None:
         snapshot_id = _check_id("snapshot id", snapshot_id)
@@ -478,7 +579,7 @@ def render_job_body(
         run.append(f'--changes "$OG_WORK_DIR/{CHANGES_FILENAME}"')
     if walltime is not None:
         run.append(f"--walltime {shlex.quote(_check_walltime(walltime))}")
-    run.append("--spool cache")
+    run.append("--spool fresh --test" if test else "--spool cache")
 
     return "\n".join(
         [
@@ -494,7 +595,7 @@ def render_job_body(
             "OG_PHASE=fetch OG_SIGNAL= STEP_RC=0",
             "export OG_STARTED OG_PHASE OG_SIGNAL OG_RC_fetch OG_RC_run",
             _STEP,
-            _FINISH,
+            _FINISH_TEST if test else _FINISH,
             "trap finish EXIT",
             "trap 'OG_SIGNAL=TERM; exit 143' TERM",
             "trap 'OG_SIGNAL=INT; exit 130' INT",

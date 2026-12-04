@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ComputeEstimate, Job } from "@/lib/jobs/types";
+import type { ComputeEstimate, Job, StorageCheck } from "@/lib/jobs/types";
 import {
   buildDraftPatch,
   canonical,
@@ -726,6 +726,36 @@ describe("submitProblems", () => {
         "This simulation is estimated to take about 480 h (estimated for this draft's period from the snapshot's measured run), over the 2-week limit for one simulation."
       );
       expect(submitProblems(fromJob(ok), withWalltime("450:00:00"), null, quiet, estimate(100))).toEqual([]);
+    });
+
+    describe("the run storage (ADR 0058)", () => {
+      const storage = (over: Partial<StorageCheck> = {}): StorageCheck => ({
+        estimated_bytes: 600e9,
+        estimated_files: 200,
+        used_bytes: 700e9,
+        used_files: 10,
+        quota_bytes: 1e12,
+        quota_files: 10000,
+        custom_quota: false,
+        runs: 1,
+        exceeds: true,
+        exempt: false,
+        message: "This simulation is estimated to need about 600 GB of run storage, and you have 300 GB left.",
+        largest_runs: [],
+        ...over,
+      });
+
+      it("stops a run that would not fit, with the backend's words, at Review", () => {
+        expect(submitProblems(fromJob(ok), FOUND, null, quiet, null, storage())).toEqual([
+          { step: "review", message: "This simulation is estimated to need about 600 GB of run storage, and you have 300 GB left." },
+        ]);
+      });
+
+      it("never stops an admin or staff account, nor a run that fits", () => {
+        expect(submitProblems(fromJob(ok), FOUND, null, quiet, null, storage({ exempt: true }))).toEqual([]);
+        expect(submitProblems(fromJob(ok), FOUND, null, quiet, null, storage({ exceeds: false, message: null }))).toEqual([]);
+        expect(submitProblems(fromJob(ok), FOUND, null, quiet, null, null)).toEqual([]);
+      });
     });
 
     it("is not a problem when the post-processing is not measured", () => {

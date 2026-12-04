@@ -15,6 +15,7 @@ import type {
   JobStatsResponse,
   JobStatusResponse,
   LogStream,
+  StorageCheck,
   PublishAbout,
   PublishedAnswer,
   PublishRequest,
@@ -88,6 +89,56 @@ export async function submitDraft(
     [404],
     SUBMIT_TIMEOUT_MS
   );
+}
+
+/**
+ * Start a test run of a stored draft (ADR 0057): WBM's `-test` as a short job on Anvil, one time step
+ * and no output, so the owner learns the setup starts before the run uses allocation. The draft stays
+ * a draft; the answer is the draft with `test_run` `testing`, and the result arrives through
+ * `fetchJob`. Failures are `{ reason: "error", code, message }`: the submit's own refusals (422
+ * `cross_rules_failed`, `unsupported_fields`, ...), 409 `test_run_active`, 429 `test_run_limit`, 503
+ * `anvil_unreachable`. Its own 60 s timeout, as a submit's.
+ */
+export async function startTestRun(jobId: string): Promise<ActionResult<Job>> {
+  return run(
+    async (client) => {
+      const res = await client.post<Job>(`/api/v1/jobs/${encodeURIComponent(jobId)}/test-run`);
+      return res.data;
+    },
+    [404],
+    SUBMIT_TIMEOUT_MS
+  );
+}
+
+/** Cancel a draft's test run that is queued or running. The sweep then writes `cancelled`. */
+export async function cancelTestRun(jobId: string): Promise<ActionResult<Job>> {
+  return run(
+    async (client) => {
+      const res = await client.post<Job>(`/api/v1/jobs/${encodeURIComponent(jobId)}/test-run/cancel`);
+      return res.data;
+    },
+    [404],
+    ANVIL_ACTION_TIMEOUT_MS
+  );
+}
+
+/** One chunk of the test run's stdout or stderr, live while it runs; the same chunk contract as `fetchJobLog`. */
+export async function fetchTestRunLog(
+  jobId: string,
+  stream: "stdout" | "stderr",
+  offset?: number,
+  limit?: number
+): Promise<ActionResult<JobLogChunk>> {
+  const params: Record<string, string | number> = { stream };
+  if (offset !== undefined) params.offset = offset;
+  if (limit !== undefined) params.limit = limit;
+  return run(async (client) => {
+    const res = await client.get<JobLogChunk>(
+      `/api/v1/jobs/${encodeURIComponent(jobId)}/test-run/logs`,
+      { params }
+    );
+    return res.data;
+  });
 }
 
 /**
@@ -256,6 +307,20 @@ export async function fetchJobs(
   if (userId) params.user_id = userId;
   const res = await client.get<JobListResponse>("/api/v1/jobs", { params });
   return res.data;
+}
+
+/**
+ * What the caller's runs hold on Anvil scratch against their limit (ADR 0058), for the header of the runs
+ * list. A failure is "not shown", never a reason to stop the page.
+ */
+export async function fetchRunStorage(): Promise<StorageCheck | null> {
+  try {
+    const client = await getApiClient();
+    const res = await client.get<StorageCheck>("/api/v1/jobs/storage");
+    return res.data;
+  } catch {
+    return null;
+  }
 }
 
 /**

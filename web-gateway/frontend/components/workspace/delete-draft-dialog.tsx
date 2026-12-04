@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { filesGone } from "@/lib/jobs/storage";
 import { toast } from "sonner";
 import { Loader2, Trash2 } from "lucide-react";
 import {
@@ -77,7 +78,7 @@ export function DeleteDraftDialog({
   const [pending, setPending] = useState(false);
 
   const paths = [
-    workDir && { label: "Output directory", path: workDir, purged: files === "purged" },
+    workDir && { label: "Output directory", path: workDir, purged: filesGone(files) },
     remoteJobDir && {
       label: "Job directory (script and logs)",
       path: remoteJobDir,
@@ -150,7 +151,7 @@ export function DeleteDraftDialog({
                         <div key={p.path} className="min-w-0 rounded-lg bg-muted p-2.5">
                           <dt className="text-[13px] text-muted-foreground">
                             {p.label}
-                            {p.purged ? " (Anvil's purge already removed it)" : ""}
+                            {p.purged ? (files === "expired" ? " (already deleted by the gateway)" : " (Anvil's purge already removed it)") : ""}
                           </dt>
                           <dd className="mt-0.5 break-all font-mono text-[13px] text-foreground">
                             {p.path}

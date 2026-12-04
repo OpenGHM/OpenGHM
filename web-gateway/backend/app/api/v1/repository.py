@@ -63,6 +63,7 @@ from app.services import (
     model_parameters,
     published_answer,
     run_start,
+    run_storage,
     spool_check,
     tree_archive,
     tree_browse,
@@ -736,6 +737,13 @@ async def get_draft_checks(
         warnings=[dataclasses.asdict(f) for f in checks.warnings],
         files_checked=checks.files_checked,
         compute=await _compute_estimate(doc["document"], dataset_id, body),
+        storage=await run_storage.check_response(
+            get_db(),
+            _user.sub,
+            lambda: run_storage.snapshot_estimate(
+                doc["document"], dataset_id, body.parameters, body.model_input_ids, get_db()
+            ),
+        ),
     )
 
 
@@ -763,6 +771,11 @@ async def get_code_draft_checks(
         warnings=checked.warnings,
         files_checked=checked.cross.files_checked,
         compute=_estimate_response(found),
+        storage=await run_storage.check_response(
+            db,
+            _user.sub,
+            lambda: run_storage.code_estimate(version, body.parameters, body.model_input_ids, checked.loaded, db),
+        ),
     )
 
 

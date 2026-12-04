@@ -116,6 +116,12 @@ def run_source(doc: dict) -> OutputSource:
             410, "output_purged",
             "Anvil deletes a simulation's files 30 days after it ran, and this one's output is gone.",
         )
+    if doc.get("files") == "expired":
+        raise WbmOutputError(
+            410, "output_purged",
+            f"The gateway deletes a simulation's files {settings.RUN_RETENTION_DAYS} days after it ended, "
+            "and this one's output is gone.",
+        )
     return OutputSource("run", posixpath.join(settings.ANVIL_OUTPUT_BASE, sim_id))
 
 

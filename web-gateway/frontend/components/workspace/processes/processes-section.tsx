@@ -1,5 +1,6 @@
 "use client";
 
+import { allOutputNames, monthlyField, monthlyNames } from "@/lib/workspace/monthly-outputs";
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -71,6 +72,9 @@ export function ProcessesSection({
   const tree = state.status === "ready" ? state.tree : null;
   const custom = parameters.custom_params;
   const forks = parameters.forks ?? null;
+  // an output written monthly only turns on what a daily one does (WBM 26.10.0 adds `Output_vars_m` to `Output_vars`)
+  const monthly = monthlyNames(monthlyField(tree), custom);
+  const written = useMemo(() => allOutputNames(parameters.variables, monthly), [parameters.variables, monthly.join(" ")]);
   const coefficients = useMemo(
     () =>
       new Set(
@@ -84,8 +88,8 @@ export function ProcessesSection({
   );
   const entries = useMemo(
     () =>
-      tree ? processEntries(tree, custom, parameters.variables, opened) : [],
-    [tree, custom, parameters.variables, opened],
+      tree ? processEntries(tree, custom, written, opened) : [],
+    [tree, custom, written, opened],
   );
   const set = (change: Partial<JobParameters>) =>
     onParametersChange({ ...parameters, ...change });
@@ -134,7 +138,7 @@ export function ProcessesSection({
     tree,
     custom,
     forks,
-    variables: parameters.variables,
+    variables: written,
     datasetId,
     errors,
     coefficients,

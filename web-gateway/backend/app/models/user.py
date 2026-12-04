@@ -72,6 +72,10 @@ class UserDB(BaseModel):
     # matters for role `user` alone. Legacy documents carry no such key: absent
     # means False.
     can_run_simulations: bool = False
+    # An administrator's run-storage limits for this one user (ADR 0058), in bytes and in files; absent
+    # or null is the default (`RUN_STORAGE_QUOTA_BYTES`, `RUN_STORAGE_QUOTA_FILES`).
+    storage_quota_bytes: int | None = None
+    storage_quota_files: int | None = None
     sso_provider: str | None = None
     sso_external_id: str | None = None
     # The address CILogon gave on the identity's last sign-in. It may differ
@@ -107,6 +111,9 @@ class UserResponse(BaseModel):
     email_verified: bool = False
     is_active: bool = True
     can_run_simulations: bool = False
+    #: The user's own run-storage limits (ADR 0058); null is the default one.
+    storage_quota_bytes: int | None = None
+    storage_quota_files: int | None = None
     created_at: datetime | None = None
 
 
@@ -192,6 +199,19 @@ class UserListResponse(BaseModel):
     total_pages: int
 
 
+class UserStorageResponse(BaseModel):
+    """What a user's runs hold on Anvil scratch against their limits (ADR 0058)."""
+
+    used_bytes: int
+    used_files: int
+    #: The limits in force: the user's own, else the defaults.
+    quota_bytes: int
+    quota_files: int
+    runs: int = 0
+    #: admin and staff are measured but never refused.
+    exempt: bool = False
+
+
 class UserDetailResponse(UserProfileResponse):
     """GET /users/{user_id} — admin/staff drill-down on one account.
 
@@ -205,6 +225,7 @@ class UserDetailResponse(UserProfileResponse):
     active_session_count: int = 0
     job_counts: dict[str, int] = Field(default_factory=dict)
     last_login_at: datetime | None = None
+    storage: UserStorageResponse | None = None
 
 
 class SessionRevokeResponse(BaseModel):
@@ -227,6 +248,9 @@ class UserAdminUpdateRequest(BaseModel):
     role: RoleField | None = None
     is_active: bool | None = None
     can_run_simulations: bool | None = None
+    # Run-storage limits for this user (ADR 0058): a number sets one, null goes back to the default.
+    storage_quota_bytes: int | None = Field(default=None, ge=0, le=10**15)
+    storage_quota_files: int | None = Field(default=None, ge=0, le=10**9)
     email_verified: Literal[True] | None = None
     # Profile fixes (a misspelt name, a changed institution, a new address).
     # A new address is stored unverified: see admin_update_user.

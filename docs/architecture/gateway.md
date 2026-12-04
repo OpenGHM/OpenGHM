@@ -1385,12 +1385,12 @@ nothing deleted, when one cannot be. Who may submit at all is
 Status is pulled, never pushed
 ([ADR 0027](../decisions/0027-live-updates-are-polled.md)). A background
 asyncio task started in the lifespan handler runs a sweep every
-`JOB_BACKGROUND_SYNC_ACTIVE_INTERVAL` seconds (10) while a job or a publish has a SLURM id and no
+`JOB_BACKGROUND_SYNC_ACTIVE_INTERVAL` seconds (10) while a job, a publish or a test run has a SLURM id and no
 verdict, or an orphaned name is still being cancelled, and every
 `JOB_BACKGROUND_SYNC_INTERVAL` (60) otherwise. Each step is its own `try`, in this order: one batched
 `get_jobs` for every non-terminal job (`sync_active_jobs`); the end-time backfill (below); the
 interrupted submits given back (below); the publish verdicts (`sync_publishes`); interrupted publishes
-(`reconcile_interrupted_publishes`); the orphan `scancel` retries; and the daily purge check. A lookup that
+(`reconcile_interrupted_publishes`); the draft test runs (`sync_test_runs`, `reconcile_interrupted_test_runs`, see "Test run" below); the orphan `scancel` retries; and the daily purge check. A lookup that
 fails skips the tick, and a job it did not report is only counted absent after a
 `sacct` of the gateway's own shows it gone (`confirm_absent`). The status route settles one job the same way (`update_job_status()`).
 
@@ -1663,9 +1663,43 @@ both directories, the work directory only if it is exactly
 `ANVIL_OUTPUT_BASE/<sim_id>` and not a symlink, and then the document; if a
 removal fails the document stays. The delete of the document is conditional on
 the status that was read: when it removes nothing (a submit claimed the draft
-meanwhile) the answer is 409 `job_changed`, with no `job_deleted` event. The gateway deletes nothing on its own:
-Anvil purges scratch files untouched for 30 days, and a daily check sets
-`files: purged` on a job whose work directory is gone.
+meanwhile) the answer is 409 `job_changed`, with no `job_deleted` event. Anvil purges scratch files untouched for 30 days
+(per file, so a run can be left half there), and a daily check sets `files: purged` on a job whose work directory is gone.
+The gateway also deletes a finished run's directories itself, `RUN_RETENTION_DAYS` (14) after it ended, and keeps the
+document (`files: expired`): see "Run storage" below.
+
+**Run storage** ([ADR 0058](../decisions/0058-a-user-has-a-run-storage-quota-and-a-run-has-a-retention-period.md)).
+Every run is the one account on scratch, so the gateway keeps a ledger per user
+(`web-gateway/backend/app/services/run_storage.py`).
+
+- **A run's footprint.** The job's outcome writer records the work directory's regular files and bytes at its end
+  (`outcome.work`, `{bytes, files}`); the sweep stores it as `files_usage`. A run going, or finished with no record,
+  counts the `storage_estimate` its submit stored. A draft, a run whose `files` is `purged` or `expired`, and a run that
+  never staged count nothing. A test run writes no output and is not counted.
+- **The limit** is `RUN_STORAGE_QUOTA_BYTES` (1 TB) and `RUN_STORAGE_QUOTA_FILES` (10,000), or the user's own
+  `storage_quota_bytes` and `storage_quota_files` (an admin's `PATCH /users/{id}`, `null` is the default). admin and
+  staff are measured and never refused.
+- **The estimate** of a draft's run: `bytes = 1.6 * c * (v * d + m * ceil(d / 30.4375)) + 4000 * c`, `files = 60 + (2 * v + m)
+  * ceil(d / 365)`, for `d` days of output (the run period, not the spin-up), `c` cells of its network (`networks[]` of the
+  model input, as the compute estimate reads them), `v` daily and `m` monthly-only variables (`Output_vars`,
+  `Output_vars_m`). The constants are Global's measures (ADR 0058): a Global run is estimated a little high, a small dense network low. A run whose cells are
+  unknown is not estimated and not refused.
+- **The refusal.** `POST /jobs/{id}/submit` is `409 storage_quota_exceeded` when `used + estimate` passes either limit,
+  with `estimated_bytes`, `estimated_files`, `used_*`, `quota_*` and `largest_runs`, before anything is claimed. The
+  checks (`POST /repository/datasets/{id}/checks`, `/wbm-code/{version}/checks`) answer `storage` (the same numbers, `exceeds`,
+  `exempt`, `message`), so the Review card says it before the click. `GET /jobs/storage` is the caller's usage for the
+  runs list; a job's answer carries `files_expire_at`, `files_expired_at`, `retention_hold`, `storage_bytes` and
+  `storage_files`.
+- **Retention.** `retention.expire_run_files`, a step of the background sweep after the purge check, removes the
+  directories of a finished run `RUN_RETENTION_DAYS` after `completed_at` with `slurm.remove_job_files` (the job's own
+  directories only, the work directory only if it is exactly `ANVIL_OUTPUT_BASE/<sim_id>` and not a symlink) and sets
+  `files: expired` and `files_expired_at`; the document stays. It never removes a run with a `continuation`, one being
+  published, a failed publish still inside its own window, or one an administrator holds (`PUT /jobs/{id}/retention-hold`,
+  admin only, audited). A failed removal waits `RUN_RETENTION_RETRY_SECONDS` (3600); an Anvil that cannot be reached ends
+  the pass; at most `RUN_RETENTION_BATCH` (5) runs go in one pass. Audit event `job_files_expired`.
+- **The pages.** The run page says when its files go ("Files are deleted on <date> (in N days). Download or publish what
+  you want to keep.") and afterwards that they were; the runs list header shows "312 GB of 1 TB used"; the admin user page
+  shows a user's usage against their limit and edits it. No email is sent (the gateway sends none for this).
 
 A run uploads nothing, by decision
 ([ADR 0023](../decisions/0023-simulation-output-stays-on-scratch.md)). The job
@@ -1689,7 +1723,7 @@ draft's owner or an admin may call it.
   - status `COMPLETED`, with no `failure`;
   - not a draft a published snapshot answered;
   - `publish` absent or `failed`;
-  - run files not purged.
+  - run files not purged and not expired.
 - **Otherwise** it answers 409 `not_publishable`, whose `reason` is
   `not_completed`, `run_failed`, `answered_by_published`, `publishing` or
   `already_published`, or 409 `run_files_missing`.
@@ -1767,6 +1801,59 @@ The job page (`web-gateway/frontend/components/workspace/publish-card.tsx` and
   names no action and does not repeat the headline.
 
 The list marks a published draft *Published*.
+
+### Test run — WBM's `-test` as a short job beside the draft
+
+A draft can be tested before it is submitted
+([ADR 0057](../decisions/0057-a-draft-has-a-test-run.md)): a short job runs the
+draft's own job body with `sim run --spool fresh --test`, which is WBM's
+`-test` (one time step, no output). A researcher learns that the init starts
+before the run spends allocation. It is a second job on the draft's document, in
+`test_run`, as a publish is, and it is not the draft's run: `status` stays `DRAFT`,
+the test's writes never change `updated_at` (the submit's claim compares it), and
+the draft gets no `sim_id`, `work_dir` or `submit_script` from it.
+
+- **Routes.** `POST /jobs/{id}/test-run` (202, the draft with `test_run`), `POST
+  /jobs/{id}/test-run/cancel`, `GET /jobs/{id}/test-run/logs?stream=stdout|stderr`
+  (live, by byte offset like the run's logs). Owner only; a draft only (409
+  `not_a_draft`); one at a time per draft (409 `test_run_active`) and
+  `TEST_RUN_MAX_ACTIVE_PER_USER` per user, admin and staff exempt (429
+  `test_run_limit`).
+- **Checks before anything is sent** are the submit's that decide whether the run
+  starts: the snapshot and its code, unsupported fields, the model parameters,
+  the start and period, the cross-rules. Not the ones about size (the time limit,
+  the published answer). A snapshot basis and a code basis (ADR 0050) are both
+  tested (`_prepare_snapshot_test`, `_prepare_code_run(test=True)`).
+- **The job** is `render_job_body(test=True)`: the same fetch, changes file and
+  toolkit as the run, `--spool fresh --test`, so the spool cache is neither read
+  nor fed and no run state is kept. Its own `outcome.json` (`TEST_OUTCOME_PY`)
+  has the steps, WBM's markers and no output block. Its work directory is removed
+  by the job after the record is written. SLURM name `test-<sim_id>`; walltime
+  `TEST_RUN_WALLTIME` (30 min); partition `ANVIL_PARTITION` unless
+  `TEST_RUN_PARTITION`; the cores the draft's run resolves to, because
+  memory comes with cores on `shared`.
+- **The record** (`TestRunRecord`): `state` `testing`, `passed`, `failed` or
+  `cancelled`, the attempt, the SLURM id and slurmly paths, `draft_updated_at`
+  (the draft as tested), and `result` (`headline`, and for a failure the last 12
+  lines WBM or the toolkit printed). A failure is worded as a run's is
+  (`job_verdict.classify`).
+- **The sweep** (`test_run.sync_test_runs`, after the publishes in
+  `background_sync`) looks up every `testing` record with a SLURM id in one batch;
+  `reconcile_interrupted_test_runs` cancels by name and ends one whose submit
+  never recorded an id. Both write only while `state` is `testing` and `attempts`
+  is the one read.
+- **Cleanup.** A new test, and the draft's delete (which cancels a going test
+  first and refuses to delete if Anvil cannot be asked), remove the earlier
+  test's slurmly directory and work directory.
+- **The page.** A "Test run" button under the submit button of the Run panel
+  (`draft-test-run.tsx`) saves first, starts the test, follows it (the draft is
+  polled every 5 s while it is `testing`), and shows the result in plain words,
+  with a Log that updates meanwhile. A draft saved since the test is said to have
+  changed.
+
+A pass is not a promise that the run finishes: `-test` passes a dataset that ends
+before the run does and a Msk output without its block
+([`wbm-init.md`](../reference/wbm-init.md), section 12).
 
 ### Reading output — the toolkit cuts, the gateway forwards
 
@@ -1996,7 +2083,7 @@ every call.
 | Page | Shows | Routes (permission) |
 |---|---|---|
 | Overview | site counts, jobs and registrations per day, the status breakdown, the latest people and events | `GET /jobs/stats?user_id=*` and the three `GET /admin/metrics/…` routes (`job:view:any`, `user:view:any`), `GET /users`, `GET /admin/audit-log` |
-| Users, one user | the directory with search and role and status filters; an account's facts, its role, status and run-permission controls, devices, recent jobs and activity | `GET /users`, `GET\|PATCH /users/{id}` and `/users/{id}/sessions` (`user:view:any`; the writes and the device list `user:manage`) |
+| Users, one user | the directory with search and role and status filters; an account's facts, its role, status, run-permission and run-storage limit controls (with the user's usage), devices, recent jobs and activity | `GET /users`, `GET\|PATCH /users/{id}` and `/users/{id}/sessions` (`user:view:any`; the writes and the device list `user:manage`) |
 | Simulations | every user's snapshot drafts, with status and owner filters | `GET /jobs?user_id=*` (`job:view:any`) |
 | Audit log | events by category, actor and day range | `GET /admin/audit-log`, `GET /admin/user-labels` (`user:view:any`) |
 | System | dependency health, which integrations are configured, runtime settings, Anvil scratch (below) | `GET /admin/system`, `GET /admin/anvil/scratch` (`system:view`), `POST /admin/anvil/spool-cache/clear` (`system:manage`) |

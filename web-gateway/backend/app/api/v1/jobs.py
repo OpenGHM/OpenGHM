@@ -15,7 +15,7 @@ from typing import Literal, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from slurmly.exceptions import (
     InvalidJobSpec,
     SbatchError,
@@ -33,7 +33,7 @@ from app.core.authz import (
 )
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.roles import Permission
+from app.core.roles import Permission, Role
 from app.models.job import (
     ACTIVE_STATUSES,
     CANCELLABLE_STATUSES,
@@ -58,6 +58,7 @@ from app.models.job import (
     SimulationDeriveRequest,
     SimulationUpdateRequest,
     SlurmConfig,
+    StorageCheckResponse,
     SubmitRequest,
     read_stored_parameters,
     real_time,
@@ -77,9 +78,11 @@ from app.services import (
     publish,
     published_answer,
     run_start,
+    run_storage,
     sbatch_refusal,
     slurm,
     spool_check,
+    test_run,
     wbm_code,
 )
 from app.wbm_init import compose as wbm_compose
@@ -203,6 +206,7 @@ def _doc_to_response(
         remote_job_dir=doc.get("remote_job_dir"),
         last_submit_error=doc.get("last_submit_error"),
         publish=doc.get("publish"),
+        test_run=doc.get("test_run"),
         **verdict_fields(doc),
         **run_fields(doc),
     )
@@ -224,6 +228,7 @@ def _status_response(doc: dict, live: dict | None = None) -> JobStatusResponse:
         basis=draft_basis.basis_of(doc),
         live=live,
         publish=doc.get("publish"),
+        test_run=doc.get("test_run"),
         **verdict_fields(doc),
         **run_fields(doc),
     )
@@ -1225,6 +1230,37 @@ def _refuse_run_over_limit(
     )
 
 
+async def _refuse_over_storage(
+    user: TokenPayload, job_id: str, found: run_storage.StorageEstimate | None
+) -> None:
+    """409 `storage_quota_exceeded` when the run's estimate, added to what the caller's other runs hold on
+    scratch, passes their limit in bytes or in files (ADR 0058); the message says what to delete. admin
+    and staff are exempt, as from the active-job limit. A run that cannot be sized refuses nothing. The
+    draft itself holds nothing yet, so it is left out of the sum."""
+    check = await run_storage.check(get_db(), user.sub, found, exclude_job_id=job_id)
+    if not check.refused:
+        return
+    raise _error(
+        status.HTTP_409_CONFLICT,
+        "storage_quota_exceeded",
+        check.message() or "This simulation would pass your run storage limit.",
+        **storage_details(check),
+    )
+
+
+def storage_details(check: run_storage.StorageCheck) -> dict:
+    """The numbers of a `StorageCheck` as a refusal and the checks answer them."""
+    return dict(
+        estimated_bytes=check.estimate.bytes if check.estimate else None,
+        estimated_files=check.estimate.files if check.estimate else None,
+        used_bytes=check.used_bytes,
+        used_files=check.used_files,
+        quota_bytes=check.quota_bytes,
+        quota_files=check.quota_files,
+        largest_runs=list(check.largest),
+    )
+
+
 async def _refuse_dates_outside_aggregation(
     dataset_id: str, snapshot: dict, start: str, end: str
 ) -> None:
@@ -1437,6 +1473,9 @@ class _CodeRun:
     walltime: str
     toolkit: dict
     now: datetime
+    #: What the run is estimated to hold on scratch (ADR 0058); None for a test run and for a run that
+    #: cannot be sized.
+    storage: run_storage.StorageEstimate | None = None
 
 
 async def _refuse_code_unrunnable(basis: CodeBasis) -> None:
@@ -1480,7 +1519,7 @@ async def _refuse_code_unrunnable(basis: CodeBasis) -> None:
         )
 
 
-async def _prepare_code_run(job: JobDB, basis: CodeBasis) -> _CodeRun:
+async def _prepare_code_run(job: JobDB, basis: CodeBasis, *, test: bool = False) -> _CodeRun:
     """Everything the submit of a code-basis draft (ADR 0050) checks and renders, up to the claim.
 
     Refusals, in this order, all before anything is claimed: the code's own (`_refuse_code_unrunnable`);
@@ -1491,7 +1530,11 @@ async def _prepare_code_run(job: JobDB, basis: CodeBasis) -> _CodeRun:
     422 `compute_not_estimable` (the network's cells are unknown), `run_over_limit` and
     `run_over_memory_limit`. Then the init is composed whole with the run's own id (`wbm_init.compose`),
     sent as a changes file with `"base": "empty"` and the code version, and the body fetches the code and
-    runs `sim run --code`, with cores and walltime from the cells estimate (`code_run.estimate`)."""
+    runs `sim run --code`, with cores and walltime from the cells estimate (`code_run.estimate`).
+
+    `test` prepares a test run (ADR 0057) of the draft instead: the same checks and body (`-test`, a fresh
+    spool), except that a run over the time limit is not refused (a test is a minute, whatever the run
+    is) and the walltime in the plan is the run's, unused."""
     await _refuse_code_unrunnable(basis)
     if not slurm.toolkit_configured():
         raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "anvil_not_configured", _ANVIL_NOT_CONFIGURED)
@@ -1547,7 +1590,7 @@ async def _prepare_code_run(job: JobDB, basis: CodeBasis) -> _CodeRun:
             "This draft's run cannot be sized: the river network's cells are not recorded in its model "
             "input, so the cores and time to ask for are not known. Ask an administrator to add them.",
         )
-    if found.time_seconds > MAX_RUN_SECONDS:
+    if found.time_seconds > MAX_RUN_SECONDS and not test:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "run_over_limit",
@@ -1589,11 +1632,13 @@ async def _prepare_code_run(job: JobDB, basis: CodeBasis) -> _CodeRun:
             model_input_ids=listed,
             code=basis.version,
             cores=found.cores,
+            test=test,
         )
         toolkit = {"home": home, "commit": job_script.toolkit_commit(home)}
     except (job_script.SubmitInputError, ValueError) as exc:
         raise _error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_parameters", str(exc))
-    return _CodeRun(snapshot, sim_id, work_dir, body, found.cores, found.walltime, toolkit, now)
+    storage = None if test else await run_storage.code_estimate(basis.version, job.parameters, listed, checked.loaded, db)
+    return _CodeRun(snapshot, sim_id, work_dir, body, found.cores, found.walltime, toolkit, now, storage)
 
 
 @router.post(
@@ -1623,6 +1668,7 @@ async def submit_simulation(
     async with _refusals_kept(job_id, user.sub):
         basis = draft_basis.basis_of(doc)
         code_run_plan: _CodeRun | None = None
+        storage: run_storage.StorageEstimate | None = None
         if isinstance(basis, CodeBasis):
             # ADR 0050: a draft that starts from a WBM code version. Nothing below the `else` applies to
             # it (the base snapshot, its published answer, the spool cache check, the snapshot's
@@ -1638,6 +1684,7 @@ async def submit_simulation(
             compute_asked = "first"
             toolkit = code_run_plan.toolkit
             now = code_run_plan.now
+            storage = code_run_plan.storage
         else:
             envelope = await db.datasets.find_one({"_id": doc["dataset_id"]})
             if envelope is None:
@@ -1726,6 +1773,9 @@ async def submit_simulation(
                 job.parameters.temporal_range_end,
             )
             await _refuse_failed_cross_rules(job, snapshot)
+            storage = await run_storage.snapshot_estimate(
+                snapshot, job.dataset_id, job.parameters, job.model_input_ids, db
+            )
 
             now = datetime.now(timezone.utc)
             sim_id = _generate_sim_id(now)
@@ -1789,6 +1839,9 @@ async def submit_simulation(
             except job_script.SubmitInputError as exc:
                 raise _error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_parameters", str(exc))
 
+        # The run's own disk (ADR 0058): after every refusal that is about the draft, before the claim.
+        await _refuse_over_storage(user, job_id, storage)
+
     # The claim. `updated_at` is part of the filter so that a PATCH landing
     # between the read above and here is not submitted half-rendered.
     claimed = await db.jobs.update_one(
@@ -1809,10 +1862,11 @@ async def submit_simulation(
                     "continuation_walltime": continuation_walltime,
                 },
                 "compute_asked": compute_asked,
+                "storage_estimate": run_storage.estimate_to_record(storage),
                 "status_reason": None,
                 "updated_at": now,
             },
-            "$unset": {"last_submit_error": ""},
+            "$unset": {"last_submit_error": "", "files_usage": "", "files_expired_at": ""},
         },
     )
     if claimed.matched_count == 0:
@@ -1954,6 +2008,325 @@ async def submit_simulation(
     updated = await db.jobs.find_one({"_id": job_id})
     effective = await _resolve_effective_model_input(updated)
     return _doc_to_response(updated, effective=effective)
+
+
+# ---------------------------------------------------------------------------
+# POST /jobs/{id}/test-run  —  a test run of a draft (ADR 0057)
+# ---------------------------------------------------------------------------
+#
+# A second, short SLURM job beside the draft: WBM with `-test` on the draft's own init, so its
+# owner learns that it starts before the run uses allocation. The draft stays a DRAFT and the job is
+# not its run: the result is the `test_run` record (`app.services.test_run`), which the sweep brings
+# to a verdict. The checks are the submit's own that a test cannot do without (the snapshot, its
+# code, the parameters, the period, the cross-rules), none that is about the size of the run.
+
+
+async def _prepare_snapshot_test(job: JobDB) -> _CodeRun:
+    """What the test of a snapshot-basis draft sends: the submit's checks up to the body, minus the
+    published answer, the run limit and the post-processing availability (a test runs none), and the
+    body with `test=True`. `walltime` in the plan is the run's, unused. Raises as the submit does."""
+    db = get_db()
+    envelope = await db.datasets.find_one({"_id": job.dataset_id})
+    if envelope is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "snapshot_not_found",
+            "The snapshot this snapshot draft is based on is no longer in the repository.",
+        )
+    snapshot = envelope["document"]
+    await _refuse_withdrawn_or_mismatched_code(snapshot)
+    if not slurm.toolkit_configured():
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "anvil_not_configured", _ANVIL_NOT_CONFIGURED)
+    fields = job_script.unsupported_fields(job.parameters, snapshot)
+    if fields:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "unsupported_fields",
+            "These settings cannot run yet, because a run cannot apply them: "
+            f"{', '.join(fields)}. Reset them to the snapshot's own values and test again.",
+            fields=fields,
+        )
+    settled, custom_changes, fork_entries = await settle_run_changes(
+        job.dataset_id, snapshot, job.parameters, job.model_input_ids
+    )
+    if settled is not None and settled.model_input_ids != (list(job.model_input_ids) if job.model_input_ids else None):
+        raise _refuse_list(
+            "it does not match the datasets chosen for this draft. Save the draft again, then test it."
+        )
+    rules = await run_start.read_init_rules(snapshot, job.dataset_id)
+    post_processing = job_script.runs_climatology(job.parameters, rules.post_processing if rules else None)
+    shape = await _draft_shape(job, snapshot)
+    await _refuse_unaligned_start(job.dataset_id, snapshot, job.parameters.temporal_range_start)
+    await _refuse_dates_outside_aggregation(
+        job.dataset_id, snapshot, job.parameters.temporal_range_start, job.parameters.temporal_range_end
+    )
+    await _refuse_failed_cross_rules(job, snapshot)
+
+    now = datetime.now(timezone.utc)
+    sim_id = _generate_sim_id(now)
+    home = settings.ANVIL_OPENGHM_HOME.rstrip("/")
+    work_dir = posixpath.join(settings.ANVIL_OUTPUT_BASE, sim_id)
+    try:
+        changes = run_changes(
+            job.parameters, snapshot, rules.post_processing if rules else None, custom_changes
+        )
+        code_version = job_script.model_code_version(snapshot)
+        if changes and code_version is None:
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "model_code_version_missing",
+                "This snapshot does not say which WBM version it runs (uses.modelCode.version), so the "
+                "changes in this draft cannot be applied. Reset them to the snapshot's own values to test it.",
+            )
+        cores, walltime = slurm.resolve_compute(job.slurm_config, snapshot, post_processing, shape)
+        body = job_script.render_job_body(
+            snapshot_id=job.dataset_id,
+            sim_id=sim_id,
+            openghm_home=home,
+            cache_dir=settings.ANVIL_CACHE_DIR,
+            fetch_lock=settings.ANVIL_FETCH_LOCK,
+            work_dir=work_dir,
+            changes=changes,
+            forks=fork_entries,
+            code_version=code_version,
+            walltime=settings.TEST_RUN_WALLTIME,
+            model_input_ids=job.model_input_ids,
+            snapshot_model_input_ids=model_input.linked_ids(snapshot),
+            test=True,
+        )
+        toolkit = {"home": home, "commit": job_script.toolkit_commit(home)}
+    except job_script.SubmitInputError as exc:
+        raise _error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_parameters", str(exc))
+    return _CodeRun(snapshot, sim_id, work_dir, body, cores, walltime, toolkit, now)
+
+
+def _test_submit_failure(exc: Exception) -> tuple[int, str, str, bool]:
+    """`(http status, code, message, maybe_sent)` for a test run's sbatch that did not come back with a
+    job: as the submit words them. `maybe_sent`: a job may exist that the gateway never learned the id of."""
+    if isinstance(exc, slurm.AnvilNotConfigured):
+        return status.HTTP_503_SERVICE_UNAVAILABLE, "anvil_not_configured", _ANVIL_NOT_CONFIGURED, False
+    if isinstance(exc, (SbatchError, InvalidJobSpec)):
+        return (
+            status.HTTP_502_BAD_GATEWAY,
+            "sbatch_rejected",
+            _sbatch_refusal_message(exc, "Nothing was started."),
+            False,
+        )
+    if isinstance(exc, job_script.SubmitInputError):
+        return status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_parameters", str(exc), False
+    if isinstance(exc, (SlurmlyError, OSError, asyncio.TimeoutError)):
+        return status.HTTP_503_SERVICE_UNAVAILABLE, "anvil_unreachable", _ANVIL_UNREACHABLE, True
+    logger.exception("Test run submit failed unexpectedly")
+    return status.HTTP_500_INTERNAL_SERVER_ERROR, "internal_error", _SUBMIT_UNEXPECTED, True
+
+
+@router.post(
+    "/{job_id}/test-run",
+    response_model=JobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=_WORKSPACE,
+)
+async def start_test_run(job_id: str, user: TokenPayload = Depends(require_submitter)):
+    db = get_db()
+    # Owner only, like submit: everyone else gets the 404 a missing id gets.
+    doc = await _get_job_for(job_id, user, None)
+    if not _is_editable(doc):
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "not_a_draft",
+            f"Only a snapshot draft that is still being edited can be tested; this one is {doc['status']}.",
+        )
+    previous = doc.get("test_run") or {}
+    if previous.get("state") == "testing":
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "test_run_active",
+            "A test run of this snapshot draft is already going. Wait for its result, or cancel it.",
+        )
+    if user.role not in (Role.ADMIN, Role.STAFF):
+        active = await db.jobs.count_documents({"user_id": user.sub, "test_run.state": "testing"})
+        if active >= settings.TEST_RUN_MAX_ACTIVE_PER_USER:
+            raise _error(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "test_run_limit",
+                f"You already have {active} test runs going. Wait for one to finish.",
+                active=active,
+                limit=settings.TEST_RUN_MAX_ACTIVE_PER_USER,
+            )
+
+    job = JobDB(**doc)
+    basis = draft_basis.basis_of(doc)
+    if isinstance(basis, CodeBasis):
+        plan = await _prepare_code_run(job, basis, test=True)
+    else:
+        plan = await _prepare_snapshot_test(job)
+
+    # An earlier test's directory on Anvil is replaced by this one's: it is only logs. A directory that
+    # cannot be removed now is not a reason to refuse a test (it is logged, and a delete tries again).
+    if previous.get("remote_job_dir") or previous.get("work_dir"):
+        try:
+            await test_run.remove_files(doc)
+        except Exception as exc:
+            logger.warning("Job %s: could not remove its earlier test run's files: %s", job_id, exc)
+
+    record = {
+        "state": "testing",
+        "sim_id": plan.sim_id,
+        "attempts": int(previous.get("attempts") or 0) + 1,
+        "slurm_job_id": None,
+        "remote_job_dir": None,
+        "stdout_path": None,
+        "stderr_path": None,
+        "work_dir": plan.work_dir,
+        "cores": plan.cores,
+        "walltime": settings.TEST_RUN_WALLTIME,
+        "submitted_at": plan.now,
+        "finished_at": None,
+        "draft_updated_at": doc.get("updated_at"),
+        "result": None,
+        "submitted_by": user.sub,
+    }
+    # The claim. `updated_at` is part of the filter, as for a submit: a PATCH between the read and here
+    # would be tested half-rendered. The sweep's writes never touch `updated_at`.
+    claimed = await db.jobs.update_one(
+        {
+            "_id": job_id,
+            "status": "DRAFT",
+            "updated_at": doc["updated_at"],
+            "test_run.state": {"$ne": "testing"},
+        },
+        {"$set": {"test_run": record}},
+    )
+    if claimed.matched_count == 0:
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "job_changed",
+            "This snapshot draft was changed, submitted or is already being tested. Reload it and try again.",
+        )
+
+    spec = test_run.build_spec(
+        job_id=job_id, dataset_id=job.dataset_id, sim_id=plan.sim_id, body=plan.body, cores=plan.cores
+    )
+    try:
+        submitted = await test_run.submit(spec)
+    except Exception as exc:
+        http_status, code, message, maybe_sent = _test_submit_failure(exc)
+        logger.error("Test run of job %s failed to submit (%s): %s", job_id, code, exc)
+        if isinstance(exc, SbatchError):
+            await slurm.remove_failed_submit_dirs(test_run.job_name(plan.sim_id))
+        if maybe_sent and not await _scancel_attempt(test_run.job_name(plan.sim_id)):
+            # Anvil cannot be asked now: the record stays `testing` without an id, and the sweep
+            # (`reconcile_interrupted_test_runs`) cancels it by name and ends it.
+            raise _error(http_status, code, message)
+        await db.jobs.update_one(
+            {"_id": job_id, "test_run.attempts": record["attempts"], "test_run.slurm_job_id": None},
+            {"$unset": {"test_run": ""}},
+        )
+        raise _error(http_status, code, message)
+
+    try:
+        recorded = await db.jobs.update_one(
+            {"_id": job_id, "test_run.state": "testing", "test_run.attempts": record["attempts"]},
+            {
+                "$set": {
+                    "test_run.slurm_job_id": submitted.slurm_job_id,
+                    "test_run.remote_job_dir": submitted.remote_job_dir,
+                    "test_run.stdout_path": submitted.stdout_path,
+                    "test_run.stderr_path": submitted.stderr_path,
+                    "test_run.submitted_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+    except Exception:
+        logger.exception("Job %s: test run sbatch took %s but its id was not recorded", job_id, submitted.slurm_job_id)
+        await _scancel_attempt(test_run.job_name(plan.sim_id))
+        raise
+    if recorded.matched_count == 0:
+        # The draft was deleted in the moments between the claim and SLURM's answer.
+        logger.warning("Job %s left its test run during submit; cancelling %s", job_id, submitted.slurm_job_id)
+        await _scancel_attempt(test_run.job_name(plan.sim_id))
+    await log_event(
+        "job_test_run_started",
+        actor_id=user.sub,
+        actor_email=user.email,
+        target_id=job_id,
+        category=AuditCategory.JOB,
+        detail={
+            "sim_id": plan.sim_id,
+            "dataset_id": job.dataset_id,
+            "attempt": record["attempts"],
+            "slurm_job_id": submitted.slurm_job_id,
+        },
+    )
+    updated = await db.jobs.find_one({"_id": job_id})
+    if updated is None:  # deleted meanwhile
+        raise _error(status.HTTP_404_NOT_FOUND, "job_not_found", "This snapshot draft was deleted.")
+    effective = await _resolve_effective_model_input(updated)
+    return _doc_to_response(updated, effective=effective)
+
+
+@router.post("/{job_id}/test-run/cancel", response_model=JobResponse, dependencies=_WORKSPACE)
+async def cancel_test_run(
+    job_id: str,
+    user: TokenPayload = Depends(require_permission(Permission.JOB_CANCEL_OWN)),
+):
+    db = get_db()
+    doc = await _get_job_for(job_id, user, None)
+    record = doc.get("test_run") or {}
+    if record.get("state") != "testing":
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "test_run_not_active",
+            "This snapshot draft has no test run going.",
+        )
+    if not record.get("slurm_job_id"):
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "test_run_starting",
+            "The test run is still being sent to Anvil. Try again in a moment.",
+        )
+    marked = await db.jobs.update_one(
+        {"_id": job_id, "test_run.state": "testing", "test_run.attempts": record["attempts"]},
+        {"$set": {"test_run.cancel_requested": True}},
+    )
+    if marked.matched_count == 0:
+        raise _error(status.HTTP_409_CONFLICT, "job_changed", "The test run changed. Reload it and try again.")
+    try:
+        await slurm.cancel_job(record["slurm_job_id"])
+    except Exception as exc:
+        logger.warning("Job %s: scancel of its test run failed: %s", job_id, exc)
+        await db.jobs.update_one(
+            {"_id": job_id, "test_run.attempts": record["attempts"]},
+            {"$set": {"test_run.cancel_requested": False}},
+        )
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "anvil_unreachable",
+            "Anvil could not be reached, so the test run was not cancelled. Try again in a few minutes.",
+        )
+    # The sweep reads SLURM's CANCELLED and writes the result; the answer is the record as it stands.
+    updated = await db.jobs.find_one({"_id": job_id})
+    return _doc_to_response(updated or doc)
+
+
+@router.get("/{job_id}/test-run/logs", response_model=JobLogResponse, dependencies=_WORKSPACE)
+async def get_test_run_logs(
+    job_id: str,
+    stream: Literal["stdout", "stderr"],
+    offset: int | None = Query(None, ge=0, description="Byte to start at; omitted: the end of the file"),
+    limit: int = Query(settings.JOB_LOG_READ_DEFAULT_BYTES, ge=4, le=settings.JOB_LOG_READ_MAX_BYTES),
+    user: TokenPayload = Depends(require_permission(Permission.JOB_VIEW_OWN)),
+):
+    """The test run's stdout or stderr as the job writes it (live while it runs)."""
+    doc = await _get_job_for(job_id, user, Permission.JOB_VIEW_ANY)
+    if not doc.get("test_run"):
+        raise _error(status.HTTP_404_NOT_FOUND, "test_run_not_found", "This snapshot draft has no test run.")
+    try:
+        chunk = await slurm.read_log(test_run.view_of(doc), stream, offset, limit)
+    except Exception as exc:
+        logger.warning("Test run log read failed for %s (%s): %s", job_id, stream, exc)
+        raise _error(status.HTTP_502_BAD_GATEWAY, "anvil_unreachable", _ANVIL_LOG_UNREACHABLE)
+    return JobLogResponse(job_id=job_id, stream=stream, **chunk)
 
 
 async def _scancel_attempt(sim_id: str) -> bool:
@@ -2242,12 +2615,12 @@ async def publish_simulation(
             "This snapshot draft's files are not where the gateway expects them, so nothing "
             "was published. Ask an administrator.",
         )
-    if doc.get("files") == "purged" or not remote_dir or not work_dir:
+    if doc.get("files") in run_storage.FILES_GONE or not remote_dir or not work_dir:
         raise _error(
             status.HTTP_409_CONFLICT,
             "run_files_missing",
-            "This snapshot draft's simulation files are no longer on Anvil (it deletes them "
-            "after 30 days), so there is nothing to publish.",
+            "This snapshot draft's simulation files are no longer on Anvil (they are deleted "
+            f"{settings.RUN_RETENTION_DAYS} days after a run ends), so there is nothing to publish.",
         )
     name = slurm.publish_job_name(snapshot_id)
     try:
@@ -2419,6 +2792,8 @@ async def delete_simulation(
         )
     else:
         await _cancel_orphans_of(doc)
+    if doc.get("test_run"):
+        removed += await _discard_test_run(doc)
     deleted = await db.jobs.delete_one(
         {"_id": job_id, "status": doc["status"], "publish.state": {"$ne": "publishing"}}
     )
@@ -2442,6 +2817,28 @@ async def delete_simulation(
     )
 
 
+async def _discard_test_run(doc: dict) -> list[str]:
+    """Before a draft's document goes, end its test run (ADR 0057): cancel the job if it is still going
+    (by name when its id was never recorded) and remove its directories on Anvil. If Anvil cannot be
+    asked, nothing is deleted: the document is the only place the job is named."""
+    record = doc["test_run"]
+    if record.get("state") == "testing":
+        try:
+            if record.get("slurm_job_id"):
+                await slurm.cancel_job(record["slurm_job_id"])
+            elif not await slurm.scancel_by_name(test_run.job_name(record["sim_id"])):
+                raise RuntimeError("scancel did not run")
+        except Exception as exc:
+            logger.error("Job %s: could not cancel its test run before deleting: %s", doc["_id"], exc)
+            raise _error(
+                status.HTTP_409_CONFLICT,
+                "test_run_cancel_failed",
+                "A test run of this snapshot draft may still be on Anvil, and Anvil could not be asked to "
+                "cancel it, so nothing was deleted. Try again in a few minutes.",
+            )
+    return await _remove_files_of(test_run._doc_of_record(doc))
+
+
 async def _cancel_orphans_of(doc: dict) -> None:
     """Before a job's document goes, cancel by name every submit of it that may
     have reached SLURM (`orphan_sim_ids`): the document is the only place those
@@ -2462,7 +2859,7 @@ async def _cancel_orphans_of(doc: dict) -> None:
 async def _remove_files_of(doc: dict) -> list[str]:
     """Remove a finished job's directories on Anvil, or say why they were not.
     Whatever goes wrong, the document stays."""
-    if doc.get("files") == "purged" or not (
+    if doc.get("files") in run_storage.FILES_GONE or not (
         doc.get("remote_job_dir") or doc.get("work_dir") or doc.get("previous_jobs")
     ):
         return []  # nothing recorded, or Anvil already removed it
@@ -2573,6 +2970,46 @@ async def get_job_stats(
         draft=counts.get("DRAFT", 0),
         cancelled=counts.get("CANCELLED", 0),
     )
+
+
+# ---------------------------------------------------------------------------
+# GET /jobs/storage  —  The caller's run storage (must be before /{job_id})
+# ---------------------------------------------------------------------------
+
+
+@router.get("/storage", response_model=StorageCheckResponse)
+async def get_run_storage(user: TokenPayload = Depends(require_permission(Permission.JOB_VIEW_OWN))):
+    """What the caller's runs hold on Anvil scratch against their limit (ADR 0058): for the header of the
+    runs list. The estimate fields are null. admin and staff are measured too, with `exempt: true`."""
+    return run_storage.to_response(await run_storage.check(get_db(), user.sub, None))
+
+
+class RetentionHoldRequest(BaseModel):
+    hold: bool
+
+
+@router.put("/{job_id}/retention-hold", response_model=JobResponse)
+async def put_retention_hold(
+    job_id: str,
+    body: RetentionHoldRequest,
+    user: TokenPayload = Depends(require_permission(Permission.USER_MANAGE)),
+):
+    """Admin only: keep (or stop keeping) a finished run's files past `RUN_RETENTION_DAYS`. The sweep
+    never removes a held run (ADR 0058). The files still count against their owner's limit."""
+    db = get_db()
+    doc = await db.jobs.find_one({"_id": job_id})
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    await db.jobs.update_one({"_id": job_id}, {"$set": {"retention_hold": body.hold}})
+    await log_event(
+        "job_retention_hold_set",
+        actor_id=user.sub,
+        actor_email=user.email,
+        target_id=job_id,
+        category=AuditCategory.JOB,
+        detail={"hold": body.hold},
+    )
+    return _doc_to_response(await db.jobs.find_one({"_id": job_id}))
 
 
 # ---------------------------------------------------------------------------

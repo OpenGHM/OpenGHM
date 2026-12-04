@@ -403,6 +403,16 @@ def window_of(ctx: Ctx, airt_end: str = "") -> Window | None:
     )
 
 
+def output_days(ctx: Ctx) -> int | None:
+    """The days WBM writes output for: `Run_Start` (else `Spinup.Start`) to `Run_End`, spin-up not included
+    (it writes state only). None when the run's own dates cannot be told."""
+    start = _run_date(ctx.text(RUN_START if ctx.text(RUN_START) else SPINUP_START))
+    end = _run_date(ctx.text(RUN_END))
+    if start is None or end is None or start[0] > end[0]:
+        return None
+    return (end[0] - start[0]).days + 1
+
+
 def simulated_days(ctx: Ctx) -> int | None:
     """The days WBM steps through: each spin-up loop's `Spinup.Start` to `Spinup.End` as written
     (not widened to whole months, as `window_of` does for the dates it reads), times

@@ -57,8 +57,9 @@ export interface JobFailure {
   detail?: TimeoutDetail | null;
 }
 
-/** `purged`: Anvil's 30-day scratch purge removed the simulation's work directory. */
-export type FilesState = "present" | "purged";
+/** `purged`: Anvil's 30-day scratch purge removed the simulation's work directory. `expired`: the
+ *  gateway removed it itself, `RUN_RETENTION_DAYS` after the run ended (ADR 0058). */
+export type FilesState = "present" | "purged" | "expired";
 
 export interface OutputFile {
   /** Relative to `work_dir`. */
@@ -93,6 +94,15 @@ export interface JobVerdictFields {
   cancel_requested_by_email: string | null;
   files: FilesState | null;
   output: OutputManifest | null;
+  /** ADR 0058: the day the gateway deletes the run's files (null when gone, held or not ended). */
+  files_expire_at: string | null;
+  /** When the gateway deleted them (`files: "expired"`). */
+  files_expired_at: string | null;
+  /** An administrator keeps this run's files past the retention. */
+  retention_hold: boolean;
+  /** What the run holds on scratch; null when not known. */
+  storage_bytes: number | null;
+  storage_files: number | null;
 }
 
 // ─── A simulation run by more than one job (ADR 0037) ───────────────────────
@@ -202,6 +212,37 @@ export interface PublishRecord {
   finished_at: string | null;
   failure: PublishFailure | null;
   /** The user id that pressed Publish. */
+  submitted_by: string;
+}
+
+/** Where a draft's test run is (`TestRunState` in app/models/job.py, ADR 0057). `testing`: the job is
+ *  queued or running on Anvil. */
+export type TestRunState = "testing" | "passed" | "failed" | "cancelled";
+
+/** What a finished test run says: a sentence, and for a failure the last lines WBM or the toolkit
+ *  printed (at most 12). */
+export interface TestRunResult {
+  headline: string;
+  lines: string[];
+  exit_code: number | null;
+}
+
+/** `Job.test_run`: a snapshot draft's test run, WBM's `-test` (one time step, no output) as a short
+ *  job beside the draft. It is not the draft's run. `draft_updated_at` is the draft's `updated_at` when
+ *  the test started, so a draft saved since is known to differ from what was tested. */
+export interface TestRunRecord {
+  state: TestRunState;
+  sim_id: string;
+  attempts: number;
+  slurm_job_id: string | null;
+  cores: number;
+  /** The fixed time limit, in SLURM's syntax. */
+  walltime: string;
+  submitted_at: string | null;
+  finished_at: string | null;
+  draft_updated_at: string | null;
+  result: TestRunResult | null;
+  /** The user id that pressed Test run. */
   submitted_by: string;
 }
 
@@ -324,6 +365,36 @@ export interface DraftChecks {
   /** What a submit would ask SLURM for, estimated from the snapshot's measured run (ADR 0048);
    *  null (or absent) when the snapshot has none, and its recommendation is asked for instead. */
   compute?: ComputeEstimate | null;
+  /** The caller's run storage against this draft's estimate (ADR 0058); null when it could not be read. */
+  storage?: StorageCheck | null;
+}
+
+/** One of the caller's runs that holds a lot of scratch (`StorageRunResponse`). */
+export interface StorageRun {
+  id: string;
+  name: string;
+  bytes: number;
+  files: number;
+  finished: boolean;
+}
+
+/** `StorageCheckResponse` (app/models/job.py): the caller's run storage against what a submit would add.
+ *  `estimated_*` are null when the run cannot be sized; `message` is the backend's plain words when the run
+ *  would not fit. `GET /jobs/storage` answers it with no estimate. */
+export interface StorageCheck {
+  estimated_bytes: number | null;
+  estimated_files: number | null;
+  used_bytes: number;
+  used_files: number;
+  quota_bytes: number;
+  quota_files: number;
+  custom_quota: boolean;
+  runs: number;
+  exceeds: boolean;
+  /** admin and staff are measured, never refused. */
+  exempt: boolean;
+  message: string | null;
+  largest_runs: StorageRun[];
 }
 
 /** One line of the init preview (`InitPreviewLine`, app/models/job.py). `no` is the line's number in the init the draft
@@ -417,6 +488,14 @@ export interface SubmitError {
   code: string;
   message: string;
   at: string;
+  /** `storage_quota_exceeded` (409, ADR 0058) also carries these, from the refusal's detail. */
+  estimated_bytes?: number | null;
+  estimated_files?: number | null;
+  used_bytes?: number;
+  used_files?: number;
+  quota_bytes?: number;
+  quota_files?: number;
+  largest_runs?: StorageRun[];
 }
 
 // ─── `about` — a snapshot draft's citation block, editable one field at a time
@@ -496,6 +575,8 @@ export interface Job extends JobVerdictFields, JobRunFields {
   last_submit_error: SubmitError | null;
   /** Null until the draft's owner has asked to publish it as a snapshot. */
   publish: PublishRecord | null;
+  /** The draft's test run; absent or null until one was asked for. */
+  test_run?: TestRunRecord | null;
 }
 
 export interface JobListResponse {
@@ -629,6 +710,8 @@ export type ActionFailure =
       /** A 422 `invalid_custom_params` answer's `errors`: one message per init
        *  key path (`wbmParam.alpha`). */
       fieldErrors?: Record<string, string>;
+      /** A 409 `storage_quota_exceeded` answer's biggest runs (ADR 0058), where a person looks to delete. */
+      largestRuns?: StorageRun[];
     };
 
 /** One problem a refusal names about a field of what was sent. */

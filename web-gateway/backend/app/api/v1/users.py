@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.core.roles import Permission, Role
 from app.core.security import get_current_user
 from app.models.job import ACTIVE_STATUSES
+from app.services import run_storage
 from app.models.user import (
     SessionEntry,
     SessionListResponse,
@@ -21,10 +22,25 @@ from app.models.user import (
     UserListResponse,
     UserProfileResponse,
     UserResponse,
+    UserStorageResponse,
     UserUpdateRequest,
 )
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+async def _storage_of(db, doc: dict) -> UserStorageResponse:
+    """The user's runs on scratch against their limits (`run_storage`, ADR 0058)."""
+    usage = await run_storage.usage_of(db, str(doc["_id"]))
+    quota = run_storage.quota_of(doc)
+    return UserStorageResponse(
+        used_bytes=usage.bytes,
+        used_files=usage.files,
+        quota_bytes=quota.bytes,
+        quota_files=quota.files,
+        runs=usage.runs,
+        exempt=run_storage.is_exempt(doc.get("role")),
+    )
 
 
 def _to_user_response(doc: dict) -> UserResponse:
@@ -37,6 +53,8 @@ def _to_user_response(doc: dict) -> UserResponse:
         email_verified=doc.get("email_verified", False),
         is_active=doc.get("is_active", True),
         can_run_simulations=doc.get("can_run_simulations", False),
+        storage_quota_bytes=doc.get("storage_quota_bytes"),
+        storage_quota_files=doc.get("storage_quota_files"),
         created_at=doc.get("created_at"),
     )
 
@@ -231,6 +249,8 @@ async def get_user_detail(
         email_verified=doc.get("email_verified", False),
         is_active=doc.get("is_active", True),
         can_run_simulations=doc.get("can_run_simulations", False),
+        storage_quota_bytes=doc.get("storage_quota_bytes"),
+        storage_quota_files=doc.get("storage_quota_files"),
         created_at=doc.get("created_at"),
         updated_at=doc.get("updated_at"),
         sso_provider=doc.get("sso_provider"),
@@ -239,6 +259,7 @@ async def get_user_detail(
         active_session_count=active_session_count,
         job_counts=job_counts,
         last_login_at=last_login["created_at"] if last_login else None,
+        storage=await _storage_of(db, doc),
     )
 
 

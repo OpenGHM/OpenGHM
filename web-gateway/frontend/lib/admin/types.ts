@@ -11,7 +11,21 @@ export interface AdminUser {
   /** ADR 0024: lets a role `user` submit a snapshot draft. Admin and staff are
    *  always permitted and a guest never is, whatever this says. */
   can_run_simulations: boolean;
+  /** ADR 0058: this user's own run-storage limits; null or absent is the default. */
+  storage_quota_bytes?: number | null;
+  storage_quota_files?: number | null;
   created_at: string | null;
+}
+
+/** `UserStorageResponse`: a user's runs on Anvil scratch against the limits in force. */
+export interface AdminUserStorage {
+  used_bytes: number;
+  used_files: number;
+  quota_bytes: number;
+  quota_files: number;
+  runs: number;
+  /** admin and staff are measured, never limited. */
+  exempt: boolean;
 }
 
 export interface UserListResponse {
@@ -69,6 +83,7 @@ export interface AdminUserDetail extends AdminUser {
   active_session_count: number;
   job_counts: Record<string, number>;
   last_login_at: string | null;
+  storage?: AdminUserStorage | null;
 }
 
 export interface TimeSeriesPoint {

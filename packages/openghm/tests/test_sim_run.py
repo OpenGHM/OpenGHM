@@ -941,3 +941,36 @@ def test_sim_state_of_an_init_without_an_id_is_none_with_a_null_id(tmp_path, mon
     assert _run_cli(tmp_path, "--spool", "fresh").exit_code == 0
     got = json.loads(_state(tmp_path / "out" / "sim1", "--json").stdout)
     assert got == {"state": "none", "saved_at": None, "wbm_id": None}
+
+
+# ── --test: WBM's -test, a check that the init starts ────────────────────────
+
+
+def test_a_test_run_passes_wbm_dash_test_and_shares_no_spool(tmp_path):
+    snap = _make_snapshot(tmp_path)
+    _ctx, built = build_run(
+        SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", test=True, spool="cache"),
+        _config(tmp_path))
+    # before -spoolDir and the init, after -v; and `--spool cache` is not honoured: the spool is fresh,
+    # so nothing is linked from the cache and nothing is harvested into it
+    assert built.inner_cmd == ["/wbm/model/wbm.pl", "-test", "-spoolDir", "/wbm/spool/", "/wbm/wbm_init/wbm_test.init"]
+    assert built.spool is None
+    assert not any(m.container == "/wbm/spool_cache" for m in built.mounts)
+    sidecar = json.loads(_gen(built, "simulation.json").content)
+    assert sidecar["test"] is True and sidecar["spool_mode"] == "fresh"
+    assert "spool_plan" not in sidecar
+
+
+def test_a_run_that_is_not_a_test_has_no_dash_test_and_no_test_in_its_sidecar(tmp_path):
+    snap = _make_snapshot(tmp_path)
+    _ctx, built = build_run(SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1"), _config(tmp_path))
+    assert "-test" not in built.inner_cmd
+    assert "test" not in json.loads(_gen(built, "simulation.json").content)
+
+
+def test_a_test_run_with_verbose_puts_dash_test_after_dash_v(tmp_path):
+    snap = _make_snapshot(tmp_path)
+    _ctx, built = build_run(
+        SubmitOptions(snapshot_dir=str(snap), simulation_id="sim1", test=True, verbose=True),
+        _config(tmp_path))
+    assert built.inner_cmd[:3] == ["/wbm/model/wbm.pl", "-v", "-test"]

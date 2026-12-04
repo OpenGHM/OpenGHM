@@ -124,6 +124,10 @@ class SubmitOptions:
     # provenance only (recorded in simulation.json, not used for submission)
     user_info: Optional[str] = None
     verbose: Optional[bool] = None
+    #: ``--test``: WBM's own ``-test``, one time step and no output. A check that the init starts,
+    #: not a run: it shares nothing (the spool is always ``fresh``), runs no post-processing and is
+    #: not read as a run that stopped short.
+    test: bool = False
 
 
 # ── metadata ──────────────────────────────────────────────────────────────────
@@ -981,7 +985,7 @@ def _resolve_run(
     workdir = posixpath.join(output_base, sim_id)
     persim_wbm_init = posixpath.join(workdir, "wbm_init")
     spool_dir = posixpath.join(workdir, "spool")
-    cached = opts.spool == "cache"
+    cached = opts.spool == "cache" and not opts.test
     output_dir = posixpath.join(workdir, "wbm_output")
     run_state_dir = posixpath.join(workdir, "WBM_run_state")
 
@@ -1014,6 +1018,7 @@ def _resolve_run(
         WBM_MODEL,
         *(["-t", str(threads)] if threads else []),
         *(["-v"] if opts.verbose else []),
+        *(["-test"] if opts.test else []),
         "-spoolDir", "/wbm/spool/",
         f"/wbm/wbm_init/{init_filename}",
     ]
@@ -1042,6 +1047,8 @@ def _resolve_run(
                 ctx, mounts, ["perl", "-w", f"/wbm/wbm_output/{sim_id}/{post_processing.SCRIPT_NAME}"]),
         }
 
+    if opts.test:
+        pp = None  # no output to post-process; the init keeps Run => 0, which WBM reads as "do not launch it"
     if pp is not None and not opts.walltime:
         walltime = _with_post_processing_time(walltime, compute.get("postProcessingWalltime"), sim_id)
 
@@ -1072,7 +1079,7 @@ def _resolve_run(
         init_filename=init_filename, persim_init_content=persim_init_content, snap=snap,
         version=version, model_inputs=model_inputs, cores=cores, walltime=walltime,
         account=account, partition=partition, output_base=output_base,
-        spool_mode=opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis, inline_copy=inline_copy,
+        spool_mode="fresh" if opts.test else opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis, inline_copy=inline_copy,
         view_tree=view.tree(view_root) if view is not None else None,
         data_id_db=data_id_db.generated_file(
             view_root, has_lib_dir=any(m.container == "/wbm/lib_dir" for m in mounts),
@@ -1105,6 +1112,8 @@ def _base_sidecar(r: _Resolved, opts: SubmitOptions, sim_id: str, now: Optional[
         "user_info": opts.user_info,
         "submitted_at": now,
     }
+    if opts.test:
+        sidecar["test"] = True
     if opts.changes is not None:
         sidecar["changes"] = opts.changes.to_dict()      # the changes file this run's init was edited with
     if r.post_processing:

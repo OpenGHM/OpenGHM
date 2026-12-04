@@ -5,6 +5,7 @@ import { HardDriveDownload, Hourglass } from "lucide-react";
 import { DetailSection } from "@/components/repository/detail-section";
 import { OutputCard } from "@/components/output/output-card";
 import { OutputSkeleton } from "@/components/output/output-skeleton";
+import { filesGone } from "@/lib/jobs/storage";
 import { useLiveJobContext } from "@/components/workspace/live-job-provider";
 
 /**
@@ -18,12 +19,14 @@ export function RunOutput({ jobId, preview = false }: { jobId: string; preview?:
   if (preview) return null;
 
   if (status === "COMPLETED") {
-    if (view.files === "purged") {
+    if (filesGone(view.files)) {
       return (
         <DetailSection title="Output">
           <p className="flex items-start gap-2 text-sm text-muted-foreground" role="status">
             <HardDriveDownload className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            Anvil deletes a run&apos;s files 30 days after it ran, and this run&apos;s output is gone.
+            {view.files === "expired"
+              ? "The gateway deleted this run's files after the retention period, and this run's output is gone."
+              : "Anvil deletes a run's files 30 days after it ran, and this run's output is gone."}
           </p>
         </DetailSection>
       );

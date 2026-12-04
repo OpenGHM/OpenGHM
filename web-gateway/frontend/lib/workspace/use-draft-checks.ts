@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { draftChecks } from "@/lib/jobs/actions";
-import type { CheckFinding, ComputeEstimate, JobParameters } from "@/lib/jobs/types";
+import type { CheckFinding, ComputeEstimate, JobParameters, StorageCheck } from "@/lib/jobs/types";
 
 /**
  * What the wizard knows about the rules a submit of the draft on screen would check
@@ -19,7 +19,7 @@ import type { CheckFinding, ComputeEstimate, JobParameters } from "@/lib/jobs/ty
 export type DraftChecksState =
   | { status: "none" }
   | { status: "loading" }
-  | { status: "ready"; errors: CheckFinding[]; warnings: CheckFinding[]; filesChecked: boolean; compute?: ComputeEstimate | null }
+  | { status: "ready"; errors: CheckFinding[]; warnings: CheckFinding[]; filesChecked: boolean; compute?: ComputeEstimate | null; storage?: StorageCheck | null }
   | { status: "error" };
 
 type Settled = Extract<DraftChecksState, { status: "ready" | "error" | "none" }>;
@@ -99,6 +99,7 @@ export function useDraftChecks({
             warnings: result.data.warnings,
             filesChecked: result.data.files_checked,
             compute: result.data.compute ?? null,
+            storage: result.data.storage ?? null,
           });
         }
       } catch {

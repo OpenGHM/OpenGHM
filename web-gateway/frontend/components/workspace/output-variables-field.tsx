@@ -22,29 +22,70 @@ const CHECKBOX = "size-4 shrink-0 rounded border-border accent-primary";
 const TEXT_BUTTON =
   "inline-flex min-h-10 items-center rounded px-1.5 text-[13px] font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:text-muted-foreground disabled:no-underline sm:min-h-7";
 
+/** How often WBM writes a chosen variable (WBM 26.10.0): at the output time step, or once a month only (smaller
+ *  output). Two small buttons, one pressed; the name is in the label so a screen reader hears whose it is. */
+export function StepChoice({
+  name,
+  monthly,
+  onChange,
+}: {
+  name: string;
+  monthly: boolean;
+  onChange: (monthly: boolean) => void;
+}) {
+  const button = (isMonthly: boolean, label: string, hint: string) => (
+    <button
+      type="button"
+      aria-pressed={monthly === isMonthly}
+      aria-label={`${name}: ${hint}`}
+      title={hint}
+      onClick={() => onChange(isMonthly)}
+      className={`inline-flex h-7 items-center rounded px-2 text-[13px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+        monthly === isMonthly ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground"
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <span role="group" aria-label={`How ${name} is written`} className="flex shrink-0 items-center rounded-md bg-muted p-0.5">
+      {button(false, "Daily", "Daily")}
+      {button(true, "Monthly", "Monthly only, smaller output")}
+    </span>
+  );
+}
+
 function Option({
   option,
   checked,
   onToggle,
   showUnlisted,
+  monthly,
+  onStep,
 }: {
   option: VariableOption;
   checked: boolean;
   onToggle: (name: string) => void;
   showUnlisted: boolean;
+  /** Null when the version has no per-variable choice; else whether this one is written monthly only. */
+  monthly: boolean | null;
+  onStep: (name: string, monthly: boolean) => void;
 }) {
   return (
-    <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm sm:min-h-8">
-      <input type="checkbox" checked={checked} onChange={() => onToggle(option.name)} className={CHECKBOX} />
-      <span className="min-w-0 truncate font-mono text-[14px]" title={option.title ?? option.name}>
-        {option.name}
-      </span>{" "}
-      {!option.listed && showUnlisted && (
-        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[13px] text-muted-foreground">
-          not in this snapshot
-        </span>
-      )}
-    </label>
+    <div className="flex min-h-10 items-center gap-2 sm:min-h-8">
+      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm">
+        <input type="checkbox" checked={checked} onChange={() => onToggle(option.name)} className={CHECKBOX} />
+        <span className="min-w-0 truncate font-mono text-[14px]" title={option.title ?? option.name}>
+          {option.name}
+        </span>{" "}
+        {!option.listed && showUnlisted && (
+          <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[13px] text-muted-foreground">
+            not in this snapshot
+          </span>
+        )}
+      </label>
+      {checked && monthly !== null && <StepChoice name={option.name} monthly={monthly} onChange={(m) => onStep(option.name, m)} />}
+    </div>
   );
 }
 
@@ -71,10 +112,14 @@ function TrackingOutputs({
   groups,
   chosen,
   onToggle,
+  monthly,
+  onStep,
 }: {
   groups: readonly TrackingGroup[];
   chosen: ReadonlySet<string>;
   onToggle: (name: string) => void;
+  monthly: ReadonlySet<string> | null;
+  onStep: (name: string, monthly: boolean) => void;
 }) {
   const [showBlocked, setShowBlocked] = useState(false);
   const listId = useId();
@@ -127,15 +172,15 @@ function TrackingOutputs({
                 {note}
               </p>
             ))}
-            <ul className={`${GRID} pl-0`}>
+            <ul className={`${monthly ? WIDE_GRID : GRID} pl-0`}>
               {group.options.map((o) => {
                 const checked = chosen.has(o.name);
                 const blocked = o.disabled !== null && !checked;
                 return (
-                  <li key={o.name}>
+                  <li key={o.name} className="flex min-h-10 items-center gap-2 sm:min-h-8">
                     <label
                       title={blocked ? (o.disabled ?? undefined) : undefined}
-                      className={`flex min-h-10 items-center gap-2 text-sm sm:min-h-8 ${blocked ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer"}`}
+                      className={`flex min-w-0 flex-1 items-center gap-2 text-sm ${blocked ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer"}`}
                     >
                       <input
                         type="checkbox"
@@ -146,6 +191,9 @@ function TrackingOutputs({
                       />
                       <span className="min-w-0 truncate font-mono text-[14px]">{o.name}</span>
                     </label>
+                    {checked && monthly && (
+                      <StepChoice name={o.name} monthly={monthly.has(o.name)} onChange={(m) => onStep(o.name, m)} />
+                    )}
                   </li>
                 );
               })}
@@ -158,6 +206,8 @@ function TrackingOutputs({
 }
 
 const GRID = "grid grid-cols-1 gap-x-3 min-[420px]:grid-cols-2 sm:grid-cols-3";
+/** Fewer columns where each chosen name carries its Daily / Monthly choice. */
+const WIDE_GRID = "grid grid-cols-1 gap-x-3 sm:grid-cols-2";
 
 /** One group's checkbox: ticked when all its variables are, dashed when some are. */
 function GroupToggle({
@@ -205,6 +255,7 @@ export function VariablesChooser({
   selected,
   hasSnapshot,
   tracking = [],
+  monthly = null,
   onChange,
   describedBy,
 }: {
@@ -213,7 +264,10 @@ export function VariablesChooser({
   hasSnapshot: boolean;
   /** Outputs the snapshot does not list that turn on a tracking process (`trackingGroups`): their own group. */
   tracking?: readonly TrackingGroup[];
-  onChange: (names: string[]) => void;
+  /** The chosen names written monthly only (WBM 26.10.0); null where the version has no such choice. */
+  monthly?: readonly string[] | null;
+  /** The whole new selection and, when `monthly` is offered, which of it is monthly only (always a subset). */
+  onChange: (names: string[], monthly?: string[]) => void;
   describedBy?: string;
 }) {
   const id = useId();
@@ -224,11 +278,28 @@ export function VariablesChooser({
   const chosen = new Set(selected);
   const shownChosen = shown.filter((o) => chosen.has(o.name)).length;
 
+  const monthlySet = monthly === null ? null : new Set(monthly);
+  const emit = (names: string[], months: ReadonlySet<string> | null) =>
+    onChange(names, months === null ? undefined : names.filter((n) => months.has(n)));
   const toggle = (name: string) =>
-    onChange(chosen.has(name) ? selected.filter((n) => n !== name) : [...selected, name]);
+    emit(chosen.has(name) ? selected.filter((n) => n !== name) : [...selected, name], monthlySet);
   const setMany = (names: readonly string[], on: boolean) => {
     const set = new Set(names);
-    onChange(on ? [...new Set([...selected, ...names])] : selected.filter((n) => !set.has(n)));
+    emit(on ? [...new Set([...selected, ...names])] : selected.filter((n) => !set.has(n)), monthlySet);
+  };
+  const setStep = (name: string, isMonthly: boolean) => {
+    if (monthlySet === null) return;
+    const next = new Set(monthlySet);
+    if (isMonthly) next.add(name);
+    else next.delete(name);
+    emit([...selected], next);
+  };
+  /** Every chosen name that is shown, daily or monthly only. */
+  const setStepMany = (names: readonly string[], isMonthly: boolean) => {
+    if (monthlySet === null) return;
+    const next = new Set(monthlySet);
+    for (const n of names) if (chosen.has(n)) (isMonthly ? next.add(n) : next.delete(n));
+    emit([...selected], next);
   };
 
   // a search narrows the tracking outputs as it does the list
@@ -270,7 +341,27 @@ export function VariablesChooser({
             </div>
           )}
           {options.length > 1 && (
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ml-auto flex flex-wrap items-center gap-1">
+              {monthlySet !== null && (
+                <>
+                  <button
+                    type="button"
+                    className={TEXT_BUTTON}
+                    disabled={shownChosen === 0 || shown.every((o) => !chosen.has(o.name) || monthlySet.has(o.name))}
+                    onClick={() => setStepMany(shown.map((o) => o.name), true)}
+                  >
+                    {searching ? "Chosen shown: monthly" : "All chosen: monthly"}
+                  </button>
+                  <button
+                    type="button"
+                    className={TEXT_BUTTON}
+                    disabled={shownChosen === 0 || shown.every((o) => !chosen.has(o.name) || !monthlySet.has(o.name))}
+                    onClick={() => setStepMany(shown.map((o) => o.name), false)}
+                  >
+                    {searching ? "Chosen shown: daily" : "All chosen: daily"}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className={TEXT_BUTTON}
@@ -324,7 +415,7 @@ export function VariablesChooser({
                       onChange={(on) => setMany(names, on)}
                     />
                   ))}
-                <div className={`${GRID} ${grouped ? "pl-6" : ""}`}>
+                <div className={`${monthlySet !== null ? WIDE_GRID : GRID} ${grouped ? "pl-6" : ""}`}>
                   {group.items.map((o) => (
                     <Option
                       key={o.name}
@@ -332,6 +423,8 @@ export function VariablesChooser({
                       checked={chosen.has(o.name)}
                       onToggle={toggle}
                       showUnlisted={hasSnapshot}
+                      monthly={monthlySet === null ? null : monthlySet.has(o.name)}
+                      onStep={setStep}
                     />
                   ))}
                 </div>
@@ -340,7 +433,7 @@ export function VariablesChooser({
           })}
         </div>
       )}
-      {shownTracking.length > 0 && <TrackingOutputs groups={shownTracking} chosen={chosen} onToggle={toggle} />}
+      {shownTracking.length > 0 && <TrackingOutputs groups={shownTracking} chosen={chosen} onToggle={toggle} monthly={monthlySet} onStep={setStep} />}
     </fieldset>
   );
 }

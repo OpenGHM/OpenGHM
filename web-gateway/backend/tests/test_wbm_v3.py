@@ -179,9 +179,9 @@ def test_permafrost_is_not_a_key_of_the_tree():
         assert not [p for p in (*resolved.fields, *resolved.refused) if p.split(".")[0] == "Permafrost"]
 
 
-def test_the_monthly_output_list_is_served_read_only_with_the_versions_names():
+def test_the_monthly_output_list_is_served_editable_with_the_versions_names():
     node = tree.resolve(V).fields["Output_vars_m"]
-    assert node.type == "list" and not node.editable
+    assert node.type == "list" and node.editable
     assert "Output_vars_m" not in tree.resolve("23.9.0").fields
 
 
@@ -358,6 +358,58 @@ def test_output_vars_m_triggers_what_a_name_in_output_vars_does():
     only = {**values, "Output_vars": "runoff", "Output_vars_m": "snowEvap"}
     assert cr.effective_run(doc, model_parameters.Loaded(tree.resolve(V), only), params).outputs == ("runoff", "snowEvap")
     assert cr.effective_run(doc, model_parameters.Loaded(tree.resolve("23.9.0"), only), params).outputs == ("runoff",)
+
+
+# ---- the monthly-only output list as a custom parameter ------------------------------------------------------
+
+
+def _check_monthly(value: str, variables=("runoff",), values=RUN):
+    from app.wbm_init import validate
+
+    return validate.validate({"Output_vars_m": value}, tree.resolve(V), values, variables).get("Output_vars_m")
+
+
+def test_the_monthly_output_list_takes_known_names_that_are_not_daily():
+    assert _check_monthly("discharge") is None
+    assert _check_monthly("discharge   snowEvap") is None
+    assert "nope" in _check_monthly("discharge nope")
+    assert "daily" in _check_monthly("runoff discharge")
+    assert "twice" in _check_monthly("discharge discharge")
+    assert _check_monthly("   ") is not None
+    assert "single line" in _check_monthly("discharge\nrunoff")
+
+
+def test_the_monthly_output_list_may_be_longer_than_a_scalar_value():
+    names = " ".join(output_vars_list.names(V)[:60])
+    assert len(names) > 256
+    assert _check_monthly(names, variables=("runoff",) if "runoff" not in names.split() else ("zzz",)) is None
+
+
+def test_the_monthly_output_list_is_removed_with_an_empty_value_only_when_the_init_has_it():
+    from app.wbm_init import validate
+
+    resolved = tree.resolve(V)
+    with_list = {**RUN, "Output_vars_m": "discharge"}
+    assert validate.validate({"Output_vars_m": ""}, resolved, with_list, ("runoff",)) == {}
+    assert validate.drop_unchanged({"Output_vars_m": ""}, resolved, RUN) == {}
+    assert validate.drop_unchanged({"Output_vars_m": "discharge"}, resolved, with_list) == {}
+
+
+def test_the_monthly_output_list_is_not_read_by_23_9_0():
+    from app.wbm_init import validate
+
+    errors = validate.validate({"Output_vars_m": "discharge"}, tree.resolve("23.9.0"), RUN, ("runoff",))
+    assert "Output_vars_m" in errors
+
+
+def test_a_monthly_output_counts_when_a_module_is_switched_off():
+    from app.wbm_init import validate
+
+    resolved = tree.resolve(V)
+    values = {**RUN, "Output_vars": "runoff"}
+    errors = validate.validate({"Irrigation": "", "Output_vars_m": "irrigationGross"}, resolved, values, ("runoff",))
+    assert "irrigationGross" in errors["Irrigation"]
+    assert "Irrigation" not in validate.validate({"Irrigation": ""}, resolved, values, ("runoff",))
 
 
 # ---- the data inits a copy is made of ----------------------------------------------------------------------

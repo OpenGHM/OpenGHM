@@ -16,6 +16,7 @@ import {
   runsClimatology,
   type Recommended,
 } from "@/lib/jobs/compute";
+import { storageLine } from "@/lib/jobs/storage";
 import { MAX_WALLTIME_SECONDS } from "@/lib/jobs/types";
 import { cn } from "@/lib/utils";
 import type { DraftContext, DraftLocal } from "@/lib/workspace/draft-state";
@@ -137,7 +138,11 @@ export function RunComputeTiles({
             ? "Not cached"
             : null;
 
+  const storage = checks.status === "ready" ? (checks.storage ?? null) : null;
+  const storageText = storageLine(storage);
+
   return (
+    <>
     <div className="grid divide-y divide-border border-t border-border md:grid-cols-[repeat(auto-fit,minmax(0,1fr))] md:divide-x md:divide-y-0">
       <Tile label="Estimated time" lines={timeLines}>
         {measured ? <span title={ESTIMATE_RANGE_NOTE}>{cached.time}</span> : estimate !== null ? describeDuration(estimate) : "Not known"}
@@ -153,5 +158,16 @@ export function RunComputeTiles({
         </Tile>
       )}
     </div>
+    {storageText && (
+      <p
+        className={cn(
+          "border-t border-border px-5 py-3 text-[13px] leading-[1.45]",
+          storage?.exceeds && !storage.exempt ? "text-warning" : "text-muted-foreground"
+        )}
+      >
+        {storageText}
+      </p>
+    )}
+    </>
   );
 }

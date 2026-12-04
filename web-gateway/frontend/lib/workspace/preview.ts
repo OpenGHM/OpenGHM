@@ -92,6 +92,8 @@ export const PREVIEW_GROUPS: readonly PreviewGroup[] = [
     options: [
       { key: "completed", label: "manifest", status: "COMPLETED" },
       { key: "completed:purged", label: "purged", status: "COMPLETED" },
+      { key: "completed:expired", label: "expired", status: "COMPLETED" },
+      { key: "completed:expiring", label: "expiring", status: "COMPLETED" },
       { key: "completed:legacy", label: "no record", status: "COMPLETED" },
     ],
   },

@@ -151,6 +151,13 @@ class Settings(BaseSettings):
     PUBLIC_SITE_URL: str = "https://openghm.org"
     ANVIL_S3CFG: str = "~/.s3cfg"
     PUBLISH_WALLTIME: str = "4:00:00"
+    # A draft's test run (ADR 0057): `-test`, one time step and no output. Its walltime is fixed (it
+    # holds the fetch of an uncached snapshot and WBM's start-up, which was seconds to about a minute
+    # on the two snapshots measured). Its partition is `ANVIL_PARTITION` unless this names another.
+    TEST_RUN_WALLTIME: str = "00:30:00"
+    TEST_RUN_PARTITION: str = ""
+    # Test runs a user may have going at once, across drafts; admin and staff are not held to it.
+    TEST_RUN_MAX_ACTIVE_PER_USER: int = 2
 
     # Jobs
     JOB_STATUS_POLL_INTERVAL: int = 10
@@ -170,6 +177,21 @@ class Settings(BaseSettings):
     # may have at once — every job spends the one shared SLURM allocation
     # (ADR 0024). admin and staff are exempt. See app.core.authz.require_submitter.
     JOB_MAX_ACTIVE_PER_USER: int = 2
+    # Run storage on Anvil scratch (ADR 0058). Every run writes as the one shared account, so the
+    # gateway keeps a ledger per user: the bytes and files of that user's runs still on scratch.
+    # A submit whose estimate would take the total past either default is refused
+    # (409 `storage_quota_exceeded`); an administrator can set another limit for one user.
+    # admin and staff are exempt from the refusal, as from JOB_MAX_ACTIVE_PER_USER.
+    RUN_STORAGE_QUOTA_BYTES: int = 1_000_000_000_000
+    RUN_STORAGE_QUOTA_FILES: int = 10_000
+    # The gateway deletes a finished run's directories on scratch this many days after it ended, keeping
+    # the job document (`files: expired`). Shorter than Anvil's own 30-day purge, which works per file
+    # and can leave half a run, so a run is whole until it is gone.
+    RUN_RETENTION_DAYS: int = 14
+    # After a removal that failed, the sweep waits this long before trying that run again.
+    RUN_RETENTION_RETRY_SECONDS: int = 3600
+    # At most this many runs are removed in one sweep, so one tick never holds the SSH connection long.
+    RUN_RETENTION_BATCH: int = 5
     # How long a job must stay absent from squeue and sacct before the gateway
     # gives up on it (ADR 0026, rule 4). One lookup that finds nothing proves
     # nothing: slurmly answers "absent" when both commands fail, too.

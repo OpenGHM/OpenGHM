@@ -36,21 +36,34 @@ export function OutputVariablesRow({
   snapshotNames,
   hasSnapshot,
   tracking = [],
+  monthly = null,
+  snapshotMonthly = [],
+  monthlyUnavailable = false,
   error,
   onChange,
 }: {
   options: readonly VariableOption[];
+  /** Every variable chosen, daily and monthly only. */
   selected: readonly string[];
   /** The snapshot's own variables, in its order; empty for a draft from a WBM code version (nothing to change from). */
   snapshotNames: readonly string[];
   hasSnapshot: boolean;
   /** The tracking outputs offered beside the list (`trackingGroups`). */
   tracking?: readonly TrackingGroup[];
+  /** The chosen variables written monthly only (WBM 26.10.0); null where the version has no such choice. */
+  monthly?: readonly string[] | null;
+  /** The snapshot's own monthly-only variables, which are not in `snapshotNames`. */
+  snapshotMonthly?: readonly string[];
+  /** The parameter tree is loaded and this WBM version has no monthly-only list: the drawer says so. */
+  monthlyUnavailable?: boolean;
   error: string | null;
-  onChange: (names: string[]) => void;
+  onChange: (names: string[], monthly?: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const changed = snapshotNames.length > 0 && !sameSet(selected, snapshotNames);
+  const snapshotAll = [...new Set([...snapshotNames, ...snapshotMonthly])];
+  const changed =
+    snapshotNames.length > 0 && (!sameSet(selected, snapshotAll) || (monthly !== null && !sameSet(monthly, snapshotMonthly)));
+  const dailyCount = selected.length - (monthly?.length ?? 0);
   const trackingNames = new Set(tracking.flatMap((g) => g.options.map((o) => o.name)));
   const tracked = selected.filter((n) => trackingNames.has(n)).length;
   const unlisted = hasSnapshot ? options.filter((o) => !o.listed && selected.includes(o.name)).length : 0;
@@ -64,21 +77,32 @@ export function OutputVariablesRow({
         meta={
           options.length === 0
             ? "No output variables are known for this draft."
-            : `${selected.length - tracked} of ${options.length} ${options.length === 1 ? "variable" : "variables"}${tracked > 0 ? `, ${tracked} tracking` : ""}`
+            : `${selected.length - tracked} of ${options.length} ${options.length === 1 ? "variable" : "variables"}${tracked > 0 ? `, ${tracked} tracking` : ""}${monthly && monthly.length > 0 ? `, ${monthly.length} monthly only` : ""}`
         }
-        state={selected.length === 0 ? "required" : null}
-        requiredHint="At least one variable"
-        was={changed ? nameList(snapshotNames) : null}
+        state={dailyCount === 0 ? "required" : null}
+        requiredHint={monthly && monthly.length > 0 ? "At least one daily variable" : "At least one variable"}
+        was={changed ? nameList(snapshotAll) : null}
         warning={unlisted > 0 ? `${unlisted} not in this snapshot` : null}
         error={error}
-        onReset={changed ? () => onChange([...snapshotNames]) : null}
+        onReset={changed ? () => onChange(snapshotAll, monthly === null ? undefined : [...snapshotMonthly]) : null}
         action={
           options.length === 0 && tracking.length === 0
             ? null
             : { label: selected.length === 0 ? "Choose" : "Edit", onClick: () => setOpen(true), expanded: open, reveals: ["variables"], primary: selected.length === 0 }
         }
       />
-      {open && <VariablesDrawer options={options} selected={selected} hasSnapshot={hasSnapshot} tracking={tracking} onApply={onChange} onClose={() => setOpen(false)} />}
+      {open && (
+        <VariablesDrawer
+          options={options}
+          selected={selected}
+          monthly={monthly}
+          monthlyUnavailable={monthlyUnavailable}
+          hasSnapshot={hasSnapshot}
+          tracking={tracking}
+          onApply={onChange}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }
@@ -86,6 +110,8 @@ export function OutputVariablesRow({
 function VariablesDrawer({
   options,
   selected,
+  monthly,
+  monthlyUnavailable,
   hasSnapshot,
   tracking,
   onApply,
@@ -93,13 +119,21 @@ function VariablesDrawer({
 }: {
   options: readonly VariableOption[];
   selected: readonly string[];
+  monthly: readonly string[] | null;
+  monthlyUnavailable: boolean;
   hasSnapshot: boolean;
   tracking: readonly TrackingGroup[];
-  onApply: (names: string[]) => void;
+  onApply: (names: string[], monthly?: string[]) => void;
   onClose: () => void;
 }) {
-  const [staged, setStaged] = useState<string[]>([...selected]);
-  const dirty = JSON.stringify(staged) !== JSON.stringify(selected);
+  const [staged, setStaged] = useState<{ names: string[]; monthly: string[] | null }>({
+    names: [...selected],
+    monthly: monthly === null ? null : [...monthly],
+  });
+  const dirty =
+    JSON.stringify(staged.names) !== JSON.stringify(selected) ||
+    JSON.stringify(staged.monthly) !== JSON.stringify(monthly === null ? null : [...monthly]);
+  const monthlyCount = staged.monthly?.length ?? 0;
   return (
     <SettingDrawer
       eyebrow="Outputs"
@@ -107,21 +141,47 @@ function VariablesDrawer({
       help="variables"
       returnTo="variables"
       canApply={dirty}
-      onApply={() => onApply(staged)}
+      onApply={() => onApply(staged.names, staged.monthly ?? undefined)}
       onClose={onClose}
     >
-      {staged.length === 0 && (
+      {staged.names.length === 0 && (
         <p className="flex items-start gap-2 text-[13px] text-warning">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           Choose at least one output variable. A snapshot draft with none can&apos;t be submitted.
         </p>
       )}
-      {!hasSnapshot && staged.length > 0 && (
+      {staged.names.length > 0 && monthlyCount === staged.names.length && (
+        <p className="flex items-start gap-2 text-[13px] text-warning">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          Keep at least one variable daily. WBM needs one in its main list, so a draft with every variable monthly
+          only can&apos;t be submitted.
+        </p>
+      )}
+      {staged.monthly !== null && (
+        <p className="text-[13px] text-muted-foreground">
+          Each chosen variable is written daily, at the run&apos;s output time step, or Monthly only — smaller output:
+          one value per month, which cuts the disk it takes.
+        </p>
+      )}
+      {monthlyUnavailable && (
+        <p className="text-[13px] text-muted-foreground">
+          This WBM version writes every variable at the run&apos;s output time step. Choosing monthly only for single
+          variables needs WBM 26.10.0.
+        </p>
+      )}
+      {!hasSnapshot && staged.names.length > 0 && (
         <p className="text-[13px] text-muted-foreground">
           Only the variables already chosen are listed: the model snapshot&apos;s own list isn&apos;t available.
         </p>
       )}
-      <VariablesChooser options={options} selected={staged} hasSnapshot={hasSnapshot} tracking={tracking} onChange={setStaged} />
+      <VariablesChooser
+        options={options}
+        selected={staged.names}
+        monthly={staged.monthly}
+        hasSnapshot={hasSnapshot}
+        tracking={tracking}
+        onChange={(names, months) => setStaged({ names, monthly: months ?? null })}
+      />
     </SettingDrawer>
   );
 }
