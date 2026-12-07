@@ -443,6 +443,15 @@ def test_model_input_without_resolved_network_never_matches_resolution():
     assert len(_run(only).items) == 1
 
 
+def test_model_input_with_no_networks_never_matches_resolution_and_does_not_fail():
+    # A model input that holds no river network (climate, crops, ...) has no `networks` at all.
+    d = _soil_doc()
+    d.pop("networks", None)
+    only = [_mi(d)]
+    assert _run(only, spatial_res_min=0.25, spatial_res_max=0.25).items == []
+    assert len(_run(only).items) == 1
+
+
 # ---- q and relevance -----------------------------------------------------
 
 

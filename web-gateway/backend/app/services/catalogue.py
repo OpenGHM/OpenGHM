@@ -113,7 +113,7 @@ def _resolutions_degrees(item: Item) -> list[float]:
         return [item.spatialResolutionDegrees]
     return [
         resolution_to_degrees(n.resolution)
-        for n in item.networks
+        for n in item.networks or ()
         if n.resolution is not None
     ]
 

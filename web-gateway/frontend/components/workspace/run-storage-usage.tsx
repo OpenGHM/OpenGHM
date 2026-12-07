@@ -8,7 +8,8 @@ export const WARN_FROM_PERCENT = 90;
 /**
  * The header of the runs list: how much run storage on Anvil scratch the person's runs hold against
  * their limit (ADR 0058), with a thin bar. Over 90% of either limit it says so. admin and staff are
- * measured and never limited. Renders nothing without an answer: it is information, not a gate.
+ * measured and never limited. Renders nothing without an answer: it is information, not a gate. It sits on
+ * the navy band of the Workspace header, so it takes the band's text colours.
  */
 export function RunStorageUsage({ storage }: { storage: StorageCheck | null }) {
   if (!storage) return null;
@@ -20,8 +21,8 @@ export function RunStorageUsage({ storage }: { storage: StorageCheck | null }) {
   const filesTight = !exempt && filesShare >= WARN_FROM_PERCENT && filesShare > bytesShare;
   return (
     <div className="mb-3 flex flex-col gap-1.5 text-[13px]" data-testid="run-storage-usage">
-      <p className={cn("flex flex-wrap items-baseline gap-x-2", warn ? "text-warning" : "text-muted-foreground")}>
-        <span className={cn("font-medium", warn ? "text-warning" : "text-foreground")}>{usageLine(storage)}</span>
+      <p className={cn("flex flex-wrap items-baseline gap-x-2", warn ? "text-warning" : "text-hero-foreground-muted")}>
+        <span className={cn("font-medium", warn ? "text-warning" : "text-hero-foreground")}>{usageLine(storage)}</span>
         {!exempt && (
           <span>
             ({describeCount(storage.used_files)} of {describeCount(storage.quota_files)} files)
@@ -42,10 +43,10 @@ export function RunStorageUsage({ storage }: { storage: StorageCheck | null }) {
           aria-valuemax={100}
           aria-valuenow={Math.round(share)}
           aria-valuetext={`${describeBytes(storage.used_bytes)} of ${describeBytes(storage.quota_bytes)}`}
-          className="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-muted"
+          className="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/15"
         >
           <div
-            className={cn("h-full rounded-full", warn ? "bg-warning" : "bg-primary")}
+            className={cn("h-full rounded-full", warn ? "bg-warning" : "bg-hero-eyebrow")}
             style={{ width: `${Math.max(share, storage.used_bytes > 0 ? 1 : 0)}%` }}
           />
         </div>
