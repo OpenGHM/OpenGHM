@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DatasetPicker } from "@/components/workspace/dataset-picker";
 import {
   CLIMATE_A,
+  CLIMATE_B,
   PRECIP_A,
   PRECIP_A_WIDE,
   PRECIP_B,
@@ -14,9 +15,16 @@ import {
 import type { ParamField } from "@/lib/workspace/model-parameters";
 
 // The Edit dataset panel reads the original dataset through a server action, which needs no network here.
-vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn() }));
+vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn(), fetchDatasetCoverage: vi.fn() }));
 
-afterEach(cleanup);
+import { fetchDatasetCoverage } from "@/lib/repository/actions";
+import { forgetDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
+
+beforeEach(() => forgetDatasetCoverage());
+afterEach(() => {
+  cleanup();
+  vi.mocked(fetchDatasetCoverage).mockReset();
+});
 
 const fieldOf = (path: string, tree = fakeDataTree()): ParamField => {
   const found = tree.groups.flatMap((g) => (g.kind === "group" ? g.children : [])).find((n) => n.kind === "field" && n.path === path);
@@ -298,5 +306,88 @@ describe("DatasetPicker: a field that takes a constant", () => {
   it("offers no constant for a field that takes only a dataset", () => {
     picker();
     expect(screen.queryByRole("radio", { name: "A constant" })).toBeNull();
+  });
+});
+
+describe("DatasetPicker: two options of one name", () => {
+  it("tells them apart in the title line by the years they cover, and leaves a name that is alone as it is", () => {
+    const field = fieldOf("MT_Precip.Primary");
+    field.candidates = field.candidates!.map((c) =>
+      c.value === PRECIP_A || c.value === PRECIP_A_WIDE ? { ...c, name: "MERRA2 Total Surface Precipitation, bias corrected, Daily" } : c
+    );
+    picker({ field });
+    const group = screen.getByRole("region", { name: "Climate A" });
+    const [first, second] = radios(group);
+    expect(within(first.closest("label")!).getByText("2000–2015")).toBeTruthy();
+    expect(within(second.closest("label")!).getByText("1980–2018")).toBeTruthy();
+    // a card whose name nobody else has gets no tag
+    const other = radios(screen.getByRole("region", { name: "Climate B" }))[0].closest("label")!;
+    expect(other.querySelector(".font-mono.rounded-full")).toBeNull();
+  });
+});
+
+
+describe("DatasetPicker: a dataset that does not cover the draft's river network", () => {
+  const NETWORK = { model_input_id: "c".repeat(64), value: "/wbm/data/network/05min_flwdir.tif" };
+  const said = (states: Record<string, "covers" | "partial" | "smaller" | "unknown">) =>
+    vi.mocked(fetchDatasetCoverage).mockImplementation(async (_network, datasets) => ({
+      ok: true,
+      data: {
+        network_known: true,
+        datasets: datasets.map((d) => ({ ...d, state: states[d.value] ?? "unknown", share: null })),
+      },
+    }));
+  const cardOf = (value: string) => (document.querySelector(`input[value="${value}"]`) as HTMLElement).closest("label")!;
+
+  it("marks a dataset that covers a smaller area, and one that covers part of it, with a chip and no other", async () => {
+    said({ [PRECIP_A]: "covers", [PRECIP_B]: "smaller" });
+    picker({ network: NETWORK });
+    await waitFor(() => expect(within(cardOf(PRECIP_B)).getByText("Covers a smaller area than this network")).toBeTruthy());
+    expect(within(cardOf(PRECIP_B)).getByText("Covers a smaller area than this network").closest("[data-coverage]")?.getAttribute("data-coverage")).toBe("smaller");
+    // one that covers it, and one the gateway cannot judge, carry no mark
+    expect(cardOf(PRECIP_A).textContent).not.toContain("network");
+    expect(cardOf(PRECIP_A_WIDE).textContent).not.toContain("network");
+    // the chip is not a left border or a stripe
+    expect(cardOf(PRECIP_B).className).not.toMatch(/border-l|border-s/);
+    cleanup();
+    forgetDatasetCoverage();
+    said({ [PRECIP_B]: "partial" });
+    picker({ network: NETWORK });
+    await waitFor(() => expect(within(cardOf(PRECIP_B)).getByText("Covers only part of this network")).toBeTruthy());
+  });
+
+  it("asks the backend once for the datasets the chooser lists, with the network and each dataset's model input", async () => {
+    said({});
+    picker({ network: NETWORK });
+    await waitFor(() => expect(fetchDatasetCoverage).toHaveBeenCalledTimes(1));
+    const [network, datasets] = vi.mocked(fetchDatasetCoverage).mock.calls[0];
+    expect(network).toEqual(NETWORK);
+    expect(datasets).toContainEqual({ model_input_id: CLIMATE_A.id, value: PRECIP_A });
+    expect(datasets).toContainEqual({ model_input_id: CLIMATE_B.id, value: PRECIP_B });
+    // opened again for the same network, nothing new is asked
+    cleanup();
+    picker({ network: NETWORK });
+    await Promise.resolve();
+    expect(fetchDatasetCoverage).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks nothing, and asks nothing, without a network, for the network itself or for a field meant to cover part of it", async () => {
+    said({ [PRECIP_B]: "smaller" });
+    picker();
+    const partial = { ...fieldOf("MT_Precip.Primary"), covers_part: true };
+    cleanup();
+    picker({ field: partial, network: NETWORK });
+    cleanup();
+    picker({ field: { ...fieldOf("MT_Precip.Primary"), path: "Network" }, network: NETWORK });
+    await Promise.resolve();
+    expect(fetchDatasetCoverage).not.toHaveBeenCalled();
+    expect(screen.queryByText(/than this network/)).toBeNull();
+  });
+
+  it("marks nothing when the backend cannot say", async () => {
+    vi.mocked(fetchDatasetCoverage).mockResolvedValue({ ok: false, reason: "error", code: "boom", message: "no" } as never);
+    picker({ network: NETWORK });
+    await waitFor(() => expect(fetchDatasetCoverage).toHaveBeenCalled());
+    expect(screen.queryByText(/than this network|part of this network/)).toBeNull();
   });
 });

@@ -299,8 +299,9 @@ _texts: OrderedDict[_Key, str] = OrderedDict()
 _inits: OrderedDict[_Key, "InitFile"] = OrderedDict()
 #: Folder -> its names. Only complete, successful listings of a folder that holds something.
 _folders: OrderedDict[_Key, "FolderNames"] = OrderedDict()
-#: Location -> the cell size of the raster there (`raster_grid.cell_size`). Only successful reads.
-_grids: OrderedDict[_Key, tuple[float, float]] = OrderedDict()
+#: Location -> the cell size and extent of the raster there (`raster_grid.grid`): `((x, y), (west, east, south, north)
+#: or None)`. Only successful reads.
+_grids: OrderedDict[_Key, tuple[tuple[float, float], tuple[float, float, float, float] | None]] = OrderedDict()
 #: Location -> the header of the table there (`table_header.header`). Only reads that got the bytes.
 _headers: OrderedDict[_Key, tuple[tuple[str, ...], str]] = OrderedDict()
 #: (kind, id, path or folder) -> monotonic time of the last failed read or missing object.

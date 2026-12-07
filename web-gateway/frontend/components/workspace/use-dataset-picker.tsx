@@ -5,6 +5,7 @@ import { DatasetPicker } from "@/components/workspace/dataset-picker";
 import {
   applyChoice,
   hasCopy,
+  NETWORK_PATH,
   resetChange,
   startingValue,
   type DatasetRow,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/workspace/dataset-choices";
 import type { Period } from "@/lib/workspace/data-view";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
+import { networkRef } from "@/lib/workspace/dataset-coverage";
 import { forkAt } from "@/lib/workspace/dataset-forks";
 import { isFileField, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 import type { DatasetFork } from "@/lib/jobs/types";
@@ -57,6 +59,9 @@ export function useDatasetPicker({
 }): { pick: (field: ParamField) => void; reset: (field: ParamField) => void; picker: ReactNode } {
   const [picking, setPicking] = useState<ParamField | null>(null);
   const pickingRow = picking ? rows.find((r) => r.field.path === picking.path) : undefined;
+  // the draft's river network, which a dataset is judged against: the row of the Network field, its value and its model input
+  const networkRow = rows.find((r) => r.field.path === NETWORK_PATH);
+  const network = networkRow ? networkRef(networkRow.value ?? "", networkRow.field.candidates) : null;
   const reset = (field: ParamField) => {
     onChange(resetChange(tree, custom, forks, field));
     setPicking(null);
@@ -71,6 +76,7 @@ export function useDatasetPicker({
       period={period}
       datasetId={datasetId}
       fork={picking ? forkAt(forks, picking.path) : null}
+      network={network}
       eyebrow={eyebrow}
       help={picking ? helpOf?.(picking) : undefined}
       onChoose={(value, fork, back) => {

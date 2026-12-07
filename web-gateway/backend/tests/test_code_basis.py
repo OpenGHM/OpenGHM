@@ -31,7 +31,7 @@ from app.models.generated.snapshot import OpenGHMSnapshotMetadata
 from app.models.job import CodeBasis
 from app.models.repository import build_envelope
 from app.services import compute_estimate, draft_basis, job_script, model_parameters, slurm, wbm_code
-from app.wbm_init import tree
+from app.wbm_init import cross_rules, tree
 from app.services.wbm_code import ManifestInvalid, parse_manifest
 
 from model_input_docs import published
@@ -40,6 +40,8 @@ from route_helpers import OUTPUT_BASE, make_job, make_user, token_for
 from s3_fake import MODEL_INPUTS, FakeBucket
 from test_wbm_raster_grid import nc_classic, tiff
 
+#: the real extent reads, which conftest replaces for a test that does not ask for them (`extents`)
+REAL_READ_EXTENTS = cross_rules.read_extents
 ALICE = "alice"
 HEADERS = token_for(ALICE)
 BOB_HEADERS = token_for("bob")
@@ -1094,6 +1096,100 @@ def test_without_the_glaciers_input_in_the_list_the_checks_cannot_read_the_datas
     params = {**glacier_params(), "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-12-31"}
     errors = checks(api, params, ids=LINKED).json()["errors"]
     assert any("not in the snapshot's model inputs" in e["message"] for e in errors)
+
+
+# ---- a dataset that covers a smaller area than the river network -------------------------------------------------
+
+#: the Merrimack basin's soil file (`harmonized_AWC_5min_mer.init`), the Global network and the Merrimack one
+AWC_MERRIMACK = "/wbm/data_init/soil/harmonized_AWC_5min_mer.init"
+NET_GLOBAL = "/wbm/data/network/05min_flwdir.tif"
+NET_MERRIMACK = "/wbm/data/network/Merrimack_stn210_Subset.tif"
+SOIL_ROOT = f"model-inputs/{SOIL}/soil/"
+
+
+@pytest.fixture
+def extents(bucket, catalogue, db, monkeypatch):
+    """Real extent reads (the conftest leaves them out: the recorded files hold a byte), on a Merrimack soil file whose
+    header is the published one's (0.1 degree cells, -72.33 to -70.63, 42.17 to 44.17) and a global 30 arc-minute one.
+    The recorded network input states no box for the Global and the Merrimack networks (the published one does): the
+    Global one is given its box in the catalogue, the Merrimack one is left to its header, which is real."""
+    monkeypatch.setattr(cross_rules, "read_extents", REAL_READ_EXTENTS)
+    for entry in db.model_inputs.docs[NETWORK_IN]["document"]["networks"]:
+        if entry["file"] == "network/05min_flwdir.tif":
+            entry["spatialCoverage"] = {"northlimit": 85.0, "southlimit": -60.0, "eastlimit": 180.0, "westlimit": -180.0}
+    bucket.put(
+        f"model-inputs/{NETWORK_IN}/network/Merrimack_stn210_Subset.tif",
+        tiff("II", False, scale=(0.1, 0.1, 0.0), size=(17, 20), tie=(0, 0, 0, -72.3, 44.2, 0.0)),
+    )
+    bucket.put(
+        SOIL_ROOT + "Harmonized-SoilMap_AWC-mm_5min_mer.nc",
+        nc_classic(1, [-72.333764 + 0.05 + 0.1 * i for i in range(17)], [44.1685 - 0.05 - 0.1 * i for i in range(20)]),
+    )
+    bucket.put(
+        SOIL_ROOT + "Harmonized-SoilMap_AWC-mm_5min.nc",
+        nc_classic(1, [-179.75 + 0.5 * i for i in range(720)], [89.75 - 0.5 * i for i in range(360)]),
+    )
+
+
+def coverage_findings(api, **custom) -> dict[str, dict]:
+    params = {**complete_params(rootingDepth=ROOT_PLAIN, **custom), "temporal_range_start": "2001-01-01", "temporal_range_end": "2001-12-31"}
+    body = checks(api, params, ids=LINKED).json()
+    return {f["rule"]: f for f in [*body["errors"], *body["warnings"]] if f["rule"].startswith("network_")}
+
+
+def test_the_merrimack_soil_file_on_the_global_network_is_refused_by_the_checks(api, extents):
+    found = coverage_findings(api, Network=NET_GLOBAL, soilAWCapacity=AWC_MERRIMACK)
+    error = found["network_not_covered"]
+    assert error["level"] == "error" and error["paths"] == ["soilAWCapacity", "Network"]
+    assert "reads /wbm/data/soil/Harmonized-SoilMap_AWC-mm_5min_mer.nc, which only covers 72.33\u00b0W to 70.63\u00b0W" in error["message"]
+    assert "WBM does not stop, it fills the rest of the network with 0 or no data" in error["message"]
+    # the other datasets of the draft are placeholders here: one warning says the gateway could not tell where they lie
+    assert found["network_coverage_unread"]["level"] == "warn" and "soilAWCapacity" not in found["network_coverage_unread"]["paths"]
+
+
+def test_the_same_file_on_the_merrimack_network_and_a_global_one_on_the_global_network_are_not_mentioned(api, extents):
+    assert "network_not_covered" not in coverage_findings(api, Network=NET_MERRIMACK, soilAWCapacity=AWC_MERRIMACK)
+    found = coverage_findings(api, Network=NET_GLOBAL, soilAWCapacity=AWC)
+    assert "network_not_covered" not in found and "network_partly_covered" not in found
+
+
+def coverage(api, datasets, network=NET_GLOBAL, network_in=NETWORK_IN, headers=HEADERS):
+    return api.post(
+        "/api/v1/repository/dataset-coverage",
+        json={"network": {"model_input_id": network_in, "value": network}, "datasets": datasets},
+        headers=headers,
+    )
+
+
+def test_the_chooser_is_told_which_datasets_lie_over_the_network(api, extents):
+    datasets = [
+        {"model_input_id": SOIL, "value": AWC_MERRIMACK},
+        {"model_input_id": SOIL, "value": AWC},
+        {"model_input_id": SOIL, "value": "/wbm/data_init/soil/not_there.init"},
+        {"model_input_id": SOIL, "value": ROOT_PLAIN},  # its file is a placeholder: not a raster the gateway reads
+    ]
+    response = coverage(api, datasets)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["network_known"] is True
+    assert [(d["value"], d["state"]) for d in body["datasets"]] == [
+        (AWC_MERRIMACK, "smaller"), (AWC, "covers"), ("/wbm/data_init/soil/not_there.init", "unknown"), (ROOT_PLAIN, "unknown"),
+    ]
+    assert body["datasets"][0]["share"] < 0.001 and body["datasets"][1]["share"] == 1 and body["datasets"][2]["share"] is None
+    # the Merrimack file is the right one for the Merrimack network
+    merrimack = coverage(api, datasets[:1], network=NET_MERRIMACK).json()
+    assert [d["state"] for d in merrimack["datasets"]] == ["covers"]
+
+
+def test_the_chooser_marks_nothing_when_the_network_is_not_a_file_of_the_catalogue(api, extents):
+    body = coverage(api, [{"model_input_id": SOIL, "value": AWC_MERRIMACK}], network="/wbm/data/network/nope.tif").json()
+    assert body["network_known"] is False and [d["state"] for d in body["datasets"]] == ["unknown"]
+
+
+def test_the_coverage_route_asks_for_a_signed_in_user_and_a_well_formed_body(api, extents):
+    assert coverage(api, [], headers={}).status_code in (401, 403)
+    bad = api.post("/api/v1/repository/dataset-coverage", json={"network": {"model_input_id": "x", "value": "y"}, "datasets": []}, headers=HEADERS)
+    assert bad.status_code == 422
 
 
 # ---- Irrigation switched on from the Crops input of the catalogue ------------------------------------------------

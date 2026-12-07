@@ -28,6 +28,7 @@ describe("SettingsNav", () => {
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       "/workspace/job-1?step=region_period",
       "/workspace/job-1?step=climate",
+      "/workspace/job-1?step=when",
       "/workspace/job-1?step=land",
       "/workspace/job-1?step=rivers_groundwater",
       "/workspace/job-1?step=parameters",
@@ -67,7 +68,7 @@ describe("SettingsNav", () => {
         compute: { text: "1 core", tone: "info" },
       },
     });
-    expect(screen.getByRole("link", { name: /Where and when/ }).textContent).toBe("Where and when2 left");
+    expect(screen.getByRole("link", { name: /Where/ }).textContent).toBe("Where2 left");
     expect(screen.getByRole("link", { name: /Processes/ }).textContent).toBe("Processes3 on");
     expect(screen.getByRole("link", { name: /Compute/ }).textContent).toBe("Compute1 core");
     expect(screen.getByRole("link", { name: "Climate" }).textContent).toBe("Climate");

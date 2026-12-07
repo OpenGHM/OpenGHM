@@ -179,7 +179,7 @@ function click(el: Element): boolean {
 describe("a new snapshot draft: what the page says", () => {
   it("opens on the settings page, titled New snapshot, badged Not saved, with no id anywhere", () => {
     wizard({ step: null });
-    expect(section("Where and when")).toBeTruthy();
+    expect(section("Where")).toBeTruthy();
     expect(h1()).toBe("New snapshot");
     expect(screen.getByText("Not saved")).toBeTruthy();
     expect(screen.queryByText("Draft")).toBeNull();
@@ -222,7 +222,7 @@ describe("a new snapshot draft: what the page says", () => {
     const pill = screen.getByText("Not saved");
     expect(pill.className).toContain("border-dashed");
     expect(pill.className).toContain("border-hero-attention");
-    for (const title of ["Where and when", "Climate", "Land surface and soil", "Processes", "Outputs", "Compute"]) {
+    for (const title of ["Where", "Climate", "When", "Land surface and soil", "Processes", "Outputs", "Compute"]) {
       expect(section(title)).toBeTruthy();
     }
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
@@ -262,13 +262,13 @@ describe("a new snapshot draft: what the page says", () => {
     window.history.replaceState(null, "", BASE_PATH);
     fireEvent(window, new PopStateEvent("popstate"));
     await settle();
-    expect(section("Where and when")).toBeTruthy();
+    expect(section("Where")).toBeTruthy();
     expect(h1()).toBe("New snapshot");
   });
 
   it("opens the page for the retired Reproduce address too, and rewrites it to the page without a step", () => {
     wizard({ step: null, search: "?step=reproduce" });
-    expect(section("Where and when")).toBeTruthy();
+    expect(section("Where")).toBeTruthy();
     expect(window.location.pathname + window.location.search).toBe(BASE_PATH);
   });
 });

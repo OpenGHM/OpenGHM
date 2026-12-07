@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { CoverageThumbnail } from "@/components/repository/coverage-thumbnail";
 import { CoverageView } from "@/components/workspace/coverage-bar";
@@ -16,8 +17,18 @@ import {
   snapshotDatasetName,
   type ForkEdit,
 } from "@/lib/workspace/dataset-choices";
-import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
+  candidateRefs,
+  coverageMark,
+  judgesCoverage,
+  refKey,
+  type CoverageState,
+  type DatasetRef,
+} from "@/lib/workspace/dataset-coverage";
+import type { DatasetFork } from "@/lib/workspace/dataset-forks";
+import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
+import {
+  coverageYears,
   coveringFirst,
   declaresLonger,
   describeCoverageMeta,
@@ -64,6 +75,7 @@ export function DatasetPicker({
   period = null,
   datasetId = "",
   fork = null,
+  network = null,
   eyebrow,
   help,
   onChoose,
@@ -85,6 +97,8 @@ export function DatasetPicker({
   datasetId?: string;
   /** The draft's own copy of the dataset the field reads. */
   fork?: DatasetFork | null;
+  /** The draft's river network: a dataset that covers a smaller area than it is marked in the list. Null: no mark. */
+  network?: DatasetRef | null;
   /** The section the field is in, above the title. */
   eyebrow?: string;
   /** What the wizard's help panel shows while focus is in the drawer. */
@@ -105,6 +119,7 @@ export function DatasetPicker({
       period={period}
       datasetId={datasetId}
       fork={fork}
+      network={network}
       eyebrow={eyebrow}
       help={help}
       onChoose={onChoose}
@@ -122,15 +137,17 @@ function PickerBody({
   period,
   datasetId,
   fork,
+  network,
   eyebrow,
   help,
   onChoose,
   onClose,
-}: Omit<React.ComponentProps<typeof DatasetPicker>, "field" | "period" | "datasetId" | "fork"> & {
+}: Omit<React.ComponentProps<typeof DatasetPicker>, "field" | "period" | "datasetId" | "fork" | "network"> & {
   field: ParamField;
   period: Period | null;
   datasetId: string;
   fork: DatasetFork | null;
+  network: DatasetRef | null;
 }) {
   const name = useId();
   const [choice, setChoice] = useState<Choice>(() => initialChoice(field, value));
@@ -143,8 +160,19 @@ function PickerBody({
   }));
   const own = (field.candidates ?? []).find((c) => c.current === true) ?? null;
   const isRegion = field.path === NETWORK_PATH;
+  // where each dataset lies over the draft's river network, asked once per dataset and kept (a dataset has no extent in
+  // its metadata, so the backend reads its first file's header)
+  const coverage = useDatasetCoverage(network, candidateRefs(field.candidates ?? []), judgesCoverage(field));
   // What a candidate is called in the list: a river network by its region.
   const nameOf = (candidateName: string) => (isRegion ? regionName(candidateName) : candidateName);
+  // two options with one name are told apart in the title line: by the years they cover, else by their model input
+  const all = groups.flatMap((g) => g.candidates);
+  const tagOf = (c: DatasetCandidate): string | null => {
+    const twins = all.filter((o) => o !== c && nameOf(o.name) === nameOf(c.name));
+    if (twins.length === 0) return null;
+    const years = coverageYears(c.temporal_coverage);
+    return years && !twins.some((o) => coverageYears(o.temporal_coverage) === years) ? years : (c.model_input?.name ?? years);
+  };
 
   const chosen = choice.kind === "dataset" ? choice.value : choice.text.trim();
   const candidate = (field.candidates ?? []).find((c) => c.value === chosen) ?? null;
@@ -222,11 +250,13 @@ function PickerBody({
                   key={c.value}
                   c={c}
                   title={nameOf(c.name)}
+                  tag={tagOf(c)}
                   group={name}
                   map={isRegion}
                   selected={choice.kind === "dataset" && choice.value === c.value}
                   inDraft={changed && c.value === value}
                   longer={declaresLonger(c, own)}
+                  coverage={c.model_input ? coverage[refKey({ model_input_id: c.model_input.id, value: c.value })] : undefined}
                   adds={group.linked ? null : addsNote(group.input)}
                   fallbackUnit={field.unit}
                   period={period}
@@ -271,11 +301,13 @@ function PickerBody({
 export function CandidateCard({
   c,
   title,
+  tag = null,
   group,
   map,
   selected,
   inDraft,
   longer,
+  coverage,
   adds,
   fallbackUnit,
   period,
@@ -283,12 +315,16 @@ export function CandidateCard({
 }: {
   c: DatasetCandidate;
   title: string;
+  /** What tells it from another option of the same name: the years it covers, or its model input. */
+  tag?: string | null;
   group: string;
   /** A river network shows where it is on a small map: the region is what is chosen. A dataset does not. */
   map: boolean;
   selected: boolean;
   inDraft: boolean;
   longer: boolean;
+  /** How the dataset lies over the draft's river network, when the chooser has been told. */
+  coverage?: CoverageState;
   adds: string | null;
   fallbackUnit: string | null;
   period: Period | null;
@@ -296,6 +332,7 @@ export function CandidateCard({
 }) {
   const id = useId();
   const unusable = c.disabled !== null;
+  const mark = coverageMark(coverage);
   const declared = c.temporal_coverage ? describeCoverageMeta(c, fallbackUnit).replace(" · covers ", " · declares ") : describeCoverageMeta(c, fallbackUnit);
   const meta = [declared, c.model_input?.name].filter((part) => part && part !== "").join(" · ");
   return (
@@ -324,11 +361,25 @@ export function CandidateCard({
             <span id={`${id}-name`} className="text-sm leading-snug font-semibold break-words text-foreground">
               {title}
             </span>
+            {tag && (
+              <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[13px] leading-none font-semibold text-muted-foreground">
+                {tag}
+              </span>
+            )}
             {c.current === true && <RowPill tone="was">In this snapshot</RowPill>}
             {inDraft && c.current !== true && <RowPill tone="was">In this draft</RowPill>}
             {longer && (
               <span className="rounded-full bg-muted px-2 py-0.5 text-[13px] leading-none font-semibold text-muted-foreground">
                 Longer declared period
+              </span>
+            )}
+            {mark && (
+              <span
+                data-coverage={coverage}
+                className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-[13px] leading-none font-semibold text-warning"
+              >
+                <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+                {mark}
               </span>
             )}
           </span>

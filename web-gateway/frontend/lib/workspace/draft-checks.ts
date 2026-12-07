@@ -1,8 +1,8 @@
 import type { CheckFinding } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
 import { NETWORK_PATH } from "@/lib/workspace/dataset-choices";
-import { AIR_MAX_PATH, AIR_MEAN_PATH, AIR_MIN_PATH, PRECIP_PATH, REQUIRED_INPUT, ROOTING_PATH, SOIL_PATH } from "@/lib/workspace/code-basis";
-import { FIELD_STEP, PARAMETERS_ANCHOR, PROCESSES_ANCHOR, TREE_STEPS, type Anchor, type DraftStep } from "@/lib/workspace/draft-wizard";
+import { AIR_MAX_PATH, AIR_MEAN_PATH, AIR_MIN_PATH, PRECIP_PATH, REQUIRED_INPUT, ROOTING_PATH, SOIL_PATH, requiredProblemText } from "@/lib/workspace/code-basis";
+import { FIELD_STEP, PARAMETERS_ANCHOR, PROCESSES_ANCHOR, TREE_STEPS, WHEN_ANCHOR, type Anchor, type DraftStep } from "@/lib/workspace/draft-wizard";
 import { placeByPath } from "@/lib/workspace/placement";
 import { stepsByPath, type ModelParameters } from "@/lib/workspace/model-parameters";
 
@@ -51,7 +51,7 @@ export function customStep(paths: readonly string[], tree: ModelParameters | nul
     const step = stepOfPath(path, steps);
     if (step) return step;
   }
-  return FIELD_STEP.custom;
+  return "land";
 }
 
 /** The step of one key: the tree's group, else what is known without the tree; null when neither says. */
@@ -75,6 +75,7 @@ export function customAnchor(paths: readonly string[], tree: ModelParameters | n
   const steps = tree ? stepsByPath(tree.groups) : null;
   for (const path of paths) {
     const place = places?.get(path);
+    if (path.startsWith("Spinup.")) return WHEN_ANCHOR;
     if (place?.kind === "process" || place?.kind === "routing") return PROCESSES_ANCHOR;
     if (place?.kind === "coefficient" || place?.kind === "parameter") return PARAMETERS_ANCHOR;
     const step = stepOfPath(path, steps);
@@ -92,7 +93,10 @@ export function checkProblems(
 ): SubmitProblem[] {
   return errors.map((error) => {
     // A required input a code-basis draft lacks (ADR 0050) is chosen in the step of its key, tree or not.
-    if (error.rule === REQUIRED_INPUT) return { step: customAnchor(error.paths, tree), message: error.message };
+    if (error.rule === REQUIRED_INPUT) {
+      const text = requiredProblemText(error.paths[0] ?? "", error.message, tree);
+      return { step: customAnchor(error.paths, tree), label: text.label, message: text.message };
+    }
     const field = checkField(error.paths, customParams);
     if (field === "custom") return { field, step: customAnchor(error.paths, tree), message: error.message };
     if (field) return { field, step: FIELD_STEP[field], message: error.message };

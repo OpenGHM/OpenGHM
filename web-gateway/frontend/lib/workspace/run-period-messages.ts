@@ -48,12 +48,12 @@ export function periodMessages({
     checkRunStartFor(dataset, start) ?? (settled && startRefusal ? serverStartProblem(startRefusal) : null);
   const aggregation = checkAggregationWindowFor(dataset, start, end);
   const startText = !isRealDate(start)
-    ? "Choose a start date that exists."
+    ? "Pick a start date."
     : (startProblem?.short ??
       aggregation.startShort ??
       (settled ? (serverErrors.start ?? checks?.start ?? null) : null));
   const endText = !isRealDate(end)
-    ? "Choose an end date that exists."
+    ? "Pick an end date."
     : isRealDate(start) && start > end
       ? "The end date is before the start date."
       : (aggregation.endShort ?? (settled ? (serverErrors.end ?? checks?.end ?? null) : null));

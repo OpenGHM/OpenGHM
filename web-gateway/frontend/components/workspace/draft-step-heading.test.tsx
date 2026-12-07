@@ -17,7 +17,7 @@ describe("DraftStepHeading on the settings page", () => {
         <DraftStepHeading step="region_period">Where and when it runs.</DraftStepHeading>
       </SettingsPageProvider>
     );
-    const heading = screen.getByRole("heading", { level: 2, name: "Where and when" });
+    const heading = screen.getByRole("heading", { level: 2, name: "Where" });
     expect(heading.id).toBe(stepHeadingId("region_period"));
     expect(heading.tabIndex).toBe(-1);
     expect(screen.getByText("Where and when it runs.")).toBeTruthy();

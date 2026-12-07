@@ -22,7 +22,7 @@ A draft that starts from a WBM code version has no snapshot and no measured run 
 `estimate_from_cells` costs it from the cells of its network, its simulated days and the modules it
 switches on, with constants measured on module-free runs. `code_shape` gathers those three.
 
-Nothing here reads a file or the network: `estimate` is a function of the snapshot document and a
+Nothing here but `code_shape` reads a file or the network: `estimate` is a function of the snapshot document and a
 `DraftShape`, `estimate_from_cells` of a `CodeShape`. `draft_shape` and `code_shape` gather the shape of a
 stored draft.
 """
@@ -76,10 +76,49 @@ CELLS_FIXED_SECONDS = 18
 CELLS_FETCH_ALLOWANCE_SECONDS = 900
 CELLS_BASE_BYTES = 0.7e9
 #: A module the draft switches on costs what ADR 0048's constants say of the tracking configuration,
-#: less the module-free ones above: not measured per module, so one or more modules on add the whole
-#: difference once (an upper bound until a measurement of each says otherwise).
+#: less the module-free ones above: the time of any module on is that whole difference once (it
+#: over-estimates, which is safe, and is not refitted).
 MODULES_SECONDS_PER_CELL_DAY = SECONDS_PER_CELL_DAY - CELLS_SECONDS_PER_CELL_DAY
+#: The memory of a module that has no term of its own below (Reservoirs, openWaterEvap, Impervious,
+#: LandCover, ...): not measured, so one or more such modules on add ADR 0048's whole difference per cell once,
+#: an upper bound until a measurement of each says otherwise.
 MODULES_BYTES_PER_CELL = BYTES_PER_CELL - CELLS_BYTES_PER_CELL
+#: The modules with measured memory terms (init keys, `Node.path`), WBM 26.10.0, batch-step MaxRSS of runs through the
+#: gateway (toolkit 3012e74, 31 days, `05min_flwdir.tif`). Global is 2,302,331 cells in a 4320 x 1740 = 7,516,800 pixel box,
+#: Wyoming 67,480 cells in a 551 x 288 = 158,688 pixel box. Measured:
+#:
+#:   Global    none 10,079,392K = 10.32 GB (SLURM 22437593); Glaciers 10,264,560K = 10.51 GB (22585042);
+#:             Irrigation 15,661,648K = 16.04 GB (22579973); Glaciers + Runoff_mask + Irrigation 40,932,936K =
+#:             41.91 GB (22579798)
+#:   Wyoming   none 484,724K (22437414); Glaciers 707,576K (22442834); Runoff_mask 912,844K (22443040);
+#:             Glaciers + Runoff_mask 908,788K (22443133); Irrigation 625,724K (22443974)
+#:
+#: Each term is fitted so that the estimate (module-free line `CELLS_BASE_BYTES + CELLS_BYTES_PER_CELL * cells`, which is 9.91 GB
+#: on Global, 0.41 GB under its measured 10.32 GB, plus the terms) lies at or just above the measurement on Global:
+#:
+#: Irrigation, bytes per network cell: Global (16.04 - 9.91) GB / 2,302,331 cells = 2.66 KB, taken as 2.7 KB (+0.5%).
+#: Measured as a difference of the runs themselves it is (16.04 - 10.32) GB / 2,302,331 = 2.48 KB; Wyoming's
+#: (625,724K - 484,724K) / 67,480 = 2.1 KB. Wyoming is over-estimated (1.15 GB against 0.64 GB).
+#: Glaciers, bytes per network cell: Global (10.51 - 9.91) GB / 2,302,331 = 0.26 KB, taken as 0.27 KB (+0.2%). The run's own
+#: difference is only (10.51 - 10.32) GB = 0.19 GB, 82 B per cell; Wyoming's 0.23 GB is about 3.4 KB per cell, so the
+#: cost looks mostly fixed (about 0.2 GB): the per-cell form covers Global to within 0.2% and Wyoming (1.0 GB against 0.72 GB).
+MODULE_BYTES_PER_CELL: Mapping[str, float] = {"Irrigation": 2.7e3, "Glaciers": 0.27e3}
+#: Runoff_mask (init key `Runoff_mask`, the polygon form) builds one full-grid double layer for each polygon of its mask
+#: (the IDs in the mask raster and the attribute file, plus "Unknown"), stacked as a 3-D piddle, and holds about 7 copies
+#: of that (`wbm.pl` `runoffMask_init` near 5137 and 1151-1156). Its memory is `pixels x polygons x bytes` of the network's
+#: grid box, not of its cells. Fit on Global: 41.91 GB (Glaciers + Runoff_mask + Irrigation, SLURM 22579798) less the three
+#: other terms of the line above (9.91 + 6.22 + 0.62 GB) is 25.2 GB at the least, over 7,516,800 pixels x 52 polygons
+#: (`masks/state.txt`: 51 data rows plus "Unknown") = 64 B; the runs' own differences give 65.7 B (41.91 - 10.32 - 5.72 - 0.19
+#: = 25.7 GB). Taken as 68 B: WBM's own count is about 66 B, plus the 3% the module-free line falls short of Global.
+#: Wyoming (SLURM 22443040, +0.43 GB over its none run) implies about 42 polygons inside its box; the attribute file's rows
+#: are an upper bound, which is wanted.
+RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON = 68.0
+#: Used when the polygons cannot be counted (no attribute file: the sub-pixel form, an unreadable or longer-than-read table):
+#: 100, twice the 51 states of the catalogue's `masks/state.txt` plus "Unknown". Not measured: a conservative guess.
+RUNOFF_MASK_FALLBACK_POLYGONS = 100
+#: Used when the pixels of the network's box cannot be told (neither `networks[]` nor the raster's header gives them): the
+#: box of the Global 5 arc-minute network, the largest the catalogue has.
+RUNOFF_MASK_FALLBACK_PIXELS = 7_516_800
 
 Basis = Literal["measured", "scaled_network", "network_not_estimated", "cells"]
 
@@ -170,6 +209,9 @@ class ComputeEstimate:
     #: switches on (which added their cost).
     cells: int | None = None
     modules: tuple[str, ...] = ()
+    #: The `cells` basis only: what the memory estimate assumed where it could not know (a fallback used), as sentences
+    #: for the person; empty when every term rested on a known figure.
+    memory_notes: tuple[str, ...] = ()
 
     @property
     def over_memory(self) -> bool:
@@ -391,6 +433,40 @@ class CodeShape:
     simulated_days: int | None = None
     cells: int | None = None
     modules: tuple[str, ...] = ()
+    #: `Runoff_mask` on: the pixels of the network's grid box (None when they cannot be told) and the data rows of its
+    #: attribute table (None when they cannot be counted).
+    runoff_mask_pixels: int | None = None
+    runoff_mask_polygons: int | None = None
+
+
+def module_memory(shape: CodeShape, cells: int) -> tuple[float, tuple[str, ...]]:
+    """The memory the modules of `shape` add, and the notes on what it assumed (see `MODULE_BYTES_PER_CELL`,
+    `RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON` and `MODULES_BYTES_PER_CELL`): the per-cell term of each measured module, the
+    pixels x polygons term of `Runoff_mask` with its fallbacks, and one unmeasured bound if any other module is on."""
+    extra = 0.0
+    notes: list[str] = []
+    for module, per_cell in MODULE_BYTES_PER_CELL.items():
+        if module in shape.modules:
+            extra += per_cell * cells
+    if "Runoff_mask" in shape.modules:
+        pixels, polygons = shape.runoff_mask_pixels, shape.runoff_mask_polygons
+        if pixels is None:
+            pixels = RUNOFF_MASK_FALLBACK_PIXELS
+            notes.append(
+                "The pixels of the river network's grid could not be told, so the memory for source water tracking by land "
+                f"area assumes {pixels:,} (the global 5 arc-minute grid)."
+            )
+        if polygons is None:
+            polygons = RUNOFF_MASK_FALLBACK_POLYGONS
+            notes.append(
+                "The polygons of the source water tracking mask could not be counted, so its memory assumes "
+                f"{polygons}."
+            )
+        extra += RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON * pixels * polygons
+    if any(m not in MODULE_BYTES_PER_CELL and m != "Runoff_mask" for m in shape.modules):
+        extra += MODULES_BYTES_PER_CELL * cells
+        notes.append("A module that is on has no memory measurement yet, so its memory is an upper bound.")
+    return extra, tuple(notes)
 
 
 def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> ComputeEstimate | None:
@@ -398,9 +474,10 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
     cannot be sized):
 
         time    T = CELLS_FIXED_SECONDS + p * cells * days,  p = CELLS_SECONDS_PER_CELL_DAY
-        memory  R = CELLS_BASE_BYTES + q * cells,            q = CELLS_BYTES_PER_CELL
+        memory  R = CELLS_BASE_BYTES + q * cells + modules,  q = CELLS_BYTES_PER_CELL
 
-    with the per-cell terms raised by `MODULES_*` when a module is on. The request is the rule of
+    with the time raised by `MODULES_SECONDS_PER_CELL_DAY` when a module is on and the memory by the module terms
+    of `module_memory`. The request is the rule of
     `estimate`: cores for `MEMORY_HEADROOM` times the memory (the draft's own when set and larger),
     1.5 times the time plus `CELLS_FETCH_ALLOWANCE_SECONDS` as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
     run of this draft or of a snapshot has been measured."""
@@ -408,9 +485,9 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
     if not days or days < 1 or not cells or cells < 1:
         return None
     per_day = CELLS_SECONDS_PER_CELL_DAY + (MODULES_SECONDS_PER_CELL_DAY if shape.modules else 0.0)
-    per_cell = CELLS_BYTES_PER_CELL + (MODULES_BYTES_PER_CELL if shape.modules else 0.0)
+    extra, notes = module_memory(shape, cells)
     time = CELLS_FIXED_SECONDS + per_day * cells * days
-    memory = CELLS_BASE_BYTES + per_cell * cells
+    memory = CELLS_BASE_BYTES + CELLS_BYTES_PER_CELL * cells + extra
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
     wanted = math.ceil(TIME_HEADROOM * time) + CELLS_FETCH_ALLOWANCE_SECONDS
     return ComputeEstimate(
@@ -425,6 +502,7 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
         capped=wanted > MAX_WALLTIME_SECONDS,
         cells=cells,
         modules=tuple(shape.modules),
+        memory_notes=notes,
     )
 
 
@@ -453,4 +531,48 @@ async def code_shape(version: str, parameters, model_input_ids: Sequence[str] | 
         if found:
             documents[mi_id] = found["document"]
     cells = _cells_of(chosen, ids, documents) if isinstance(chosen, str) and chosen else None
-    return CodeShape(days, cells, modules)
+    pixels = polygons = None
+    if "Runoff_mask" in modules:
+        pixels, polygons = await _runoff_mask_shape(run, chosen, ids, documents)
+    return CodeShape(days, cells, modules, pixels, polygons)
+
+
+def _pixels_of_entry(entry: Mapping[str, Any] | None) -> int | None:
+    """The pixels of the grid box a `networks[]` entry describes: `spatialCoverage` over `resolution`."""
+    try:
+        box, res = entry["spatialCoverage"], entry["resolution"]  # type: ignore[index]
+        step = {"arc-minute": 1 / 60, "arc-second": 1 / 3600, "degree": 1.0}[res["unit"]] * float(res["value"])
+        cols = round((float(box["eastlimit"]) - float(box["westlimit"])) / step)
+        rows = round((float(box["northlimit"]) - float(box["southlimit"])) / step)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    return cols * rows if cols > 0 and rows > 0 else None
+
+
+async def _runoff_mask_shape(run, chosen: Any, ids: Sequence[str], documents: Mapping[str, dict]) -> tuple[int | None, int | None]:
+    """The pixels of the network's grid box and the polygons of the `Runoff_mask` table of a draft that has the module on,
+    each None when it cannot be told (`module_memory` then uses its fallback). Pixels: the network's `networks[]` entry
+    (`spatialCoverage` over `resolution`), else the raster's own extent and cell size. Polygons: the attribute file's data
+    rows plus one for "Unknown"; None for the sub-pixel form (no attribute file)."""
+    from app.services import draft_basis, publish
+    from app.wbm_init import cross_rules, model_input, raster_grid, reader, table_header
+
+    entry = publish.network_entry(chosen, ids, documents) if isinstance(chosen, str) and chosen else None
+    pixels = _pixels_of_entry(entry)
+    try:
+        source = await model_input.source_of(draft_basis.NO_SNAPSHOT_ID, {}, ids)
+    except model_input.ModelInputError:
+        return pixels, None
+    if pixels is None and isinstance(chosen, str) and chosen:
+        location = model_input.locate(source, chosen)
+        found = await raster_grid.grid(location) if location else None
+        if found and found.extent and found.cell.x > 0 and found.cell.y > 0:
+            ext = found.extent
+            pixels = round((ext.east - ext.west) / found.cell.x) * round((ext.north - ext.south) / found.cell.y) or None
+    table = reader.lookup(run.values, "Runoff_mask.attFile")
+    kind = cross_rules._classify(table) if isinstance(table, str) else None
+    rows = None
+    if kind is not None and kind[0] == "file":
+        location = model_input.locate(source, kind[1])
+        rows = await table_header.count_rows(location) if location else None
+    return pixels, rows + 1 if rows else None

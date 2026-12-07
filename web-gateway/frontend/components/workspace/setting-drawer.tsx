@@ -53,7 +53,8 @@ export function SettingDrawer({
   className?: string;
   /** Apply has nothing to do until something is staged. */
   canApply?: boolean;
-  onApply: () => void;
+  /** Returns false to keep the drawer open (what was staged cannot be applied yet and the body says why). */
+  onApply: () => unknown;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -88,7 +89,7 @@ export function SettingDrawer({
             className="min-h-10 rounded-2xl px-4 text-[14.5px] font-semibold"
             disabled={!canApply}
             onClick={() => {
-              onApply();
+              if (onApply() === false) return;
               onClose();
             }}
           >

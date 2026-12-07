@@ -31,7 +31,8 @@ describe("EssentialsBanner", () => {
     const strip = container.querySelector('[aria-hidden="true"].flex') as HTMLElement;
     expect(strip.children).toHaveLength(7);
     const done = Array.from(strip.children).map((s) => s.className.includes("bg-success"));
-    expect(done).toEqual([true, true, false, true, true, false, true]);
+    // filled from the left, one for each essential done, whichever essentials they are
+    expect(done).toEqual([true, true, true, true, true, false, false]);
     expect(Array.from(strip.children).filter((s) => s.className.includes("bg-muted"))).toHaveLength(2);
   });
 

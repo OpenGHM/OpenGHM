@@ -132,6 +132,37 @@ function tidyMissing(path: string, message: string): string {
   return path === NETWORK_PATH ? "Pick a river network. WBM needs one." : "Pick a dataset. WBM needs one.";
 }
 
+/** What each required row is called on the page, which the Run panel's list names the problem by. */
+const ROW_TITLES: Readonly<Record<string, string>> = {
+  [NETWORK_PATH]: "Region",
+  [PRECIP_PATH]: "Precipitation",
+  [AIR_MEAN_PATH]: "Air temperature",
+  [AIR_MIN_PATH]: "Minimum air temperature",
+  [AIR_MAX_PATH]: "Maximum air temperature",
+  [SOIL_PATH]: "Soil water",
+  [ROOTING_PATH]: "Rooting depth",
+};
+
+/**
+ * A `required_input` finding as one line of the Run panel's list: the name of the row and what the row itself says
+ * ("Soil water: pick a dataset."), not the backend's sentence. The air temperature offers a minimum and a maximum only
+ * where the tree has datasets for both; where it has none, the dataset is just needed. A finding that is not "nothing
+ * chosen" (a minimum without its maximum) keeps the checklist's words, under the row's name.
+ */
+export function requiredProblemText(
+  path: string,
+  message: string,
+  tree: ModelParameters | null
+): { label: string; message: string } {
+  const label = ROW_TITLES[path] ?? path;
+  if (!message.endsWith("WBM cannot run without one.")) return { label, message };
+  if (path === NETWORK_PATH) return { label, message: "pick a river network." };
+  if (path === AIR_MEAN_PATH && offersMinMax(tree)) {
+    return { label, message: "pick a mean dataset, or both a minimum and a maximum." };
+  }
+  return { label, message: "pick a dataset." };
+}
+
 /** The messages of the checklist's `required_input` errors by init key: what each empty slot shows
  *  under itself. */
 export function missingByPath(errors: readonly CheckFinding[]): Record<string, string> {

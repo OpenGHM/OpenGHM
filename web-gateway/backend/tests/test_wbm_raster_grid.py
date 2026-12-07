@@ -1,4 +1,4 @@
-"""The cell size of a model-input raster, read from its header (`app.wbm_init.raster_grid`), on small synthetic files in
+"""The cell size and the extent of a model-input raster, read from its header (`app.wbm_init.raster_grid`), on small synthetic files in
 the formats a published input holds: ESRI ASCII, GeoTIFF (classic and BigTIFF, both byte orders, the georeferencing
 tag behind the first block of the file), NetCDF classic (CDF-1, 2 and 5) and NetCDF-4 / HDF5 written with h5py. The
 files are served by the in-memory bucket (`tests/s3_fake.py`); no test reads the network.
@@ -59,12 +59,22 @@ def test_an_ascii_grid_may_give_dx_and_dy_and_has_no_cell_size_without_either(bu
 FAR = 300_000
 
 
-def tiff(order: str, big: bool, *, scale=None, matrix=None, far: bool = False) -> bytes:
+def tiff(
+    order: str, big: bool, *, scale=None, matrix=None, far: bool = False, size=None, tie=None, point: bool = False
+) -> bytes:
     """A TIFF of IFD 0 with the georeferencing tags given (ModelPixelScale, else ModelTransformation) and an image
-    width, as `order` is `II` or `MM` and `big` makes it a BigTIFF."""
+    width, as `order` is `II` or `MM` and `big` makes it a BigTIFF. `size` is `(width, length)` of the image (the
+    width alone is 3 without it, and no length), `tie` a ModelTiepoint (six numbers), `point` a GeoKeyDirectory that
+    says PixelIsPoint."""
     e = "<" if order == "II" else ">"
-    tags: list[tuple[int, int, bytes]] = [(256, 3, struct.pack(e + "H", 3) + b"\x00\x00")]  # ImageWidth, a SHORT
-    blobs: list[tuple[int, int, int, bytes]] = []  # (tag, count, type 12, payload)
+    tags: list[tuple[int, int, bytes]] = [(256, 3, struct.pack(e + "H", size[0] if size else 3) + b"\x00\x00")]  # ImageWidth, a SHORT
+    if size:
+        tags.append((257, 4, struct.pack(e + "I", size[1])))  # ImageLength, a LONG
+    blobs: list[tuple[int, int, int, bytes]] = []  # (tag, count, type, payload)
+    if tie is not None:
+        blobs.append((33922, 6, 12, struct.pack(e + "6d", *tie)))
+    if point:  # GeoKeyDirectory: version 1.1.0, one key: GTRasterTypeGeoKey (1025) = 2, PixelIsPoint
+        blobs.append((34735, 8, 3, struct.pack(e + "8H", 1, 1, 0, 1, 1025, 0, 1, 2)))
     if scale is not None:
         blobs.append((33550, 3, 12, struct.pack(e + "3d", *scale)))
     if matrix is not None:
@@ -234,3 +244,91 @@ def test_a_read_is_kept_and_so_is_a_failure(bucket):
     model_input.reset()
     assert run(raster_grid.cell_size(Location("model-inputs", ID, "bad.nc"))) is None
     assert len(bucket.calls) > calls
+
+
+# ---- the extent ---------------------------------------------------------------------------------
+
+
+def edges(found: raster_grid.Extent | None, west: float, east: float, south: float, north: float, tol: float = 1e-9) -> None:
+    assert found is not None
+    assert tuple(found) == pytest.approx((west, east, south, north), abs=tol)
+
+
+def extent_of(bucket: FakeBucket, name: str, data: bytes) -> raster_grid.Extent | None:
+    bucket.put(f"model-inputs/{ID}/{name}", data)
+    return run(raster_grid.extent(Location("model-inputs", ID, name)))
+
+
+def test_an_ascii_grid_has_the_extent_of_its_corner_and_its_size(bucket):
+    text = "ncols 4\nnrows 2\nxllcorner -10\nyllcorner 40\ncellsize 0.5\n1 2 3 4\n5 6 7 8\n"
+    edges(extent_of(bucket, "a.asc", text.encode()), -10, -8, 40, 41)
+    # a grid given by its centre starts half a cell out; dx and dy may differ
+    text = "ncols 4\nnrows 2\nxllcenter -10\nyllcenter 40\ndx 0.5\ndy 1\n1 2 3 4\n5 6 7 8\n"
+    edges(extent_of(bucket, "c.asc", text.encode()), -10.25, -8.25, 39.5, 41.5)
+    # a header without a size or a corner has a cell size and no extent
+    text = "ncols 4\nnrows 2\ncellsize 0.5\n1 2 3 4\n"
+    approx(read(bucket, "n.asc", text.encode()), 0.5)
+    assert extent_of(bucket, "n.asc", text.encode()) is None
+
+
+@pytest.mark.parametrize("order", ["II", "MM"])
+@pytest.mark.parametrize("big", [False, True])
+def test_a_geotiff_has_the_extent_of_its_tie_point_and_its_size(bucket, order, big):
+    # 360 by 145 cells of 5 arc-minutes... in tenths: 3600 x 1450 at 0.1, the corner of the first pixel at (-180, 85)
+    data = tiff(order, big, scale=(0.1, 0.1, 0.0), size=(3600, 1450), tie=(0, 0, 0, -180.0, 85.0, 0.0))
+    edges(extent_of(bucket, f"g{order}{big}.tif", data), -180, 180, -60, 85)
+
+
+def test_a_pixel_is_point_geotiff_starts_half_a_cell_out(bucket):
+    data = tiff("II", False, scale=(0.5, 0.5, 0.0), size=(720, 360), tie=(0, 0, 0, -179.75, 89.75, 0.0), point=True)
+    edges(extent_of(bucket, "p.tif", data), -180, 180, -90, 90)
+
+
+def test_a_geotiff_with_a_transformation_has_its_corners(bucket):
+    matrix = (0.25, 0.0, 0.0, 10.0, 0.0, -0.5, 0.0, 20.0, 0, 0, 1, 0, 0, 0, 0, 1)
+    edges(extent_of(bucket, "m.tif", tiff("II", False, matrix=matrix, size=(8, 4))), 10, 12, 18, 20)
+    rotated = (0.0, -0.25, 0.0, 10.0, 0.5, 0.0, 0.0, 20.0, 0, 0, 1, 0, 0, 0, 0, 1)
+    approx(read(bucket, "r.tif", tiff("II", False, matrix=rotated, size=(8, 4))), 0.5, 0.25)
+    assert extent_of(bucket, "r.tif", tiff("II", False, matrix=rotated, size=(8, 4))) is None
+
+
+def test_a_geotiff_without_a_tie_point_or_a_length_has_a_cell_size_and_no_extent(bucket):
+    approx(read(bucket, "no_tie.tif", tiff("II", False, scale=(0.1, 0.1, 0.0), size=(10, 10))), 0.1)
+    assert extent_of(bucket, "no_tie.tif", tiff("II", False, scale=(0.1, 0.1, 0.0), size=(10, 10))) is None
+    approx(read(bucket, "no_len.tif", tiff("II", False, scale=(0.1, 0.1, 0.0), tie=(0, 0, 0, 0.0, 1.0, 0.0))), 0.1)
+    assert extent_of(bucket, "no_len.tif", tiff("II", False, scale=(0.1, 0.1, 0.0), tie=(0, 0, 0, 0.0, 1.0, 0.0))) is None
+
+
+@pytest.mark.parametrize("version", [1, 2, 5])
+def test_a_classic_netcdf_extends_half_a_cell_past_its_first_and_last_coordinate(bucket, version):
+    lon = [-72.3 + 0.05 + 0.1 * i for i in range(17)]
+    lat = [44.2 - 0.05 - 0.1 * i for i in range(20)]  # north to south
+    edges(extent_of(bucket, f"c{version}.nc", nc_classic(version, lon, lat)), -72.3, -70.6, 42.2, 44.2)
+
+
+def test_a_netcdf_that_names_its_longitude_and_latitude_the_wrong_way_round_is_read_by_what_they_hold(bucket):
+    # the published RicePercolationRate.nc: 720 values from -179.75 named latitude, 360 from -89.75 named longitude
+    swapped = nc_classic(1, [-89.75 + 0.5 * i for i in range(360)], [-179.75 + 0.5 * i for i in range(720)], lat_name="latitude")
+    edges(extent_of(bucket, "swapped.nc", swapped), -180, 180, -90, 90)
+    # a latitude whose cells reach half a cell past the pole (MERRA-2's 90.25) is not a mistake of names
+    edges(extent_of(bucket, "pole.nc", nc_classic(1, [0.0, 0.625, 1.25], [89.0, 89.5, 90.0])), -0.3125, 1.5625, 88.75, 90.25)
+
+
+def test_an_hdf5_netcdf_has_the_extent_of_its_coordinate_variables(bucket):
+    lon = [-179.95 + 0.1 * i for i in range(3600)]
+    lat = [89.95 - 0.1 * i for i in range(1800)]
+    edges(extent_of(bucket, "h.nc", hdf5(lon, lat)), -180, 180, -90, 90, tol=1e-5)  # the latitude is stored in 4 bytes
+
+
+def test_the_cell_size_and_the_extent_come_from_one_read(bucket):
+    data = tiff("II", False, scale=(0.1, 0.1, 0.0), size=(10, 10), tie=(0, 0, 0, 0.0, 1.0, 0.0))
+    edges(extent_of(bucket, "one.tif", data), 0, 1, 0, 1)
+    calls = len(bucket.calls)
+    approx(run(raster_grid.cell_size(Location("model-inputs", ID, "one.tif"))), 0.1)
+    edges(run(raster_grid.extent(Location("model-inputs", ID, "one.tif"))), 0, 1, 0, 1)
+    assert len(bucket.calls) == calls
+    assert extent_of(bucket, "x.nc", b"x") is None  # what is not a raster has neither
+
+
+def test_a_netcdf_with_one_coordinate_value_has_no_extent_because_it_has_no_cell_size(bucket):
+    assert extent_of(bucket, "one.nc", nc_classic(1, [0.0], [0.0, 1.0])) is None

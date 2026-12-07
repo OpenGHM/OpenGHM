@@ -1,6 +1,6 @@
 import { sectionHeadingId, stepHeadingId } from "@/components/workspace/draft-step-heading";
 import type { DraftField } from "@/lib/workspace/draft-state";
-import { SETTINGS_SECTIONS, sectionElementId, sectionOfStep, type Anchor } from "@/lib/workspace/draft-wizard";
+import { SETTINGS_SECTIONS, isSectionAnchor, sectionElementId, sectionOfStep, type Anchor } from "@/lib/workspace/draft-wizard";
 
 const ATTRIBUTE = "data-draft-field";
 const REVEALS = "data-draft-reveals";
@@ -26,7 +26,7 @@ const FOCUSABLE =
 export function scrollToStep(step: Anchor, { focus = true }: { focus?: boolean } = {}): void {
   const section = sectionOfStep(step);
   const lead = SETTINGS_SECTIONS.find((s) => s.id === section)?.anchor;
-  const heading = document.getElementById(step === "parameters" ? sectionHeadingId(section) : stepHeadingId(step)) ?? document.getElementById(sectionHeadingId(section));
+  const heading = document.getElementById(isSectionAnchor(step) ? sectionHeadingId(section) : stepHeadingId(step)) ?? document.getElementById(sectionHeadingId(section));
   const target = step === lead ? document.getElementById(sectionElementId(section)) : heading;
   const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   target?.scrollIntoView?.({ behavior: calm ? "auto" : "smooth", block: "start" });
@@ -48,7 +48,7 @@ export function focusDraftField(field: DraftField, step: Anchor): void {
   const focus = () => {
     const marked = find();
     const target = marked?.matches(FOCUSABLE) ? marked : (marked?.querySelector<HTMLElement>(FOCUSABLE) ?? null);
-    (target ?? document.getElementById(step === "parameters" ? sectionHeadingId("parameters") : stepHeadingId(step)))?.focus();
+    (target ?? document.getElementById(isSectionAnchor(step) ? sectionHeadingId(sectionOfStep(step)) : stepHeadingId(step)))?.focus();
   };
 
   if (!find()) {

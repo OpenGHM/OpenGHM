@@ -148,3 +148,53 @@ describe("useDraftChecks", () => {
     expect(draftChecks).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("useDraftChecks, for a draft from a WBM code version", () => {
+  const MISSING = {
+    errors: [
+      { rule: "required_input", level: "error", message: "Choose a precipitation dataset: WBM cannot run without one.", paths: ["MT_Precip.Primary"] },
+      { rule: "required_input", level: "error", message: "Choose a soil available water capacity dataset: WBM cannot run without one.", paths: ["soilAWCapacity"] },
+      { rule: "run_period_required", level: "error", message: "Choose the run's start date.", paths: ["MT_Code_Name.Run_Start"] },
+    ],
+    warnings: [],
+    files_checked: true,
+  };
+  const BLANK: JobParameters = { ...PARAMS, temporal_range_start: "", temporal_range_end: "", custom_params: null };
+  const codeHook = (isTyped?: (path: string) => boolean) =>
+    renderHook((p: { parameters: JobParameters }) => useDraftChecks({ datasetId: "code:wbm:26.10.0", enabled: true, code: true, isTyped, ...p }), {
+      initialProps: { parameters: BLANK },
+    });
+  const errorsOf = (state: unknown) => (state as { errors: { paths: string[] }[] }).errors.map((e) => e.paths[0]);
+
+  beforeEach(() => {
+    draftChecks.mockResolvedValue({ ok: true, data: MISSING });
+  });
+
+  it("drops a row's missing message the moment its value is set, before the answer to the new question arrives", async () => {
+    const { result, rerender } = codeHook(() => false);
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    draftChecks.mockReturnValue(new Promise(() => {})); // the new answer never comes in this test
+    rerender({ parameters: { ...BLANK, custom_params: { "MT_Precip.Primary": "/wbm/data/p.init" } } });
+    expect(errorsOf(result.current)).toEqual(["soilAWCapacity", "MT_Code_Name.Run_Start"]);
+    rerender({ parameters: { ...BLANK, temporal_range_start: "2000-01-01", temporal_range_end: "2001-12-31", custom_params: { "MT_Precip.Primary": "/p.init" } } });
+    expect(errorsOf(result.current)).toEqual(["soilAWCapacity"]);
+  });
+
+  it("asks at once for a discrete choice", async () => {
+    const { result, rerender } = codeHook(() => false);
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    rerender({ parameters: { ...BLANK, custom_params: { "MT_Precip.Primary": "/p.init" } } });
+    await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(2), { timeout: 200 });
+  });
+
+  it("waits for a pause after a typed value, and asks once", async () => {
+    const { result, rerender } = codeHook((path) => path === "wbmParam.alpha");
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    rerender({ parameters: { ...BLANK, custom_params: { "wbmParam.alpha": "1" } } });
+    rerender({ parameters: { ...BLANK, custom_params: { "wbmParam.alpha": "12" } } });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(draftChecks).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(2), { timeout: 1500 });
+    expect(draftChecks.mock.calls[1][1].custom_params).toEqual({ "wbmParam.alpha": "12" });
+  });
+});

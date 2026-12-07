@@ -89,3 +89,7 @@ All parameters drawer. The other routing keys (velocity method, velocity, shape 
 coefficients. A problem with the key links to Where and when; the search finds it as a row of Where and when; a change to it shows
 as the changed dot on Where and when; the Changes tab still groups it by the tree's `rivers_groundwater` group. The one-place check
 counts five kinds.
+
+## Amendment (2026-12-07): Where and When, with Climate between them
+
+Item 5 and the sections of ADR 0053 and 0054 name "Where and when" as the first section. On a draft from a WBM code version the run period is locked until a climate dataset is chosen (the run must lie inside the period the climate data covers), so a person going top to bottom had to jump down to Climate and back. The page now follows the order things can be chosen, for every draft: **Where** (Region, River routing; `?step=region_period`), **Climate**, **When** (Run period, Spin-up; `?step=when`), Land surface and soil, Processes, Model parameters, Outputs, Compute. The two halves are still one tree group (`region_period`): its rows say which half they are in (`part` in `STEP_ROWS`), the rest of the group (Reset all, More settings) is under Where, and a problem with a run-period or spin-up key links to When.

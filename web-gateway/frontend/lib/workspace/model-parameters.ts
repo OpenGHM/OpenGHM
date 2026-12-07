@@ -108,6 +108,9 @@ export interface ParamField {
   /** The field takes a data `.init` and the draft can edit the dataset it reads as its own copy
    *  (a fork). Whether it reads one now is for its value to say. */
   forkable?: boolean;
+  /** The tree says the data is meant to cover only part of the river network (a mask, the aquifers): the chooser
+   *  does not mark a dataset for covering a smaller area than the network. */
+  covers_part?: boolean;
   /** The datasets of the model input in this field's unit that it is given one from, in a
    *  module the snapshot has off and the draft can switch on. Null or absent otherwise: a
    *  field the tree gives no unit has none, and takes a constant where `edit_as` says so. */

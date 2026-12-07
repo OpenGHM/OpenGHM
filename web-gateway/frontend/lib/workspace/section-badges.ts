@@ -21,8 +21,8 @@ function processesOn(tree: ModelParameters, custom: CustomParams | null | undefi
 /**
  * The small badges of the navigation (ADR 0053):
  * - "N left" on a section of a draft that starts from a WBM code version, for each input the checklist still
- *   says is missing there (`required_input`), and on Where and when for a run period that is not settled;
- * - "N changed" on Where and when, for the routing method and the run period the draft changes;
+ *   says is missing there (`required_input`), and on When for a run period that is not settled;
+ * - "N changed" on Where for the routing method, and on When for the run period the draft changes;
  * - "N on" on Processes, for the processes that are on, with "N changed" for the process settings the draft changes;
  * - "N changed" on Model parameters, for the coefficients and parameters the draft changes ("N set" from a WBM code version);
  * - "Fix" on a section that holds something wrong the client knows of, when it has no "N left";
@@ -46,7 +46,7 @@ export function sectionBadges({
   cores: number | null;
   /** The steps that hold something wrong the client knows of (what the strip's dots used to flag). */
   problemSteps?: readonly Anchor[];
-  /** The run period differs from the snapshot's (`draftChanges(...).run`): it counts as one change of Where and when. */
+  /** The run period differs from the snapshot's (`draftChanges(...).run`): it counts as one change of When. */
   periodChanged?: boolean;
 }): Partial<Record<SectionId, SectionBadge>> {
   const badges: Partial<Record<SectionId, SectionBadge>> = {};
@@ -55,7 +55,7 @@ export function sectionBadges({
       const left = errors.filter(
         (e) =>
           (e.rule === REQUIRED_INPUT && sectionOfStep(customAnchor(e.paths, tree)) === section.id) ||
-          (section.id === "where" && PERIOD_RULES.includes(e.rule))
+          (section.id === "when" && PERIOD_RULES.includes(e.rule))
       ).length;
       if (left > 0) badges[section.id] = { text: `${left} left`, tone: "attention" };
     }
@@ -83,12 +83,12 @@ export function sectionBadges({
     }
   }
   if (!isCode && !badges.where) {
-    // the routing method is a row of Where and when, and so is the run period
+    // the routing method is a row of Where
     const places = tree && custom ? placeByPath(tree) : null;
     const routing = places && custom ? Object.keys(custom).filter((path) => places.get(path)?.kind === "routing").length : 0;
-    const n = routing + (periodChanged ? 1 : 0);
-    if (n > 0) badges.where = { text: `${n} changed`, tone: "info" };
+    if (routing > 0) badges.where = { text: `${routing} changed`, tone: "info" };
   }
+  if (!isCode && !badges.when && periodChanged) badges.when = { text: "1 changed", tone: "info" };
   if (tree && custom && !badges.parameters) {
     const places = placeByPath(tree);
     const n = Object.keys(custom).filter((path) => {

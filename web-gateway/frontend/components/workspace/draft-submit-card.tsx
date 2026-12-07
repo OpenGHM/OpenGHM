@@ -295,7 +295,9 @@ export function DraftSubmitCard({
                 <p className="flex min-w-0 items-start gap-2 text-warning">
                   <AlertTriangle className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 break-words">
-                    {problem.field && <span className="font-medium">{problem.label ?? FIELD_LABELS[problem.field]}: </span>}
+                    {(problem.label ?? problem.field) && (
+                      <span className="font-medium">{problem.label ?? FIELD_LABELS[problem.field!]}: </span>
+                    )}
                     {problem.message}
                   </span>
                 </p>

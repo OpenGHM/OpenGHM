@@ -219,7 +219,7 @@ Built (`web-gateway/frontend/components/workspace/model-parameters/`,
 **The steps are the tree's top-level groups**
 ([ADR 0052](../decisions/0052-the-wizards-steps-are-the-init-trees-groups-by-process.md)), in the tree's order, and the
 draft is one settings page whose sections show them
-([ADR 0053](../decisions/0053-the-new-snapshot-wizard-is-one-settings-page.md)): Where and when is `region_period`, Climate
+([ADR 0053](../decisions/0053-the-new-snapshot-wizard-is-one-settings-page.md)): Where and When are the two halves of `region_period` (Climate sits between them), Climate
 `climate`, Land surface and soil `land`, Outputs `outputs` and Compute `review`. **The tree's groups are unchanged, but the page
 groups what is in them by role** ([ADR 0055](../decisions/0055-processes-and-model-parameters-are-sections-of-their-own.md)):
 every process (module) of the tree is in **Processes**, wherever the tree puts it, and the calibration coefficients and the
@@ -246,10 +246,10 @@ it, not disclosures. A node is advanced when its `tier` or an ancestor's is; adv
 advanced is on, except where they hold a change, a fork or a message
 (`web-gateway/frontend/lib/workspace/param-filter.ts`). `locked` and `inert` fields, and the keys a draft field owns,
 are not in the response at all. The run period's dates, the output variables and post-processing are the wizard's own
-controls, not tree fields; the dates are the **Run period** row of Where and when (the step's `slots`), the others come
+controls, not tree fields; the dates are the **Run period** row of When (the step's `slots`), the others come
 first on Outputs.
 
-**Where and when, Climate and Land surface and soil are drawn as rows with drawers**
+**Where, Climate, When and Land surface and soil are drawn as rows with drawers**
 ([ADR 0054](../decisions/0054-the-settings-sections-are-rows-with-drawers.md)): `ModelParametersSection` is given `rows`,
 and `STEP_ROWS` in `web-gateway/frontend/lib/workspace/setting-rows.ts` names, by init key path, the parameters that are
 rows (the river network, run period and spin-up; precipitation, air temperature, the PET method; soil water, rooting
@@ -454,7 +454,7 @@ input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). 
 chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2018/2019 descriptors.
 
 **Each dataset is chosen once, on its own row in the step of the process that reads it** (there is no Data step).
-On Where and when, Climate and Land surface and soil a dataset is a row (`setting-dataset-row.tsx`): the dataset's plain
+On Where, Climate and Land surface and soil a dataset is a row (`setting-dataset-row.tsx`): the dataset's plain
 name under a plain title ("Precipitation"), one line ("Daily · mm/day · covers 2000–2015", "Climatology · mm/day" for a
 climatology) and a slim bar of the dataset's coverage with the run period over it; a dataset that does not cover the run
 says where it starts or ends, in the warning colour, and a changed one says "was" what the snapshot had. The river
@@ -885,6 +885,29 @@ will be.
   (`global_rgi6_glaciers_6min.tif`, 0.1) agree; the 30 arc-second area (`global_rgi6_glaciers_1km.tif`,
   0.0083333) does not, so a draft that pairs it with the published melt is refused. The ERA5 set (area, runoff,
   mass) is 5 arc-minutes throughout.
+- **Coverage of the network** (`network_not_covered`, an error; `network_partly_covered` and `network_coverage_unread`,
+  warnings; 23.9.0 and 26.10.0). WBM reads a dataset onto the network's grid and puts 0 or no data in every cell the
+  file does not reach, without an error (`read_dateLayer` with `RESAMPLE => 0` and `PPATCH_VALUE => 0`, wbm.pl 2202-2205 on
+  `awCap`): the Merrimack soil file `Harmonized-SoilMap_AWC-mm_5min_mer.nc` on the Global network completes and is wrong
+  everywhere but the Merrimack. For every `type: dataset` field that is set (`cross_rules.covered_fields`: not `Network`,
+  and not a field the tree marks `covers_part`: the masks and the aquifers, which are meant to cover part of the network),
+  the extent of the dataset's first file (`raster_grid.extent`, the edges of its cells, from the header and the same reads
+  and cache as the cell size) is compared with the network's box (`networks[].spatialCoverage` of its model input, else the
+  network file's header) by `network_coverage.assess`, which the dataset chooser's marks call too, so the chooser and the
+  submit cannot disagree. Tolerance: a file may stop one cell short on a side, the cell being the coarser of the two grids',
+  because a metadata box is rounded and a file may give centres where another gives edges; a file as wide as the world covers
+  every longitude, whatever its west edge; a latitude past a pole is clipped to it. Beyond that, under half of the box
+  covered is the error ("a smaller area than the network", plain words, WBM fills the rest with 0 or no data without an
+  error), half or more is the warning; a dataset the gateway cannot place (a format it does not read, a grid not in degrees)
+  and a network whose extent is unknown are one warning that lists them. Measured 2026-12-07 on the seven published inputs,
+  all 37 distinct first files that are rasters against the five networks (Global, its basin-ID twin, Merrimack, Wyoming, CONUS): every
+  global file is inside the tolerance on every network (MERRA-2 stops half a cell, 0.3125 degrees, short on the east, and its
+  latitude runs half a cell past the poles; the 30 arc-minute rooting depth half a cell, 0.25, on the east and south; the
+  `RicePercolationRate.nc` names its longitudes `latitude` and its latitudes `longitude`, which the reader swaps when one
+  runs past a pole); the Merrimack soil file stops 0.03 degrees short of the Merrimack network's box, inside its 0.1 degree
+  cell, and covers none or a sliver of every other network; the US state mask covers 11% of the Global network and 91% of
+  CONUS, and is exempt. `POST /api/v1/repository/dataset-coverage` (`network` and `datasets` as `{model_input_id, value}`)
+  gives the chooser each candidate's state, `covers`, `partial`, `smaller` or `unknown`, for the card's chip.
 - **The other rules.** Every rule id of the tree is in `EVALUATORS` (a pure function of the
   effective run, tested with no network), in `FILE_RULES` (coverage, `snow_bands_files`, which
   looks for the three `<network>.elv*` files `snowBands_init` requires, wbm.pl:4683-4684, and `runoff_mask_columns`, above) or in
@@ -895,7 +918,7 @@ will be.
   ones on screen, saved or not, and answers `{errors, warnings, files_checked}`; the page asks
   it when it opens. The Run panel lists the errors with its submit card, each with
   a link to the field that mends it, and the submit button stays off; an error about a date
-  is also said beside the date in Where and when; and the Compute section shows the warnings and
+  is also said beside the date in When; and the Compute section shows the warnings and
   notes as "Heads up". A submit asks the same and refuses an error with `422 cross_rules_failed`,
   one entry per failed rule. When the model inputs cannot be read, coverage is reported as not
   checked, a warning, and nothing is refused for it; the other rules still run. On the global

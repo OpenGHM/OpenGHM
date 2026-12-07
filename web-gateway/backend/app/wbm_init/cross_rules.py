@@ -36,7 +36,8 @@ from typing import Awaitable, Callable, Iterable, Mapping, NamedTuple, Sequence
 
 from app.models.job import JobParameters
 from app.services import job_script, model_parameters
-from app.wbm_init import forks, model_input, raster_grid, reader, required, table_header, tree, validate
+from app.wbm_init import forks, model_input, network_coverage, raster_grid, reader, required, table_header, tree, validate
+from app.wbm_init.choices import file_kind_of
 from app.wbm_init.changes import Unset
 
 logger = logging.getLogger(__name__)
@@ -199,6 +200,22 @@ class GridRead(NamedTuple):
     cell: raster_grid.CellSize | None
 
 
+class ExtentRead(NamedTuple):
+    """The first file WBM opens of a dataset, and its grid (None when the gateway could not read it)."""
+
+    file: str
+    grid: raster_grid.Grid | None
+
+
+class NetworkRead(NamedTuple):
+    """The run's river network file and where it lies: the `spatialCoverage` of its `networks[]` entry, else its own
+    header; None when neither is known."""
+
+    file: str
+    extent: raster_grid.Extent | None
+    cell: raster_grid.CellSize | None
+
+
 @dataclass
 class Ctx:
     """The run, with the files the rules need read from the model input."""
@@ -218,6 +235,11 @@ class Ctx:
     #: The grid of the first file of each dataset field a module needs on one grid with its siblings
     #: (`same_grid`), by the field's init key path; a field that is not set, or whose file is not there, has none.
     grids: dict[str, "GridRead"] = field(default_factory=dict)
+    #: The river network the run reads, and the extent of the first file of each dataset field that is set and that
+    #: has to lie over it (`covered_fields`), by the field's init key path: what `network_not_covered` and its two
+    #: siblings judge. A run whose network is not a file in the model input has no network and judges nothing.
+    network: NetworkRead | None = None
+    extents: dict[str, ExtentRead] = field(default_factory=dict)
     #: The groups of the crop parameter table `Irrigation.CropParFile` names, by the file's container path; a table
     #: that is not there is left out (the coverage rule says so).
     crop_groups: dict[str, table_header.TableGroups] = field(default_factory=dict)
@@ -1180,6 +1202,78 @@ def _same_grid_unread(ctx: Ctx) -> Iterable[Issue]:
     return [i for level, i in _same_grid_issues(ctx) if level == "warn"]
 
 
+def _percent(share: float) -> str:
+    return "under 1%" if share < 0.01 else f"{share * 100:.0f}%"
+
+
+def _network_coverage_issues(ctx: Ctx) -> Iterable[tuple[str, Issue]]:
+    """`("smaller", ...)` for a dataset that covers under half of the network's box, `("partial", ...)` for one that
+    covers half or more but leaves more than one cell of it, and one `("unread", ...)` that lists the datasets (or the
+    network) whose extent is not known. A dataset inside the tolerance (`network_coverage.assess`) is not mentioned."""
+    net = ctx.network
+    if net is None or not ctx.extents:
+        return
+    if net.extent is None:
+        yield "unread", Issue(
+            f"The gateway could not read where the river network ({net.file}) lies, so it cannot tell whether the "
+            "datasets cover it. WBM fills every network cell a dataset's file does not reach with 0 or no data, "
+            "without an error.",
+            ("Network", *ctx.extents),
+        )
+        return
+    unread: list[tuple[str, ExtentRead]] = []
+    for path, read in ctx.extents.items():
+        grid = read.grid
+        verdict = (
+            network_coverage.assess(grid.extent, grid.cell, net.extent, net.cell) if grid and grid.extent else None
+        )
+        if verdict is None:
+            unread.append((path, read))
+            continue
+        if verdict.state == network_coverage.COVERS:
+            continue
+        assert grid is not None and grid.extent is not None
+        where = (
+            f"{ctx.label(path)} reads {read.file}, which "
+            + ("only covers" if verdict.state == network_coverage.SMALLER else "covers")
+            + f" {network_coverage.describe(grid.extent)}"
+        )
+        yield verdict.state, Issue(
+            f"{where}, {_percent(verdict.share)} of the river network ({net.file}), which covers "
+            f"{network_coverage.describe(net.extent)}. "
+            + (
+                "That is a smaller area than the network: WBM does not stop, it fills the rest of the network with "
+                "0 or no data and the run completes with wrong results."
+                if verdict.state == network_coverage.SMALLER
+                else "WBM does not stop on the part it does not reach: it fills it with 0 or no data."
+            ),
+            (path, "Network"),
+        )
+    if unread:
+        yield "unread", Issue(
+            "The gateway could not read where "
+            + ", ".join(f"{ctx.label(p)} ({r.file})" for p, r in unread)
+            + " lie, so it cannot tell whether they cover the river network. WBM fills every network cell a "
+            "dataset's file does not reach with 0 or no data, without an error.",
+            tuple(p for p, _ in unread),
+        )
+
+
+@rule("network_not_covered")
+def _network_not_covered(ctx: Ctx) -> Iterable[Issue]:
+    return [i for kind, i in _network_coverage_issues(ctx) if kind == network_coverage.SMALLER]
+
+
+@rule("network_partly_covered")
+def _network_partly_covered(ctx: Ctx) -> Iterable[Issue]:
+    return [i for kind, i in _network_coverage_issues(ctx) if kind == network_coverage.PARTIAL]
+
+
+@rule("network_coverage_unread")
+def _network_coverage_unread(ctx: Ctx) -> Iterable[Issue]:
+    return [i for kind, i in _network_coverage_issues(ctx) if kind == "unread"]
+
+
 _SELF_ADDED_RE = re.compile(r"(?:_irr_\d+|^(?:dischMsk|runoffMsk|grndWtMsk)_.+)$")
 
 
@@ -1564,6 +1658,78 @@ async def _read_grids(source: model_input.Source, ctx: Ctx) -> None:
     cells = await model_input.gather(raster_grid.cell_size(loc) for _, loc in found.values())
     for (path, (file, _)), cell in zip(found.items(), cells):
         ctx.grids[path] = GridRead(file, cell)
+
+
+def covered_fields(ctx: Ctx) -> list[Target]:
+    """The dataset fields that are set and have to lie over the river network: a field of `type: dataset` that the run
+    reads (`dataset_targets`), other than the network itself and the fields marked `covers_part` (a mask, the aquifers),
+    which WBM reads onto the network's grid and fills with 0 where the file does not reach."""
+    fields = ctx.run.resolved.fields
+    out = []
+    for target in dataset_targets(ctx):
+        node = fields[target.field]
+        if node.type != "dataset" or target.field == "Network":
+            continue
+        if tree.covers_part(node, fields):
+            continue
+        out.append(target)
+    return out
+
+
+async def first_file_grid(source: model_input.Source, file: str) -> ExtentRead | None:
+    """The grid of a raster file the run reads (the first file of a dataset), or None when it is not a raster the
+    reader knows by name or is not in the model input (the coverage rule says so). The grid is None when the gateway
+    cannot read it."""
+    location = model_input.locate(source, file)
+    if location is None or file_kind_of(file) != "raster" or not await model_input.file_exists(location):
+        return None
+    return ExtentRead(file, await raster_grid.grid(location))
+
+
+async def read_network(
+    source: model_input.Source, file: str, catalogue: Sequence[tuple[str, dict]] | None
+) -> NetworkRead | None:
+    """Where the river network file lies: the `spatialCoverage` of its `networks[]` entry in the model input that
+    publishes it, else the file's own header; None when the file is not in a model input. Its cell size is the file's."""
+    location = model_input.locate(source, file)
+    if location is None:
+        return None
+    grid = await raster_grid.grid(location)
+    extent = grid.extent if grid else None
+    for mi_id, doc in catalogue or ():
+        box = model_parameters.network_box(location.path, doc.get("networks")) if mi_id == location.artifact_id else None
+        if box is not None:
+            north, south, east, west = box
+            extent = raster_grid.Extent(west, east, south, north)
+            break
+    return NetworkRead(file, extent, grid.cell if grid else None)
+
+
+async def read_extents(
+    source: model_input.Source, ctx: Ctx, catalogue: Sequence[tuple[str, dict]] | None
+) -> None:
+    """The river network and the extent of the first file of each dataset field that has to lie over it, into
+    `ctx.network` and `ctx.extents`. Nothing is read for a version without the rule, a run whose network is not a file of
+    a model input, or a field whose first file is not there (the coverage rule says so)."""
+    if not any(r["id"] == "network_not_covered" for r in tree.cross_rules(ctx.run.version)):
+        return
+    kind = _classify(ctx.text("Network"))
+    if kind is None or kind[0] != "file":
+        return
+    ctx.network = await read_network(source, kind[1], catalogue)
+    if ctx.network is None:
+        return
+    wanted: dict[str, str] = {}
+    for target in covered_fields(ctx):
+        if target.kind == "init":
+            init = ctx.dataset(target.field)
+            file = first_opened_file(init) if init is not None else None
+        else:
+            file = target.container_path
+        if file:
+            wanted[target.field] = file
+    reads = await model_input.gather(first_file_grid(source, f) for f in wanted.values())
+    ctx.extents = {p: r for p, r in zip(wanted, reads) if r is not None}
 
 
 async def _read_table(source: model_input.Source, ctx: Ctx, target: Target) -> list[Target]:
@@ -2069,6 +2235,7 @@ async def check(
     try:
         source = await model_input.source_of(snapshot_id, snapshot, model_input_ids)
         ctx = await gather_files(source, run)
+        await read_extents(source, ctx, catalogue)
         for rule_id, file_rule in FILE_RULES.items():
             found[rule_id] = await file_rule(source, ctx)
     except model_input.ModelInputError as exc:

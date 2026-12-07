@@ -568,8 +568,8 @@ export function submitProblems(
 ): SubmitProblem[] {
   const whole: SubmitProblem[] = [];
   const byField: SubmitProblem[] = [];
-  const add = (field: DraftField, message: string) =>
-    byField.push({ field, step: FIELD_STEP[field], message });
+  const add = (field: DraftField, message: string, label?: string) =>
+    byField.push({ field, step: FIELD_STEP[field], message, ...(label ? { label } : {}) });
 
   if (blockedReason) whole.push({ step: "review", message: blockedReason });
   if (ctx.snapshotState === "gone") {
@@ -602,16 +602,16 @@ export function submitProblems(
     byField.push({
       field: "start",
       step: FIELD_STEP.start,
-      message: "Choose a start and an end date that exist.",
+      message: "pick a start and an end date.",
       label: "Run period",
     });
-  } else if (!startReal) add("start", "Choose a start date that exists.");
+  } else if (!startReal) add("start", "pick a start date.", "Run period");
   else {
     const rule = checkRunStartFor(ctx.dataset, start);
     if (rule) add("start", rule.message);
   }
   if (!endReal) {
-    if (startReal) add("end", "Choose an end date that exists.");
+    if (startReal) add("end", "pick an end date.", "Run period");
   } else if (startReal && start > end) add("end", "The end date is before the start date.");
   // The snapshot's multi-year aggregation: WBM stops at start-up unless its
   // first year lies inside the run. An edit saves these; a submit refuses them.

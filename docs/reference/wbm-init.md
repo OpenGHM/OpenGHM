@@ -399,6 +399,37 @@ Every case ran `wbm.pl -v -test` unless the row says otherwise, with the harness
 | `irr_no_collapse` (SLURM 22443769, local gateway, sim-20261127-10b435) | 26.10.0 | Wyoming, 2000-01-01..31, `Irrigation` on with `MIRCA2000_average_landCoverParameters.csv`, a crop area and the efficiency from the Crops input, `landCollapse` unset | 2 | "No crops initialized. Possible error in the CropParFile" (wbm.pl 5467): with no collapse WBM reads the groups `Irrigated` and `Rainfed` (`$sfx` empty, 5372-5385) and the published table has only `Irrigated_av`, `Rainfed_av` and `Fallow`. With `landCollapse => 'average'` it reads the `_av` groups; the code is the same in 22.1.1 (4602, 4682) and 23.9.0 (5111, 5193) |
 | `v2_orig_irr` (SLURM 21609705, harness) | 23.9.0 | `Impervious` to the original `irrEfficiency.init` | 25 | "It has non-ASCII character \xC3 at column 15 of line 15", at reading the init |
 
+**Batch 8, memory by module** (2026-12-06 and 07; local gateway, WBM 26.10.0, toolkit `3012e74`)
+
+Drafts started from scratch, one month (31 days) each; MaxRSS from `sacct`. Global is the 5 arc-minute
+network (a 4320 x 1740 = 7,516,800-pixel box); Wyoming is 67,480 cells in a 158,688-pixel box. The
+`Runoff_mask` runs use `state.txt`: 51 rows, 52 polygons with WBM's "Unknown". These measurements are what
+`compute_estimate.py` (`CELLS_BASE_BYTES`, `MODULE_BYTES_PER_CELL`, `RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON`) is fitted to.
+
+| Network | Modules on | SLURM | MaxRSS | Elapsed |
+|---|---|---|---|---|
+| Global | none | 22437593 | 10.32 GB | |
+| Global | Glaciers | 22585042 | 10.51 GB | 6 min 39 s |
+| Global | Irrigation | 22579973 | 16.04 GB | 15 min 39 s |
+| Global | Runoff_mask | 22585600 | 37.51 GB | 16 min 26 s |
+| Global | Glaciers, Runoff_mask, Irrigation | 22579798 | 41.91 GB | 26 min 57 s |
+| Wyoming | none, Glaciers, Runoff_mask, both, Irrigation | | 0.50, 0.72, 0.93, 0.93, 0.64 GB | |
+
+Where it goes. `Runoff_mask` is about 27 GB of the 37.5 on Global: `runoffMask_init` makes one full-box
+layer per polygon (`wbm.pl` 5182, `@mask = map(($maskMaster == $$_[0]), @ID)`), and the component tracking
+keeps seven arrays of that shape in doubles (`$rnffMask` and the six at 1151-1156), about 68 bytes per pixel
+and polygon. Its cost grows with the box and the polygons, not with the network's cells. Irrigation adds
+about 2.7 KB per cell and Glaciers about 0.27 KB per cell; the base is about 0.7 GB plus 4 KB per cell, with
+every grid held as a full rectangular box of doubles, ocean included.
+
+What WBM could save (estimates, not measured):
+
+| Change in WBM | Global, three modules |
+|---|---|
+| none (today) | 42 GB, 28 cores asked |
+| the mask as one integer polygon-ID layer, and the tracked mask components per polygon (a 52-row table) instead of per pixel and polygon | about 17 GB, about 10 cores |
+| that, and the network's cells held as a list instead of a full box, in single precision where the physics allows | about 5-8 GB, 4-5 cores |
+
 ## 10. Where the sources disagree
 
 The input spreadsheet, the WBM manual, the two code versions and the measurements, key by

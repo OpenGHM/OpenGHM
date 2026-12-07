@@ -2,9 +2,11 @@
 
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { isRealDate } from "@/lib/jobs/run-start";
 import { draftField } from "@/components/workspace/draft-field";
 import { DraftPanel, DraftSection } from "@/components/workspace/draft-section";
-import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
+import { DraftStepHeading, SectionHead, sectionHeadingId } from "@/components/workspace/draft-step-heading";
 import { ModelParametersSection } from "@/components/workspace/model-parameters/model-parameters-section";
 import { RunPeriodSetting } from "@/components/workspace/run-period-setting";
 import { ChoiceSettingRow } from "@/components/workspace/setting-choice-row";
@@ -25,8 +27,10 @@ function spanOf(a: { start: string; end: string }, b: { start: string; end: stri
 }
 
 /**
- * The "Where and when" section of the draft, the tree's `region_period` group: where the simulation runs (the
- * river network), when it runs and whether the model is spun up first.
+ * The "Where" and "When" sections of the draft, the two halves of the tree's `region_period` group (the page draws Climate
+ * between them: the run must lie inside the period the climate data covers, so it is chosen first). Where is the river
+ * network and the routing method; When is the run period and the spin-up. `part` says which one this draws (both, one under
+ * the other, when it is left out).
  *
  * - **Region.** The river network, named as a region: a row whose drawer lists the published networks
  *   (`ModelParametersSection` draws it, ADR 0054).
@@ -69,7 +73,10 @@ export function DraftRegionStep({
   onRetryModelParameters,
   onParametersChange,
   disabled = false,
+  part,
 }: {
+  /** Which section: Where, When, or both. */
+  part?: "where" | "when";
   datasetId: string;
   ctx: DraftContext;
   parameters: JobParameters;
@@ -94,7 +101,8 @@ export function DraftRegionStep({
   disabled?: boolean;
 }) {
   const dataset = ctx.dataset;
-  const SECTION_LABEL = SETTINGS_SECTIONS.find((section) => section.id === "where")?.label;
+  const WHEN_LABEL = SETTINGS_SECTIONS.find((section) => section.id === "when")?.label;
+  const WHERE_LABEL = SETTINGS_SECTIONS.find((section) => section.id === "where")?.label;
   const isCode = !!ctx.code;
   const tree = modelParameters?.status === "ready" ? modelParameters.tree : null;
   // The run lies inside what the chosen climate data covers. A snapshot's draft is not held to the snapshot's own
@@ -134,7 +142,7 @@ export function DraftRegionStep({
       startRefusal={startRefusal}
       serverErrors={serverErrors}
       checks={checks}
-      eyebrow={SECTION_LABEL}
+      eyebrow={WHEN_LABEL}
       lockedReason={needsForcing ? "Needs the climate data first: the run must lie inside the period it covers." : null}
       onChange={(nextStart, nextEnd) =>
         set({
@@ -152,7 +160,7 @@ export function DraftRegionStep({
     tree && routing && routing.type === "enum" && routing.editable ? (
       <ChoiceSettingRow
         title="River routing"
-        eyebrow={SECTION_LABEL}
+        eyebrow={WHERE_LABEL}
         field={routing}
         custom={parameters.custom_params}
         fromCode={isCode}
@@ -171,36 +179,41 @@ export function DraftRegionStep({
   // The section draws the row when it has the tree's group; without it (loading, unreadable, none) the row stands alone.
   const drawn = tree !== null && stepGroup(tree.groups, "region_period") !== null;
 
-  return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-4 border-0 p-0">
-      <DraftStepHeading step="region_period">
-        Where the simulation runs, when it runs, and whether the model is spun up before it.
-      </DraftStepHeading>
+  const datesPicked = isRealDate(start) && isRealDate(end);
+  const showWhere = part !== "when";
+  const showWhen = part !== "where";
+  const onChange = (custom_params: JobParameters["custom_params"], forks?: JobParameters["forks"]) =>
+    set(forks === undefined ? { custom_params } : { custom_params, forks });
+  const listed = modelInputIds ?? dataset?.uses.modelInputs.map((m) => m.id) ?? [];
 
-      <DraftPanel>
-        {modelParameters && (
-          <ModelParametersSection
-            state={modelParameters}
-            step="region_period"
-            datasetId={datasetId}
-            custom={parameters.custom_params}
-            forks={parameters.forks ?? null}
-            errors={customErrors}
-            error={customError}
-            listed={modelInputIds ?? dataset?.uses.modelInputs.map((m) => m.id) ?? []}
-            period={{ start, end }}
-            estimate={estimate}
-            rows
-            slots={{ period, routing: routingRow }}
-            locked={needsForcing ? { spinup: "Set with the run period." } : undefined}
-            onChange={(custom_params, forks) =>
-              set(forks === undefined ? { custom_params } : { custom_params, forks })
-            }
-            onRetry={onRetryModelParameters}
-          />
-        )}
-        {/* The dates do not wait for the tree: while it loads, cannot be read, or has no rows, the row stands alone. */}
-        {!(modelParameters && drawn) && <SettingsCard label="Run period">{period}</SettingsCard>}
+  return (
+    <>
+      {showWhere && (
+        <fieldset disabled={disabled} className="min-w-0 space-y-4 border-0 p-0">
+          <DraftStepHeading step="region_period">
+            Where the simulation runs: the river network fixes the grid, the extent and the resolution.
+          </DraftStepHeading>
+
+          <DraftPanel>
+            {modelParameters && (
+              <ModelParametersSection
+                state={modelParameters}
+                step="region_period"
+                part="where"
+                datasetId={datasetId}
+                custom={parameters.custom_params}
+                forks={parameters.forks ?? null}
+                errors={customErrors}
+                error={customError}
+                listed={listed}
+                period={{ start, end }}
+                estimate={estimate}
+                rows
+                slots={{ routing: routingRow }}
+                onChange={onChange}
+                onRetry={onRetryModelParameters}
+              />
+            )}
 
         {spatial !== null && (
           <DraftSection title="Settings that can't run yet">
@@ -229,7 +242,50 @@ export function DraftRegionStep({
             </div>
           </DraftSection>
         )}
-      </DraftPanel>
-    </fieldset>
+          </DraftPanel>
+        </fieldset>
+      )}
+      {showWhen && (
+        <fieldset disabled={disabled} className={`min-w-0 space-y-4 border-0 p-0${showWhere ? " mt-9" : ""}`}>
+          <SectionHead section="when" title={WHEN_LABEL} headingProps={{ id: sectionHeadingId("when"), tabIndex: -1 }}>
+            When it runs, inside the period the climate data covers, and whether the model is spun up before it.
+          </SectionHead>
+
+          <DraftPanel>
+            {modelParameters && (
+              <ModelParametersSection
+                state={modelParameters}
+                step="region_period"
+                part="when"
+                datasetId={datasetId}
+                custom={parameters.custom_params}
+                forks={parameters.forks ?? null}
+                errors={customErrors}
+                error={customError}
+                listed={listed}
+                period={{ start, end }}
+                estimate={estimate}
+                rows
+                slots={{ period }}
+                locked={needsForcing ? { spinup: "Set with the run period." } : undefined}
+                onChange={onChange}
+                onRetry={onRetryModelParameters}
+              />
+            )}
+            {/* The dates do not wait for the tree: while it loads, cannot be read, or has no rows, the row stands alone. */}
+            {/* Until the tree has loaded, dates that are not picked yet are not called Required: nothing is drawn but a skeleton. */}
+            {modelParameters?.status === "loading" && !datesPicked ? (
+              <div role="status" aria-busy="true" className="space-y-3 rounded-2xl border border-border bg-card px-5 py-4">
+                <span className="sr-only">Loading the run period…</span>
+                <Skeleton className="h-4 w-1/3" />
+                <Skeleton className="h-5 w-1/2" />
+              </div>
+            ) : (
+              !(modelParameters && drawn) && <SettingsCard label="Run period">{period}</SettingsCard>
+            )}
+          </DraftPanel>
+        </fieldset>
+      )}
+    </>
   );
 }

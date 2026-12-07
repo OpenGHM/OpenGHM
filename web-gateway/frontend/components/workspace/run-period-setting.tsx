@@ -46,9 +46,19 @@ export interface RunPeriodProps {
   lockedReason?: string | null;
 }
 
+/** The quiet line under an unset Run period. */
+function unsetHint(start: string, end: string): string {
+  if (isRealDate(start)) return "Pick an end date.";
+  if (isRealDate(end)) return "Pick a start date.";
+  return "Pick a start and an end date.";
+}
+
+/** Whether a message is the "pick a date" ask for an empty field, which a field says only once it was touched or Apply was tried. */
+const isAsk = (text: string | null): boolean => text !== null && text.startsWith("Pick a");
+
 /**
  * The run period as a row (ADR 0054): the two dates, how long that is, and a line in red under it for a date that breaks
- * the snapshot's rules. Edit opens the drawer: the two dates, the bar of the run on the period it must lie in, a button
+ * the snapshot's rules (and, while no dates are picked, the red Required mark with a quiet line, as the other rows). Edit opens the drawer: the two dates, the bar of the run on the period it must lie in, a button
  * for the nearest good start and, for a code basis, the whole years. A snapshot whose runs start on January 1 has no
  * date to type for the start: a year to choose (and for the end too, while it is a December 31). The dates are staged;
  * Apply writes both.
@@ -57,6 +67,8 @@ export function RunPeriodSetting(props: RunPeriodProps) {
   const [open, setOpen] = useState(false);
   const { start, end, coverage, coverageOf, lockedReason } = props;
   const messages = periodMessages({ ...props, serverErrors: props.serverErrors });
+  // nothing picked yet: the row is Required with a quiet line, as the other rows are; red is for a date that breaks a rule
+  const unset = !isRealDate(start) || !isRealDate(end);
   const span = describeSpan(start, end);
   // a snapshot's own period is on the bar in the drawer; the climate data of a code basis is not said anywhere else
   const years = coverage && coverageOf === "the climate data" ? coverageYears(coverage) : null;
@@ -70,9 +82,10 @@ export function RunPeriodSetting(props: RunPeriodProps) {
         value={isRealDate(start) && isRealDate(end) ? `${start} → ${end}` : "Not set"}
         mono={false}
         meta={meta || null}
-        state={lockedReason ? "locked" : null}
+        state={lockedReason ? "locked" : unset ? "required" : null}
         lockedReason={lockedReason ?? undefined}
-        error={lockedReason ? null : [messages.start, messages.end].filter(Boolean).join(" ") || null}
+        requiredHint={unset ? unsetHint(start, end) : null}
+        error={lockedReason || unset ? null : [messages.start, messages.end].filter(Boolean).join(" ") || null}
         action={lockedReason ? null : { label: "Edit", onClick: () => setOpen(true), expanded: open, reveals: ["start", "end"] }}
       />
       {open && <PeriodDrawer {...props} onClose={() => setOpen(false)} />}
@@ -93,6 +106,13 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
     settled: start === props.start && end === props.end,
   });
   const dirty = start !== props.start || end !== props.end;
+  // an empty field is not called wrong the moment the drawer opens: once it was touched, or Apply was tried
+  const [touched, setTouched] = useState({ start: false, end: false });
+  const [tried, setTried] = useState(false);
+  const shown = {
+    start: isAsk(messages.start) && !tried && !touched.start ? null : messages.start,
+    end: isAsk(messages.end) && !tried && !touched.end ? null : messages.end,
+  };
   // A snapshot whose runs start on January 1 has years to choose, not dates to type; the end too while it is a December 31
   // (or the snapshot's own end). Decided on the saved dates, so the control does not change under a hand that is using it.
   const byYear = dataset?.runStartAlignment === "year" && coverage !== null;
@@ -107,8 +127,16 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
       title="Run period"
       help="period"
       returnTo="period"
-      canApply={dirty}
-      onApply={() => props.onChange(start, end)}
+      // nothing picked yet: Apply stays on so that trying it says what is missing
+      canApply={dirty || !isRealDate(start) || !isRealDate(end)}
+      onApply={() => {
+        // a date that does not exist is not applied: say what is missing and keep the drawer open
+        if (!isRealDate(start) || !isRealDate(end)) {
+          setTried(true);
+          return false;
+        }
+        props.onChange(start, end);
+      }}
       onClose={onClose}
     >
       <div className="grid gap-3.5 sm:grid-cols-2">
@@ -122,9 +150,12 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
               field="start"
               options={startYearOptions(dataset, coverage, end)}
               value={start}
-              invalid={messages.start !== null}
-              describedBy={describedBy(messages.start, `${id}-start-error`)}
-              onChange={setStart}
+              invalid={shown.start !== null}
+              describedBy={describedBy(shown.start, `${id}-start-error`)}
+              onChange={(v) => {
+                setTouched((t) => ({ ...t, start: true }));
+                setStart(v);
+              }}
             />
           ) : (
             <Input
@@ -135,15 +166,18 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
               min={coverage?.start}
               max={coverage?.end}
               value={start}
-              aria-invalid={messages.start !== null || undefined}
-              aria-describedby={describedBy(messages.start, `${id}-start-error`)}
-              onChange={(e) => setStart(e.target.value)}
+              aria-invalid={shown.start !== null || undefined}
+              aria-describedby={describedBy(shown.start, `${id}-start-error`)}
+              onChange={(e) => {
+                setTouched((t) => ({ ...t, start: true }));
+                setStart(e.target.value);
+              }}
             />
           )}
           <div aria-live="polite">
-            {messages.start && (
+            {shown.start && (
               <p id={`${id}-start-error`} className="text-[13px] text-destructive">
-                {messages.start}
+                {shown.start}
                 {messages.suggestion && (
                   <>
                     {" "}
@@ -171,9 +205,12 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
               field="end"
               options={endYearOptions(dataset, coverage, start)}
               value={end}
-              invalid={messages.end !== null}
-              describedBy={describedBy(messages.end, `${id}-end-error`)}
-              onChange={setEnd}
+              invalid={shown.end !== null}
+              describedBy={describedBy(shown.end, `${id}-end-error`)}
+              onChange={(v) => {
+                setTouched((t) => ({ ...t, end: true }));
+                setEnd(v);
+              }}
             />
           ) : (
             <Input
@@ -184,15 +221,18 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
               min={coverage?.start}
               max={coverage?.end}
               value={end}
-              aria-invalid={messages.end !== null || undefined}
-              aria-describedby={describedBy(messages.end, `${id}-end-error`)}
-              onChange={(e) => setEnd(e.target.value)}
+              aria-invalid={shown.end !== null || undefined}
+              aria-describedby={describedBy(shown.end, `${id}-end-error`)}
+              onChange={(e) => {
+                setTouched((t) => ({ ...t, end: true }));
+                setEnd(e.target.value);
+              }}
             />
           )}
           <div aria-live="polite">
-            {messages.end && (
+            {shown.end && (
               <p id={`${id}-end-error`} className="text-[13px] text-destructive">
-                {messages.end}
+                {shown.end}
               </p>
             )}
           </div>

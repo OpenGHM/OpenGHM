@@ -365,10 +365,20 @@ describe("the draft region step: dates", () => {
 
   it("says a date that does not exist and an end before the start", () => {
     step({ parameters: { ...PARAMETERS, temporal_range_start: "", temporal_range_end: "2000-01-01" } });
-    expect(periodRow().textContent).toContain("Not set");
-    expect(periodRow().textContent).toContain("Choose a start date that exists.");
+    // nothing picked: the same pattern as the other required rows, a red chip and a quiet line, no red error
+    expect(periodRow().textContent).toContain("Required");
+    expect(periodRow().textContent).toContain("Pick a start date.");
+    expect(periodRow().textContent).not.toContain("that exists");
+    expect(periodRow().querySelector(".text-destructive:not(span)")).toBeNull();
     openPeriod();
+    // an empty field is not called wrong the moment the drawer opens
+    expect(start().getAttribute("aria-invalid")).toBeNull();
+    expect(inDrawer().queryByText("Pick a start date.")).toBeNull();
+    // Apply with a date missing keeps the drawer open and says so
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
     expect(start().getAttribute("aria-invalid")).toBe("true");
+    expect(inDrawer().getByText("Pick a start date.")).toBeTruthy();
     cleanup();
     step({ parameters: { ...PARAMETERS, temporal_range_end: "2000-12-31" } });
     expect(periodRow().textContent).toContain("The end date is before the start date.");
@@ -403,12 +413,13 @@ describe("the draft region step: without a snapshot", () => {
 describe("the draft region step: the parts, in order", () => {
   it("opens with the run period and the spin-up as rows of one card, under the section's own title", () => {
     step({ modelParameters: TREE });
-    const card = screen.getByRole("list", { name: "Where and when settings" });
+    const card = screen.getByRole("list", { name: "When settings" });
     expect(within(card).getAllByRole("listitem").map((row) => row.getAttribute("data-setting-row"))).toEqual(["period", "spinup"]);
     expect(within(card).getByRole("button", { name: "Edit Run period" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Edit Spin-up" })).toBeTruthy();
     // On its own the step has the title of a step; on the settings page it is the section's.
     expect(screen.getByRole("heading", { level: 2, name: "Region and period" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "When" })).toBeTruthy();
     expect(screen.queryByText("Fake Snapshot")).toBeNull();
   });
 
@@ -641,7 +652,7 @@ describe("the draft region step: a draft from a code version, before the climate
     expect(within(period).getByText("Locked")).toBeTruthy();
     expect(period.textContent).toContain("Needs the climate data first");
     // the reason is enough: no red line about dates that cannot be set yet
-    expect(period.textContent).not.toContain("Choose a start date that exists.");
+    expect(period.textContent).not.toContain("Pick a start date.");
     expect(screen.queryByRole("button", { name: "Edit Run period" })).toBeNull();
     const spinup = screen.getByText("Spin-up").closest("li")!;
     expect(within(spinup).getByText("Locked")).toBeTruthy();
@@ -649,8 +660,16 @@ describe("the draft region step: a draft from a code version, before the climate
     expect(screen.queryByRole("button", { name: "Edit Spin-up" })).toBeNull();
   });
 
-  it("does not lock them while the tree is not there to say what the forcing covers", () => {
+  it("says nothing red or locked while the tree is not there to say what the forcing covers: a skeleton", () => {
     step({ ctx: CODE, parameters: BLANK, modelParameters: { status: "loading" } });
+    expect(screen.getByText("Loading the run period…")).toBeTruthy();
+    expect(screen.queryByText("Required")).toBeNull();
+    expect(screen.queryByText("Locked")).toBeNull();
+    expect(screen.queryByText(/that exists/)).toBeNull();
+  });
+
+  it("does not lock dates that are already picked while the tree is not there", () => {
+    step({ ctx: CODE, parameters: PARAMETERS, modelParameters: { status: "loading" } });
     expect(screen.getByRole("button", { name: "Edit Run period" })).toBeTruthy();
     expect(screen.queryByText("Locked")).toBeNull();
   });
@@ -723,8 +742,9 @@ describe("the draft region step: the river routing method", () => {
     const row = screen.getByRole("button", { name: "Change River routing" }).closest("li")!;
     expect(row.getAttribute("data-setting-row")).toBe("Routing.method");
     expect(row.textContent).toContain("LRR");
-    const rows = Array.from(row.parentElement!.children).map((li) => li.getAttribute("data-setting-row"));
-    expect(rows.indexOf("Routing.method")).toBeLessThan(rows.findIndex((r) => r?.includes("Run period") || r === "period"));
+    // Where comes before When on the page
+    const period = document.querySelector('[data-setting-row="period"]')!;
+    expect(row.compareDocumentPosition(period) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("writes the method chosen in the drawer, and Reset takes it back", async () => {

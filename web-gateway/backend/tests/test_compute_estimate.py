@@ -486,8 +486,80 @@ def test_a_module_on_adds_adr_0048s_difference_to_the_per_cell_figures():
     assert with_module.time_seconds == math.ceil(18 + ce.SECONDS_PER_CELL_DAY * GLOBAL_CELLS * 30)
     assert with_module.memory_bytes == math.ceil(0.7e9 + ce.BYTES_PER_CELL * GLOBAL_CELLS)
     assert with_module.time_seconds > 5 * plain.time_seconds and with_module.cores > plain.cores
-    # one module or several: the difference is added once, until each is measured
+    # the time of one module or several: the difference is added once
     assert ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS, ("Reservoirs", "Glaciers"))).time_seconds == with_module.time_seconds
+    # Reservoirs has no memory term of its own: the unmeasured bound, said in the notes
+    assert with_module.memory_notes == ("A module that is on has no memory measurement yet, so its memory is an upper bound.",)
+    # two unmeasured modules add the bound once
+    two = ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS, ("Reservoirs", "openWaterEvap")))
+    assert two.memory_bytes == with_module.memory_bytes
+
+
+GLOBAL_PIXELS, WYOMING_PIXELS = 4320 * 1740, 551 * 288
+GB = 1e9
+
+
+def _memory(cells, modules, pixels=None, polygons=None):
+    return ce.estimate_from_cells(ce.CodeShape(31, cells, tuple(modules), pixels, polygons)).memory_bytes
+
+
+def test_irrigation_and_glaciers_add_a_term_per_network_cell():
+    base = _memory(GLOBAL_CELLS, ())
+    assert _memory(GLOBAL_CELLS, ("Irrigation",)) - base == pytest.approx(2.7e3 * GLOBAL_CELLS, abs=1)
+    assert _memory(GLOBAL_CELLS, ("Glaciers",)) - base == pytest.approx(0.27e3 * GLOBAL_CELLS, abs=1)
+    assert ce.estimate_from_cells(ce.CodeShape(31, GLOBAL_CELLS, ("Glaciers", "Irrigation"))).memory_notes == ()
+
+
+def test_global_glaciers_only_and_irrigation_only_lie_just_above_what_was_measured():
+    # SLURM 22585042 (10,264,560K) and 22579973 (15,661,648K)
+    for modules, measured in ((("Glaciers",), 10264560 * 1024), (("Irrigation",), 15661648 * 1024)):
+        found = _memory(GLOBAL_CELLS, modules)
+        assert measured <= found <= 1.10 * measured
+
+
+def test_runoff_mask_is_pixels_times_polygons_times_bytes_and_not_cells():
+    base = _memory(GLOBAL_CELLS, ())
+    one = _memory(GLOBAL_CELLS, ("Runoff_mask",), GLOBAL_PIXELS, 52)
+    assert one - base == pytest.approx(ce.RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON * GLOBAL_PIXELS * 52, abs=1)
+    # twice the polygons or the pixels, twice the term; the network's cells do not enter it
+    assert _memory(GLOBAL_CELLS, ("Runoff_mask",), GLOBAL_PIXELS, 104) - base == pytest.approx(2 * (one - base), abs=2)
+    assert _memory(GLOBAL_CELLS, ("Runoff_mask",), 2 * GLOBAL_PIXELS, 52) - base == pytest.approx(2 * (one - base), abs=2)
+    assert _memory(10_000, ("Runoff_mask",), GLOBAL_PIXELS, 52) - _memory(10_000, ()) == pytest.approx(one - base, abs=1)
+    assert ce.estimate_from_cells(ce.CodeShape(31, GLOBAL_CELLS, ("Runoff_mask",), GLOBAL_PIXELS, 52)).memory_notes == ()
+
+
+def test_runoff_mask_falls_back_to_a_conservative_count_and_says_so():
+    base = _memory(GLOBAL_CELLS, ())
+    found = ce.estimate_from_cells(ce.CodeShape(31, WYOMING_CELLS, ("Runoff_mask",)))
+    term = ce.RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON * ce.RUNOFF_MASK_FALLBACK_PIXELS * ce.RUNOFF_MASK_FALLBACK_POLYGONS
+    assert found.memory_bytes == pytest.approx(_memory(WYOMING_CELLS, ()) + term, abs=1)
+    assert len(found.memory_notes) == 2 and "pixels" in found.memory_notes[0] and "polygons" in found.memory_notes[1]
+    only_polygons = ce.estimate_from_cells(ce.CodeShape(31, WYOMING_CELLS, ("Runoff_mask",), WYOMING_PIXELS, None))
+    assert len(only_polygons.memory_notes) == 1 and "polygons" in only_polygons.memory_notes[0]
+    only_pixels = ce.estimate_from_cells(ce.CodeShape(31, WYOMING_CELLS, ("Runoff_mask",), None, 52))
+    assert len(only_pixels.memory_notes) == 1 and "pixels" in only_pixels.memory_notes[0]
+    assert found.memory_bytes > _memory(WYOMING_CELLS, ("Runoff_mask",), WYOMING_PIXELS, 52)
+
+
+def test_the_three_module_global_run_is_estimated_at_least_as_high_as_measured():
+    # SLURM 22579798: 40,932,936K = 41.91 GB
+    found = _memory(GLOBAL_CELLS, ("Glaciers", "Runoff_mask", "Irrigation"), GLOBAL_PIXELS, 52)
+    assert 40932936 * 1024 <= found <= 1.10 * 40932936 * 1024
+
+
+@pytest.mark.parametrize(
+    "modules, measured_kib",
+    [
+        ((), 484724),
+        (("Glaciers",), 707576),
+        (("Runoff_mask",), 912844),
+        (("Glaciers", "Runoff_mask"), 908788),
+        (("Irrigation",), 625724),
+    ],
+)
+def test_wyoming_runs_are_never_under_estimated(modules, measured_kib):
+    # 52 polygons: the attribute file's rows are an upper bound of the 42 inside Wyoming's box
+    assert _memory(WYOMING_CELLS, modules, WYOMING_PIXELS, 52) >= measured_kib * 1024
 
 
 def test_a_long_run_is_capped_at_one_jobs_limit_and_not_at_the_run_limit():
@@ -551,3 +623,85 @@ def test_fewer_variables_and_fewer_days_cost_less(wyoming):
 def test_a_network_the_model_input_does_not_describe_has_no_storage_estimate(wyoming):
     found = storage_of(wyoming, **{**ONE_MONTH, "custom_params": {**ONE_MONTH["custom_params"], "Network": "/wbm/data/network/x.asc"}})
     assert found is None
+
+
+# ---- where the Runoff_mask figures come from ------------------------------------------------------
+
+
+def _entry(west, east, south, north, value=5, unit="arc-minute"):
+    return {
+        "file": "network/x.tif",
+        "spatialCoverage": {"westlimit": west, "eastlimit": east, "southlimit": south, "northlimit": north, "units": "Decimal degrees", "projection": "EPSG:4326"},
+        "resolution": {"value": value, "unit": unit},
+    }
+
+
+def test_the_pixels_of_a_network_entry_are_its_box_over_its_resolution():
+    assert ce._pixels_of_entry(_entry(-180, 180, -60, 85)) == GLOBAL_PIXELS
+    assert ce._pixels_of_entry(_entry(-123.75, -77.8333, 28.9167, 52.9167)) == WYOMING_PIXELS
+    assert ce._pixels_of_entry(_entry(-180, 180, -60, 85, 300, "arc-second")) == GLOBAL_PIXELS
+    assert ce._pixels_of_entry({"file": "x"}) is None and ce._pixels_of_entry(None) is None
+
+
+class _Run:
+    values = {"Runoff_mask": {"attFile": "/wbm/data/masks/state.txt"}}
+
+
+def _patch_files(monkeypatch, rows, grid=None):
+    from app.wbm_init import model_input, raster_grid, table_header
+
+    async def source_of(*_a, **_k):
+        return model_input.Source("", ("mi",))
+
+    async def count_rows(location):
+        return rows
+
+    async def grid_of(location):
+        return grid
+
+    monkeypatch.setattr(model_input, "source_of", source_of)
+    monkeypatch.setattr(model_input, "locate", lambda source, path, **k: model_input.Location("model-inputs", "mi", path.split("/wbm/data/")[-1]))
+    monkeypatch.setattr(table_header, "count_rows", count_rows)
+    monkeypatch.setattr(raster_grid, "grid", grid_of)
+
+
+def test_the_polygons_are_the_tables_data_rows_plus_unknown_and_the_pixels_come_from_networks(monkeypatch):
+    _patch_files(monkeypatch, 51)
+    documents = {"mi": {"networks": [_entry(-180, 180, -60, 85)]}}
+    documents["mi"]["networks"][0]["file"] = "network/05min_flwdir.tif"
+    assert asyncio.run(ce._runoff_mask_shape(_Run, "/wbm/data/network/05min_flwdir.tif", ["mi"], documents)) == (GLOBAL_PIXELS, 52)
+
+
+def test_without_networks_pixels_the_rasters_own_extent_and_cell_size_are_used(monkeypatch):
+    from app.wbm_init import raster_grid
+
+    cell = 5 / 60
+    grid = raster_grid.Grid(raster_grid.CellSize(cell, cell), raster_grid.Extent(-180, 180, -60, 85))
+    _patch_files(monkeypatch, None, grid)
+    assert asyncio.run(ce._runoff_mask_shape(_Run, "/wbm/data/network/05min_flwdir.tif", ["mi"], {"mi": {}})) == (GLOBAL_PIXELS, None)
+
+
+def test_a_table_longer_than_what_is_read_or_absent_has_no_count():
+    from app.wbm_init import table_header, model_input
+    from app.services import tree_browse
+
+    head = b"ID\tName\n" + b"".join(b"%d\ts%d\n" % (i, i) for i in range(51)) + b"\n"
+    loc = model_input.Location("model-inputs", "mi-count", "masks/state.txt")
+
+    async def whole(*_a):
+        return head, len(head)
+
+    async def cut(*_a):
+        return head, len(head) + 1
+
+    async def missing(*_a):
+        raise tree_browse.PathNotFound("x")
+
+    for read, expected in ((whole, 51), (cut, None), (missing, None)):
+        model_input._headers.clear()
+        orig = tree_browse.read_range
+        tree_browse.read_range = read
+        try:
+            assert asyncio.run(table_header.count_rows(loc)) == expected
+        finally:
+            tree_browse.read_range = orig

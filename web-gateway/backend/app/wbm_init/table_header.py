@@ -181,3 +181,25 @@ async def read_groups(location: Location) -> TableGroups:
     found = parse_groups(data, complete=size <= len(data))
     model_input._remember(model_input._headers, key, found)
     return found
+
+
+async def count_rows(location: Location) -> int | None:
+    """How many data rows (the non-blank lines after the header) the table at `location` has, from one ranged `GET` of at
+    most `GROUP_BYTES`, kept like the other reads. None when it cannot be told: the table is absent, cannot be read right
+    now, is empty, or goes on past what was read (a count of its head would be a lower bound). Never raises."""
+    key = (location.kind, location.artifact_id, location.path + "\0rows")
+    cached = model_input._headers.get(key)
+    if cached is not None:
+        model_input._headers.move_to_end(key)
+        return cached or None  # type: ignore[return-value]
+    try:
+        data, size = await tree_browse.read_range(location.kind, location.artifact_id, location.path, 0, GROUP_BYTES)
+    except (tree_browse.PathNotFound, tree_browse.PreviewUnavailable) as exc:
+        logger.info("Could not count the rows of %s: %s", location.path, exc)
+        return None
+    if size > len(data):
+        return None
+    lines = data.decode("utf-8", errors="replace").split("\n")
+    rows = sum(1 for line in lines[1:] if _trim(line))
+    model_input._remember(model_input._headers, key, rows)  # type: ignore[arg-type]
+    return rows or None

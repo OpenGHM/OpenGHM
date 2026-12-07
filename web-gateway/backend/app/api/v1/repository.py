@@ -30,6 +30,9 @@ from app.models.job import (
     SpoolCheckResponse,
 )
 from app.models.repository import (
+    DatasetCoverageEntry,
+    DatasetCoverageRequest,
+    DatasetCoverageResponse,
     DatasetDetailResponse,
     DatasetResponse,
     FolderSummary,
@@ -57,6 +60,7 @@ from app.models.repository import (
 from app.models.user import TokenPayload
 from app.services import (
     code_run,
+    dataset_coverage,
     compute_estimate,
     draft_basis,
     job_script,
@@ -698,8 +702,36 @@ def _estimate_response(found: compute_estimate.ComputeEstimate | None) -> Comput
         reference=dict(found.entry),
     )
     if found.basis == "cells":
-        return CellsComputeEstimateResponse(**fields, cells=found.cells or 0, modules=list(found.modules))
+        return CellsComputeEstimateResponse(**fields, cells=found.cells or 0, modules=list(found.modules), memory_notes=list(found.memory_notes))
     return ComputeEstimateResponse(**fields)
+
+
+@router.post("/dataset-coverage")
+async def get_dataset_coverage(
+    body: DatasetCoverageRequest,
+    _user: TokenPayload = Depends(require_permission(Permission.REPO_VIEW)),
+) -> DatasetCoverageResponse:
+    """For the dataset chooser: how each of `datasets` lies over the draft's river network, so a dataset that covers a
+    smaller area than the network can be marked before it is chosen (the submit's rules `network_not_covered` and
+    `network_partly_covered` refuse it, and judge it by the same call). A dataset has no extent in its metadata; the
+    extent is the one of its first file's header, read once and kept. The answer holds one entry per dataset, in
+    order; `unknown` (no mark) when the gateway cannot tell. It depends on no snapshot: a model input is
+    identified by its id, and nothing is read that a person could not read anonymously."""
+    network_known, found = await dataset_coverage.coverage(
+        dataset_coverage.Ref(body.network.model_input_id, body.network.value),
+        [dataset_coverage.Ref(d.model_input_id, d.value) for d in body.datasets],
+        await model_parameters.read_catalogue(get_db()),
+    )
+    return DatasetCoverageResponse(
+        network_known=network_known,
+        datasets=[
+            DatasetCoverageEntry(
+                model_input_id=d.model_input_id, value=d.value, state=state,
+                share=None if share is None else round(share, 4),
+            )
+            for d, (state, share) in zip(body.datasets, found)
+        ],
+    )
 
 
 @router.post("/datasets/{dataset_id}/checks")

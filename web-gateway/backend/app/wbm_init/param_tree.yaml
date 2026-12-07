@@ -124,6 +124,10 @@
 #             version stops at the start unless the first files of these datasets (the first listed
 #             against each of the others) have one cell size. The rules `same_grid_datasets` and
 #             `same_grid_unread` read those cells before a submit; the module is switched on like any other
+#   covers_part   a dataset field, or a module whose dataset fields are all of this kind: the data is meant to
+#             cover only part of the river network (a mask of some polygons, the aquifers of a region), WBM puts 0
+#             outside it, and that is the intent. Every other dataset field of a code version in the rules
+#             `network_not_covered` and `network_partly_covered` is judged against the network's extent
 #   aliases   other keys WBM reads for the same setting; when the init has one, it wins
 #   form: block_or_file   the key takes a block {...} or the path of an .init holding it
 #   switch, on_if   a block that is on when its key holds a value: key_present is a value
@@ -537,9 +541,9 @@ tree:
               doc: "On: river mouths in a connected group of mouths (also diagonally) that reaches the edge of the network count as coastal (exorheic), never as endorheic. WBM reads it only when endorheic flow direction is off." }
           - { key: endorheic_buffer, wbm: wbmParam.endorheicBuffer, label: "Endorheic exclusion buffer", type: number, editable: true, default: 0, unit: km, show_if: "endorheic_dir == 0",
               doc: "A river mouth with cells outside the network, or ocean cells of the ocean mask, within this distance (a square window) counts as exorheic, not endorheic. WBM rounds the distance down to whole cells, at least one cell. WBM reads it only when endorheic flow direction is off." }
-          - { key: ocean_mask, wbm: wbmParam.oceanMask_file, label: "Ocean mask", type: dataset, accepts: [raster], show_if: "endorheic_dir == 0",
+          - { key: ocean_mask, wbm: wbmParam.oceanMask_file, label: "Ocean mask", type: dataset, covers_part: true, accepts: [raster], show_if: "endorheic_dir == 0",
               doc: "GDAL raster only." }
-          - { key: endorheic_mask, wbm: wbmParam.endorheicMask, label: "Endorheic mask", type: dataset, accepts: [init, raster], show_if: "endorheic_dir == 0" }
+          - { key: endorheic_mask, wbm: wbmParam.endorheicMask, label: "Endorheic mask", type: dataset, covers_part: true, accepts: [init, raster], show_if: "endorheic_dir == 0" }
           - { key: save_endorheic_mask, wbm: wbmParam.saveEndorhMask, label: "Save endorheic mask", type: bool01, editable: true, versions: ["22.1.1", "23.9.0"], default: 0,
               doc: "Save the endorheic basin mask to a file. WBM 26.10.0 reads the key under another name: saveEndoMask." }
           - { key: save_endo_mask, wbm: wbmParam.saveEndoMask, label: "Save endorheic mask", type: bool01, editable: true, versions: ["26.10.0"], default: 0,
@@ -549,6 +553,7 @@ tree:
         children:
           - module: groundwater_3d
             wbm: Aquifers
+            covers_part: true
             no_category: true
             name: "3D Groundwater Modeling"
             tier: advanced
@@ -891,11 +896,11 @@ tree:
                 label: "Polygon masks"
                 show_if: "mask_type == polygon"
                 children:
-                  - { key: mask_file, wbm: Runoff_mask.maskFile, subcategory: "Masks", pair: Runoff_mask.attFile, label: "Polygon ID raster", type: dataset, accepts: [raster], required: true,
+                  - { key: mask_file, wbm: Runoff_mask.maskFile, subcategory: "Masks", pair: Runoff_mask.attFile, label: "Polygon ID raster", type: dataset, covers_part: true, accepts: [raster], required: true,
                       doc: "Polygon IDs. GDAL raster only." }
                   - { key: att_file, wbm: Runoff_mask.attFile, subcategory: "Masks", pair: Runoff_mask.maskFile, label: "Polygon attribute file", type: file, accepts: [file], required: true, empty_is_value: true,
                       doc: "CSV of polygon attributes. Selects the polygon branch." }
-                  - { key: basin_id_file, wbm: Runoff_mask.basinIDFile, subcategory: "Digital river network basin ID", label: "Basin ID raster", type: dataset, accepts: [raster], empty_is_value: true,
+                  - { key: basin_id_file, wbm: Runoff_mask.basinIDFile, subcategory: "Digital river network basin ID", label: "Basin ID raster", type: dataset, covers_part: true, accepts: [raster], empty_is_value: true,
                       doc: "Optional; reduces the output to these basins. GDAL raster only." }
               - group: sub_pixel
                 label: "Sub-pixel masks"
@@ -1116,6 +1121,9 @@ cross_rules:
   - { id: snow_bands_files, level: error, rule: "snow_elevation_lapse on -> band files exist next to the Network file" }
   - { id: same_grid_datasets, level: error, rule: "a module with same_grid is on -> the cell sizes of the first files of its datasets (glMelt against glArea and glVolume) differ by at most 0.0001 of the second's, as WBM requires at the start", versions: ["23.9.0", "26.10.0"] }
   - { id: same_grid_unread, level: warn, rule: "a module with same_grid is on and the gateway could not read the grid of one of those files: WBM stops if they differ", versions: ["23.9.0", "26.10.0"] }
+  - { id: network_not_covered, level: error, rule: "the first file of a dataset field that is set (every dataset field of the tree except those marked covers_part) lies over less than half of the river network's box (networks[].spatialCoverage of its model input, else the network file's header): WBM puts 0 or no data in every cell outside the file and does not stop. A file may stop one cell short (the coarser of the two grids) and a file as wide as the world covers every longitude", versions: ["23.9.0", "26.10.0"] }
+  - { id: network_partly_covered, level: warn, rule: "the first file of a dataset field that is set lies over half or more of the river network's box but leaves more than one cell of it uncovered: WBM fills the rest with 0 or no data and does not stop", versions: ["23.9.0", "26.10.0"] }
+  - { id: network_coverage_unread, level: warn, rule: "the gateway could not read where the first file of a dataset field that is set lies (a format it does not read, a grid not in degrees), or the extent of the river network: whether it covers the network is not known", versions: ["23.9.0", "26.10.0"] }
   - { id: irrigation_efficiency, level: error, rule: "irrigated_crops on -> efficiency is an init or raster, unless tech_application_file is set" }
   - { id: irrigation_crop_groups, level: error, rule: "irrigated_crops on -> the Group column of the crop parameter table has Irrigated or Rainfed, or with land_collapse average Irrigated_av or Rainfed_av: WBM stops with 'No crops initialized' otherwise" }
   - { id: irrigation_crop_groups_unread, level: warn, rule: "irrigated_crops on and the gateway could not read the groups of the crop parameter table (or read only its start): WBM stops if the groups its land_collapse setting looks for are not there" }

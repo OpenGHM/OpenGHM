@@ -40,6 +40,21 @@ def _fresh_job_live():
 
 
 @pytest.fixture(autouse=True)
+def _no_extent_reads(request, monkeypatch):
+    """The model-input files of most fixtures are placeholders (a byte, not a raster), so the extent of a dataset's first
+    file (`cross_rules.read_extents`) would read nothing and every check would carry the rule's "could not read" warning.
+    Only a module that sets `READS_EXTENTS = True` (test_wbm_network_coverage) gets real reads."""
+    if not getattr(request.module, "READS_EXTENTS", False):
+        from app.wbm_init import cross_rules
+
+        async def none(source, ctx, catalogue):
+            return None
+
+        monkeypatch.setattr(cross_rules, "read_extents", none)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_s3_read(monkeypatch):
     """No test reaches Anvil S3: reading a snapshot's init (run_start) fails, which
     the code takes as "could not check" and blocks nothing. A test that wants an

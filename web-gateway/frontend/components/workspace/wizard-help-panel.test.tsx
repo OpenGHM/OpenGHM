@@ -47,7 +47,7 @@ function Sections({ step = "region_period", facts = {} }: { step?: HelpStep; fac
 describe("WizardHelpPanel", () => {
   it("opens on the step's overview, in a polite live region", () => {
     render(<Sections />);
-    expect(shown()).toBe("Region and period");
+    expect(shown()).toBe("Where and when");
     const live = document.querySelector("[aria-live]");
     expect(live?.getAttribute("aria-live")).toBe("polite");
     expect(live?.contains(within(screen.getByRole("complementary", { name: "Help" })).getByRole("heading", { level: 3 }))).toBe(
@@ -124,7 +124,7 @@ describe("WizardHelpPanel", () => {
     render(<Sections />);
     const section = screen.getByRole("heading", { name: "Spin-up" }).closest("section")!;
     fireEvent.pointerEnter(section, { pointerType: "touch" });
-    expect(shown()).toBe("Region and period");
+    expect(shown()).toBe("Where and when");
   });
 
   it("starts over when the step changes", () => {
@@ -133,7 +133,7 @@ describe("WizardHelpPanel", () => {
     rerender(<Sections step="review" />);
     expect(shown()).toBe("Compute and run");
     rerender(<Sections step="region_period" />);
-    expect(shown()).toBe("Region and period");
+    expect(shown()).toBe("Where and when");
     rerender(<Sections step="land" />);
     expect(shown()).toBe("Land surface and soil");
   });
@@ -170,7 +170,7 @@ describe("WizardHelpPanel", () => {
       </>
     );
     fireEvent.focus(screen.getByLabelText("Start"));
-    expect(screen.queryByRole("heading", { level: 3, name: "Region and period" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 3, name: "Where and when" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Help" })).toBeNull();
     expect(container.querySelector("section")).not.toBeNull();
   });
@@ -188,7 +188,7 @@ describe("the help topics index", () => {
   it("lists the topics of each step, in order, and none on Start", () => {
     const { rerender } = render(<Sections />);
     const titles = () => within(nav()).getAllByRole("button").map((b) => b.textContent);
-    expect(titles()).toEqual(["Region and period", "Region", "Run period", "Spin-up"]);
+    expect(titles()).toEqual(["Where and when", "Region", "Run period", "Spin-up"]);
     rerender(<Sections step="climate" />);
     expect(titles()).toEqual(["Climate", "Forcing, evaporation and snow"]);
     rerender(<Sections step="land" />);
@@ -209,7 +209,7 @@ describe("the help topics index", () => {
 
   it("marks the topic shown, and follows hover and focus", () => {
     render(<Sections />);
-    expect(current()).toEqual(["Region and period"]);
+    expect(current()).toEqual(["Where and when"]);
     fireEvent.focus(screen.getByLabelText("Start"));
     expect(current()).toEqual(["Run period"]);
     const climate = screen.getByRole("heading", { name: "Spin-up" }).closest("section")!;
@@ -231,9 +231,9 @@ describe("the help topics index", () => {
   it("returns to the overview from its entry", () => {
     render(<Sections />);
     fireEvent.click(entry("Spin-up"));
-    fireEvent.click(entry("Region and period"));
-    expect(shown()).toBe("Region and period");
-    expect(current()).toEqual(["Region and period"]);
+    fireEvent.click(entry("Where and when"));
+    expect(shown()).toBe("Where and when");
+    expect(current()).toEqual(["Where and when"]);
   });
 
   it("has no Back to overview button", () => {
@@ -404,9 +404,9 @@ describe("the sections of the editing steps", () => {
     );
   }
 
-  it("each section of Region and period brings up its help", () => {
+  it("each section of Where and when brings up its help", () => {
     periodStep();
-    expect(shown()).toBe("Region and period");
+    expect(shown()).toBe("Where and when");
     fireEvent.focus(screen.getByRole("button", { name: "Edit Run period" }));
     expect(shown()).toBe("Run period");
     fireEvent.focus(screen.getByRole("button", { name: "Edit Spin-up" }));
@@ -421,7 +421,7 @@ describe("the sections of the editing steps", () => {
     expect(shown()).toBe("Spin-up");
   });
 
-  it("each section of Region and period brings up its own help, the region's included", () => {
+  it("each section of Where and when brings up its own help, the region's included", () => {
     periodStep(nested(fakeDataTree(), "region_period", "region"));
     fireEvent.focus(screen.getByRole("button", { name: /^Change Region/ }));
     expect(shown()).toBe("Region");

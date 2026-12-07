@@ -46,7 +46,7 @@ export function RowPill({ tone, children }: { tone: "required" | "locked" | "cha
     <span
       className={cn(
         PILL,
-        tone === "required" && "bg-muted text-muted-foreground ring-1 ring-inset ring-border",
+        tone === "required" && "bg-destructive/10 text-destructive",
         tone === "locked" && "inline-flex items-center gap-1 bg-muted text-muted-foreground",
         tone === "changed" && "bg-primary/10 text-primary",
         tone === "was" && "bg-primary/10 text-primary"

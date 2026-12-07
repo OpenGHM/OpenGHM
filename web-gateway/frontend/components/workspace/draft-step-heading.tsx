@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import { Cpu, CloudRain, FileOutput, Globe, SlidersHorizontal, Sprout, ToggleRight, type LucideIcon } from "lucide-react";
+import { CalendarRange, Cpu, CloudRain, FileOutput, Globe, SlidersHorizontal, Sprout, ToggleRight, type LucideIcon } from "lucide-react";
 import { WizardHelpButton } from "@/components/workspace/wizard-help-panel";
 import {
   SETTINGS_SECTIONS,
@@ -27,6 +27,7 @@ export const SECTION_TITLE = "text-[17px] font-[650] tracking-[-0.015em] text-fo
 const SECTION_ICON: Record<SectionId, LucideIcon> = {
   where: Globe,
   climate: CloudRain,
+  when: CalendarRange,
   land: Sprout,
   processes: ToggleRight,
   parameters: SlidersHorizontal,

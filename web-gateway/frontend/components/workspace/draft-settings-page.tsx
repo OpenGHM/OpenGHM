@@ -49,7 +49,7 @@ const ESSENTIAL_ANCHOR: Record<Essential["id"], Anchor> = {
   region: "region_period",
   precipitation: "climate",
   "air-temperature": "climate",
-  "run-period": "region_period",
+  "run-period": "when",
   "soil-water": "land",
   "rooting-depth": "land",
   "output-variables": "outputs",
@@ -57,8 +57,9 @@ const ESSENTIAL_ANCHOR: Record<Essential["id"], Anchor> = {
 
 /**
  * The settings page of a draft (ADR 0053), under the hero: the list of sections on the left, the sections one
- * under the other in the middle (Where and when, Climate, Land surface and soil, Processes, Model parameters,
- * Outputs, Compute: the first, second, third, sixth and seventh are a group of the parameter tree each, Processes
+ * under the other in the middle (Where, Climate, When, Land surface and soil, Processes, Model parameters,
+ * Outputs, Compute: Where and When are the two halves of one tree group, in the order things can be chosen: the run must lie
+ * inside the period the climate data covers; Climate, Land surface and soil, Outputs and Compute are a group each, Processes
  * and Model parameters are the tree's processes and its coefficients wherever the tree puts them, ADR 0055), and the
  * Run panel on the right. The Changes tab shows the list that Review used to hold in the middle instead, and the Init
  * file tab the init as it will run (ADR 0056); the Run panel stays. The page also holds what spans the sections: the
@@ -288,6 +289,7 @@ export function DraftSettingsPage({
 
             <section id={sectionElementId("where")} aria-labelledby="draft-step-region_period-heading" className="scroll-mt-4">
               <DraftRegionStep
+                part="where"
                 datasetId={datasetId}
                 ctx={ctx}
                 parameters={parameters}
@@ -307,6 +309,26 @@ export function DraftSettingsPage({
 
             <section id={sectionElementId("climate")} aria-labelledby="draft-step-climate-heading" className="scroll-mt-4">
               <DraftTreeStep step="climate" customError={wholeSetError("climate")} {...treeProps} />
+            </section>
+
+            <section id={sectionElementId("when")} aria-labelledby={sectionHeadingId("when")} className="scroll-mt-4">
+              <DraftRegionStep
+                part="when"
+                datasetId={datasetId}
+                ctx={ctx}
+                parameters={parameters}
+                modelInputIds={local.modelInputIds}
+                serverErrors={serverErrors}
+                customErrors={rowErrors}
+                customError={wholeSetError("region_period")}
+                startRefusal={startRefusal}
+                checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
+                estimate={estimate}
+                modelParameters={modelParameters}
+                onRetryModelParameters={onRetryModelParameters}
+                onParametersChange={setParameters}
+                disabled={disabled}
+              />
             </section>
 
             <section id={sectionElementId("land")} aria-labelledby="draft-step-land-heading" className="scroll-mt-4">

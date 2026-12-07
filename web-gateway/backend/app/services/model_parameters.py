@@ -150,7 +150,7 @@ def _described(meta: dict) -> tuple[str, str, tuple[float, float, float, float] 
     return str(about.get("name") or ""), str(meta.get("category") or ""), _box_of(coverage.get("spatialCoverage"))
 
 
-def _network_box(path: str, networks: object) -> tuple[float, float, float, float] | None:
+def network_box(path: str, networks: object) -> tuple[float, float, float, float] | None:
     """The `spatialCoverage` of the `networks[]` entry for the file at `path` within the input, or None when no entry
     lists it or the entry states none."""
     for e in networks if isinstance(networks, list) else []:
@@ -345,7 +345,7 @@ async def _file_candidates(
                 _network_facts(location.path, networks) if kind == "raster" else None,
                 columns, note, groups, str(entry.get("category") or ""),
                 # A river network is placed by the entry that lists it, never by the input's union of them.
-                _network_box(location.path, networks) if is_network else info[2],
+                network_box(location.path, networks) if is_network else info[2],
             )
         )
     return out

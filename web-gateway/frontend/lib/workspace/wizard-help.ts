@@ -87,10 +87,10 @@ const PARAMETER_ROWS = list(
 
 const REGION_PERIOD: HelpTopic = {
   id: "region_period",
-  title: "Region and period",
+  title: "Where and when",
   blocks: [
     text(
-      "Start with where and when the simulation runs, and whether the model is spun up first. Everything starts from the snapshot's own choices: change only what your question needs."
+      "Start with where the simulation runs (Where), then pick the climate data, then when it runs, inside the period that data covers, and whether the model is spun up first (When). Everything starts from the snapshot's own choices: change only what your question needs."
     ),
     list(
       "Nothing is saved automatically. Use Save as draft (Save draft once it is stored) or press Ctrl/Cmd+S. If you leave with unsaved changes, you are asked first.",
@@ -216,7 +216,7 @@ const SECTIONS: Record<HelpSection, HelpTopic> = {
         "The river network the model routes water along. Its name is the network's own, without \"flow direction\". Choosing another network changes where the simulation runs."
       ),
       list(
-        "The time and memory a run needs depend on the network. Until the gateway has measured a network, the run keeps the snapshot's compute request, and the first run on a network builds its spool.",
+        "The time and memory a run needs depend on the network. A snapshot draft keeps the snapshot's compute request until the gateway has measured a network, and the first run on a network builds its spool. A draft from scratch has no snapshot: its time and memory are estimated from the network's cells and the length of the run.",
         "The grid elevation, under Advanced, is used by the evaporation methods that need an elevation."
       ),
     ],
@@ -443,6 +443,8 @@ export function helpIndex(
 
 /** The step whose help the settings page shows while `section` is the one being read. */
 export function helpStepOfSection(section: SectionId): HelpStep {
+  // When has no help of its own: the region, period and spin-up are one topic, under Where's step
+  if (section === "when") return "region_period";
   const found = SETTINGS_SECTIONS.find((s) => s.id === section) ?? SETTINGS_SECTIONS[0];
-  return found.anchor;
+  return found.anchor as HelpStep;
 }

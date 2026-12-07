@@ -135,15 +135,15 @@ describe("recommendedComputeFor", () => {
 describe("the fields", () => {
   it("each belong to a step and have a label", () => {
     for (const field of DRAFT_FIELDS) {
-      expect(DRAFT_STEPS).toContain(FIELD_STEP[field]);
+      expect([...DRAFT_STEPS, "when"]).toContain(FIELD_STEP[field]);
       expect(FIELD_LABELS[field].length).toBeGreaterThan(0);
     }
   });
 
   it("are edited where the wizard puts them", () => {
     expect(FIELD_STEP).toEqual({
-      start: "region_period",
-      end: "region_period",
+      start: "when",
+      end: "when",
       modelInput: "review",
       custom: "land",
       spatial: "region_period",
@@ -157,10 +157,11 @@ describe("the fields", () => {
 });
 
 describe("the sections of the settings page", () => {
-  it("are Where and when, Climate, Land surface and soil, Processes, Model parameters, Outputs and Compute, in that order", () => {
+  it("are Where, Climate, When, Land surface and soil, Processes, Model parameters, Outputs and Compute, in that order", () => {
     expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual([
-      "Where and when",
+      "Where",
       "Climate",
+      "When",
       "Land surface and soil",
       "Processes",
       "Model parameters",
@@ -173,6 +174,7 @@ describe("the sections of the settings page", () => {
     expect(SETTINGS_SECTIONS.map((s) => s.anchor)).toEqual([
       "region_period",
       "climate",
+      "when",
       "land",
       "rivers_groundwater",
       "parameters",

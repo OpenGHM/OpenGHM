@@ -1040,6 +1040,9 @@ class CellsComputeEstimateResponse(ComputeEstimateResponse):
     cells: int
     #: The init keys of the modules the draft switches on, whose cost was added (empty: none on).
     modules: list[str]
+    #: What the memory estimate assumed where it could not know (a fallback for the polygons or pixels of a mask, a module
+    #: with no measurement yet), as sentences; empty when every term rested on a known figure.
+    memory_notes: list[str] = []
 
 
 class StorageRunResponse(BaseModel):

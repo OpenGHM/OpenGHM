@@ -170,7 +170,7 @@ export function EmptyDatasetRow({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm leading-snug font-semibold text-foreground">{title}</span>
             {required && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[13px] leading-none font-semibold text-muted-foreground ring-1 ring-inset ring-border">
+              <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[13px] leading-none font-semibold text-destructive">
                 Required
               </span>
             )}

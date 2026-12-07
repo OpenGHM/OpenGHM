@@ -7,22 +7,27 @@
 
 export type RowSpec =
   /** A dataset, a file or a constant chosen in the dataset drawer (`DatasetPicker`). */
-  | { kind: "dataset"; path: string; title: string; hint?: string }
+  | { kind: "dataset"; path: string; title: string; hint?: string; part?: RowPart }
   /** A choice among a few named options, in a drawer of radio cards. */
-  | { kind: "choice"; path: string; title: string }
+  | { kind: "choice"; path: string; title: string; part?: RowPart }
   /** Several scalar fields edited together in one drawer (the spin-up). */
-  | { kind: "fields"; id: string; title: string; paths: readonly string[] }
+  | { kind: "fields"; id: string; title: string; paths: readonly string[]; part?: RowPart }
   /** A row the step draws itself (the run period, whose dates are the draft's own and not the tree's). */
-  | { kind: "slot"; id: string }
+  | { kind: "slot"; id: string; part?: RowPart }
   /** What the step puts above a group's fields (the choice between the forms of a block); drawn where it stands. */
   | { kind: "lead"; id: string };
 
+/** The tree's `region_period` group is two sections of the page: Where (the network, the routing) and, after Climate,
+ *  When (the run period, the spin-up), because the run must lie inside what the climate data covers. A row of that
+ *  group says which; a step whose rows have no part is one section. */
+export type RowPart = "where" | "when";
+
 export const STEP_ROWS: Readonly<Record<string, readonly RowSpec[]>> = {
   region_period: [
-    { kind: "dataset", path: "Network", title: "Region" },
-    { kind: "slot", id: "routing" },
-    { kind: "slot", id: "period" },
-    { kind: "fields", id: "spinup", title: "Spin-up", paths: ["Spinup.Loops", "Spinup.Start", "Spinup.End"] },
+    { kind: "dataset", path: "Network", title: "Region", part: "where" },
+    { kind: "slot", id: "routing", part: "where" },
+    { kind: "slot", id: "period", part: "when" },
+    { kind: "fields", id: "spinup", title: "Spin-up", paths: ["Spinup.Loops", "Spinup.Start", "Spinup.End"], part: "when" },
   ],
   climate: [
     { kind: "dataset", path: "MT_Precip.Primary", title: "Precipitation" },

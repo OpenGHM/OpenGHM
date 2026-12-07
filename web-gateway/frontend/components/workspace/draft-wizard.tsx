@@ -57,7 +57,8 @@ import { checkProblems, customAnchor } from "@/lib/workspace/draft-checks";
 import { basisOf, basisRef, parseBasisRef } from "@/lib/jobs/basis";
 import { missingByPath, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
 import { draftChanges } from "@/lib/workspace/draft-changes";
-import { changedPaths } from "@/lib/workspace/model-parameters";
+import { changedPaths, hasCandidates, indexByPath } from "@/lib/workspace/model-parameters";
+import { STEP_ROWS } from "@/lib/workspace/setting-rows";
 import { runFigures } from "@/lib/workspace/run-figures";
 import { sectionBadges } from "@/lib/workspace/section-badges";
 import {
@@ -378,7 +379,25 @@ function WizardBody({
   // What the rules of the parameter tree say about the draft on screen (a dataset that ends
   // before the run does, an output that needs a block): for the Run panel, and kept for
   // the same parameters so Where and when can show a date error beside its input.
+  // A value typed into a number or a text field waits for a pause before the checks are asked; a choice (a dataset, a
+  // method, a switch, what a drawer applies) asks at once.
+  const isTyped = useMemo(() => {
+    const index = tree ? indexByPath(tree) : null;
+    const rowPaths = new Set(
+      Object.values(STEP_ROWS).flatMap((specs) =>
+        specs.flatMap((spec) =>
+          spec.kind === "dataset" || spec.kind === "choice" ? [spec.path] : spec.kind === "fields" ? [...spec.paths] : []
+        )
+      )
+    );
+    return (path: string): boolean => {
+      const node = index?.get(path);
+      if (!node || node.kind !== "field" || rowPaths.has(path) || hasCandidates(node)) return false;
+      return node.type === "number" || node.type === "int" || node.type === "string";
+    };
+  }, [tree]);
   const checks = useDraftChecks({
+    isTyped,
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,

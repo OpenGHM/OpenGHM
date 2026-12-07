@@ -191,7 +191,7 @@ describe("DraftComputeStep: the estimate from the recommendation", () => {
   it("shows the compute it will ask for, and where an unset value comes from", () => {
     compute();
     expect(tile("Estimated time").textContent).toContain("15 minModel snapshot's recommendation");
-    expect(tile("Time limit").textContent).toContain("22 min 30 sHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.At most 96 h a job.");
+    expect(tile("Time limit").textContent).toContain("22 min 30 sHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.At most 96 h a job and 2 weeks in all: a longer run goes on in a next job.");
     expect(tile("Time limit").textContent).not.toContain("more than one job");
     expect(screen.queryByText("Input cache")).toBeNull();
     expect(chip("16 · recommended").getAttribute("aria-pressed")).toBe("false");
@@ -204,7 +204,7 @@ describe("DraftComputeStep: the estimate from the recommendation", () => {
     compute({ local: { ...LOCAL, slurm: { cores: null } }, recommended: { cores: 16, walltime: "111:30:00" } });
     expect(tile("Estimated time").textContent).toContain("4 d 15 hModel snapshot's recommendation");
     expect(tile("Estimated time").textContent).not.toMatch(/limit for one job|\d+ jobs/);
-    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job.");
+    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job, up to 2 weeks in all.");
     expect(tile("Time limit").textContent).not.toContain("How long SLURM lets the job run");
   });
 
@@ -355,7 +355,11 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
 
   it("says a run cut to one job's limit goes on in more than one job", () => {
     compute({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job.");
+    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job, up to 2 weeks in all.");
+    cleanup();
+    // nine days estimated: 13.5 days asked in all, about four jobs of 96 h
+    compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 9 * 86400, walltime: "96:00:00", walltime_seconds: 345600 }) });
+    expect(tile("Time limit").textContent).toContain("The run goes on in next jobs (about 4), up to 2 weeks in all.");
   });
 
   it("agrees with itself: the stepper, the memory bar and its legend all use the estimate's cores, not the snapshot's", () => {

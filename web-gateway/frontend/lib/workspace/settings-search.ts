@@ -89,9 +89,11 @@ export function buildSearchIndex(tree: ModelParameters | null): SearchEntry[] {
   }
 
   for (const [step, specs] of Object.entries(STEP_ROWS)) {
-    const sec = SETTINGS_SECTIONS.find((s) => (s.steps as readonly string[]).includes(step));
-    if (!sec) continue;
+    const stepSection = SETTINGS_SECTIONS.find((s) => (s.steps as readonly string[]).includes(step));
+    if (!stepSection) continue;
     for (const spec of specs) {
+      // a row of the `region_period` group may be in When, the second half of it
+      const sec = "part" in spec && spec.part === "when" ? section("when") : stepSection;
       let rowId: string;
       let label: string;
       let keys: readonly string[];

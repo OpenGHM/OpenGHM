@@ -1,4 +1,4 @@
-"""The cell size of a model-input raster, read from its header over HTTP.
+"""The cell size and the extent of a model-input raster, read from its header over HTTP.
 
 WBM opens the first file of some datasets at the start and compares their cell sizes
 (`wbm.pl` 675-693: the glacier melt, area and volume of the `Glaciers` module must share one grid).
@@ -17,6 +17,14 @@ A cell size is `abs(last - first) / (n - 1)` of a coordinate, in the unit of the
 geographic grid). Anything else, or a file that cannot be read, has no cell size: `cell_size` returns None
 and never raises, since a grid the gateway cannot read is a warning of the checks and not a failure of them.
 What was read is kept like the other reads of `model_input`; so is a failure, for `_RETRY_AFTER` seconds.
+
+`extent` is the same header's other answer: the west, east, south and north edges of the grid's cells, in the
+unit of the file (the edge of the outermost cells, not the centre of them, which is where a metadata box and
+a GeoTIFF tie point, an ESRI `xllcorner`, stand). It comes from the same reads and the same cache as the cell
+size: a ESRI grid's `ncols`, `nrows` and lower-left corner; a GeoTIFF's width and length with its tie point
+(or transformation), half a cell back for a `PixelIsPoint` raster; the first and last coordinate of a
+NetCDF, half a cell out. A file whose cell size is known but whose extent is not (no tie point, a rotated
+grid) has a cell size and no extent.
 """
 
 from __future__ import annotations
@@ -55,6 +63,23 @@ class CellSize(NamedTuple):
 
     x: float
     y: float
+
+
+class Extent(NamedTuple):
+    """Where a grid lies: the edges of its outermost cells, in the unit of the file's coordinates (degrees for a
+    geographic grid), `west <= east` and `south <= north`."""
+
+    west: float
+    east: float
+    south: float
+    north: float
+
+
+class Grid(NamedTuple):
+    """What a raster's header says of its grid: the cell size, and the extent when the header gives it."""
+
+    cell: CellSize
+    extent: Extent | None = None
 
 
 class _Unreadable(Exception):
@@ -157,12 +182,37 @@ def _spacing(first: float, last: float, n: int) -> float:
     return abs(last - first) / (n - 1)
 
 
+def _extent(west: float, east: float, south: float, north: float) -> Extent | None:
+    """The extent of the four edges, ordered; None when one is not a finite number or the grid has no area."""
+    west, east = min(west, east), max(west, east)
+    south, north = min(south, north), max(south, north)
+    if not all(math.isfinite(v) for v in (west, east, south, north)) or west == east or south == north:
+        return None
+    return Extent(west, east, south, north)
+
+
+def _centred(first: tuple[float, float], last: tuple[float, float], n: tuple[int, int]) -> Extent | None:
+    """The extent of a grid from the first and last coordinate of its cell centres along x and along y, each given
+    with its number of values: half a cell out on every side."""
+    (x0, y0), (x1, y1), (nx, ny) = first, last, n
+    dx, dy = _spacing(x0, x1, nx) / 2, _spacing(y0, y1, ny) / 2
+    found = _extent(min(x0, x1) - dx, max(x0, x1) + dx, min(y0, y1) - dy, max(y0, y1) + dy)
+    if found is not None and (found.south < -90 - 2 * dy or found.north > 90 + 2 * dy):
+        # What is named latitude runs past a pole: the two variables are named the wrong way round (the published
+        # `RicePercolationRate.nc` calls its 720 longitudes `latitude`). WBM reads a file by the order of its
+        # dimensions, so the file is a good one; read it with the coordinates swapped when that gives degrees.
+        swapped = _extent(min(y0, y1) - dy, max(y0, y1) + dy, min(x0, x1) - dx, max(x0, x1) + dx)
+        if swapped is not None and swapped.south >= -90 - 2 * dx and swapped.north <= 90 + 2 * dx:
+            return swapped
+    return found
+
+
 # ---------------------------------------------------------------------------
 # ESRI ASCII grid
 # ---------------------------------------------------------------------------
 
 
-async def _ascii_grid(reader: RangeReader) -> CellSize:
+async def _ascii_grid(reader: RangeReader) -> Grid:
     head = (await reader.read(0, 4096)).decode("ascii", "replace")
     keys: dict[str, float] = {}
     for line in head.splitlines():
@@ -179,7 +229,22 @@ async def _ascii_grid(reader: RangeReader) -> CellSize:
         dx, dy = keys["dx"], keys["dy"]
     else:
         raise _Unreadable("its header has no cellsize")
-    return _cell(dx, dy)
+    cell = _cell(dx, dy)
+    extent = None
+    if all(k in keys for k in ("ncols", "nrows")):
+        try:
+            if "xllcorner" in keys:
+                west = keys["xllcorner"]
+            else:
+                west = keys["xllcenter"] - cell.x / 2
+            if "yllcorner" in keys:
+                south = keys["yllcorner"]
+            else:
+                south = keys["yllcenter"] - cell.y / 2
+            extent = _extent(west, west + keys["ncols"] * cell.x, south, south + keys["nrows"] * cell.y)
+        except KeyError:
+            extent = None
+    return Grid(cell, extent)
 
 
 # ---------------------------------------------------------------------------
@@ -188,11 +253,17 @@ async def _ascii_grid(reader: RangeReader) -> CellSize:
 
 _TIFF_PIXEL_SCALE = 33550
 _TIFF_TRANSFORMATION = 34264
+_TIFF_TIEPOINT = 33922
+_TIFF_GEOKEYS = 34735
+_TIFF_WIDTH, _TIFF_LENGTH = 256, 257
+_TIFF_SHORT, _TIFF_LONG = 3, 4
 _TIFF_DOUBLE = 12
+#: GTRasterTypeGeoKey: 1 is PixelIsArea, 2 PixelIsPoint (the tie point is the centre of a cell).
+_GEOKEY_RASTER_TYPE = 1025
 _MAX_TIFF_ENTRIES = 4096
 
 
-async def _geotiff(reader: RangeReader) -> CellSize:
+async def _geotiff(reader: RangeReader) -> Grid:
     head = await reader.read(0, 16)
     if head[:2] == b"II":
         end = "<"
@@ -240,13 +311,65 @@ async def _geotiff(reader: RangeReader) -> CellSize:
             raise _Unreadable("its georeferencing tag is cut short")
         return list(struct.unpack(end + f"{items}d", data))
 
+    async def integer(tag: int) -> int | None:
+        found = tags.get(tag)
+        if found is None or found[1] != 1 or found[0] not in (_TIFF_SHORT, _TIFF_LONG):
+            return None
+        kind, _, value = found
+        return struct.unpack_from(end + ("H" if kind == _TIFF_SHORT else "I"), value, 0)[0]
+
+    async def point_raster() -> bool:
+        """Whether the GeoKeyDirectory says PixelIsPoint."""
+        found = tags.get(_TIFF_GEOKEYS)
+        if found is None or found[0] != _TIFF_SHORT or not 4 <= found[1] <= 4096:
+            return False
+        kind, items, value = found
+        if items * 2 <= value_size:
+            data = value[: items * 2]
+        else:
+            data = await reader.read(struct.unpack(end + ("Q" if big else "I"), value)[0], items * 2)
+        if len(data) < items * 2:
+            return False
+        shorts = struct.unpack(end + f"{items}H", data)
+        for k in range(shorts[3]):
+            base = 4 + 4 * k
+            if base + 3 < len(shorts) and shorts[base] == _GEOKEY_RASTER_TYPE and shorts[base + 1] == 0:
+                return shorts[base + 3] == 2
+        return False
+
     scale = await doubles(_TIFF_PIXEL_SCALE)
-    if scale is not None and len(scale) >= 2:
-        return _cell(scale[0], scale[1])
     matrix = await doubles(_TIFF_TRANSFORMATION)
-    if matrix is not None and len(matrix) == 16:
-        return _cell(math.hypot(matrix[0], matrix[4]), math.hypot(matrix[1], matrix[5]))
-    raise _Unreadable("it has no georeferencing tag")
+    if scale is not None and len(scale) >= 2:
+        cell = _cell(scale[0], scale[1])
+    elif matrix is not None and len(matrix) == 16:
+        cell = _cell(math.hypot(matrix[0], matrix[4]), math.hypot(matrix[1], matrix[5]))
+    else:
+        raise _Unreadable("it has no georeferencing tag")
+    # The extent needs the size of the image and where a pixel is on the ground; without them there is none.
+    extent = None
+    try:
+        width, length = await integer(_TIFF_WIDTH), await integer(_TIFF_LENGTH)
+        if width and length:
+            if scale is not None and len(scale) >= 2:
+                tie = await doubles(_TIFF_TIEPOINT)
+                if tie is None or len(tie) < 6:
+                    raise _Unreadable("no tie point")
+                i0, j0, _k, x0, y0 = tie[:5]
+
+                def at(i: float, j: float) -> tuple[float, float]:
+                    return x0 + (i - i0) * scale[0], y0 - (j - j0) * scale[1]
+            elif matrix is not None and len(matrix) == 16 and matrix[1] == 0 and matrix[4] == 0:
+
+                def at(i: float, j: float) -> tuple[float, float]:
+                    return matrix[0] * i + matrix[3], matrix[5] * j + matrix[7]
+            else:
+                raise _Unreadable("a rotated grid")
+            shift = 0.5 if await point_raster() else 0.0
+            (xa, ya), (xb, yb) = at(-shift, -shift), at(width - shift, length - shift)
+            extent = _extent(xa, xb, ya, yb)
+    except (_Unreadable, struct.error):
+        extent = None
+    return Grid(cell, extent)
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +466,7 @@ def _coordinate(variables: list[_Variable], dims: list[tuple[str, int]], names: 
     return found[0] if found else None
 
 
-async def _netcdf_classic(reader: RangeReader) -> CellSize:
+async def _netcdf_classic(reader: RangeReader) -> Grid:
     size = await reader.total()
     want = BLOCK
     while True:
@@ -357,7 +480,7 @@ async def _netcdf_classic(reader: RangeReader) -> CellSize:
             want *= 4
         except struct.error:
             raise _Unreadable("its header is malformed") from None
-    spacings = []
+    spacings, ends, counts = [], [], []
     for names in (_NAMES_X, _NAMES_Y):
         var = _coordinate(variables, dims, names)
         if var is None:
@@ -372,10 +495,14 @@ async def _netcdf_classic(reader: RangeReader) -> CellSize:
         raw_last = await reader.read(var.begin + (length - 1) * width, width)
         if len(raw_first) < width or len(raw_last) < width:
             raise _Unreadable("a coordinate beyond the end of the file")
-        spacings.append(
-            _spacing(struct.unpack(">" + code, raw_first)[0], struct.unpack(">" + code, raw_last)[0], length)
-        )
-    return _cell(spacings[0], spacings[1])
+        first, last = struct.unpack(">" + code, raw_first)[0], struct.unpack(">" + code, raw_last)[0]
+        spacings.append(_spacing(first, last, length))
+        ends.append((float(first), float(last)))
+        counts.append(length)
+    return Grid(
+        _cell(spacings[0], spacings[1]),
+        _centred((ends[0][0], ends[1][0]), (ends[0][1], ends[1][1]), (counts[0], counts[1])),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -383,15 +510,15 @@ async def _netcdf_classic(reader: RangeReader) -> CellSize:
 # ---------------------------------------------------------------------------
 
 
-def _hdf5_cell_size(file_like: FileLike) -> CellSize:
-    """The cell size from the coordinate variables of an HDF5 file (blocking: run it in a thread)."""
+def _hdf5_grid(file_like: FileLike) -> Grid:
+    """The cell size and extent from the coordinate variables of an HDF5 file (blocking: run it in a thread)."""
     try:
         import h5py
     except ImportError as exc:  # the dependency is in requirements.txt; a bare checkout may lack it
         raise _Unreadable("h5py is not installed") from exc
     try:
         with h5py.File(file_like, "r") as h5:
-            spacings = []
+            spacings, ends, counts = [], [], []
             for names in (_NAMES_X, _NAMES_Y):
                 candidates = [
                     k for k in h5.keys()
@@ -404,17 +531,23 @@ def _hdf5_cell_size(file_like: FileLike) -> CellSize:
                 n = ds.shape[0]
                 if n < 2:
                     raise _Unreadable("a coordinate with fewer than two values")
-                spacings.append(_spacing(float(ds[0]), float(ds[n - 1]), n))
+                first, last = float(ds[0]), float(ds[n - 1])
+                spacings.append(_spacing(first, last, n))
+                ends.append((first, last))
+                counts.append(n)
     except _Unreadable:
         raise
     except Exception as exc:  # h5py raises OSError, KeyError, ValueError... for what it cannot read
         raise _Unreadable(f"h5py could not read it ({exc})") from exc
-    return _cell(spacings[0], spacings[1])
+    return Grid(
+        _cell(spacings[0], spacings[1]),
+        _centred((ends[0][0], ends[1][0]), (ends[0][1], ends[1][1]), (counts[0], counts[1])),
+    )
 
 
-async def _hdf5(reader: RangeReader) -> CellSize:
+async def _hdf5(reader: RangeReader) -> Grid:
     size = await reader.total()
-    return await asyncio.to_thread(_hdf5_cell_size, FileLike(reader, asyncio.get_running_loop(), size))
+    return await asyncio.to_thread(_hdf5_grid, FileLike(reader, asyncio.get_running_loop(), size))
 
 
 # ---------------------------------------------------------------------------
@@ -424,7 +557,7 @@ async def _hdf5(reader: RangeReader) -> CellSize:
 _ASCII_SUFFIX = re.compile(r"\.(asc|ascii)$", re.IGNORECASE)
 
 
-async def _read(location: Location) -> CellSize:
+async def _read(location: Location) -> Grid:
     reader = RangeReader(location)
     if _ASCII_SUFFIX.search(location.path):
         return await _ascii_grid(reader)
@@ -438,14 +571,16 @@ async def _read(location: Location) -> CellSize:
     raise _Unreadable("it is not a raster format whose grid the gateway reads")
 
 
-async def cell_size(location: Location) -> CellSize | None:
-    """The cell size of the raster at `location`, or None when the gateway cannot tell it (a format it does not
-    read, a file that is absent or cannot be read). Never raises."""
+async def grid(location: Location) -> Grid | None:
+    """The cell size and extent of the raster at `location`, or None when the gateway cannot tell the cell size (a
+    format it does not read, a file that is absent or cannot be read); the extent is None alone when the header
+    does not give it. One read answers both, and is kept. Never raises."""
     key = (location.kind, location.artifact_id, location.path)
     cached = model_input._grids.get(key)
     if cached is not None:
         model_input._grids.move_to_end(key)
-        return CellSize(*cached)
+        cell, box = cached
+        return Grid(CellSize(*cell), Extent(*box) if box else None)
     failed_key = (location.kind, location.artifact_id, location.path + "\0grid")
     if model_input._recently_failed(failed_key) is not None:
         return None
@@ -459,5 +594,17 @@ async def cell_size(location: Location) -> CellSize | None:
         logger.warning("Could not read the grid of %s: %s", location.path, exc)
         model_input._fail(failed_key, model_input.Unavailable(str(exc)))
         return None
-    model_input._remember(model_input._grids, key, tuple(found))
+    model_input._remember(model_input._grids, key, (tuple(found.cell), tuple(found.extent) if found.extent else None))
     return found
+
+
+async def cell_size(location: Location) -> CellSize | None:
+    """The cell size of the raster at `location`, or None when the gateway cannot tell it. Never raises."""
+    found = await grid(location)
+    return found.cell if found else None
+
+
+async def extent(location: Location) -> Extent | None:
+    """The extent of the raster at `location`, or None when the gateway cannot tell it. Never raises."""
+    found = await grid(location)
+    return found.extent if found else None

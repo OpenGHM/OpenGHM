@@ -124,6 +124,7 @@ describe("helpStepOfSection", () => {
     expect(SETTINGS_SECTIONS.map((s) => helpStepOfSection(s.id))).toEqual([
       "region_period",
       "climate",
+      "region_period",
       "land",
       "rivers_groundwater",
       "parameters",
@@ -135,7 +136,7 @@ describe("helpStepOfSection", () => {
 
 describe("helpIndex", () => {
   it.each([
-    ["region_period", "Region and period"],
+    ["region_period", "Where and when"],
     ["climate", "Climate"],
     ["land", "Land surface and soil"],
     ["rivers_groundwater", "Processes"],

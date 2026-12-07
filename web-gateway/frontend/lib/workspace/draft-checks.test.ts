@@ -67,7 +67,7 @@ describe("checkProblems", () => {
         null
       )
     ).toEqual([
-      { field: "end", step: "region_period", message: "ends late" },
+      { field: "end", step: "when", message: "ends late" },
       { field: "variables", step: "outputs", message: "needs a block" },
       { step: "region_period", message: "no network" },
     ]);
@@ -81,7 +81,7 @@ describe("checkProblems", () => {
         TREE
       )
     ).toEqual([
-      { field: "custom", step: "region_period", message: "s" },
+      { field: "custom", step: "when", message: "s" },
       { field: "custom", step: "climate", message: "p" },
       { field: "custom", step: "land", message: "a" },
     ]);
@@ -180,14 +180,14 @@ describe("customAnchor", () => {
   });
 
   it("is customStep for any other key, and for no tree", () => {
-    expect(customAnchor(["Spinup.Start"], tree())).toBe("region_period");
+    expect(customAnchor(["Spinup.Start"], tree())).toBe("when");
     expect(customAnchor(["Network"], null)).toBe("region_period");
     expect(customAnchor(["MT_Windy.Primary"], null)).toBe("land");
     expect(customAnchor([], tree())).toBe("land");
   });
 
   it("takes the first key the page places, as customStep does", () => {
-    expect(customAnchor(["Spinup.Start", "wbmParam.alpha"], tree())).toBe("region_period");
+    expect(customAnchor(["Spinup.Start", "wbmParam.alpha"], tree())).toBe("when");
     expect(customAnchor(["wbmParam.alpha", "Spinup.Start"], tree())).toBe("parameters");
   });
 

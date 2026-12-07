@@ -31,7 +31,7 @@ import { drawnPaths, rowHelp, stepRowItems, type RowsContext } from "@/component
 import { SETTINGS_SECTIONS, sectionOfStep, type DraftStep } from "@/lib/workspace/draft-wizard";
 import { withoutPaths } from "@/lib/workspace/placement";
 import { ownDatasetField } from "@/lib/workspace/process-list";
-import { hasRows, rowLeads } from "@/lib/workspace/setting-rows";
+import { hasRows, rowLeads, type RowPart } from "@/lib/workspace/setting-rows";
 import { isCodeRef } from "@/lib/jobs/basis";
 import { SLOT_HINTS } from "@/lib/workspace/code-basis";
 import type { ComputeEstimate } from "@/lib/jobs/types";
@@ -47,6 +47,7 @@ import {
   type DatasetFork,
 } from "@/lib/workspace/dataset-forks";
 import {
+  NETWORK_CODE_NOTE,
   NETWORK_NOTE,
   NETWORK_PATH,
   NETWORK_SCALED_NOTE,
@@ -949,6 +950,7 @@ export function ModelParametersSection({
   rows: rowsRequested = false,
   slots,
   locked,
+  part,
 }: {
   state: ModelParametersState;
   /** The key of the top-level group this draws: a step of the wizard. */
@@ -983,6 +985,9 @@ export function ModelParametersSection({
   slots?: Readonly<Record<string, ReactNode>>;
   /** Rows that cannot be edited yet, by id, with the reason. */
   locked?: Readonly<Record<string, string>>;
+  /** Where the step is two sections of the page (`region_period`: Where and When), which of them this draws. The first
+   *  ("where") also holds the rest of the group (Reset all, More settings, the notes); "when" is only its rows. */
+  part?: RowPart;
 }) {
   const tree = state.status === "ready" ? state.tree : null;
   const group = tree ? stepGroup(tree.groups, step) : null;
@@ -1027,17 +1032,22 @@ export function ModelParametersSection({
     forks,
     period,
     datasetId,
-    eyebrow: SETTINGS_SECTIONS.find((section) => section.id === sectionOfStep(step as DraftStep))?.label,
+    eyebrow: SETTINGS_SECTIONS.find((section) => section.id === (part ?? sectionOfStep(step as DraftStep)))?.label,
     helpOf: (field) => rowHelp(step, field.path),
     // a draft from a WBM code version has nothing of a snapshot to go back to: a choice is a choice, not a change
     changedOf: fromCode ? () => false : undefined,
     onChange: ({ custom: next, forks: nextForks }) => onChange(next, nextForks),
   });
-  const networkNote = networkChanged(rows)
-    ? estimate?.basis === "scaled_network"
-      ? NETWORK_SCALED_NOTE
-      : NETWORK_NOTE
-    : undefined;
+  // a code basis has no snapshot to change the network of: its note says how the run is sized, once a network is chosen
+  const networkNote = fromCode
+    ? rows.some((r) => r.field.path === NETWORK_PATH && (r.value ?? "") !== "")
+      ? NETWORK_CODE_NOTE
+      : undefined
+    : networkChanged(rows)
+      ? estimate?.basis === "scaled_network"
+        ? NETWORK_SCALED_NOTE
+        : NETWORK_NOTE
+      : undefined;
   const mixed = step === "climate" ? mixedProducts(rows) : null;
 
   // the choice between the forms of a block (soil water, air temperature) while nothing of it is set
@@ -1094,7 +1104,9 @@ export function ModelParametersSection({
       return showAdvanced ? `Applies when ${field.show_if}` : describeShowIf(field.show_if, scope);
     },
   };
-  const eyebrow = SETTINGS_SECTIONS.find((section) => section.id === sectionOfStep(step as DraftStep))?.label ?? "";
+  const eyebrow = SETTINGS_SECTIONS.find((section) => section.id === (part ?? sectionOfStep(step as DraftStep)))?.label ?? "";
+  // the second part of a step is only its rows: the rest of the group is drawn once, with the first
+  const restHere = part !== "when";
   const rowItems = rowsOn
     ? stepRowItems({
         step,
@@ -1113,6 +1125,7 @@ export function ModelParametersSection({
         leads: allLeads,
         slots,
         locked,
+        part,
       } satisfies RowsContext)
     : [];
   const resetAll = () => {
@@ -1123,6 +1136,7 @@ export function ModelParametersSection({
     onChange(Object.keys(kept).length > 0 ? kept : null, keptForks.length > 0 ? keptForks : null);
   };
 
+  if (!restHere && state.status !== "ready") return null;
   if (state.status === "loading") {
     return (
       <DraftSection help={help}>
@@ -1169,10 +1183,10 @@ export function ModelParametersSection({
   const morePaths = new Set(
     nodes.flatMap((node) => (hasContent(node, ctx) ? pathsBelow(node) : [])).filter((path) => !ctx.skip.has(path))
   );
-  const hasHeader = error || mixed;
+  const hasHeader = restHere && (error || mixed);
   return (
     <>
-      <div {...draftField("custom")} className="space-y-4">
+      <div {...(restHere ? draftField("custom") : {})} className="space-y-4">
         {hasHeader && (
           <DraftSection help={help}>
             {error && <p className="text-[13px] text-destructive">{error}</p>}
@@ -1187,9 +1201,9 @@ export function ModelParametersSection({
             )}
           </DraftSection>
         )}
-        <ResetAll changed={changed} onResetAll={resetAll} fromCode={fromCode} />
+        {restHere && <ResetAll changed={changed} onResetAll={resetAll} fromCode={fromCode} />}
         {rowItems.length > 0 && <SettingsCard label={`${eyebrow} settings`}>{rowItems}</SettingsCard>}
-        {rowItems.length > 0 ? (
+        {!restHere ? null : rowItems.length > 0 || (rowsOn && part !== undefined) ? (
           nodes.some((node) => hasContent(node, ctx)) && (
             <MoreSettings attention={needsLook(nodes, ctx)} paths={morePaths}>
               {cards}
@@ -1198,12 +1212,12 @@ export function ModelParametersSection({
         ) : (
           cards
         )}
-        {step === "outputs" && derived.length > 0 && variables !== undefined && (
+        {restHere && step === "outputs" && derived.length > 0 && variables !== undefined && (
           <DraftSection>
             <DerivedProcesses derived={derived} variables={variables} />
           </DraftSection>
         )}
-        {unavailable.length > 0 && (
+        {restHere && unavailable.length > 0 && (
           <DraftSection>
             <UnavailableProcesses modules={unavailable as ParamModule[]} />
           </DraftSection>

@@ -10,7 +10,7 @@ import type { HelpSection } from "@/lib/workspace/wizard-help";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { NETWORK_PATH, chooseChange, isMarked, resetChange, type DatasetRow } from "@/lib/workspace/dataset-choices";
 import type { Period } from "@/lib/workspace/data-view";
-import { STEP_ROWS, summarizeFields, type RowSpec } from "@/lib/workspace/setting-rows";
+import { STEP_ROWS, summarizeFields, type RowPart, type RowSpec } from "@/lib/workspace/setting-rows";
 import {
   effectiveValue,
   hasCandidates,
@@ -49,6 +49,8 @@ export interface RowsContext {
   };
   /** What the section puts above the fields of a group: the choice between the forms of a block. */
   leads: Readonly<Record<string, ReactNode>>;
+  /** For the two sections of the `region_period` group (Where, When): only the rows of this part. */
+  part?: RowPart;
   /** Rows the section's step draws itself, by the row's id (the run period). */
   slots?: Readonly<Record<string, ReactNode>>;
   /** Rows a draft cannot edit yet, by the row's id, with the reason. */
@@ -99,6 +101,7 @@ const fieldAt = (ctx: RowsContext, spec: RowSpec, path: string): ParamField | un
 export function stepRowItems(ctx: RowsContext): ReactNode[] {
   const items: ReactNode[] = [];
   for (const spec of STEP_ROWS[ctx.step] ?? []) {
+    if (ctx.part && "part" in spec && spec.part !== ctx.part) continue;
     if (spec.kind === "slot") {
       const slot = ctx.slots?.[spec.id];
       if (slot) items.push(<Fragment key={`slot-${spec.id}`}>{slot}</Fragment>);

@@ -653,3 +653,47 @@ class PublishedAnswerResponse(BaseModel):
     period: PublishedPeriod | None
     run_id: str | None
     files: list[PublishedFile]
+
+
+# ---------------------------------------------------------------------------
+# The dataset chooser's coverage marks (`POST /repository/dataset-coverage`)
+# ---------------------------------------------------------------------------
+
+
+class DatasetRef(BaseModel):
+    """A choice of the chooser: the model input that holds it (`model_input.id` of the candidate) and its `value`, a
+    data `.init` or a raster file as the candidate lists it."""
+
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
+
+    model_input_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    value: str = Field(min_length=1, max_length=512)
+
+
+class DatasetCoverageRequest(BaseModel):
+    """The draft's river network and the datasets the chooser lists for one field."""
+
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
+
+    network: DatasetRef
+    datasets: list[DatasetRef] = Field(max_length=200)
+
+
+class DatasetCoverageEntry(BaseModel):
+    """How one dataset lies over the network (`app.wbm_init.network_coverage`): `covers`, `partial` (half or more of
+    the network's box, not all), `smaller` (under half of it), or `unknown` when the gateway cannot tell, which
+    carries no mark. `share` is the part of the box it reaches, null when unknown."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_input_id: str
+    value: str
+    state: Literal["covers", "partial", "smaller", "unknown"]
+    share: float | None = None
+
+
+class DatasetCoverageResponse(BaseModel):
+    """`network_known` is false when the network's extent could not be told: every entry is then `unknown`."""
+
+    network_known: bool
+    datasets: list[DatasetCoverageEntry]

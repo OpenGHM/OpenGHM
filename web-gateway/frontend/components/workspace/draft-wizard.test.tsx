@@ -263,6 +263,7 @@ describe("the page", () => {
 const SECTION_ELEMENT: Record<Anchor, string> = {
   parameters: "draft-section-parameters",
   region_period: "draft-section-where",
+  when: "draft-section-when",
   climate: "draft-section-climate",
   land: "draft-section-land",
   rivers_groundwater: "draft-section-processes",
@@ -277,8 +278,9 @@ describe("the settings page", () => {
     wizard();
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(names).toEqual([
-      "Where and when",
+      "Where",
       "Climate",
+      "When",
       "Land surface and soil",
       "Processes",
       "Model parameters",
@@ -290,8 +292,8 @@ describe("the settings page", () => {
     expect(screen.queryByRole("heading", { level: 3, name: "Water use" })).toBeNull();
     expect(screen.getByRole("region", { name: "Run" })).toBeTruthy();
     expect(screen.getByLabelText("Cores")).toBeTruthy();
-    // the run period is a row of Where and when, its dates are in the drawer of its Edit
-    expect(within(document.getElementById("draft-section-where")!).getByRole("button", { name: "Edit Run period" })).toBeTruthy();
+    // the run period is a row of When, its dates are in the drawer of its Edit
+    expect(within(document.getElementById("draft-section-when")!).getByRole("button", { name: "Edit Run period" })).toBeTruthy();
   });
 
   it("lists the sections in a navigation, the first marked as being read, each a link to its address", () => {
@@ -299,8 +301,9 @@ describe("the settings page", () => {
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual([
-      expect.stringContaining("Where and when"),
+      expect.stringContaining("Where"),
       expect.stringContaining("Climate"),
+      expect.stringContaining("When"),
       expect.stringContaining("Land surface and soil"),
       expect.stringContaining("Processes"),
       expect.stringContaining("Model parameters"),
@@ -310,6 +313,7 @@ describe("the settings page", () => {
     expect(links.map((l) => l.getAttribute("href"))).toEqual([
       "/workspace/job-1?step=region_period",
       "/workspace/job-1?step=climate",
+      "/workspace/job-1?step=when",
       "/workspace/job-1?step=land",
       "/workspace/job-1?step=rivers_groundwater",
       "/workspace/job-1?step=parameters",
@@ -326,8 +330,9 @@ describe("the settings page", () => {
   });
 
   it.each([
-    ["region_period", "Where and when"],
+    ["region_period", "Where"],
     ["climate", "Climate"],
+    ["when", "When"],
     ["land", "Land surface and soil"],
     ["rivers_groundwater", "Processes"],
     ["water_use", "Processes"],
@@ -400,7 +405,7 @@ describe("the settings page", () => {
     const pushState = vi.spyOn(window.history, "pushState");
     wizard({ step: "region_period" });
     scrolled.length = 0;
-    fireEvent.click(stepLink("Where and when"));
+    fireEvent.click(stepLink("Where"));
     expect(pushState).not.toHaveBeenCalled();
     expect(scrolled).toEqual(["draft-section-where"]);
     pushState.mockRestore();
@@ -459,7 +464,7 @@ describe("the settings page", () => {
     it("goes to the section and focuses the field's control", async () => {
       wizard({ ctx: { dataset: yearly, snapshotState: "found" }, job: badStart });
       fireEvent.click(fix("Fix start date"));
-      expect(search()).toBe("?step=region_period");
+      expect(search()).toBe("?step=when");
       await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Start( year)?$/)));
     });
 
@@ -550,8 +555,8 @@ describe("the settings page", () => {
       ctx: { dataset: yearly, snapshotState: "found" },
       job: { ...JOB, parameters: { ...JOB.parameters, temporal_range_start: "2001-03-15" } },
     });
-    expect(stepLink("Where and when").textContent).toContain("Fix");
-    for (const other of ["Climate", "Land surface and soil", "Processes", "Outputs"]) {
+    expect(stepLink("When").textContent).toContain("Fix");
+    for (const other of ["Where", "Climate", "Land surface and soil", "Processes", "Outputs"]) {
       expect(stepLink(other).textContent).not.toContain("Fix");
     }
     expect(screen.getByText("Not ready to run")).toBeTruthy();
@@ -690,7 +695,7 @@ describe("saving is a button", () => {
     input.focus();
     type("Colorado");
     fireEvent.blur(input, { relatedTarget: document.body });
-    fireEvent.click(stepLink("Where and when"));
+    fireEvent.click(stepLink("Where"));
     expect(search()).toBe("?step=region_period");
     act(() => {
       window.history.replaceState(null, "", "/workspace/job-1?step=outputs");
@@ -895,9 +900,9 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
     const trash = await within(document.getElementById("draft-section-processes")!).findByRole("button", {
       name: "Switch off Runoff from Glaciated Areas",
     });
-    // The spin-up is in Where and when, not in Land surface and soil.
+    // The spin-up is in When, not in Land surface and soil.
     expect(within(document.getElementById("draft-section-land")!).queryByRole("button", { name: "Edit Spin-up" })).toBeNull();
-    expect(within(document.getElementById("draft-section-where")!).getByRole("button", { name: "Edit Spin-up" })).toBeTruthy();
+    expect(within(document.getElementById("draft-section-when")!).getByRole("button", { name: "Edit Spin-up" })).toBeTruthy();
     // and not a card of Land surface and soil any more
     expect(within(document.getElementById("draft-section-land")!).queryByText("Runoff from Glaciated Areas")).toBeNull();
     fireEvent.click(trash);
@@ -909,7 +914,7 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
     });
   });
 
-  it("sends the link of a refused spin-up key to Region and period, and of a coefficient to Model parameters", async () => {
+  it("sends the link of a refused spin-up key to When, and of a coefficient to Model parameters", async () => {
     const refuse = (path: string) =>
       updateDraft.mockResolvedValueOnce({
         ok: false,
@@ -924,7 +929,7 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
     await editSpinup("x");
     pressSave();
     fireEvent.click(await screen.findByRole("button", { name: /^fix / }));
-    expect(search()).toBe("?step=region_period");
+    expect(search()).toBe("?step=when");
     await waitFor(() => expect(document.activeElement?.closest("[data-draft-field]")?.getAttribute("data-draft-field")).toBe("custom"));
     first.unmount();
 
@@ -1015,7 +1020,7 @@ describe("leaving a stored draft", () => {
     type("Colorado");
     expect(click(stepLink("Compute"))).toBe(false);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(click(stepLink("Where and when"))).toBe(false);
+    expect(click(stepLink("Where"))).toBe(false);
     type("");
     expect(click(screen.getByRole("link", { name: "Snapshot drafts" }))).toBe(false);
   });
@@ -1235,7 +1240,7 @@ describe("when the draft cannot be saved", () => {
     pressSave();
     expect(await screen.findByText("Your session has expired.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
-    fireEvent.click(stepLink("Where and when"));
+    fireEvent.click(stepLink("Where"));
     expect(nameInput().value).toBe("Colorado");
   });
 

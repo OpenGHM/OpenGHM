@@ -53,8 +53,17 @@ export const PARAMETERS_ANCHOR = "parameters";
 /** The anchor of the Processes section: the first step of the process groups, which the section answers for. */
 export const PROCESSES_ANCHOR = "rivers_groundwater";
 
-/** What `?step=` can name: a step of the tree, or the Model parameters section. */
-export type Anchor = DraftStep | typeof PARAMETERS_ANCHOR;
+/** The anchor of the When section (Run period, Spin-up): the second half of the tree's `region_period` group, drawn after
+ *  Climate because the run must lie inside the period the climate data covers. It has no step of its own either;
+ *  `?step=region_period` stays the anchor of Where. */
+export const WHEN_ANCHOR = "when";
+
+/** What `?step=` can name: a step of the tree, or the Model parameters or When section. */
+export type Anchor = DraftStep | typeof PARAMETERS_ANCHOR | typeof WHEN_ANCHOR;
+
+/** Whether the anchor is a section that has no step of the tree under its name. */
+export const isSectionAnchor = (anchor: Anchor): anchor is typeof PARAMETERS_ANCHOR | typeof WHEN_ANCHOR =>
+  anchor === PARAMETERS_ANCHOR || anchor === WHEN_ANCHOR;
 
 /** The sections of the settings page, in order (ADR 0053, 0055): what each holds of the steps above, and what the
  *  section and its link in the page's navigation are called. Processes holds every process (module) of the tree, wherever
@@ -63,8 +72,9 @@ export type Anchor = DraftStep | typeof PARAMETERS_ANCHOR;
  *  has no step. Review is the Compute section, with the Run panel beside it. `anchor` is what the section's link
  *  names in `?step=`. */
 export const SETTINGS_SECTIONS = [
-  { id: "where", label: "Where and when", steps: ["region_period"], anchor: "region_period" },
+  { id: "where", label: "Where", steps: ["region_period"], anchor: "region_period" },
   { id: "climate", label: "Climate", steps: ["climate"], anchor: "climate" },
+  { id: "when", label: "When", steps: [], anchor: WHEN_ANCHOR },
   { id: "land", label: "Land surface and soil", steps: ["land"], anchor: "land" },
   { id: "processes", label: "Processes", steps: ["rivers_groundwater", "water_use"], anchor: PROCESSES_ANCHOR },
   { id: "parameters", label: "Model parameters", steps: [], anchor: PARAMETERS_ANCHOR },
@@ -76,6 +86,7 @@ export type SectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 /** The section of the page that shows `step` (or the anchor of the Model parameters section). */
 export function sectionOfStep(step: Anchor): SectionId {
   if (step === PARAMETERS_ANCHOR) return "parameters";
+  if (step === WHEN_ANCHOR) return "when";
   return (SETTINGS_SECTIONS.find((section) => (section.steps as readonly DraftStep[]).includes(step)) ?? SETTINGS_SECTIONS[0]).id;
 }
 
@@ -104,6 +115,7 @@ const firstOf = (raw: string | string[] | null | undefined): string | null | und
 function stepOf(value: string | null | undefined): Anchor | null {
   if (value == null) return null;
   if (value === PARAMETERS_ANCHOR) return PARAMETERS_ANCHOR;
+  if (value === WHEN_ANCHOR) return WHEN_ANCHOR;
   return DRAFT_STEPS.find((step) => step === value) ?? LEGACY_STEP_TARGET[value] ?? null;
 }
 
@@ -182,10 +194,10 @@ export type DraftField = (typeof DRAFT_FIELDS)[number];
 /** Where a field is edited: what a problem with it links to. A model parameter (`custom`) is
  *  in the step of the tree group that holds its key (`customStep` in `draft-checks.ts`), the first
  *  one here when the tree is not known. */
-export const FIELD_STEP: Record<DraftField, DraftStep> = {
+export const FIELD_STEP: Record<DraftField, Anchor> = {
   modelInput: "review",
-  start: "region_period",
-  end: "region_period",
+  start: WHEN_ANCHOR,
+  end: WHEN_ANCHOR,
   variables: "outputs",
   spatial: "region_period",
   custom: "land",

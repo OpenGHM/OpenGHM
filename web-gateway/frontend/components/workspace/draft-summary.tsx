@@ -17,7 +17,7 @@ import {
   type Recommended,
 } from "@/lib/jobs/compute";
 import { storageLine } from "@/lib/jobs/storage";
-import { MAX_WALLTIME_SECONDS } from "@/lib/jobs/types";
+import { MAX_RUN_SECONDS, MAX_WALLTIME_SECONDS } from "@/lib/jobs/types";
 import { cn } from "@/lib/utils";
 import type { DraftContext, DraftLocal } from "@/lib/workspace/draft-state";
 import type { DraftChecksState } from "@/lib/workspace/use-draft-checks";
@@ -84,6 +84,9 @@ function notKnownReason(fromCode: boolean): string {
  * one (ADR 0048), refined by what the spool cache holds (ADR 0049), else the snapshot's recommendation. The cache
  * tile is there only when the cache was asked about (it is judged against a measured estimate).
  */
+/** The whole run's limit across its jobs, in words ("2 weeks"). */
+const RUN_LIMIT_WORDS = `${MAX_RUN_SECONDS / (7 * 24 * 3600)} weeks`;
+
 export function RunComputeTiles({
   local,
   ctx,
@@ -111,6 +114,7 @@ export function RunComputeTiles({
     ? [
         upper(estimateBasisLabel(measured)),
         ...(measured.basis === "cells" ? ["Estimated, not measured: nobody has run this combination. Its first run is its measurement."] : []),
+        ...(measured.memory_notes ?? []),
         ...rangeNotes,
       ]
     : estimate !== null
@@ -118,14 +122,19 @@ export function RunComputeTiles({
       : [notKnownReason(ctx.code !== null && ctx.code !== undefined)];
   const asked = measured ? describeDuration(measured.walltime_seconds) : compute.walltime ? describeSlurmTime(compute.walltime) : null;
   const capped = measured ? measured.capped : compute.walltimeCapped;
+  // A run longer than one job's limit goes on in next jobs (ADR 0037), up to `MAX_RUN_SECONDS` in all: the tile's
+  // figure is one job's, so the lines say the whole run's limit and, when capped, about how many jobs it takes.
+  const jobs = capped && measured ? Math.ceil((measured.estimated_seconds * 1.5) / MAX_WALLTIME_SECONDS) : null;
   const askedLines = capped
     ? [
         `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: the estimate plus 50% is longer.`,
-        "The run goes on in a next job.",
+        jobs !== null && jobs > 1
+          ? `The run goes on in next jobs (about ${jobs}), up to ${RUN_LIMIT_WORDS} in all.`
+          : `The run goes on in a next job, up to ${RUN_LIMIT_WORDS} in all.`,
       ]
     : [
         "How long SLURM lets the job run: the estimate plus 50%, set by the gateway.",
-        `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job.`,
+        `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job and ${RUN_LIMIT_WORDS} in all: a longer run goes on in a next job.`,
       ];
   const cacheValue =
     cache === "pending"

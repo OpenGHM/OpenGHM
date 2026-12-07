@@ -32,8 +32,12 @@ export function EssentialsBanner({
           A run needs these before WBM can start. They are filled in order: each offers only what fits the choices before it.
         </p>
         <div aria-hidden="true" className="mt-3 flex gap-1">
-          {items.map((item) => (
-            <span key={item.id} className={cn("h-[5px] flex-1 rounded-full", item.done ? "bg-success" : "bg-muted")} />
+          {/* filled from the left, one segment for each essential done: the strip is a count, not a map of the list */}
+          {items.map((item, i) => (
+            <span
+              key={item.id}
+              className={cn("h-[5px] flex-1 rounded-full", i < items.length - left ? "bg-success" : "bg-muted")}
+            />
           ))}
         </div>
       </div>

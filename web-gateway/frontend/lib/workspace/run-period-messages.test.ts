@@ -33,8 +33,8 @@ describe("periodMessages", () => {
   });
 
   it("says a date that does not exist and an end before the start", () => {
-    expect(periodMessages({ ...base, start: "" }).start).toBe("Choose a start date that exists.");
-    expect(periodMessages({ ...base, end: "" }).end).toBe("Choose an end date that exists.");
+    expect(periodMessages({ ...base, start: "" }).start).toBe("Pick a start date.");
+    expect(periodMessages({ ...base, end: "" }).end).toBe("Pick an end date.");
     expect(periodMessages({ ...base, start: "2001-06-01", end: "2001-01-01" }).end).toBe("The end date is before the start date.");
   });
 

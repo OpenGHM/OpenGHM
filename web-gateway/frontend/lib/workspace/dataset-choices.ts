@@ -194,6 +194,11 @@ export const NETWORK_NOTE =
   "The time and memory a run needs depend on the river network, and are not estimated yet for another one. " +
   "The run keeps the snapshot's compute request and builds a spool for this network on its first run.";
 
+/** The note under the river network of a draft from a WBM code version: it has no snapshot to keep a request from, and
+ *  the estimate (`estimate_from_cells`) is made from the network's cells and the days of the run. */
+export const NETWORK_CODE_NOTE =
+  "The run's time and memory are estimated from the cells of this river network and the length of the run.";
+
 /** The note under a changed river network when the estimate is scaled to it. */
 export const NETWORK_SCALED_NOTE =
   "The run time and cores are scaled to this river network. The run builds a spool for it on its first run.";

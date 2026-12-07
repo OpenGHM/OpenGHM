@@ -11,9 +11,9 @@ describe("sectionBadges", () => {
     expect(sectionBadges(base)).toEqual({});
   });
 
-  it("says 1 changed on Where and when for a run period that differs from the snapshot's, not for a code draft", () => {
-    expect(sectionBadges({ ...base, periodChanged: true }).where).toEqual({ text: "1 changed", tone: "info" });
-    expect(sectionBadges({ ...base, isCode: true, periodChanged: true }).where).toBeUndefined();
+  it("says 1 changed on When for a run period that differs from the snapshot's, not for a code draft", () => {
+    expect(sectionBadges({ ...base, periodChanged: true }).when).toEqual({ text: "1 changed", tone: "info" });
+    expect(sectionBadges({ ...base, isCode: true, periodChanged: true }).when).toBeUndefined();
   });
 
   it("says how many cores the run asks for on Compute, in the singular for one", () => {
@@ -98,9 +98,9 @@ describe("sectionBadges", () => {
     expect(badges.land).toBeUndefined();
   });
 
-  it("counts an unsettled run period under Where and when too", () => {
+  it("counts an unsettled run period under When", () => {
     const badges = sectionBadges({ ...base, isCode: true, errors: [finding("run_period_required", ["MT_Code_Name.Run_Start"])] });
-    expect(badges.where).toEqual({ text: "1 left", tone: "attention" });
+    expect(badges.when).toEqual({ text: "1 left", tone: "attention" });
   });
 
   it("says nothing of missing inputs for a draft that is not from a WBM code version", () => {

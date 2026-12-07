@@ -64,7 +64,7 @@ describe("DraftChangesTab: run settings", () => {
     expect(within(line).getByText(/2001-03-01 → 2001-06-30/)).toBeTruthy();
     expect(within(line).getByText(/was: 2001-01-01 → 2001-12-31/)).toBeTruthy();
     fireEvent.click(within(line).getByRole("button", { name: /Edit where and when/ }));
-    expect(handlers.onEditStep).toHaveBeenCalledWith("region_period", "start");
+    expect(handlers.onEditStep).toHaveBeenCalledWith("when", "start");
     expect(within(row("Outputs")).getByText(/\+runoff/)).toBeTruthy();
   });
 });

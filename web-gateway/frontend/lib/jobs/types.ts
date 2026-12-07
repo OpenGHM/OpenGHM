@@ -437,6 +437,9 @@ export interface ComputeEstimate {
    *  network's cells the run was costed on, and the modules that added to its cost. */
   cells?: number;
   modules?: string[];
+  /** Only on the `cells` basis: what the memory estimate assumed where it could not know (a fallback, a module with no
+   *  measurement yet); empty when every term rested on a known figure. */
+  memory_notes?: string[];
   simulated_days: number;
   reference_days: number;
   capped: boolean;

@@ -28,7 +28,11 @@ import type { ModelParametersState } from "@/lib/workspace/use-model-parameters"
 // The datasets of a step: the river network and the climate forcing are rows of their own (name, time step, unit,
 // coverage against the run period, a picker); every other dataset or file is chosen on its own row with a select.
 
-vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn() }));
+vi.mock("@/lib/repository/actions", () => ({
+  fetchDatasetInit: vi.fn(),
+  // where the datasets lie over the network is not what these tests are about: the chooser marks nothing
+  fetchDatasetCoverage: vi.fn(async () => ({ ok: false, reason: "error", code: "none", message: "none" })),
+}));
 afterEach(cleanup);
 
 // 2001-01-01 .. 2001-12-31, one file per year; it links the model inputs the data tree's datasets come from.

@@ -26,12 +26,19 @@ import {
   SETTINGS_SECTIONS,
   STEP_LABELS,
   sectionOfStep,
+  WHEN_ANCHOR,
+  type Anchor,
   type DraftStep,
 } from "@/lib/workspace/draft-wizard";
 
-/** A step as the settings page names it: its section ("Where and when"), and the step too where a section holds two
+/** Where the run period of a step is edited: the run period is in When, not in the section of the group's first key. */
+const sectionAnchorOf = (step: DraftStep): Anchor => (step === "region_period" ? WHEN_ANCHOR : step);
+
+/** A step as the settings page names it: its section ("Climate"), and the step too where a section holds two
  *  ("Processes · Water use"). */
 function stepTitle(step: DraftStep): string {
+  // the tab groups by the tree's groups: `region_period` holds the run period (When) as well as the region (Where)
+  if (step === "region_period") return "Where and when";
   const section = SETTINGS_SECTIONS.find((s) => s.id === sectionOfStep(step));
   if (!section) return STEP_LABELS[step];
   return section.steps.length > 1 ? `${section.label} · ${STEP_LABELS[step]}` : section.label;
@@ -44,11 +51,11 @@ function EditLink({
   field,
   onEditStep,
 }: {
-  step: DraftStep;
+  step: Anchor;
   /** What it edits, for its accessible name: "Edit climate parameters". */
   label: string;
   field?: DraftField;
-  onEditStep: (step: DraftStep, field?: DraftField) => void;
+  onEditStep: (step: Anchor, field?: DraftField) => void;
 }) {
   return (
     <Button
@@ -89,7 +96,7 @@ export function DraftChangesTab({
   datasetId: string;
   ctx: DraftContext;
   local: DraftLocal;
-  onEditStep: (step: DraftStep, field?: DraftField) => void;
+  onEditStep: (step: Anchor, field?: DraftField) => void;
   onParametersChange: (parameters: DraftLocal["parameters"]) => void;
   /** A model input of the snapshot was swapped for another of its category: the new list, with the
    *  parameters repointed to it. */
@@ -177,7 +184,7 @@ export function DraftChangesTab({
                     label={stepTitle(step)}
                     edit={
                       <EditLink
-                        step={step}
+                        step={changes.length === 0 && runChanges.length > 0 ? sectionAnchorOf(step) : step}
                         field={
                           changes.length === 0 ? runChanges[0].field : "custom"
                         }

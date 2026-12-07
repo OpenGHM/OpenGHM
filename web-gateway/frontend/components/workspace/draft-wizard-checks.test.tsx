@@ -141,7 +141,7 @@ describe("Review, with the checks of the rules", () => {
     stored();
     expect(screen.getByText(/Checking that the datasets cover the run/)).toBeTruthy();
     // said at the run period and listed with what stands in the way of the submit
-    await waitFor(() => expect(within(section("where")).getByText(COVERAGE.message)).toBeTruthy());
+    await waitFor(() => expect(within(section("when")).getByText(COVERAGE.message)).toBeTruthy());
     expect(submit().disabled).toBe(true);
     expect(screen.getByText("Fix this to submit:")).toBeTruthy();
     expect(screen.getAllByText(COVERAGE.message)).toHaveLength(2);
@@ -204,7 +204,7 @@ describe("Region and period, with the checks of the rules", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("End")));
     expect(screen.getByLabelText("End").getAttribute("aria-invalid")).toBe("true");
     // the Fix link opened the run period's drawer, and the message is beside the date in it (and on the row)
-    expect(within(section("where")).getByText(new RegExp(COVERAGE.message.slice(0, 30)))).toBeTruthy();
+    expect(within(section("when")).getByText(new RegExp(COVERAGE.message.slice(0, 30)))).toBeTruthy();
     expect(within(screen.getByRole("dialog")).getByText(COVERAGE.message).id).toMatch(/-end-error$/);
     expect(screen.getByLabelText("Start").getAttribute("aria-invalid")).toBeNull();
   });

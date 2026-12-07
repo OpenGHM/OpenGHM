@@ -12,6 +12,7 @@ import {
   missingByPath,
   offersMinMax,
   periodIncomplete,
+  requiredProblemText,
   slotsFor,
 
   withAirTemperatureForm,
@@ -125,9 +126,9 @@ describe("what an empty slot says", () => {
     expect(periodIncomplete([finding("run_period_outside_forcing", ["MT_Code_Name.Run_End"])])).toBe(true);
   });
 
-  it("lists a missing input as a problem on the step of its key, a period problem on Region and period", () => {
+  it("lists a missing input as a problem on the step of its key, a period problem on When", () => {
     const problems = checkProblems(errors, null, emptyTree());
-    expect(problems.map((p) => p.step)).toEqual(["region_period", "land", "region_period"]);
+    expect(problems.map((p) => p.step)).toEqual(["region_period", "land", "when"]);
     expect(problems[2]).toMatchObject({ field: "start" });
   });
 });
@@ -275,5 +276,26 @@ describe("the spin-up following the run start", () => {
     const edited = { ...defaultSpinup("2001-01-01"), "Spinup.Loops": "3", "Spinup.End": "2002-12-31" };
     expect(withSpinupFollowingStart(edited, null, "2001-01-01", "2005-01-01", null, true)).toEqual(edited);
     expect(withSpinupFollowingStart(null, null, "2001-01-01", "2001-0", null, true)).toBeNull();
+  });
+});
+
+describe("requiredProblemText", () => {
+  const WORDS = "Choose a soil available water capacity dataset: WBM cannot run without one.";
+  it("names the row and uses its wording, not the backend's sentence", () => {
+    expect(requiredProblemText("soilAWCapacity", WORDS, null)).toEqual({ label: "Soil water", message: "pick a dataset." });
+    expect(requiredProblemText("Network", "Choose a river network: WBM cannot run without one.", null)).toEqual({
+      label: "Region",
+      message: "pick a river network.",
+    });
+  });
+
+  it("says only that an air temperature dataset is needed while no minimum and maximum are published", () => {
+    const words = "Choose an air temperature dataset: a mean, or both a minimum and a maximum. WBM cannot run without one.";
+    expect(requiredProblemText("MT_airT.Primary", words, null)).toEqual({ label: "Air temperature", message: "pick a dataset." });
+  });
+
+  it("keeps the checklist's words for a half-given minimum and maximum", () => {
+    const words = "Air temperature given as a minimum and a maximum needs both: choose the maximum dataset too.";
+    expect(requiredProblemText("MT_airT.airTmax", words, null)).toEqual({ label: "Maximum air temperature", message: words });
   });
 });

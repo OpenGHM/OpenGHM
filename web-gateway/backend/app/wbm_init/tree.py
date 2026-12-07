@@ -31,7 +31,7 @@ from __future__ import annotations
 import functools
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 import yaml
 
@@ -119,6 +119,9 @@ class Node:
     reads_first_file: bool | str = False
     #: A module: the init paths of its dataset fields that this version needs on one grid.
     same_grid: tuple[str, ...] = ()
+    #: A dataset field, or a module whose dataset fields all are: the data is meant to cover part of the river network
+    #: only (a mask, the aquifers), so `network_not_covered` does not judge it.
+    covers_part: bool = False
     #: A module that reads data the category list (`schemas/model-input-spec/categories`) has no label for: it is not
     #: offered, and the wizard does not show it while it is off. Remove the mark when the list has a label for what it reads.
     no_category: bool = False
@@ -406,6 +409,7 @@ def resolve(version: str) -> Resolved:
                         unit=raw.get("unit"), fit=raw.get("fit"), subcategory=raw.get("subcategory"), category=raw.get("category"),
                         same_grid=tuple(_pick(raw.get("same_grid"), version) or ()),
                         no_category=raw.get("no_category") is True,
+                        covers_part=raw.get("covers_part") is True,
                     )
                     fields[path] = node
                 elif children:
@@ -457,6 +461,7 @@ def resolve(version: str) -> Resolved:
                 groups_set=raw.get("groups_set"),
                 column_of=raw.get("column_of"),
                 reads_first_file=_pick(raw.get("reads_first_file"), version) or False,
+                covers_part=raw.get("covers_part") is True,
             )
             fields[path] = node
             out.append(node)
@@ -1037,6 +1042,12 @@ def offered(decisions: dict[str, SwitchOn]) -> frozenset[str]:
     return frozenset(path for path, d in decisions.items() if d.offered)
 
 
+def covers_part(node: Node, fields: Mapping[str, Node]) -> bool:
+    """Whether the dataset field is meant to cover only part of the river network: the tree marks it `covers_part`, or
+    a module it is in (the aquifers). `network_not_covered` and the dataset chooser's marks leave such a field alone."""
+    return node.covers_part or any(m in fields and fields[m].covers_part for m in node.modules)
+
+
 def needs_choices(custom_params: Any, resolved: Resolved, values: dict) -> bool:
     """Whether `custom_params` names something of a module the snapshot has off (the module's own
     key, or a field inside it), a dataset field the tree marks `subcategory`, or a column of a table (`column_of`),
@@ -1305,6 +1316,7 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
             "column_table": columns["table"] if columns else None,
             "edit_as": node.edit_as,
             "forkable": forkable(node),
+            "covers_part": covers_part(node, resolved.fields),
             "required": node.required and not under_block_choice(node, resolved),
             "candidates": candidates,
             "current": current_text(node, values),

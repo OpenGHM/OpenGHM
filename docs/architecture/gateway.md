@@ -344,8 +344,9 @@ in the Run panel.
 **The draft is one settings page** ([ADR 0053](../decisions/0053-the-new-snapshot-wizard-is-one-settings-page.md), which
 replaced the step-by-step wizard and its Reproduce screen). Its sections are the top-level groups of the parameter tree,
 the physical processes of a run ([ADR 0052](../decisions/0052-the-wizards-steps-are-the-init-trees-groups-by-process.md),
-[model-parameters.md](model-parameters.md) section 5), one under the other: **Where and when** (the `region_period` group:
-the river network, the run period, spin-up, and a stored spatial subset), **Climate** (`climate`), **Land surface and soil**
+[model-parameters.md](model-parameters.md) section 5), one under the other, in the order things can be chosen: **Where** (the `region_period` group's first half:
+the river network, the routing method, and a stored spatial subset), **Climate** (`climate`), **When** (its second half, `?step=when`: the run period and
+spin-up, which must lie inside what the climate data covers; [ADR 0055](../decisions/0055-processes-and-model-parameters-are-sections-of-their-own.md), amendment of 2026-12-07), **Land surface and soil**
 (`land`), **Processes** (every module of the tree, wherever the tree puts it, and the processes an output turns on: a row for
 each that is on, and **Add a process**, a drawer of all of them), **Model parameters** (the calibration coefficients that apply
 to the setup as rows, and **All parameters**, a drawer of the remaining parameters of `rivers_groundwater` and `water_use`;
@@ -384,7 +385,7 @@ page. The page has:
 `?step=<tree group>` (`review` for Compute, `parameters` for Model parameters, which is no group of the tree) is an anchor: opening the address scrolls to that section, the list, a Fix or
 Edit link (`goTo`, which also focuses the field and, for the model inputs, opens the Changes tab) and the browser's
 back/forward do the same with `history.pushState`, and a draft with no step opens at the top. `?step=period|data|model|output|run`,
-the names of earlier versions, open the section that took over (`period` and `data` Where and when, `model` and `run` Land
+the names of earlier versions, open the section that took over (`period` and `data` Where, `model` and `run` Land
 surface and soil, `output` Outputs) and `?step=reproduce` the top, and the address is rewritten. Which step edits a field is
 `FIELD_STEP` in `lib/workspace/draft-wizard.ts`; a problem with a model-parameter key (`custom`) links to the section of the
 role that holds the key (`customAnchor` in `lib/workspace/draft-checks.ts`: Processes for a process's key, Model parameters for
@@ -409,7 +410,7 @@ take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that 
   as it is edited (after 0.5 s), their `required_input` errors are the text under each empty row, link to the section of
   their key and count in that section's "N left" badge, and the Run panel is not ready while one remains (the submit is
   gated by the same errors on the backend).
-- *Where and when*: no default period. The Run period and Spin-up rows are Locked until the forcing is chosen on Climate
+- *When*: no default period. The Run period and Spin-up rows are Locked until the forcing is chosen on Climate
   (once the tree is read); then the run period drawer's bar and date limits are the chosen forcing's common coverage
   (`forcingCoverage`), a button offers its whole years, and choosing the start writes the default spin-up, ten loops
   over the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
@@ -626,7 +627,7 @@ that cannot be read refuses nothing). A save that sends only `forks` is checked 
   dataset: the datasets it can be given; for one that is on, the datasets it can read instead, with the one it reads now marked `current`), `current` (a module that is itself a
   dataset and is on: what its key holds in the snapshot, text; null otherwise) and `children`. A `field` has `path`, `type`,
   `editable`, `edit_as`, `forkable` (it takes a data `.init`, its modules are on or can be switched on, no file
-  sets its block: the draft can edit the dataset it reads as a copy), `required`, `candidates` (the linked model
+  sets its block: the draft can edit the dataset it reads as a copy), `covers_part` (the data is meant to cover part of the river network: the chooser does not mark it), `required`, `candidates` (the linked model
   inputs' datasets in the field's unit, with each one's `disabled` reason and `repair`, what a copy fixes in a file WBM
   23.9.0 refuses, on a dataset field of a module that can be switched on; else `null`), `current` (the
   init's value as text, `null` when the key is absent), `default` (resolved for the version), `unit`,
@@ -641,6 +642,10 @@ that cannot be read refuses nothing). A save that sends only `forks` is checked 
 - **Errors.** `404` for an id the catalogue does not hold; `503` with
   `detail = {code, message}` for `init_unavailable` (the init cannot be read; a failed read is
   not tried again for 60 s) and for `model_code_version_missing`.
+
+`POST /api/v1/repository/dataset-coverage` (signed-in, no snapshot) tells the dataset chooser how each candidate lies over
+the draft's river network, from the header of its first file; the rule and its tolerance are in
+[model-parameters.md](model-parameters.md) ("Coverage of the network").
 
 `GET /api/v1/repository/datasets/{id}/dataset-init?path=/wbm/data/...x.init` serves the values of one data
 `.init` of the snapshot's model inputs for the wizard's Edit dataset panel: `{path, name, Code_Name, Units,
@@ -662,7 +667,7 @@ The page draws that tree as its sections, and every key in exactly one place (`p
 four groups that have a section draw their own keys, as rows or under More settings, and a process (a module and what is below
 it) is in Processes, a calibration coefficient in Model parameters, and the other keys of the two process groups in its All
 parameters drawer; the Changes tab lists the keys the draft changes, a line for each step
-([model-parameters.md](model-parameters.md) section 5). The "Settings that can't run yet" block, in Where and when, holds
+([model-parameters.md](model-parameters.md) section 5). The "Settings that can't run yet" block, in Where, holds
 only a stored spatial subset.
 
 **Which WBM code a new snapshot draft may use.** A draft runs on its base snapshot's `model/` and

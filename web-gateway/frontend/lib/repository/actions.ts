@@ -4,6 +4,7 @@ import { getApiClient } from "@/lib/api-client";
 import { describeFailure } from "@/lib/action-failure";
 import { repositoryBase } from "@/lib/jobs/basis";
 import type { ActionResult } from "@/lib/jobs/types";
+import type { DatasetCoverageResponse, DatasetRef } from "@/lib/workspace/dataset-coverage";
 import type { DatasetInit } from "@/lib/workspace/dataset-forks";
 import type { ModelParameters } from "@/lib/workspace/model-parameters";
 import {
@@ -215,6 +216,24 @@ export async function fetchDatasetInit(id: string, path: string): Promise<Action
       `${repositoryBase(id)}/dataset-init`,
       { params: { path } }
     );
+    return { ok: true, data: response.data };
+  } catch (error: unknown) {
+    return describeFailure(error, [404]);
+  }
+}
+
+/**
+ * How each of `datasets` (a chooser's candidates) lies over the draft's river network
+ * (`POST /repository/dataset-coverage`): the backend reads the first file's header of each, once, and judges it as the
+ * submit's checks do. A failure is data, and a chooser without it simply marks nothing.
+ */
+export async function fetchDatasetCoverage(
+  network: DatasetRef,
+  datasets: DatasetRef[]
+): Promise<ActionResult<DatasetCoverageResponse>> {
+  try {
+    const client = await getApiClient({ timeoutMs: 40_000 });
+    const response = await client.post<DatasetCoverageResponse>("/api/v1/repository/dataset-coverage", { network, datasets });
     return { ok: true, data: response.data };
   } catch (error: unknown) {
     return describeFailure(error, [404]);

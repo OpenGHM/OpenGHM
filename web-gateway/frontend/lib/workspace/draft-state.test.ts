@@ -654,7 +654,7 @@ describe("submitProblems", () => {
       expect(problems(local, aggregated)).toEqual([
         {
           field: "end",
-          step: "region_period",
+          step: "when",
           message:
             "This snapshot's model also aggregates its results over multi-year periods that begin in 2001, so a simulation must end on or after 2001-12-31 (allowed: 2001-12-31 to 2004-12-31).",
         },
@@ -796,7 +796,7 @@ describe("submitProblems", () => {
   it("a start after the end, on the end date", () => {
     const local = edited(ok, { params: { temporal_range_start: "2003-01-01", temporal_range_end: "2001-12-31" } });
     expect(problems(local)).toEqual([
-      { field: "end", step: "region_period", message: "The end date is before the start date." },
+      { field: "end", step: "when", message: "The end date is before the start date." },
     ]);
   });
 
@@ -815,16 +815,16 @@ describe("submitProblems", () => {
   it("both dates missing is one problem, the run period (one essential, not two)", () => {
     const out = problems(edited(ok, { params: { temporal_range_start: "2001-02-30", temporal_range_end: "" } }));
     expect(out).toEqual([
-      { field: "start", step: "region_period", message: "Choose a start and an end date that exist.", label: "Run period" },
+      { field: "start", step: "when", message: "pick a start and an end date.", label: "Run period" },
     ]);
   });
 
   it("one date that does not exist is its own problem", () => {
     expect(problems(edited(ok, { params: { temporal_range_start: "2001-02-30" } }))).toEqual([
-      { field: "start", step: "region_period", message: "Choose a start date that exists." },
+      { field: "start", step: "when", message: "pick a start date.", label: "Run period" },
     ]);
     expect(problems(edited(ok, { params: { temporal_range_end: "" } }))).toEqual([
-      { field: "end", step: "region_period", message: "Choose an end date that exists." },
+      { field: "end", step: "when", message: "pick an end date.", label: "Run period" },
     ]);
   });
 
@@ -832,7 +832,7 @@ describe("submitProblems", () => {
     const legacy = draft({ parameters: { ...ok.parameters, temporal_range_start: "2001-03-15" } });
     const [problem, ...rest] = problems(fromJob(legacy));
     expect(rest).toEqual([]);
-    expect(problem).toMatchObject({ field: "start", step: "region_period" });
+    expect(problem).toMatchObject({ field: "start", step: "when" });
     expect(problem.message).toMatch(/January 1/);
   });
 
