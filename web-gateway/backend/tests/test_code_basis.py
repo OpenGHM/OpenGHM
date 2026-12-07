@@ -1184,6 +1184,21 @@ def test_the_chooser_is_told_which_datasets_lie_over_the_network(api, extents):
 def test_the_chooser_marks_nothing_when_the_network_is_not_a_file_of_the_catalogue(api, extents):
     body = coverage(api, [{"model_input_id": SOIL, "value": AWC_MERRIMACK}], network="/wbm/data/network/nope.tif").json()
     assert body["network_known"] is False and [d["state"] for d in body["datasets"]] == ["unknown"]
+    # the cell size is a fact of the file, told all the same
+    assert body["datasets"][0]["cell"] == pytest.approx({"x": 0.1, "y": 0.1})
+
+
+def test_the_chooser_is_told_the_cell_size_of_each_dataset_and_none_for_one_it_cannot_read(api, extents):
+    datasets = [
+        {"model_input_id": SOIL, "value": AWC_MERRIMACK},
+        {"model_input_id": SOIL, "value": AWC},
+        {"model_input_id": SOIL, "value": "/wbm/data_init/soil/not_there.init"},
+        {"model_input_id": SOIL, "value": ROOT_PLAIN},
+    ]
+    body = coverage(api, datasets).json()
+    cells = [d["cell"] for d in body["datasets"]]
+    assert cells[0] == pytest.approx({"x": 0.1, "y": 0.1}) and cells[1] == pytest.approx({"x": 0.5, "y": 0.5})
+    assert cells[2] is None and cells[3] is None
 
 
 def test_the_coverage_route_asks_for_a_signed_in_user_and_a_well_formed_body(api, extents):

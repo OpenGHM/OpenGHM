@@ -274,3 +274,18 @@ describe("the email-and-password sign-in", () => {
     await expect(authorize(creds)).rejects.toMatchObject({ code: "rate_limited" });
   });
 });
+
+describe("the session update from the profile page", () => {
+  const jwt = (token: Record<string, unknown>, session: unknown) =>
+    authConfig.callbacks!.jwt!({ token, trigger: "update", session } as never) as Promise<Record<string, unknown>>;
+
+  it("carries the saved display name into the token, trimmed, and keeps the rest", async () => {
+    const out = await jwt({ name: "Old", role: "user", accessToken: "a" }, { name: "  New Name " });
+    expect(out).toMatchObject({ name: "New Name", role: "user", accessToken: "a" });
+  });
+
+  it("ignores an update that names nothing usable", async () => {
+    expect((await jwt({ name: "Old" }, { name: "   " })).name).toBe("Old");
+    expect((await jwt({ name: "Old" }, undefined)).name).toBe("Old");
+  });
+});

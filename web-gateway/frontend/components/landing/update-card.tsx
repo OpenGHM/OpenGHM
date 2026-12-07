@@ -1,11 +1,10 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { CmsImage } from "@/components/community/cms-image";
+import { UpdateCardPicture } from "@/components/landing/update-card-picture";
 import { CoverageThumbnail } from "@/components/repository/coverage-thumbnail";
 import { formatLongDate } from "@/lib/community/format";
 import { isExternalHref, safeHref } from "@/lib/community/links";
-import { FALLBACK_IMAGE, TAG_CLASS } from "@/lib/home/format";
+import { TAG_CLASS } from "@/lib/home/format";
 import type { FeedItem } from "@/lib/home/types";
 
 /**
@@ -24,11 +23,7 @@ export function UpdateCard({ item, showDate = false }: { item: FeedItem; showDat
     <article className="relative flex h-full min-w-0 flex-col rounded-card bg-card p-2 transition-[transform,box-shadow] duration-200 hover:shadow-lift has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring motion-safe:hover:-translate-y-[3px]">
       <div className="relative aspect-[16/10] overflow-hidden rounded-2xl bg-accent">
         {item.image ? (
-          <CmsImage
-            src={item.image.url}
-            alt={item.image.alt || item.title}
-            className="absolute inset-0 size-full object-cover"
-          />
+          <UpdateCardPicture item={item} />
         ) : item.coverage ? (
           // A dataset: its coverage on the world map, as on its Data Repository card.
           <CoverageThumbnail
@@ -37,13 +32,7 @@ export function UpdateCard({ item, showDate = false }: { item: FeedItem; showDat
             className="absolute inset-0 aspect-auto rounded-none border-0"
           />
         ) : (
-          <Image
-            src={FALLBACK_IMAGE[item.kind]}
-            alt=""
-            fill
-            sizes="(min-width: 1360px) 440px, (min-width: 768px) 33vw, 100vw"
-            className="object-cover"
-          />
+          <UpdateCardPicture item={item} />
         )}
       </div>
       <div className="flex flex-1 flex-col gap-2.5 px-3.5 pt-[18px] pb-3">

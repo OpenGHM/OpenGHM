@@ -111,6 +111,9 @@ export interface ParamField {
   /** The tree says the data is meant to cover only part of the river network (a mask, the aquifers): the chooser
    *  does not mark a dataset for covering a smaller area than the network. */
   covers_part?: boolean;
+  /** The init key paths of the dataset fields that must share one grid with this one (this field included; the tree's
+   *  `same_grid` of a module: the glacier melt, area and volume). The chooser marks a dataset of a different grid. */
+  same_grid?: string[];
   /** The datasets of the model input in this field's unit that it is given one from, in a
    *  module the snapshot has off and the draft can switch on. Null or absent otherwise: a
    *  field the tree gives no unit has none, and takes a constant where `edit_as` says so. */

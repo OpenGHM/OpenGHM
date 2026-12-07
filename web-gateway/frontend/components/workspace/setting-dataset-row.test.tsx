@@ -143,3 +143,17 @@ describe("firstSentence", () => {
     expect(firstSentence(null)).toBeNull();
   });
 });
+
+describe("a dataset row whose title another candidate has too", () => {
+  it("shows the file the dataset is, and does so only then", () => {
+    show();
+    expect(screen.queryByText("precip_a.init")).toBeNull();
+    cleanup();
+    const twin = fakeChoiceTree();
+    const field = fieldOf("MT_Precip.Primary", twin);
+    field.candidates = field.candidates!.map((c) => ({ ...c, name: "A precipitation" }));
+    const row = datasetRows(twin, null, [CLIMATE_A.id]).find((r) => r.field.path === "MT_Precip.Primary");
+    render(<ul><DatasetSettingRow title="Precipitation" field={field} row={row} fromCode={false} onPick={vi.fn()} onReset={vi.fn()} /></ul>);
+    expect(screen.getByText(row!.value.split("/").pop()!)).toBeTruthy();
+  });
+});

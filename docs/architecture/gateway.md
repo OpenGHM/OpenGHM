@@ -338,12 +338,11 @@ defaults stay defined in the backend. A copy takes the snapshot,
 slug, `about` (a name it has gets " (copy)"; one it lacks stays absent), model
 input, parameters and compute, and nothing of the simulation. A new draft has no name,
 and none is stored for it: the name is a label, with no uniqueness rule, and it is
-not a path, a SLURM name or the run id (`sim_id`). What the list and a simulation's
-page show for one is made in the frontend (`defaultName`): the snapshot's short
+not a path, a SLURM name or the run id (`sim_id`). What the list, a draft's page header and the browser tab's title show for one is made in the frontend (`displayName`, from `defaultName`): the snapshot's short
 title (version and years left out) and the run period, "WBM CONUS tutorial
-simulation · 2000–2001", with the run id beside it in the list. The page says
-"Untitled (<first 8 of the id>)" while the draft is unnamed, and asks for the name
-in the Run panel.
+simulation · 2000–2001", with the run id beside it in the list. Only a draft with no snapshot title says
+"Untitled (<first 8 of the id>)" in the page; the Run panel asks for the name. The tab's
+title follows a saved rename without a reload.
 
 **The draft is one settings page** ([ADR 0053](../decisions/0053-the-new-snapshot-wizard-is-one-settings-page.md), which
 replaced the step-by-step wizard and its Reproduce screen). Its sections are the top-level groups of the parameter tree,

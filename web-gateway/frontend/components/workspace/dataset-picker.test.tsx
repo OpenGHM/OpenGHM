@@ -371,16 +371,17 @@ describe("DatasetPicker: a dataset that does not cover the draft's river network
     expect(fetchDatasetCoverage).toHaveBeenCalledTimes(1);
   });
 
-  it("marks nothing, and asks nothing, without a network, for the network itself or for a field meant to cover part of it", async () => {
+  it("marks no coverage, and asks nothing, without a network or for the network itself; a field meant to cover part of it is asked only for the grid", async () => {
     said({ [PRECIP_B]: "smaller" });
     picker();
-    const partial = { ...fieldOf("MT_Precip.Primary"), covers_part: true };
-    cleanup();
-    picker({ field: partial, network: NETWORK });
     cleanup();
     picker({ field: { ...fieldOf("MT_Precip.Primary"), path: "Network" }, network: NETWORK });
     await Promise.resolve();
     expect(fetchDatasetCoverage).not.toHaveBeenCalled();
+    cleanup();
+    picker({ field: { ...fieldOf("MT_Precip.Primary"), covers_part: true }, network: NETWORK });
+    await waitFor(() => expect(fetchDatasetCoverage).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
     expect(screen.queryByText(/than this network/)).toBeNull();
   });
 
@@ -389,5 +390,41 @@ describe("DatasetPicker: a dataset that does not cover the draft's river network
     picker({ network: NETWORK });
     await waitFor(() => expect(fetchDatasetCoverage).toHaveBeenCalled());
     expect(screen.queryByText(/than this network|part of this network/)).toBeNull();
+  });
+});
+
+
+describe("DatasetPicker: the grid of each dataset", () => {
+  const NETWORK = { model_input_id: "c".repeat(64), value: "/wbm/data/network/05min_flwdir.tif" };
+  const cardOf = (value: string) => (document.querySelector(`input[value="${value}"]`) as HTMLElement).closest("label")!;
+  const cells = (by: Record<string, { x: number; y: number } | null>) =>
+    vi.mocked(fetchDatasetCoverage).mockImplementation(async (_network, datasets) => ({
+      ok: true,
+      data: { network_known: true, datasets: datasets.map((d) => ({ ...d, state: "unknown" as const, share: null, cell: by[d.value] ?? null })) },
+    }));
+
+  it("shows the grid of a dataset as a chip, and none for one whose grid could not be read", async () => {
+    cells({ [PRECIP_A]: { x: 0.0833333, y: 0.0833333 }, [PRECIP_A_WIDE]: { x: 1 / 120, y: 1 / 120 }, [PRECIP_B]: null });
+    picker({ network: NETWORK });
+    await waitFor(() => expect(within(cardOf(PRECIP_A)).getByText("5 arc-min")).toBeTruthy());
+    expect(within(cardOf(PRECIP_A_WIDE)).getByText("30 arc-sec")).toBeTruthy();
+    expect(cardOf(PRECIP_B).querySelector("[data-grid]")).toBeNull();
+  });
+
+  it("marks a dataset of another grid than the dataset a field of the same group reads, and hides none", async () => {
+    cells({ [PRECIP_A]: { x: 0.1, y: 0.1 }, [PRECIP_A_WIDE]: { x: 0.1, y: 0.1 }, [PRECIP_B]: { x: 1 / 120, y: 1 / 120 }, "/wbm/data_init/other/melt.init": { x: 0.1, y: 0.1 } });
+    const peers = [{ label: "Glacier melt discharge", ref: { model_input_id: CLIMATE_A.id, value: "/wbm/data_init/other/melt.init" } }];
+    picker({ network: NETWORK, peers });
+    await waitFor(() => expect(within(cardOf(PRECIP_B)).getByText("Different grid from the glacier melt discharge (6 arc-min)")).toBeTruthy());
+    expect(cardOf(PRECIP_A).textContent).not.toContain("Different grid");
+    expect(radios(screen.getByRole("dialog")).every((r) => !r.disabled)).toBe(true);
+    expect(cardOf(PRECIP_B).className).not.toMatch(/border-l|border-s/);
+  });
+
+  it("says nothing about another grid when a grid is unread or the field has no peers", async () => {
+    cells({ [PRECIP_A]: { x: 0.1, y: 0.1 }, [PRECIP_B]: null });
+    picker({ network: NETWORK, peers: [{ label: "Glacier melt", ref: { model_input_id: CLIMATE_A.id, value: "/m.init" } }] });
+    await waitFor(() => expect(within(cardOf(PRECIP_A)).getByText("6 arc-min")).toBeTruthy());
+    expect(screen.queryByText(/Different grid/)).toBeNull();
   });
 });

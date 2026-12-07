@@ -227,3 +227,13 @@ def test_every_dataset_field_is_judged_except_the_network_the_masks_and_the_aqui
     nodes = ctx.run.resolved.fields
     assert all(nodes[p].covers_part for p in ("wbmParam.oceanMask_file", "wbmParam.endorheicMask", "Runoff_mask.maskFile", "Runoff_mask.basinIDFile", "Aquifers"))
     assert not any(n.covers_part for p, n in nodes.items() if p.startswith(("MT_", "Glaciers")))
+
+
+def test_the_tree_names_the_fields_that_share_one_grid_for_the_chooser():
+    from app.wbm_init import tree
+
+    group = ["Glaciers.glMelt", "Glaciers.glArea", "Glaciers.glVolume"]
+    for version in ("23.9.0", "26.10.0"):
+        fields = tree.resolve(version).fields
+        assert all(tree.same_grid_peers(fields[p], fields) == group for p in group)
+        assert tree.same_grid_peers(fields["MT_Precip.Primary"], fields) == []

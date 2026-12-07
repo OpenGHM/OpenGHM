@@ -27,7 +27,7 @@ NODE_KEYS = {
         "switch_on_reason", "switch_on_hidden", "unlocks_outputs", "edit_as", "forkable", "candidates", "current", "children",
     },
     "field": {
-        "kind", "key", "label", "doc", "tier", "path", "type", "editable", "edit_as", "forkable", "covers_part", "required",
+        "kind", "key", "label", "doc", "tier", "path", "type", "editable", "edit_as", "forkable", "covers_part", "same_grid", "required",
         "candidates", "current", "default", "unit", "options", "min", "max", "calibration", "calibration_source",
         "show_if", "column_of", "table_columns", "column_table",
     },

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { feedItem } from "./home-feed.fixtures";
 import { DEFAULT_HOME_SETTINGS } from "@/lib/home/settings";
 
@@ -77,6 +77,16 @@ describe("an update card", () => {
     expect(screen.getByRole("img", { name: "A map" }).getAttribute("src")).toBe("https://example.org/c.png");
     rerender(<UpdateCard item={feedItem({ image: { url: "/api/community/files/0123456789abcdef01234567", alt: "" } })} />);
     expect(screen.getByRole("img", { name: "Python API v2.0 Released" })).toBeTruthy();
+  });
+
+  it("falls back to the kind's own picture when its cover cannot be loaded, or is not safe to load", () => {
+    const { container, rerender } = render(
+      <UpdateCard item={feedItem({ kind: "workshop", image: { url: "/api/community/files/0123456789abcdef01234567", alt: "" } })} />
+    );
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(encodeURIComponent("/images/update-workshop.jpg"));
+    rerender(<UpdateCard item={feedItem({ kind: "news", image: { url: "javascript:alert(1)", alt: "" } })} />);
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(encodeURIComponent("/images/update-api.jpg"));
   });
 
   it("links through its link text, and opens an address on another site in a new tab", () => {

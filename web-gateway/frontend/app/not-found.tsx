@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/landing/footer";
 import { Compass } from "lucide-react";
@@ -6,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/workspace/page-header";
 import { siteFeatures } from "@/lib/features";
+
+export const metadata: Metadata = { title: "Page not found | OpenGHM" };
 
 /** Any address the site has no page for. */
 export default function NotFound() {

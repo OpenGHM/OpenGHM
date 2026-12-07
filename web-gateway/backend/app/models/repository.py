@@ -679,10 +679,19 @@ class DatasetCoverageRequest(BaseModel):
     datasets: list[DatasetRef] = Field(max_length=200)
 
 
+class CellSizeEntry(BaseModel):
+    """The size of a cell of the dataset's first file along x and along y, in the unit of the file's coordinates
+    (degrees for a geographic grid)."""
+
+    x: float
+    y: float
+
+
 class DatasetCoverageEntry(BaseModel):
     """How one dataset lies over the network (`app.wbm_init.network_coverage`): `covers`, `partial` (half or more of
     the network's box, not all), `smaller` (under half of it), or `unknown` when the gateway cannot tell, which
-    carries no mark. `share` is the part of the box it reaches, null when unknown."""
+    carries no mark. `share` is the part of the box it reaches, null when unknown. `cell` is the size of its cells
+    (the chooser's grid chip), null when the gateway cannot read its grid; it does not depend on the network."""
 
     model_config = ConfigDict(protected_namespaces=())
 
@@ -690,6 +699,7 @@ class DatasetCoverageEntry(BaseModel):
     value: str
     state: Literal["covers", "partial", "smaller", "unknown"]
     share: float | None = None
+    cell: CellSizeEntry | None = None
 
 
 class DatasetCoverageResponse(BaseModel):

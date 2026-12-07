@@ -87,6 +87,7 @@ import {
   type ParamModule,
   type ParamNode,
 } from "@/lib/workspace/model-parameters";
+import { gridContext } from "@/lib/workspace/dataset-coverage";
 import {
   analyzeTree,
   canToggleModule,
@@ -274,6 +275,7 @@ export function ParamFieldView({
     <ParamFieldRow
       field={field}
       custom={custom}
+      grid={hasCandidates(field) ? gridContext(tree, custom, field) : undefined}
       fork={forkAt(forks, field.path)}
       datasetId={datasetId}
       error={error}

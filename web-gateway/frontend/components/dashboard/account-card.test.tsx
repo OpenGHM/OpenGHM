@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const { toast, signOut, changePassword } = vi.hoisted(() => ({
+const { toast, signOut, changePassword, updateMe, updateSession } = vi.hoisted(() => ({
+  updateMe: vi.fn(),
+  updateSession: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
   signOut: vi.fn(),
   changePassword: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("next-auth/react", () => ({ signOut }));
-vi.mock("@/lib/account/actions", () => ({ updateMe: vi.fn(), changePassword }));
+vi.mock("next-auth/react", () => ({ signOut, useSession: () => ({ update: updateSession }) }));
+vi.mock("@/lib/account/actions", () => ({ updateMe, changePassword }));
 vi.mock("@/components/dashboard/sign-in-methods", () => ({ SignInMethods: () => null }));
 
 import { AccountCard } from "@/components/dashboard/account-card";
@@ -72,5 +74,26 @@ describe("the change-password fields", () => {
     fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "new-password-1" } });
     fireEvent.submit(screen.getByLabelText("Current password").closest("form")!);
     await waitFor(() => expect(signOut).toHaveBeenCalledWith({ callbackUrl: "/auth/signin?passwordChanged=1" }));
+  });
+});
+
+describe("saving the profile", () => {
+  it("hands the saved name to the session, so the header shows it without a reload", async () => {
+    updateMe.mockResolvedValue({ ok: true });
+    render(<AccountCard profile={profile} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "  Ada Lovelace " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(updateSession).toHaveBeenCalledWith({ name: "Ada Lovelace" }));
+  });
+
+  it("does not touch the session when the save fails", async () => {
+    updateMe.mockResolvedValue({ ok: false, message: "no" });
+    render(<AccountCard profile={profile} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Zed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(updateSession).not.toHaveBeenCalled();
   });
 });

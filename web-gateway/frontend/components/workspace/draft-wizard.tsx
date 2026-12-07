@@ -106,15 +106,14 @@ function isAnsweredRefusal(failure: ActionFailure): boolean {
   return failure.reason === "error" && failure.code === "answered_by_published";
 }
 
-/** What the header calls a draft: the list's `displayName` rule applied to the
- *  name being typed (then the slug, the run id, `Untitled (<id8>)`), without the
- *  name the list makes of the snapshot's title: an unnamed draft is said to be
- *  unnamed here, where its name is being typed. Follows the input on every
- *  keystroke. `Untitled (<id8>)` is only this display fallback: it is never
- *  stored and never put in the Name input, which stays empty until the user
- *  names it. */
+/** What the header calls a draft: the list's and the tab's `displayName` rule,
+ *  applied to the name being typed first (then the slug, the name made of the
+ *  snapshot's title and the run period, the run id, `Untitled (<id8>)`). Follows
+ *  the input on every keystroke. `Untitled (<id8>)` is only the last display
+ *  fallback: it is never stored and never put in the Name input, which stays
+ *  empty until the user names it. */
 function liveName(name: string, job: Job): string {
-  return displayName({ ...job, about: { name: name.trim() }, dataset_title: undefined });
+  return displayName({ ...job, about: { name: name.trim() } });
 }
 
 /** The path of the wizard without its query: what its own step links share. */
@@ -553,7 +552,12 @@ function WizardBody({
 
   const recommended = recommendedComputeFor(ctx.dataset);
   const source = draftSource(isCode ? initialJob : { dataset_id: datasetId, dataset_title: initialJob.dataset_title });
-  const name = isNew ? local.name.trim() || "New snapshot" : liveName(local.name, initialJob);
+  const name = isNew ? local.name.trim() || "New snapshot" : liveName(local.name, saver.saved);
+  // The tab follows the saved name (the page's metadata was made at load), by the same rule as the header.
+  const savedName = displayName(saver.saved);
+  useEffect(() => {
+    if (!isNew) document.title = `${savedName} | OpenGHM`;
+  }, [isNew, savedName]);
   const figures = useMemo(() => runFigures(local, ctx, recommended, checks, spool), [local, ctx, recommended, checks, spool]);
   const changes = useMemo(() => draftChanges(ctx, local.parameters, tree, local.modelInputIds), [ctx, local.parameters, tree, local.modelInputIds]);
   const badges = useMemo(

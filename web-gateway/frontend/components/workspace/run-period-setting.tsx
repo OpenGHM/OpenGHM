@@ -127,11 +127,13 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
       title="Run period"
       help="period"
       returnTo="period"
-      // nothing picked yet: Apply stays on so that trying it says what is missing
-      canApply={dirty || !isRealDate(start) || !isRealDate(end)}
+      // Apply is off while a message under a date says it cannot be applied (a date that does not exist, an end before the
+      // start, a start the snapshot's rule refuses); with nothing picked and nothing said yet it stays on, so that trying
+      // it says what is missing
+      canApply={shown.start === null && shown.end === null && (dirty || !isRealDate(start) || !isRealDate(end))}
       onApply={() => {
-        // a date that does not exist is not applied: say what is missing and keep the drawer open
-        if (!isRealDate(start) || !isRealDate(end)) {
+        // what is wrong is not applied: say it and keep the drawer open
+        if (messages.start !== null || messages.end !== null) {
           setTried(true);
           return false;
         }

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
 import { isCodeRef } from "@/lib/jobs/basis";
+import { type GridContext } from "@/lib/workspace/dataset-coverage";
 import { CandidateChoice } from "@/components/workspace/processes/process-candidate-choice";
 import { cn } from "@/lib/utils";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
@@ -46,6 +47,8 @@ export interface FieldControlProps {
   dateRange?: DateRange | null;
   /** What an empty box shows, in grey: WBM's default for a key the draft removes from the init. */
   placeholder?: string;
+  /** A dataset field: the river network and same-grid peers its datasets are marked against (`CandidateChoice`). */
+  grid?: GridContext;
 }
 
 /** The dates a date field may take, as ISO dates, either end optional. */
@@ -143,7 +146,7 @@ function EnumControl({ field, id, value, describedBy, invalid, onChange }: Field
  *  also takes a number (`edit_as`), a constant typed beside the select: both write the same key. A
  *  dataset WBM cannot read is listed, greyed and not chosen (the reason is under the field). A
  *  required field has no "not set". */
-function CandidateControl({ field, value, describedBy, invalid, onChange }: FieldControlProps) {
+function CandidateControl({ field, value, describedBy, invalid, onChange, grid }: FieldControlProps) {
   return (
     <CandidateChoice
       field={field}
@@ -154,6 +157,7 @@ function CandidateControl({ field, value, describedBy, invalid, onChange }: Fiel
       describedBy={describedBy}
       value={value}
       onChange={onChange}
+      grid={grid}
     />
   );
 }
@@ -591,7 +595,10 @@ export function ParamFieldRow({
   onReset,
   onForkChange,
   dateRange = null,
+  grid,
 }: {
+  /** The river network and the same-grid peers of a dataset field (`gridContext`). */
+  grid?: GridContext;
   field: ParamField;
   custom: CustomParams | null;
   /** The span a spin-up date lies in (see `FieldControlProps.dateRange`). */
@@ -768,6 +775,7 @@ export function ParamFieldRow({
               onChange={onChange}
               columns={columns}
               dateRange={dateRange}
+              grid={grid}
               placeholder={removed && typed && fallback !== "" ? fallback : undefined}
             />
           </div>

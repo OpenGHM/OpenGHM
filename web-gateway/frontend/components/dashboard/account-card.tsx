@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,7 @@ export function AccountCard({
   cilogonEnabled?: boolean;
 }) {
   const router = useRouter();
+  const { update: updateSession } = useSession();
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(profile.name);
@@ -65,6 +66,8 @@ export function AccountCard({
       }
       setEditing(false);
       toast.success("Profile updated.");
+      // The header's name comes from the session token: hand it the saved name.
+      await updateSession({ name: name.trim() });
       router.refresh();
     });
   }

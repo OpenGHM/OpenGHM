@@ -30,6 +30,7 @@ from app.models.job import (
     SpoolCheckResponse,
 )
 from app.models.repository import (
+    CellSizeEntry,
     DatasetCoverageEntry,
     DatasetCoverageRequest,
     DatasetCoverageResponse,
@@ -728,8 +729,9 @@ async def get_dataset_coverage(
             DatasetCoverageEntry(
                 model_input_id=d.model_input_id, value=d.value, state=state,
                 share=None if share is None else round(share, 4),
+                cell=None if cell is None else CellSizeEntry(x=cell[0], y=cell[1]),
             )
-            for d, (state, share) in zip(body.datasets, found)
+            for d, (state, share, cell) in zip(body.datasets, found)
         ],
     )
 

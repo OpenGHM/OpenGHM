@@ -167,16 +167,28 @@ describe("the header", () => {
   it("names the draft by the list's rule, with the live typed name first", () => {
     const { again } = wizard({ step: "review" });
     const h1 = () => screen.getByRole("heading", { level: 1 }).textContent;
-    expect(h1()).toBe("Untitled (job-1)");
+    expect(h1()).toBe("Fake Snapshot · 2001");
     type("  My run ");
     expect(h1()).toBe("My run");
     type("   ");
-    expect(h1()).toBe("Untitled (job-1)");
+    expect(h1()).toBe("Fake Snapshot · 2001");
     // A slug comes before the placeholder, a run id before neither (a draft has none).
     again({ job: { ...JOB, slug: "my-slug", updated_at: "2026-10-01T13:00:00.000Z" } });
     expect(h1()).toBe("my-slug");
     type("Typed");
     expect(h1()).toBe("Typed");
+  });
+
+  it("says Untitled with the start of its id only when there is no snapshot title to name it by", () => {
+    wizard({ job: { ...JOB, dataset_title: "" } });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Untitled (job-1)");
+  });
+
+  it("sets the tab's title by the same name, and follows a saved rename without a reload", async () => {
+    const { again } = wizard();
+    expect(document.title).toBe("Fake Snapshot · 2001 | OpenGHM");
+    again({ job: { ...JOB, about: { name: "Renamed" }, updated_at: "2026-10-01T13:00:00.000Z" } });
+    expect(document.title).toBe("Renamed | OpenGHM");
   });
 
   it("says what it is based on by the snapshot's title, in one truncated line, with the whole title on hover", () => {
@@ -214,8 +226,8 @@ describe("the page", () => {
     wizard();
     expect(screen.getByRole("link", { name: "Snapshot drafts" }).getAttribute("href")).toBe("/workspace");
     const h1 = screen.getByRole("heading", { level: 1 });
-    expect(h1.textContent).toBe("Untitled (job-1)");
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("Untitled (job-1)");
+    expect(h1.textContent).toBe("Fake Snapshot · 2001");
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("Fake Snapshot · 2001");
     expect(screen.getByText("Editing")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Based on Fake Snapshot" }).getAttribute("href")).toBe(
       `/repository/${dataset.id}`
@@ -237,7 +249,7 @@ describe("the page", () => {
 
   it("keeps the Name input empty for an unnamed draft: the header's fallback is never put in it", () => {
     const { again } = wizard({ step: "review" });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Untitled (job-1)");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Fake Snapshot · 2001");
     expect(nameInput().value).toBe("");
     expect(nameInput().placeholder).not.toContain("Untitled");
     again({ job: { ...JOB, slug: "my-slug", updated_at: "2026-10-01T13:00:00.000Z" } });

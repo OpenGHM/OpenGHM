@@ -13,9 +13,9 @@ import {
 } from "@/lib/workspace/dataset-choices";
 import type { Period } from "@/lib/workspace/data-view";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
-import { networkRef } from "@/lib/workspace/dataset-coverage";
+import { gridPeers, networkRef } from "@/lib/workspace/dataset-coverage";
 import { forkAt } from "@/lib/workspace/dataset-forks";
-import { isFileField, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
+import { allFields, isFileField, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 import type { DatasetFork } from "@/lib/jobs/types";
 
 /**
@@ -77,6 +77,7 @@ export function useDatasetPicker({
       datasetId={datasetId}
       fork={picking ? forkAt(forks, picking.path) : null}
       network={network}
+      peers={picking && tree ? gridPeers(picking, allFields(tree.groups), custom) : []}
       eyebrow={eyebrow}
       help={picking ? helpOf?.(picking) : undefined}
       onChoose={(value, fork, back) => {

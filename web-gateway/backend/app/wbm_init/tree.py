@@ -1048,6 +1048,16 @@ def covers_part(node: Node, fields: Mapping[str, Node]) -> bool:
     return node.covers_part or any(m in fields and fields[m].covers_part for m in node.modules)
 
 
+def same_grid_peers(node: Node, fields: Mapping[str, Node]) -> list[str]:
+    """The init key paths of the dataset fields that must share one grid with this one (the module's `same_grid`
+    list, this field included): the chooser compares the cell sizes of their datasets. Empty for any other field."""
+    for m in node.modules:
+        group = fields[m].same_grid if m in fields else ()
+        if node.path in group:
+            return list(group)
+    return []
+
+
 def needs_choices(custom_params: Any, resolved: Resolved, values: dict) -> bool:
     """Whether `custom_params` names something of a module the snapshot has off (the module's own
     key, or a field inside it), a dataset field the tree marks `subcategory`, or a column of a table (`column_of`),
@@ -1317,6 +1327,7 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
             "edit_as": node.edit_as,
             "forkable": forkable(node),
             "covers_part": covers_part(node, resolved.fields),
+            "same_grid": same_grid_peers(node, resolved.fields),
             "required": node.required and not under_block_choice(node, resolved),
             "candidates": candidates,
             "current": current_text(node, values),

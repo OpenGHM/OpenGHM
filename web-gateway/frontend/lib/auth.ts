@@ -412,7 +412,15 @@ export const authConfig: NextAuthConfig = {
         return connectToken ? "/dashboard/profile?sso=failed" : "/auth/signin?sso=failed";
       }
     },
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
+      // The client's `update({ name })` after the profile page saved a new
+      // display name: the header reads the name from this token, so without it
+      // the old name stays until the next sign-in. Display only; the backend
+      // keeps the account's real name.
+      if (trigger === "update") {
+        const name = typeof session?.name === "string" ? session.name.trim() : "";
+        return name ? { ...token, name } : token;
+      }
       // Initial sign-in: `user` is whatever authorize() (either
       // Credentials provider) or signIn() (CILogon) attached the backend
       // session to.

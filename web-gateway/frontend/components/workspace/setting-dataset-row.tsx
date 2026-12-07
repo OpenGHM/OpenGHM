@@ -80,6 +80,8 @@ export function DatasetSettingRow({
   // two datasets with one name are told apart by the years they cover
   const ownCandidate = (field.candidates ?? []).find((c) => c.current === true);
   const ownYears = own === rowName(row) ? coverageYears(ownCandidate?.temporal_coverage) : null;
+  // two candidates with one title are told apart by the file the dataset is, once chosen too
+  const twin = candidate !== null && (field.candidates ?? []).some((c) => c !== candidate && c.name === candidate.name);
   const wasName = isNetwork ? regionName(own) : ownYears ? `${own} (${ownYears})` : own;
   return (
     <SettingRow
@@ -97,6 +99,7 @@ export function DatasetSettingRow({
       onReset={changed ? onReset : null}
       action={{ label: "Change", onClick: onPick }}
     >
+      {twin && !constant && <code className="block font-mono text-[13px] leading-snug break-all text-muted-foreground">{candidate.value.split("/").pop()}</code>}
       {!file && !constant && <CoverageView coverage={candidate?.temporal_coverage} period={period} className="max-w-sm pt-0.5" />}
     </SettingRow>
   );

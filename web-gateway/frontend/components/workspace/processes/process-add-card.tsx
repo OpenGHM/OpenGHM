@@ -14,6 +14,7 @@ import {
   type ParamField,
   type ParamModule,
 } from "@/lib/workspace/model-parameters";
+import { gridContext } from "@/lib/workspace/dataset-coverage";
 import { chooseChange } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { cn } from "@/lib/utils";
@@ -125,6 +126,7 @@ export function ProcessAddCard({
                       label={titleOf(field, mod)}
                       labelledBy={titleId}
                       value={value}
+                      grid={gridContext(ctx.tree, custom, field)}
                       onChange={(next) => {
                         const change = chooseChange(
                           ctx.tree,

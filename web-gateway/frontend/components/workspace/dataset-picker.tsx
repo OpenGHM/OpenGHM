@@ -20,10 +20,14 @@ import {
 import {
   candidateRefs,
   coverageMark,
+  gridLabel,
+  gridMarks,
   judgesCoverage,
   refKey,
+  type CellSize,
   type CoverageState,
   type DatasetRef,
+  type GridPeer,
 } from "@/lib/workspace/dataset-coverage";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
@@ -76,6 +80,7 @@ export function DatasetPicker({
   datasetId = "",
   fork = null,
   network = null,
+  peers = [],
   eyebrow,
   help,
   onChoose,
@@ -99,6 +104,8 @@ export function DatasetPicker({
   fork?: DatasetFork | null;
   /** The draft's river network: a dataset that covers a smaller area than it is marked in the list. Null: no mark. */
   network?: DatasetRef | null;
+  /** The datasets the other fields of this field's same-grid group read now: a candidate of another grid is marked. */
+  peers?: readonly GridPeer[];
   /** The section the field is in, above the title. */
   eyebrow?: string;
   /** What the wizard's help panel shows while focus is in the drawer. */
@@ -120,6 +127,7 @@ export function DatasetPicker({
       datasetId={datasetId}
       fork={fork}
       network={network}
+      peers={peers}
       eyebrow={eyebrow}
       help={help}
       onChoose={onChoose}
@@ -138,16 +146,18 @@ function PickerBody({
   datasetId,
   fork,
   network,
+  peers,
   eyebrow,
   help,
   onChoose,
   onClose,
-}: Omit<React.ComponentProps<typeof DatasetPicker>, "field" | "period" | "datasetId" | "fork" | "network"> & {
+}: Omit<React.ComponentProps<typeof DatasetPicker>, "field" | "period" | "datasetId" | "fork" | "network" | "peers"> & {
   field: ParamField;
   period: Period | null;
   datasetId: string;
   fork: DatasetFork | null;
   network: DatasetRef | null;
+  peers: readonly GridPeer[];
 }) {
   const name = useId();
   const [choice, setChoice] = useState<Choice>(() => initialChoice(field, value));
@@ -162,7 +172,12 @@ function PickerBody({
   const isRegion = field.path === NETWORK_PATH;
   // where each dataset lies over the draft's river network, asked once per dataset and kept (a dataset has no extent in
   // its metadata, so the backend reads its first file's header)
-  const coverage = useDatasetCoverage(network, candidateRefs(field.candidates ?? []), judgesCoverage(field));
+  // (and the size of its cells, which is also asked for the datasets the same-grid peers read)
+  const asked = [...candidateRefs(field.candidates ?? []), ...peers.map((p) => p.ref)];
+  const infos = useDatasetCoverage(network, asked, field.path !== NETWORK_PATH);
+  const judges = judgesCoverage(field);
+  const infoOf = (c: DatasetCandidate) =>
+    c.model_input ? infos[refKey({ model_input_id: c.model_input.id, value: c.value })] : undefined;
   // What a candidate is called in the list: a river network by its region.
   const nameOf = (candidateName: string) => (isRegion ? regionName(candidateName) : candidateName);
   // two options with one name are told apart in the title line: by the years they cover, else by their model input
@@ -256,7 +271,9 @@ function PickerBody({
                   selected={choice.kind === "dataset" && choice.value === c.value}
                   inDraft={changed && c.value === value}
                   longer={declaresLonger(c, own)}
-                  coverage={c.model_input ? coverage[refKey({ model_input_id: c.model_input.id, value: c.value })] : undefined}
+                  coverage={judges ? infoOf(c)?.state : undefined}
+                  cell={infoOf(c)?.cell ?? null}
+                  gridMarks={gridMarks(infoOf(c)?.cell, peers, infos)}
                   adds={group.linked ? null : addsNote(group.input)}
                   fallbackUnit={field.unit}
                   period={period}
@@ -298,6 +315,31 @@ function PickerBody({
   );
 }
 
+/** The size of a dataset's cells, as a small chip ("6 arc-min"). */
+export function GridChip({ cell }: { cell: CellSize }) {
+  return (
+    <span
+      data-grid={gridLabel(cell)}
+      className="rounded-full bg-muted px-2 py-0.5 text-[13px] leading-none font-semibold text-muted-foreground"
+    >
+      {gridLabel(cell)}
+    </span>
+  );
+}
+
+/** A dataset on another grid than one a field of its same-grid group reads, in the warning colour. */
+export function GridMark({ text }: { text: string }) {
+  return (
+    <span
+      data-grid-mismatch=""
+      className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-[13px] leading-none font-semibold text-warning"
+    >
+      <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+      {text}
+    </span>
+  );
+}
+
 export function CandidateCard({
   c,
   title,
@@ -308,6 +350,8 @@ export function CandidateCard({
   inDraft,
   longer,
   coverage,
+  cell = null,
+  gridMarks = [],
   adds,
   fallbackUnit,
   period,
@@ -325,6 +369,10 @@ export function CandidateCard({
   longer: boolean;
   /** How the dataset lies over the draft's river network, when the chooser has been told. */
   coverage?: CoverageState;
+  /** The size of the cells of its first file, when the gateway could read it: shown as a chip. */
+  cell?: CellSize | null;
+  /** One line for each dataset of the same-grid group it is on another grid from. */
+  gridMarks?: readonly string[];
   adds: string | null;
   fallbackUnit: string | null;
   period: Period | null;
@@ -366,6 +414,7 @@ export function CandidateCard({
                 {tag}
               </span>
             )}
+            {cell && <GridChip cell={cell} />}
             {c.current === true && <RowPill tone="was">In this snapshot</RowPill>}
             {inDraft && c.current !== true && <RowPill tone="was">In this draft</RowPill>}
             {longer && (
@@ -373,6 +422,9 @@ export function CandidateCard({
                 Longer declared period
               </span>
             )}
+            {gridMarks.map((text) => (
+              <GridMark key={text} text={text} />
+            ))}
             {mark && (
               <span
                 data-coverage={coverage}

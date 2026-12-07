@@ -384,6 +384,22 @@ describe("the draft region step: dates", () => {
     expect(periodRow().textContent).toContain("The end date is before the start date.");
   });
 
+  it("turns Apply off while a typed date breaks a rule, and on again when it is mended", () => {
+    step({ ctx: { dataset: fakeDataset({ runStartAlignment: "none" }), snapshotState: "found" } });
+    openPeriod();
+    const applyButton = () => screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement;
+    fireEvent.change(end(), { target: { value: "2000-06-30" } });
+    expect(inDrawer().getByText("The end date is before the start date.")).toBeTruthy();
+    expect(applyButton().disabled).toBe(true);
+    fireEvent.change(end(), { target: { value: "" } });
+    expect(inDrawer().getByText("Pick an end date.")).toBeTruthy();
+    expect(applyButton().disabled).toBe(true);
+    fireEvent.change(end(), { target: { value: PARAMETERS.temporal_range_end } });
+    expect(applyButton().disabled).toBe(true); // back to the saved dates: nothing staged
+    fireEvent.change(end(), { target: { value: "2002-06-30" } });
+    expect(applyButton().disabled).toBe(false);
+  });
+
   it("shows what the server said about a date it refused for another reason", () => {
     step({ serverErrors: { start: "Start is not a date.", end: "End is too late." } });
     expect(periodRow().textContent).toContain("Start is not a date. End is too late.");
@@ -445,6 +461,8 @@ describe("the draft region step: the spin-up follows the start", () => {
     const { onParametersChange } = step({ ctx: MONTHLY, parameters, modelParameters: { status: "ready", tree } });
     openPeriod();
     fireEvent.change(start(), { target: { value: "2005-01-01" } });
+    // the end must not come before the new start, or Apply refuses
+    fireEvent.change(end(), { target: { value: "2005-12-31" } });
     apply();
     const next = onParametersChange.mock.calls[0][0] as JobParameters;
     expect(next.temporal_range_start).toBe("2005-01-01");

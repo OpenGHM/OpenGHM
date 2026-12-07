@@ -3,8 +3,10 @@
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { describeCoverageMeta } from "@/lib/workspace/data-view";
-import { CandidateCard, ConstantCard } from "@/components/workspace/dataset-picker";
+import { CandidateCard, ConstantCard, GridChip, GridMark } from "@/components/workspace/dataset-picker";
 import { addsNote } from "@/lib/workspace/dataset-choices";
+import { candidateRefs, gridMarks, refKey, type GridContext } from "@/lib/workspace/dataset-coverage";
+import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
 import type { ParamField } from "@/lib/workspace/model-parameters";
 
 /**
@@ -26,8 +28,12 @@ export function CandidateChoice({
   describedBy,
   value,
   onChange,
+  grid,
 }: {
   field: ParamField;
+  /** The draft's river network and the datasets this field's same-grid peers read: each dataset shows the size of its
+   *  cells, and one on another grid than a peer's is marked. Absent: no chips. */
+  grid?: GridContext;
   /** The field's name, for the constant's box. */
   label: string;
   labelledBy?: string;
@@ -52,6 +58,10 @@ export function CandidateChoice({
     takesNumber &&
     (constantOn || (value !== "" && !listed && Number.isFinite(Number(value))));
   const picked = candidates.find((c) => c.value === value) ?? null;
+  const peers = grid?.peers ?? [];
+  const infos = useDatasetCoverage(grid?.network ?? null, [...candidateRefs(candidates), ...peers.map((p) => p.ref)], grid !== undefined);
+  const infoOf = (c: (typeof candidates)[number]) =>
+    c.model_input ? infos[refKey({ model_input_id: c.model_input.id, value: c.value })] : undefined;
   const settled = candidates.length === 1 && picked !== null && !takesNumber && !optional;
   const close = () => {
     setOpen(false);
@@ -69,6 +79,10 @@ export function CandidateChoice({
     const meta = picked
       ? [describeCoverageMeta(picked, field.unit), picked.model_input?.name].filter((p) => p && p !== "").join(" · ")
       : "";
+    const info = picked ? infoOf(picked) : undefined;
+    const marks = gridMarks(info?.cell, peers, infos);
+    // two candidates with one title are told apart by the file the dataset is
+    const twin = picked !== null && candidates.some((c) => c !== picked && c.name === picked.name);
     return (
       <div
         data-candidate-summary=""
@@ -77,6 +91,15 @@ export function CandidateChoice({
         <div className="min-w-0 space-y-0.5">
           <p className={value === "" && !constant ? "text-sm text-muted-foreground" : "text-sm font-semibold break-words text-foreground"}>{name}</p>
           {meta && <p className="text-[13px] leading-normal break-words text-muted-foreground">{meta}</p>}
+          {twin && <code className="block font-mono text-[13px] leading-snug break-all text-muted-foreground">{picked.value.split("/").pop()}</code>}
+          {info?.cell && (
+            <p className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <GridChip cell={info.cell} />
+              {marks.map((text) => (
+                <GridMark key={text} text={text} />
+              ))}
+            </p>
+          )}
           {picked && picked.linked === false && picked.model_input && (
             <p className="text-[13px] font-medium text-primary">{addsNote(picked.model_input)}</p>
           )}
@@ -143,6 +166,8 @@ export function CandidateChoice({
             selected={!constant && c.value === value}
             inDraft={false}
             longer={false}
+            cell={infoOf(c)?.cell ?? null}
+            gridMarks={gridMarks(infoOf(c)?.cell, peers, infos)}
             adds={c.linked === false && c.model_input ? addsNote(c.model_input) : null}
             fallbackUnit={field.unit}
             period={null}
