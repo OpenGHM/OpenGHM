@@ -496,7 +496,7 @@ export function describeProblem(status: number, body: unknown): OutputProblem {
       message: "Anvil deletes a run's files 30 days after it ran, and this run's output is gone. Its snapshot draft and logs are still here.",
     };
   }
-  if (status === 404 && (code === "output_missing" || code === null)) {
+  if ((status === 404 && (code === "output_missing" || code === null)) || (status === 409 && code === "run_not_finished")) {
     return { kind: "missing", message: "This has no output to show yet." };
   }
   if (status === 401) return { kind: "signed-out", message: "Your session has expired. Sign in again to see this output." };

@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/landing/footer";
 import { PageBody, PageHero } from "@/components/layout/page-hero";
 import { Button } from "@/components/ui/button";
+
+export const metadata: Metadata = { title: "Not found in the Data Repository | OpenGHM" };
 
 /** A snapshot, a model input or a files page that is not in the Data Repository: a wrong id, or one taken down. */
 export default function RepositoryNotFound() {

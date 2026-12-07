@@ -19,6 +19,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.user import (
+    display_name,
     AuthResponse,
     ChangePasswordRequest,
     CompleteSsoSignupRequest,
@@ -129,6 +130,7 @@ async def _issue_tokens(
     `session_id` to rotate an existing device's session (the refresh path);
     omit it to start a new one (a fresh sign-in).
     """
+    name = display_name(name, email)
     if session_id is None:
         session_id, raw_refresh = await sessions.create_session(user_id, user_agent)
     else:
@@ -151,7 +153,7 @@ async def _issue_tokens(
         user=UserResponse(
             id=str(doc["_id"]),
             email=doc["email"],
-            name=doc["name"],
+            name=display_name(doc.get("name"), doc.get("email")),
             role=doc["role"],
             organization=doc.get("organization"),
             email_verified=doc.get("email_verified", False),
@@ -229,7 +231,7 @@ async def login(
         str(user["_id"]),
         user["email"],
         user["role"],
-        user["name"],
+        display_name(user.get("name"), user.get("email")),
         user_agent=user_agent,
     )
 
@@ -341,7 +343,7 @@ async def refresh(body: RefreshRequest):
         str(user["_id"]),
         user["email"],
         user["role"],
-        user["name"],
+        display_name(user.get("name"), user.get("email")),
         session_id=session["_id"],
     )
 
@@ -400,7 +402,7 @@ async def forgot_password(body: ForgotPasswordRequest):
             # The reset page words itself as setting a password, not resetting one.
             link += "&set=1"
         await send_email(
-            user["email"], password_reset_email(user["name"], link, has_password=has_password)
+            user["email"], password_reset_email(display_name(user.get("name"), user.get("email")), link, has_password=has_password)
         )
         await log_event(
             "password_reset_requested",
@@ -604,7 +606,7 @@ async def change_password(
         user["_id"],
         user["email"],
         user["role"],
-        user["name"],
+        display_name(user.get("name"), user.get("email")),
         session_id=current_user.sid,
     )
 
@@ -899,7 +901,7 @@ async def sso_login(
         str(user["_id"]),
         user["email"],
         user["role"],
-        user["name"],
+        display_name(user.get("name"), user.get("email")),
         user_agent=user_agent,
     )
     return SsoLoginResponse(status="ok", auth=auth)

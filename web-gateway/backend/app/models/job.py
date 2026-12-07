@@ -9,7 +9,8 @@ three").
 """
 
 import math
-from datetime import datetime, timedelta, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, StringConstraints, create_model, field_validator
@@ -152,12 +153,26 @@ JobBasis = Annotated[SnapshotBasis | CodeBasis, Field(discriminator="kind")]
 
 
 class SpatialDomain(BaseModel):
-    """Optional bounding-box subset for the simulation."""
+    """Optional bounding-box subset for the simulation. Never NaN or infinite: neither
+    survives JSON, and a draft holding one could not be read back."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
 
     north: float
     south: float
     east: float
     west: float
+
+
+class SpatialDomainInput(SpatialDomain):
+    """A bounding box as a request sends it: latitudes within [-90, 90] and longitudes within
+    [-180, 180]. `west` may be greater than `east` (a box across the antimeridian). A stored box
+    is read as `SpatialDomain`, which holds no range, so one saved before this still reads."""
+
+    north: float = Field(ge=-90, le=90)
+    south: float = Field(ge=-90, le=90)
+    east: float = Field(ge=-180, le=180)
+    west: float = Field(ge=-180, le=180)
 
 
 class DatasetFork(BaseModel):
@@ -177,6 +192,8 @@ class DatasetFork(BaseModel):
 class JobParameters(BaseModel):
     """User-configured run parameters."""
 
+    model_config = ConfigDict(allow_inf_nan=False)
+
     temporal_range_start: str = Field(..., description="ISO date, e.g. 2000-01-01")
     temporal_range_end: str = Field(..., description="ISO date, e.g. 2010-12-31")
     spatial_domain: SpatialDomain | None = None
@@ -190,6 +207,41 @@ class JobParameters(BaseModel):
     post_processing: Literal["standard", "climatology"] | None = None
 
 
+_DATE_TEXT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
+
+
+def is_run_date(value: str) -> bool:
+    """Whether `value` is a real calendar date written `YYYY-MM-DD` in ASCII digits, no
+    whitespace and no time. The one rule for a run period's ends."""
+    if not _DATE_TEXT.fullmatch(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+class JobParametersInput(JobParameters):
+    """`JobParameters` as a request sends them (a PATCH or the checks), held to more than a
+    stored draft is, so a draft saved before a rule still reads. A run period's end is empty
+    (a draft not yet filled in; `null` is the same) or a real `YYYY-MM-DD` date. Their order is
+    not judged here: a draft may be incomplete, and the checks say when the end is before the start."""
+
+    temporal_range_start: str = Field(..., description="ISO date, e.g. 2000-01-01, or empty")
+    temporal_range_end: str = Field(..., description="ISO date, e.g. 2010-12-31, or empty")
+    spatial_domain: SpatialDomainInput | None = None
+
+    @field_validator("temporal_range_start", "temporal_range_end", mode="before")
+    @classmethod
+    def _v_date(cls, v: Any) -> Any:
+        if v is None:
+            return ""
+        if isinstance(v, str) and v != "" and not is_run_date(v):
+            raise ValueError("must be empty or a date written YYYY-MM-DD")
+        return v
+
+
 _POST_PROCESSING_CHOICES = ("standard", "climatology")
 
 
@@ -197,10 +249,25 @@ def read_stored_parameters(raw: Any) -> Any:
     """A stored draft's `parameters` as `JobParameters` should read them: a
     `post_processing` that is not one of the two choices (a hand-edited document,
     a value a later version retired) is read as unset, the snapshot's own, rather
-    than failing every read of the draft. A request is not read through this: it is
+    than failing every read of the draft. A `spatial_domain` that holds a value that is
+    not a finite number (NaN, saved before requests were held to finite ones) is read as
+    unset, so the draft still lists. A request is not read through this: it is
     held to the two literals. Anything that is not a dict passes through."""
-    if isinstance(raw, dict) and raw.get("post_processing") not in (None, *_POST_PROCESSING_CHOICES):
-        return {**raw, "post_processing": None}
+    if not isinstance(raw, dict):
+        return raw
+    if raw.get("post_processing") not in (None, *_POST_PROCESSING_CHOICES):
+        raw = {**raw, "post_processing": None}
+    domain = raw.get("spatial_domain")
+    if domain is not None and not (
+        isinstance(domain, dict)
+        and all(
+            isinstance(domain.get(k), (int, float))
+            and not isinstance(domain.get(k), bool)
+            and math.isfinite(domain[k])
+            for k in ("north", "south", "east", "west")
+        )
+    ):
+        raw = {**raw, "spatial_domain": None}
     return raw
 
 
@@ -570,6 +637,13 @@ class JobDB(BaseModel):
 # --- API request / response models ---
 
 
+#: The gateway's bounds on a draft's free text. The snapshot spec sets none of them, so these
+#: are generous, and only keep one request from storing an unbounded document.
+MAX_SLUG_LENGTH = 200
+MAX_ABOUT_NAME_LENGTH = 300
+MAX_ABOUT_LIST_ITEMS = 50
+
+
 class SimulationDeriveRequest(BaseModel):
     """POST /jobs/derive/{dataset_id} body — everything else about a new
     snapshot draft is inherited from the snapshot named in the path, so the
@@ -579,7 +653,7 @@ class SimulationDeriveRequest(BaseModel):
 
     model_config = {"protected_namespaces": ()}
 
-    slug: str | None = None
+    slug: str | None = Field(default=None, max_length=MAX_SLUG_LENGTH)
     #: Optional list of model inputs, set at creation time instead of only by a later PATCH
     #: (it may swap a base input for another of its category, ADR 0046). Absent or `null` means the
     #: base snapshot's own, same as everywhere else this field appears.
@@ -594,7 +668,7 @@ class CodeDeriveRequest(BaseModel):
     #: The code's name in the manifest; `wbm` is the only one there is.
     name: str = "wbm"
     version: str = Field(min_length=1)
-    slug: str | None = None
+    slug: str | None = Field(default=None, max_length=MAX_SLUG_LENGTH)
 
 
 class SimulationUpdateRequest(BaseModel):
@@ -605,13 +679,13 @@ class SimulationUpdateRequest(BaseModel):
 
     model_config = {"protected_namespaces": ()}
 
-    slug: str | None = None
+    slug: str | None = Field(default=None, max_length=MAX_SLUG_LENGTH)
     #: Merged into the stored block key by key: a key sent replaces that key, a
     #: key sent as `null` removes it, a key left out stays. `null` for the whole
     #: block clears it.
     about: PartialAbout | None = None
     #: Replaces the stored parameters whole; it cannot be `null`.
-    parameters: JobParameters | None = None
+    parameters: JobParametersInput | None = None
     #: Cores to ask SLURM for. Only the fields sent change; `null` goes back to
     #: the snapshot's recommended cores.
     slurm_config: SlurmConfigUpdate | None = None
@@ -623,9 +697,24 @@ class SimulationUpdateRequest(BaseModel):
     #: another of the same category (the fields that read the old one are repointed).
     model_input_ids: list[str] | None = None
 
+    @field_validator("about")
+    @classmethod
+    def _v_about(cls, v: Any) -> Any:
+        """The gateway's own bounds on what a person types (the schema sets none): a name is at
+        most `MAX_ABOUT_NAME_LENGTH` characters, and the lists at most `MAX_ABOUT_LIST_ITEMS`."""
+        if v is None:
+            return v
+        if isinstance(v.name, str) and len(v.name) > MAX_ABOUT_NAME_LENGTH:
+            raise ValueError(f"about.name must be at most {MAX_ABOUT_NAME_LENGTH} characters")
+        for key in ("tags", "creator", "keywords", "relatedLink", "isBasedOn"):
+            items = getattr(v, key, None)
+            if items is not None and len(items) > MAX_ABOUT_LIST_ITEMS:
+                raise ValueError(f"about.{key} holds at most {MAX_ABOUT_LIST_ITEMS} items")
+        return v
+
     @field_validator("parameters")
     @classmethod
-    def _v_parameters(cls, v: JobParameters | None) -> JobParameters | None:
+    def _v_parameters(cls, v: JobParametersInput | None) -> JobParametersInput | None:
         # Runs only when the key is sent, so omitting it is still allowed.
         if v is None:
             raise ValueError("parameters cannot be null; leave it out to keep it as it is")
@@ -974,7 +1063,7 @@ class DraftChecksRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
-    parameters: JobParameters
+    parameters: JobParametersInput
     #: The draft's list of model inputs (ADR 0046), in order; `null` is the snapshot's own.
     model_input_ids: list[ModelInputId] | None = None
     #: The cores the draft asks for, when it sets any (the estimate keeps them when larger).

@@ -2021,6 +2021,9 @@ async def cancel_job(slurm_job_id: str) -> bool:
 _NOT_A_FILE = 3
 
 
+_MAX_LOG_OFFSET = 2**53
+
+
 def build_log_read_command(path: str, offset: int | None, limit: int) -> str:
     """One shell command that reads up to `limit` bytes of `path` from `offset`
     (from `limit` bytes before the end when `offset` is None) and prints three
@@ -2032,7 +2035,9 @@ def build_log_read_command(path: str, offset: int | None, limit: int) -> str:
     if offset is None:
         start = f"start=$((size-{int(limit)})); if [ \"$start\" -lt 0 ]; then start=0; fi"
     else:
-        start = f"start={int(offset)}"
+        # Bounded: shell arithmetic wraps at 2**63, so a huge offset must
+        # never reach `$((start+1))`; past the end the read is empty anyway.
+        start = f"start={max(0, min(int(offset), _MAX_LOG_OFFSET))}"
     return (
         f"f={shlex.quote(path)}; "
         f'if [ ! -f "$f" ] || [ -L "$f" ]; then exit {_NOT_A_FILE}; fi; '
@@ -2078,6 +2083,11 @@ def parse_log_read(
     reaches the end of the file, where nothing more will come and they are
     decoded as they are."""
     size, start, data = _parse_raw(stdout)
+    if start > size:
+        # Asked past the end (a file that was truncated or replaced, or a
+        # stale offset): nothing to return, and a reader that follows
+        # `next_offset` resumes at the real end rather than parking beyond it.
+        start, data = size, b""
     if offset is None and start > 0:
         newline = data.find(b"\n")
         if newline >= 0:
@@ -2095,7 +2105,7 @@ def parse_log_read(
         "data": data.decode("utf-8", errors="replace"),
         "offset": start,
         "next_offset": next_offset,
-        "size": max(size, next_offset),
+        "size": size,
         "eof": next_offset >= size,
     }
 

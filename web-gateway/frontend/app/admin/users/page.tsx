@@ -10,6 +10,7 @@ import { fetchUsers } from "@/lib/admin/actions";
 import { loadOrSignIn } from "@/lib/admin/load";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import type { UserListResponse } from "@/lib/admin/types";
+import { parsePageNumber } from "@/lib/url-params";
 
 export const metadata: Metadata = { title: "Users | OpenGHM Admin" };
 
@@ -24,7 +25,7 @@ export default async function AdminUsersPage({
   const isAdmin = session?.user.role === "admin";
 
   const params = await searchParams;
-  const page = Math.max(1, Number(params.page) || 1);
+  const page = parsePageNumber(params.page);
   const role =
     params.role === "admin" || params.role === "staff" || params.role === "user" || params.role === "guest"
       ? params.role

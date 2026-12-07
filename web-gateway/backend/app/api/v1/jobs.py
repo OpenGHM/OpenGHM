@@ -820,6 +820,9 @@ async def update_simulation(
         if updated is None:
             raise HTTPException(status_code=404, detail="Job not found")
         raise _not_a_draft(updated["status"])
+    if updated is None:
+        # A delete landed between the write and the re-read.
+        raise HTTPException(status_code=404, detail="Job not found")
     effective = await _resolve_effective_model_input(updated)
     return _doc_to_response(updated, effective=effective)
 
@@ -2313,7 +2316,7 @@ async def cancel_test_run(
 async def get_test_run_logs(
     job_id: str,
     stream: Literal["stdout", "stderr"],
-    offset: int | None = Query(None, ge=0, description="Byte to start at; omitted: the end of the file"),
+    offset: int | None = Query(None, ge=0, le=2**53, description="Byte to start at; omitted: the end of the file"),
     limit: int = Query(settings.JOB_LOG_READ_DEFAULT_BYTES, ge=4, le=settings.JOB_LOG_READ_MAX_BYTES),
     user: TokenPayload = Depends(require_permission(Permission.JOB_VIEW_OWN)),
 ):
@@ -2898,7 +2901,7 @@ async def _remove_files_of(doc: dict) -> list[str]:
 @router.get("", response_model=JobListResponse)
 async def list_jobs(
     user: TokenPayload = Depends(require_permission(Permission.JOB_VIEW_OWN)),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=10**6),
     page_size: int = Query(10, ge=1, le=100),
     status_filter: str | None = Query(None, alias="status"),
     sort: Literal["updated", "created"] = Query(
@@ -3230,7 +3233,7 @@ def _log_doc(doc: dict, stream: str, job: int | None) -> dict:
 async def get_job_logs(
     job_id: str,
     stream: LogStream,
-    offset: int | None = Query(None, ge=0, description="Byte to start at; omitted: the end of the file"),
+    offset: int | None = Query(None, ge=0, le=2**53, description="Byte to start at; omitted: the end of the file"),
     # At least 4: a chunk never ends inside a UTF-8 sequence (up to 3 bytes held back).
     limit: int = Query(settings.JOB_LOG_READ_DEFAULT_BYTES, ge=4, le=settings.JOB_LOG_READ_MAX_BYTES),
     job: int | None = _JOB_PARAM,

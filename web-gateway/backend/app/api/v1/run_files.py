@@ -59,6 +59,15 @@ async def _run(job_id: str, user: TokenPayload) -> str:
     return doc["sim_id"]
 
 
+def _relative(exc: Exception, path: str) -> str:
+    """What to call a missing path to the person: the run-relative name the exception
+    holds, or the requested folder when it holds a server path (which stays on the server)."""
+    text = str(exc)
+    if isinstance(exc, run_files.PathNotFound) and text and not text.startswith("/"):
+        return text
+    return path
+
+
 def _failure(exc: Exception, path: str) -> HTTPException:
     """The answer for what a listing, a total or an archive can fail with besides its own
     refusals."""
@@ -143,7 +152,7 @@ async def post_run_archive(
             429, "archive_busy", "Other downloads are being prepared. Try again in a minute."
         ) from exc
     except _FAILURES as exc:
-        raise _failure(exc, str(exc) if isinstance(exc, run_files.PathNotFound) else path) from exc
+        raise _failure(exc, _relative(exc, path)) from exc
     headers = {
         "Content-Disposition": tree_archive.content_disposition(archive.filename),
         "Cache-Control": "private, no-store",

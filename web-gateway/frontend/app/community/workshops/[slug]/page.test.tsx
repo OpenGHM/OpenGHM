@@ -96,8 +96,8 @@ describe("a workshop's metadata", () => {
 
   it("falls back to a plain title when there is no such workshop or the backend is down", async () => {
     getWorkshop.mockResolvedValue(null);
-    await expect(generateMetadata(params())).resolves.toEqual({ title: "Workshop | OpenGHM" });
+    await expect(generateMetadata(params())).resolves.toEqual({ title: "Workshop not found | OpenGHM" });
     getWorkshop.mockRejectedValue(new Error("down"));
-    await expect(generateMetadata(params())).resolves.toEqual({ title: "Workshop | OpenGHM" });
+    await expect(generateMetadata(params())).resolves.toEqual({ title: "Workshop not found | OpenGHM" });
   });
 });

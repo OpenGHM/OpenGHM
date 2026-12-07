@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
   // A metadata failure must not take the page with it; the page shows its own error.
   const tutorial = await getTutorial(slug).catch(() => null);
-  if (!tutorial) return { title: "Tutorial | OpenGHM" };
+  if (!tutorial) return { title: "Tutorial not found | OpenGHM" };
   return { title: `${tutorial.title} | OpenGHM`, description: tutorial.summary || undefined };
 }
 

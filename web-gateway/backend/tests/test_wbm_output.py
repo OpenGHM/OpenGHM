@@ -193,6 +193,20 @@ def test_a_draft_that_never_ran_has_no_output_and_a_purged_run_is_gone(api, anvi
     assert anvil.commands == []
 
 
+@pytest.mark.parametrize("suffix,query", [("", ""), ("/map", MAP_QUERY), ("/series", SERIES_QUERY), ("/subset", SUBSET_QUERY)])
+def test_a_run_that_has_not_finished_is_409_like_its_files(api, anvil, db, suffix, query):
+    for status in ("PENDING", "SUBMITTED", "RUNNING", "COMPLETING"):
+        db.jobs.docs["job-1"] = make_job("job-1", OWNER, status)
+        r = api.get(f"{JOB}{suffix}?{query}", headers=OWNER_HEADERS)
+        assert r.status_code == 409 and _detail(r)["code"] == "run_not_finished", status
+    assert anvil.commands == []
+
+
+def test_a_toolkit_message_never_names_a_scratch_path():
+    msg = wbm_output._message_of(f"openghm: nothing at {OUTPUT_BASE}/sim-1/wbm_output/x")
+    assert OUTPUT_BASE not in msg and "wbm_output/x" in msg
+
+
 # ---- the commands run ----------------------------------------------------------------------------
 
 

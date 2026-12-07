@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import admin as admin_router
@@ -21,6 +22,7 @@ from app.core import account_startup, login_throttle, pending_sso, sessions
 from app.core.config import settings
 from app.core.database import close_db, get_client, get_db
 from app.core.roles import Role
+from app.core.validation_errors import request_validation_handler
 from app.services import anvil_files, model_parameters, tree_browse
 from app.services.background_sync import run_background_sync
 from app.services.slurm import (
@@ -261,6 +263,8 @@ app = FastAPI(
     openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
     lifespan=lifespan,
 )
+
+app.add_exception_handler(RequestValidationError, request_validation_handler)
 
 app.add_middleware(
     CORSMiddleware,

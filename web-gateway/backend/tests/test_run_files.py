@@ -748,3 +748,14 @@ def test_a_missing_file_a_folder_and_a_bad_path_are_refused(api, sftp):
 def test_another_users_run_has_no_file_to_download(api):
     r = api.get("/api/v1/jobs/nope/files/download", params={"path": "wbm_test.MT.csv"}, headers=token_for("other"))
     assert r.status_code == 404
+
+
+def test_no_error_names_a_path_on_anvil(api):
+    for r in (
+        post(api, "nonexist/", ["x"]),
+        post(api, "daily/wbm_2000.nc/", ["x"]),
+        post(api, "", ["nope.nc"]),
+        api.get(f"{LIST}?path=nothing/", headers=OWNER_HEADERS),
+    ):
+        assert r.status_code == 404, r.text
+        assert OUTPUT_BASE not in r.text and "/anvil" not in r.text, r.text

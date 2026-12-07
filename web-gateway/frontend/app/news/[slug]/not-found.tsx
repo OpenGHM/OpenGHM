@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/landing/footer";
 import { PageBody, PageHero } from "@/components/layout/page-hero";
 import { Button } from "@/components/ui/button";
+
+export const metadata: Metadata = { title: "News post not found | OpenGHM" };
 
 export default function NewsPostNotFound() {
   return (

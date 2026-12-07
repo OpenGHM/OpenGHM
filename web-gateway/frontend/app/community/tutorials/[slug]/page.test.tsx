@@ -83,6 +83,6 @@ describe("a tutorial's page", () => {
       description: "Start from the WBM v2.0.0 CONUS tutorial and submit it to Anvil.",
     });
     getTutorial.mockResolvedValue(null);
-    await expect(generateMetadata(params())).resolves.toEqual({ title: "Tutorial | OpenGHM" });
+    await expect(generateMetadata(params())).resolves.toEqual({ title: "Tutorial not found | OpenGHM" });
   });
 });

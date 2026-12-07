@@ -16,6 +16,7 @@ import {
   EMPTY_CATALOGUE_FILTERS,
   pickerFilterKeys,
 } from "./catalogue";
+import { parseDecimalParam, parsePageNumber, parseUintParam } from "../url-params";
 import { regionFromNumbers } from "./region";
 import type {
   CatalogueFilterState,
@@ -27,15 +28,11 @@ import type {
 
 const SORT_OPTIONS: readonly SortOption[] = ["relevance", "newest", "title-az", "title-za"];
 
+/** A coordinate (a box edge): any finite number, else absent. */
 function parseNumberParam(v: string | null): number | null {
-  if (v === null || v === "") return null;
+  if (v === null || v.trim() === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
-}
-
-function parsePageParam(v: string | null): number {
-  const n = v === null ? NaN : Number(v);
-  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
 }
 
 /**
@@ -80,13 +77,13 @@ export function parseCatalogueFilters(params: URLSearchParams): CatalogueFilterS
   const state: CatalogueFilterState = {
     ...EMPTY_CATALOGUE_FILTERS,
     searchQuery: params.get("q") ?? "",
-    yearStart: parseNumberParam(params.get("year_start")),
-    yearEnd: parseNumberParam(params.get("year_end")),
-    spatialResMin: parseNumberParam(params.get("spatial_res_min")),
-    spatialResMax: parseNumberParam(params.get("spatial_res_max")),
+    yearStart: parseUintParam(params.get("year_start")),
+    yearEnd: parseUintParam(params.get("year_end")),
+    spatialResMin: parseDecimalParam(params.get("spatial_res_min")),
+    spatialResMax: parseDecimalParam(params.get("spatial_res_max")),
     sortBy: parseCatalogueSort(params.get("sort")),
     view: parseView(params.get("view")),
-    page: parsePageParam(params.get("page")),
+    page: parsePageNumber(params.get("page")),
   };
   // The box is all four edges or none: a link with a partial or invalid one
   // would make the backend answer 422 for the whole page, so it is dropped.

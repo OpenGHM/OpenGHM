@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 from pydantic_core import PydanticCustomError
 from datetime import datetime
 
@@ -181,6 +181,23 @@ class CompleteSsoSignupRequest(BaseModel):
     name: str
 
 
+def _encodable(value: str) -> str:
+    """Refuse a string Mongo cannot store (a lone surrogate fails UTF-8)."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise PydanticCustomError("invalid_text", "must be valid text")
+    return value
+
+
+def display_name(name: object, email: str | None) -> str:
+    """A name a token can carry. A legacy account whose name is null or
+    missing falls back to the local part of its address."""
+    if isinstance(name, str) and name.strip():
+        return name
+    return (email or "").split("@")[0]
+
+
 class UserUpdateRequest(BaseModel):
     """PATCH /users/me — self-service profile edits only. No `role` field:
 
@@ -190,6 +207,30 @@ class UserUpdateRequest(BaseModel):
 
     name: str | None = None
     organization: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str | None) -> str:
+        if v is None:
+            raise PydanticCustomError("name_required", "name cannot be null")
+        v = _encodable(v).strip()
+        if not 1 <= len(v) <= 100:
+            raise PydanticCustomError(
+                "name_length", "name must be 1 to 100 characters"
+            )
+        return v
+
+    @field_validator("organization")
+    @classmethod
+    def _organization(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = _encodable(v).strip()
+        if len(v) > 200:
+            raise PydanticCustomError(
+                "organization_length", "organization must be at most 200 characters"
+            )
+        return v or None
 
 
 class UserListResponse(BaseModel):

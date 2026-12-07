@@ -65,6 +65,6 @@ describe("a news post's page", () => {
   it("takes its title and summary for the metadata, and survives a failed read", async () => {
     expect(await generateMetadata(params())).toEqual({ title: "Python API v2.0 Released | OpenGHM", description: "Faster." });
     getNews.mockImplementation(() => Promise.reject(new Error("down")));
-    expect(await generateMetadata(params())).toEqual({ title: "News | OpenGHM" });
+    expect(await generateMetadata(params())).toEqual({ title: "News post not found | OpenGHM" });
   });
 });

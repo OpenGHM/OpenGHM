@@ -11,6 +11,7 @@ import { auditHref, parseDay } from "@/lib/admin/audit-href";
 import { loadOrSignIn } from "@/lib/admin/load";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import type { AuditFilters, AuditLogListResponse } from "@/lib/admin/types";
+import { parsePageNumber } from "@/lib/url-params";
 
 export const metadata: Metadata = { title: "Audit log | OpenGHM Admin" };
 
@@ -22,7 +23,7 @@ export default async function AdminAuditPage({
   searchParams: Promise<{ page?: string; category?: string; actor_id?: string; date_from?: string; date_to?: string }>;
 }) {
   const params = await searchParams;
-  const page = Math.max(1, Number(params.page) || 1);
+  const page = parsePageNumber(params.page);
   const category =
     params.category === "auth" ||
     params.category === "job" ||

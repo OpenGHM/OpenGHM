@@ -175,13 +175,22 @@ async def _slot():
         sem.release()
 
 
+def _scrub_paths(text: str) -> str:
+    """`text` without the server's scratch locations: `<ANVIL_OUTPUT_BASE>/<sim_id>` becomes
+    "the run's output", so a message names a place in the run, never a path on Anvil."""
+    base = settings.ANVIL_OUTPUT_BASE.rstrip("/")
+    if not base:
+        return text
+    return re.sub(re.escape(base) + r"/[^/\s'\"]+/?", "the run's output/", text).replace("output//", "output/")
+
+
 def _message_of(stderr: str) -> str:
     """The toolkit's own message: its last `openghm: ...` line, else the tail of stderr."""
     lines = [ln.strip() for ln in (stderr or "").strip().splitlines() if ln.strip()]
     for line in reversed(lines):
         if line.startswith("openghm: "):
-            return line[len("openghm: "):]
-    return (stderr or "").strip()[-_STDERR_TAIL_CHARS:]
+            return _scrub_paths(line[len("openghm: "):])
+    return _scrub_paths((stderr or "").strip()[-_STDERR_TAIL_CHARS:])
 
 
 async def _run_json(command: str, *, operation: str, timeout: float) -> dict:

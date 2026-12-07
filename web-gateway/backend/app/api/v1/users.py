@@ -13,6 +13,7 @@ from app.core.security import get_current_user
 from app.models.job import ACTIVE_STATUSES
 from app.services import run_storage
 from app.models.user import (
+    display_name,
     SessionEntry,
     SessionListResponse,
     SessionRevokeResponse,
@@ -47,7 +48,7 @@ def _to_user_response(doc: dict) -> UserResponse:
     return UserResponse(
         id=str(doc["_id"]),
         email=doc["email"],
-        name=doc["name"],
+        name=display_name(doc.get("name"), doc.get("email")),
         role=doc["role"],
         organization=doc.get("organization"),
         email_verified=doc.get("email_verified", False),
@@ -243,7 +244,7 @@ async def get_user_detail(
     return UserDetailResponse(
         id=str(doc["_id"]),
         email=doc["email"],
-        name=doc["name"],
+        name=display_name(doc.get("name"), doc.get("email")),
         role=doc["role"],
         organization=doc.get("organization"),
         email_verified=doc.get("email_verified", False),

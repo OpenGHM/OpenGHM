@@ -28,6 +28,7 @@ import {
   type ListSort,
 } from "@/lib/jobs/filters";
 import { AlertCircle, ArrowUpDown, Play, Plus } from "lucide-react";
+import { parsePageNumber } from "@/lib/url-params";
 
 export const metadata: Metadata = { title: "Snapshot drafts | OpenGHM" };
 
@@ -42,7 +43,7 @@ export default async function WorkspacePage({
   if ("signedOut" in access) return <SignInRequired reason={access.signedOut} here={here} />;
 
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
-  const page = Math.max(1, Number(first(params.page)) || 1);
+  const page = parsePageNumber(first(params.page));
   const statusFilter = first(params.status) || undefined;
   const pageSize = parsePageSize(first(params.size));
   const sort = parseSort(first(params.sort));

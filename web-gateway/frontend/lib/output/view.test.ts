@@ -193,6 +193,7 @@ describe("the words for a refusal", () => {
   it("tells purged scratch and no output apart from a failure", () => {
     expect(describeProblem(410, { detail: { code: "output_purged", message: "x" } }).kind).toBe("purged");
     expect(describeProblem(404, { detail: { code: "output_missing", message: "x" } }).kind).toBe("missing");
+    expect(describeProblem(409, { detail: { code: "run_not_finished", message: "x" } }).kind).toBe("missing");
     expect(describeProblem(401, { code: "session_expired", message: "x" }).kind).toBe("signed-out");
   });
 

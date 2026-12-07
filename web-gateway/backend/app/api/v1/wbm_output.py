@@ -4,7 +4,7 @@ The same four routes, for two sources:
 
 * `/jobs/{job_id}/output...`: the run of a snapshot draft, on Anvil scratch. Its owner, and holders of
   `JOB_VIEW_ANY` (staff and admins, as for the job's logs); anyone else gets the 404 a missing job gets
-  (ADR 0024). A draft that never ran is 404 `output_missing`; one whose scratch Anvil purged is 410
+  (ADR 0024). A draft that never ran is 404 `output_missing`; one that has not finished is 409 `run_not_finished`; one whose scratch Anvil purged is 410
   `output_purged`.
 * `/repository/datasets/{dataset_id}/output...`: a published snapshot, open to anyone like the other
   repository read routes; 404 for an id the catalogue does not hold.
@@ -32,6 +32,7 @@ from app.api.v1.jobs import _get_job_for
 from app.core.authz import require_permission
 from app.core.database import get_db
 from app.core.roles import Permission
+from app.models.job import TERMINAL_STATUSES
 from app.models.user import TokenPayload
 from app.services import wbm_output
 from app.services.wbm_output import OutputSource, WbmOutputError
@@ -63,9 +64,15 @@ async def _job_source(
 ) -> OutputSource:
     doc = await _get_job_for(job_id, user, Permission.JOB_VIEW_ANY)
     try:
-        return wbm_output.run_source(doc)
+        source = wbm_output.run_source(doc)
     except WbmOutputError as exc:
         raise _http(exc)
+    if doc.get("status") not in TERMINAL_STATUSES:
+        # The same answer as the run's files (`app.api.v1.run_files`): not there yet is not missing.
+        raise _http(WbmOutputError(
+            409, "run_not_finished",
+            "This simulation has not finished. Its output can be read when it has."))
+    return source
 
 
 async def _snapshot_source(dataset_id: str) -> OutputSource:

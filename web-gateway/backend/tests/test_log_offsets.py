@@ -120,7 +120,28 @@ def test_a_read_at_the_end_or_past_it_is_empty(job, wbm_log, commands, clock):
     for at in (10, 50):
         clock[0] += 10
         got = read(job, offset=at)
-        assert got["exists"] and got["data"] == "" and got["next_offset"] == at and got["eof"]
+        assert got["exists"] and got["data"] == "" and got["eof"]
+        # the real size and a next_offset at the real end: a reader that follows it is not
+        # parked past the end of a file that was truncated or replaced
+        assert (got["offset"], got["next_offset"], got["size"]) == (10, 10, 10)
+
+
+@pytest.mark.parametrize("at", [2**63 - 1, 2**63, 2**64 - 1, 2**53, 2**53 + 1])
+def test_a_huge_offset_never_wraps_to_the_start_of_the_file(job, wbm_log, commands, clock, at):
+    wbm_log.write_bytes(b"0123456789")
+    got = read(job, offset=at)
+    assert got["data"] == "" and (got["offset"], got["next_offset"], got["size"]) == (10, 10, 10)
+
+
+def test_the_routes_refuse_an_offset_beyond_what_a_file_can_be(job, db):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    api = TestClient(app)
+    url = "/api/v1/jobs/job-1/logs?stream=stderr&offset="
+    headers = token_for(OWNER)
+    assert api.get(url + str(2**64 - 1), headers=headers).status_code == 422
+    assert api.get(url + str(2**53 + 1), headers=headers).status_code == 422
 
 
 def test_an_empty_file_exists(job, wbm_log, commands):

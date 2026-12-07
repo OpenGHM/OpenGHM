@@ -264,6 +264,10 @@ async def _load_all_datasets() -> list[DatasetResponse]:
     return [DatasetResponse.from_metadata_json(doc, manifest) for doc in docs]
 
 
+#: The highest `page` a list takes: the offset it makes stays far inside a 64-bit integer.
+MAX_PAGE = 10**6
+
+
 def filter_datasets(
     datasets: list[DatasetResponse],
     *,
@@ -275,6 +279,7 @@ def filter_datasets(
 ) -> list[DatasetResponse]:
     """Pure — no Mongo, no request object — so it's testable directly against
     the three real spec examples (``tests/test_repository.py``)."""
+    q = (q or "").strip()
     if q:
         q_lower = q.lower()
         datasets = [
@@ -327,10 +332,10 @@ async def list_datasets(
     q: str | None = Query(default=None, description="Full-text search (about.name, about.description, about.keywords)"),
     year_start: int | None = Query(default=None),
     year_end: int | None = Query(default=None),
-    spatial_res_min: float | None = Query(default=None, description="Min spatial resolution in degrees (finest)"),
-    spatial_res_max: float | None = Query(default=None, description="Max spatial resolution in degrees (coarsest)"),
+    spatial_res_min: float | None = Query(default=None, allow_inf_nan=False, description="Min spatial resolution in degrees (finest)"),
+    spatial_res_max: float | None = Query(default=None, allow_inf_nan=False, description="Max spatial resolution in degrees (coarsest)"),
     sort: str = Query(default="relevance", pattern="^(relevance|newest|title-az|title-za)$"),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=MAX_PAGE),
     page_size: int = Query(default=5, ge=1, le=100),
 ) -> RepositoryListResponse:
     datasets = await _load_all_datasets()
@@ -369,14 +374,14 @@ async def list_catalogue(
     wbm: list[str] | None = Query(default=None, description="WBM code version, uses.modelCode.version (snapshots only)"),
     year_start: int | None = Query(default=None),
     year_end: int | None = Query(default=None),
-    spatial_res_min: float | None = Query(default=None, description="Min spatial resolution in degrees"),
-    spatial_res_max: float | None = Query(default=None, description="Max spatial resolution in degrees"),
-    north: float | None = Query(default=None, description="Box north edge, decimal degrees (EPSG:4326); the box filter needs all four of north, south, east, west"),
-    south: float | None = Query(default=None, description="Box south edge, decimal degrees"),
-    east: float | None = Query(default=None, description="Box east edge, decimal degrees"),
-    west: float | None = Query(default=None, description="Box west edge, decimal degrees; west > east crosses the antimeridian"),
+    spatial_res_min: float | None = Query(default=None, allow_inf_nan=False, description="Min spatial resolution in degrees"),
+    spatial_res_max: float | None = Query(default=None, allow_inf_nan=False, description="Max spatial resolution in degrees"),
+    north: float | None = Query(default=None, allow_inf_nan=False, description="Box north edge, decimal degrees (EPSG:4326); the box filter needs all four of north, south, east, west"),
+    south: float | None = Query(default=None, allow_inf_nan=False, description="Box south edge, decimal degrees"),
+    east: float | None = Query(default=None, allow_inf_nan=False, description="Box east edge, decimal degrees"),
+    west: float | None = Query(default=None, allow_inf_nan=False, description="Box west edge, decimal degrees; west > east crosses the antimeridian"),
     sort: str = Query(default="relevance", pattern="^(relevance|newest|title-az|title-za|coverage-start)$"),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=MAX_PAGE),
     page_size: int = Query(default=10, ge=1, le=100),
 ) -> CatalogueResponse:
     """Snapshots and model inputs in one list, with facet counts
@@ -1120,7 +1125,7 @@ def paginate_model_inputs(
 async def list_model_inputs(
     q: str | None = Query(default=None, description="Full-text search (about.name, about.description, about.keywords)"),
     sort: str = Query(default="relevance", pattern="^(relevance|newest|title-az|title-za)$"),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=MAX_PAGE),
     page_size: int = Query(default=5, ge=1, le=100),
 ) -> ModelInputListResponse:
     model_inputs = await _load_all_model_inputs()

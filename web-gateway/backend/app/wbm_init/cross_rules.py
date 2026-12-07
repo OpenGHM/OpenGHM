@@ -364,6 +364,10 @@ class Span:
     end_path: str
 
 
+#: The most dates `Window.dates` lists for one span (about 270 years of days).
+MAX_SPAN_DATES = 100_000
+
+
 @dataclass(frozen=True)
 class Window:
     """The dates a run reads its datasets on: each spin-up loop reads `Spinup.Start` to
@@ -380,14 +384,21 @@ class Window:
     no_leap: bool
 
     def dates(self) -> list[date]:
-        """Every date read, in order, each once."""
+        """Every date read, in order, each once. A span is read for at most `MAX_SPAN_DATES`
+        dates: a run that long has met a gap in any real series long before, and the first gap is
+        the one reported. It also keeps a date near 9999-12-31 from overflowing."""
         seen: set[date] = set()
         for span in self.spans:
             d = span.start
-            while d <= span.end:
+            for _ in range(MAX_SPAN_DATES):
+                if d > span.end:
+                    break
                 if not (self.no_leap and d.month == 2 and d.day == 29):
                     seen.add(d)
-                d = date(d.year + (d.month == 12), d.month % 12 + 1, 1) if self.monthly else d + timedelta(days=1)
+                try:
+                    d = date(d.year + (d.month == 12), d.month % 12 + 1, 1) if self.monthly else d + timedelta(days=1)
+                except (OverflowError, ValueError):
+                    break
         return sorted(seen)
 
     def span_of(self, d: date) -> Span:

@@ -12,6 +12,7 @@ import { pathWithQuery } from "@/lib/auth-redirect";
 import { fetchJobs } from "@/lib/jobs/actions";
 import { STATUS_TABS } from "@/lib/jobs/filters";
 import type { JobListResponse } from "@/lib/jobs/types";
+import { parsePageNumber } from "@/lib/url-params";
 
 export const metadata: Metadata = { title: "Simulations | OpenGHM Admin" };
 
@@ -23,7 +24,7 @@ export default async function AdminJobsPage({
   searchParams: Promise<{ page?: string; status?: string; user_id?: string }>;
 }) {
   const params = await searchParams;
-  const page = Math.max(1, Number(params.page) || 1);
+  const page = parsePageNumber(params.page);
   const statusFilter = params.status || undefined;
   const userId = params.user_id || undefined;
 
