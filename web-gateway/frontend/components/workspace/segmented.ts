@@ -1,7 +1,7 @@
 /**
  * The classes of the Workspace lists' filter: a row of buttons inside the
  * toolbar card, each a coloured dot, a label and a mono count, the selected
- * one filled navy. The list's status filter and the Snapshots & Inputs kind
+ * one filled navy. The list's status filter and the Published by me kind
  * filter both draw it, so they cannot drift apart. On a phone the segments wrap
  * onto further lines, so none is cut off without a cue; from `sm` the row stays
  * on one line and scrolls inside itself (the page never does), without a

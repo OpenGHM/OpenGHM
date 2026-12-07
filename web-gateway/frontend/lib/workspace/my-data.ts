@@ -1,5 +1,5 @@
 /**
- * The kinds the Snapshots & Inputs list can be narrowed to, and the URL that
+ * The kinds the Published by me list can be narrowed to, and the URL that
  * says which. The list is the caller's own handful of items, so the narrowing
  * happens in the browser; the URL (`?kind=`) only makes it linkable.
  */

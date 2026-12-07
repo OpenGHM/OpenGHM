@@ -21,17 +21,17 @@ function links() {
 }
 
 describe("the Workspace section switch", () => {
-  it("is two links, Snapshot drafts then Snapshots & Inputs, to their pages", () => {
+  it("is two links, Snapshot drafts then Published by me, to their pages", () => {
     render(<WorkspaceSections active="drafts" />);
     expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Snapshot drafts", "/workspace"],
-      ["Snapshots & Inputs", "/workspace/data"],
+      ["Published by me", "/workspace/data"],
     ]);
   });
 
   it.each([
     ["drafts", "Snapshot drafts"],
-    ["data", "Snapshots & Inputs"],
+    ["data", "Published by me"],
   ] as const)("marks %s as the current page, and only that one", (section, label) => {
     render(<WorkspaceSections active={section} />);
     const current = links().filter((a) => a.getAttribute("aria-current") === "page");
@@ -63,12 +63,12 @@ describe("the Workspace header", () => {
     expect(links().find((a) => a.getAttribute("aria-current"))?.textContent).toBe("Snapshot drafts");
   });
 
-  it("says one short line for Snapshots & Inputs, and has no action there", () => {
+  it("says one short line for Published by me, and has no action there", () => {
     render(<WorkspaceHeader section="data" />);
-    expect(screen.getByRole("heading", { level: 1, name: "Snapshots & Inputs" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Published by me" })).toBeTruthy();
     expect(screen.getByText(/model snapshots and model inputs you have published/)).toBeTruthy();
     expect(screen.queryByRole("link", { name: "New snapshot" })).toBeNull();
-    expect(links().find((a) => a.getAttribute("aria-current"))?.textContent).toBe("Snapshots & Inputs");
+    expect(links().find((a) => a.getAttribute("aria-current"))?.textContent).toBe("Published by me");
   });
 
   it.each(["drafts", "data"] as const)("is the page's navy band, as the repository's is (%s)", (section) => {

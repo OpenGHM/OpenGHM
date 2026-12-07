@@ -11,7 +11,7 @@ import { MY_DATA_PATH } from "@/lib/workspace/my-data";
 
 const HERE = MY_DATA_PATH;
 
-export const metadata: Metadata = { title: "Snapshots & Inputs | OpenGHM" };
+export const metadata: Metadata = { title: "Published by me | OpenGHM" };
 
 export default async function MyDataPage() {
   const access = await workspaceSession();

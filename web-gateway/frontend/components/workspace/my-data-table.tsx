@@ -114,7 +114,7 @@ export function MyDataTable({ items }: { items: MineItem[] }) {
                 <span>Visibility</span>
                 <span>Published</span>
               </div>
-              <ul aria-label="Snapshots and inputs" className="flex flex-col gap-2">
+              <ul aria-label="Published by me" className="flex flex-col gap-2">
                 {rows.map((item) => {
                   const Icon = item.kind === "snapshot" ? Boxes : FileInput;
                   return (

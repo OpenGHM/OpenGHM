@@ -155,7 +155,7 @@ Coming soon chip with no link in every deployment: it has no pages yet.
 | `/workspace/new/code/[name]/[version]` | the same settings page for a new snapshot that starts from a WBM code version, unsaved (§4) | yes, in place |
 | `/workspace/new`, `/workspace/new/snapshots`, `/workspace/new/[datasetId]` | how to start (`/workspace/new`: build on a published snapshot, or start from scratch on a WBM version), the snapshot chooser (`/workspace/new/snapshots`), then the unsaved draft on one settings page: the parameter tree's groups as sections, Compute and the Run panel (§4) | yes, in place |
 | `/workspace/[id]` | a stored draft on the settings page while it is a `DRAFT`, else the job page (§5) | yes, in place |
-| `/workspace/data` | Snapshots & Inputs: what the caller published, from `GET /repository/mine`, narrowed in the browser by `?kind=snapshot\|model-input` | yes, in place |
+| `/workspace/data` | Published by me: what the caller published, from `GET /repository/mine`, narrowed in the browser by `?kind=snapshot\|model-input` | yes, in place |
 | `/dashboard/profile` | the account page: details, sign-in methods, verification notice | redirected |
 | `/admin/...` | the admin console: Overview, Users, Simulations, Audit log, System, Home, Community | redirected; staff or admin ([authentication.md §5](authentication.md#5-accounts-and-who-manages-them)) |
 | `/workspace-unavailable` | what every `/workspace` address shows while `WORKSPACE_ENABLED` is `"false"` | no |
@@ -229,7 +229,7 @@ the one place that assembles this shape; `from_metadata_json()` is the one
 place that reads it back out. `GET /api/v1/repository/mine` reads
 `owner_user_id`: it returns the snapshots and model inputs whose owner is the
 signed-in user, newest `registered_at` first, and it feeds the Workspace's
-Snapshots & Inputs section. Each item carries its envelope's `visibility`
+Published by me section. Each item carries its envelope's `visibility`
 (`"public"` or `"private"`) and `registeredAt` beside the catalogue fields.
 Freezing and visibility are separate: a snapshot is immutable once published
 whichever it is. Only the home feed filters on `visibility` (it leaves out

@@ -11,7 +11,7 @@ const COPY: Record<WorkspaceSection, { title: string; subtitle: string }> = {
     subtitle: "Run a model snapshot with your own settings on Anvil, then publish the results to the Data Repository.",
   },
   data: {
-    title: "Snapshots & Inputs",
+    title: "Published by me",
     subtitle: "The model snapshots and model inputs you have published to the Data Repository.",
   },
 };

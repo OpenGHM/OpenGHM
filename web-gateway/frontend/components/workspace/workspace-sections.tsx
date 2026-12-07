@@ -7,7 +7,7 @@ export type WorkspaceSection = "drafts" | "data";
 /** The Workspace's sections, in the order the header shows them. */
 export const WORKSPACE_SECTIONS: readonly { id: WorkspaceSection; label: string; href: string }[] = [
   { id: "drafts", label: "Snapshot drafts", href: "/workspace" },
-  { id: "data", label: "Snapshots & Inputs", href: MY_DATA_PATH },
+  { id: "data", label: "Published by me", href: MY_DATA_PATH },
 ];
 
 /**

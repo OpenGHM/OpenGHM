@@ -38,14 +38,14 @@ const SNAP2 = mineItem(snapshotItem({ id: "snap-2", about: { ...snapshotItem().a
 
 /** The rows of the list (the header is not one). */
 function rows() {
-  return within(screen.getByRole("list", { name: "Snapshots and inputs" })).getAllByRole("listitem");
+  return within(screen.getByRole("list", { name: "Published by me" })).getAllByRole("listitem");
 }
 
 describe("the list", () => {
   it("is a stack of row cards, not a table, under a mono header for the columns", () => {
     render(<MyDataTable items={[SNAP]} />);
     expect(screen.queryByRole("table")).toBeNull();
-    const list = screen.getByRole("list", { name: "Snapshots and inputs" });
+    const list = screen.getByRole("list", { name: "Published by me" });
     expect(list.className).toContain("flex-col");
     expect(rows()[0].className).toContain("rounded-[18px]");
     expect(rows()[0].className).toContain("bg-card");
@@ -147,7 +147,7 @@ describe("the search", () => {
     type("ancillary");
     expect(rows().map((r) => within(r).getByRole("link").textContent)).toEqual(["Ancillary Data v1"]);
     type("nothing like it");
-    expect(screen.queryByRole("list", { name: "Snapshots and inputs" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Published by me" })).toBeNull();
     expect(screen.getByText(/Nothing matches/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Clear search" })[0]);
     expect(rows()).toHaveLength(2);
@@ -213,7 +213,7 @@ describe("the kind tabs", () => {
   it("say so, and offer all, when the selected kind has no rows", () => {
     search.params = new URLSearchParams("kind=model-input");
     render(<MyDataTable items={[SNAP]} />);
-    expect(screen.queryByRole("list", { name: "Snapshots and inputs" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Published by me" })).toBeNull();
     expect(screen.getByText("No model inputs yet")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Show all" }).getAttribute("href")).toBe("/workspace/data");
     // The tabs stay, with their counts, to switch from.
@@ -271,7 +271,7 @@ describe("the section", () => {
     fetchMine.mockResolvedValue({ items: [] });
     render(await MyDataSection({ here: "/workspace/data" }));
     expect(screen.getByText("Nothing published yet")).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Snapshots and inputs" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Published by me" })).toBeNull();
   });
 
   it("shows the error state, not an empty list, when the backend fails", async () => {
