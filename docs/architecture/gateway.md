@@ -286,8 +286,12 @@ cross rules on the composed init; `compute` is the estimate described next.
 ADR 0050 section 5): `18 s + 5.0 us x cells x simulated days` for the time and `0.70 GB + 4.0 KB x cells` for the memory
 (module-free runs measured on Anvil: Global 2.3M cells and Wyoming 67,480 cells; the memory refitted on 2026-11-26 to the gateway runs' MaxRSS), cores for 1.25 times the memory at
 1896 MiB each (the draft's own when larger), and 1.5 times the time plus 15 minutes for the cold fetch as the walltime, at most one job's 96 h, with the run limit
-of two weeks and the largest memory one job can have held against the figures as for a snapshot. One or more modules on add
-ADR 0048's difference once (3.7e-5 s per cell-day, 14.3 KB per cell), not measured per module. The cells are `networks[].cells`
+of two weeks and the largest memory one job can have held against the figures as for a snapshot. A measured module adds
+its own terms, fitted to WBM 26.10.0 runs on Global and Wyoming ([wbm-init.md](../reference/wbm-init.md) §9, Batch 8):
+Irrigation 90 s + 5.7 us per cell-day and 2.7 KB per cell, Glaciers 0.27 KB per cell, and `Runoff_mask` 56 ns and 68 B per
+pixel of the network's box and polygon of its mask (`table_header.count_rows` of the attribute file, plus one), each a day
+for the time; 100 polygons or the Global box when they cannot be read, which `memory_notes` says. Any other module on adds
+ADR 0048's difference once (3.7e-5 s per cell-day, 10.3 KB per cell above the module-free line), an upper bound. The cells are `networks[].cells`
 of the chosen network in the draft's model inputs and the days are the run's with its spin-up. The `compute` block has the
 snapshot basis's fields with `basis: "cells"`, `reference: {}`, `reference_days` equal to `simulated_days`, no `*_again` figure,
 and `cells` and `modules` (the init keys of the modules costed); it is null while the period or the cells are not known, and

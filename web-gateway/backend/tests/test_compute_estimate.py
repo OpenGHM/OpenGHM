@@ -489,7 +489,7 @@ def test_a_module_on_adds_adr_0048s_difference_to_the_per_cell_figures():
     # the time of one module or several: the difference is added once
     assert ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS, ("Reservoirs", "Glaciers"))).time_seconds == with_module.time_seconds
     # Reservoirs has no memory term of its own: the unmeasured bound, said in the notes
-    assert with_module.memory_notes == ("A module that is on has no memory measurement yet, so its memory is an upper bound.",)
+    assert with_module.memory_notes == ("A module that is on has not been measured yet, so its memory and time are upper bounds.",)
     # two unmeasured modules add the bound once
     two = ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS, ("Reservoirs", "openWaterEvap")))
     assert two.memory_bytes == with_module.memory_bytes
@@ -705,3 +705,32 @@ def test_a_table_longer_than_what_is_read_or_absent_has_no_count():
             assert asyncio.run(table_header.count_rows(loc)) == expected
         finally:
             tree_browse.read_range = orig
+
+
+def _time(cells, modules, pixels=None, polygons=None, days=31):
+    return ce.estimate_from_cells(ce.CodeShape(days, cells, modules, pixels, polygons)).time_seconds
+
+
+def test_measured_modules_time_lies_near_the_global_and_wyoming_runs():
+    # WBM seconds: the SLURM job's elapsed less the module-free run's overhead (Global 57 s, Wyoming 69 s)
+    glob = {(): 389, ("Glaciers",): 342, ("Irrigation",): 882, ("Runoff_mask",): 929,
+            ("Glaciers", "Runoff_mask", "Irrigation"): 1560}
+    for modules, measured in glob.items():
+        found = _time(GLOBAL_CELLS, modules, GLOBAL_PIXELS, 52)
+        assert 0.9 * measured <= found <= 1.3 * measured, (modules, found, measured)
+    # Wyoming, Irrigation: 185 s job less 69 s
+    assert 0.9 * 116 <= _time(WYOMING_CELLS, ("Irrigation",)) <= 1.3 * 116
+
+
+def test_runoff_mask_time_is_pixels_times_polygons_times_days():
+    base = _time(GLOBAL_CELLS, ())
+    one = _time(GLOBAL_CELLS, ("Runoff_mask",), GLOBAL_PIXELS, 52)
+    assert one - base == pytest.approx(ce.RUNOFF_MASK_SECONDS_PER_PIXEL_POLYGON_DAY * GLOBAL_PIXELS * 52 * 31, abs=1)
+    assert _time(GLOBAL_CELLS, ("Runoff_mask",), GLOBAL_PIXELS, 104) - base == pytest.approx(2 * (one - base), abs=2)
+
+
+def test_an_unmeasured_module_keeps_the_old_time_bound_once():
+    plain = _time(GLOBAL_CELLS, (), days=30)
+    bound = ce.MODULES_SECONDS_PER_CELL_DAY * GLOBAL_CELLS * 30
+    assert _time(GLOBAL_CELLS, ("Reservoirs",), days=30) - plain == pytest.approx(bound, abs=1)
+    assert _time(GLOBAL_CELLS, ("Reservoirs", "openWaterEvap"), days=30) - plain == pytest.approx(bound, abs=1)

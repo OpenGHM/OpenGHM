@@ -76,8 +76,9 @@ CELLS_FIXED_SECONDS = 18
 CELLS_FETCH_ALLOWANCE_SECONDS = 900
 CELLS_BASE_BYTES = 0.7e9
 #: A module the draft switches on costs what ADR 0048's constants say of the tracking configuration,
-#: less the module-free ones above: the time of any module on is that whole difference once (it
-#: over-estimates, which is safe, and is not refitted).
+#: less the module-free ones above: the time of a module with no term of its own below (`MODULE_SECONDS_PER_CELL_DAY`)
+#: is that whole difference, added once for all such modules (an upper bound: it over-estimated the measured modules
+#: 1.6 to 6.7 times on Global).
 MODULES_SECONDS_PER_CELL_DAY = SECONDS_PER_CELL_DAY - CELLS_SECONDS_PER_CELL_DAY
 #: The memory of a module that has no term of its own below (Reservoirs, openWaterEvap, Impervious,
 #: LandCover, ...): not measured, so one or more such modules on add ADR 0048's whole difference per cell once,
@@ -113,6 +114,23 @@ MODULE_BYTES_PER_CELL: Mapping[str, float] = {"Irrigation": 2.7e3, "Glaciers": 0
 #: Wyoming (SLURM 22443040, +0.43 GB over its none run) implies about 42 polygons inside its box; the attribute file's rows
 #: are an upper bound, which is wanted.
 RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON = 68.0
+#: The time of the measured modules, from the same runs (2026-12-06 and 07). Only the SLURM job's elapsed time is on
+#: record for most, so WBM's own time is taken as that less the job's overhead of the module-free run of the same network
+#: (Global 446 s job, 389 s WBM: 57 s; Wyoming 86 s job, 17 s WBM: 69 s). WBM seconds more than the module-free run, 31 days:
+#:
+#:   Global    Glaciers 399 s job (none); Irrigation 939 s job, +493 s; Runoff_mask 986 s job, +540 s;
+#:             Glaciers + Runoff_mask + Irrigation 1,617 s job, +1,171 s
+#:   Wyoming   Glaciers 79 s job, Runoff_mask 71 s, both 83 s (none of them more than the 86 s module-free job);
+#:             Irrigation 185 s job, +99 s
+#:
+#: Irrigation is a fixed part (its tables and crop datasets) and a part per cell and day: through Wyoming's 99 s and
+#: Global's 493 s, (493 - 99) / ((2,302,331 - 67,480) cells x 31 days) = 5.7e-6 s, and 99 - 5.7e-6 x 67,480 x 31 = 87 s,
+#: taken as 90 s. Glaciers costs no time that can be told apart from a run's spread: 0. Runoff_mask is per pixel of the
+#: box, polygon and day, as its memory is, fitted as the memory is to lie at the three-module run: 1,171 - 493 = 678 s over
+#: 7,516,800 x 52 x 31 = 5.6e-8 s, which puts its run alone at 678 s against 540 s measured (Wyoming: 14 s, within its spread).
+MODULE_FIXED_SECONDS: Mapping[str, float] = {"Irrigation": 90.0, "Glaciers": 0.0}
+MODULE_SECONDS_PER_CELL_DAY: Mapping[str, float] = {"Irrigation": 5.7e-6, "Glaciers": 0.0}
+RUNOFF_MASK_SECONDS_PER_PIXEL_POLYGON_DAY = 5.6e-8
 #: Used when the polygons cannot be counted (no attribute file: the sub-pixel form, an unreadable or longer-than-read table):
 #: 100, twice the 51 states of the catalogue's `masks/state.txt` plus "Unknown". Not measured: a conservative guess.
 RUNOFF_MASK_FALLBACK_POLYGONS = 100
@@ -439,6 +457,29 @@ class CodeShape:
     runoff_mask_polygons: int | None = None
 
 
+def _mask_size(shape: CodeShape) -> tuple[int, int]:
+    """The pixels and polygons `Runoff_mask` is costed on: the shape's own, else the fallbacks."""
+    pixels = shape.runoff_mask_pixels if shape.runoff_mask_pixels is not None else RUNOFF_MASK_FALLBACK_PIXELS
+    polygons = shape.runoff_mask_polygons if shape.runoff_mask_polygons is not None else RUNOFF_MASK_FALLBACK_POLYGONS
+    return pixels, polygons
+
+
+def module_time(shape: CodeShape, cells: int, days: int) -> float:
+    """The seconds the modules of `shape` add (see `MODULE_FIXED_SECONDS`, `MODULE_SECONDS_PER_CELL_DAY` and
+    `RUNOFF_MASK_SECONDS_PER_PIXEL_POLYGON_DAY`), and one unmeasured bound (`MODULES_SECONDS_PER_CELL_DAY`) if any
+    other module is on. Its fallbacks are those of `module_memory`, whose notes say so."""
+    extra = 0.0
+    for module, per_cell_day in MODULE_SECONDS_PER_CELL_DAY.items():
+        if module in shape.modules:
+            extra += MODULE_FIXED_SECONDS.get(module, 0.0) + per_cell_day * cells * days
+    if "Runoff_mask" in shape.modules:
+        pixels, polygons = _mask_size(shape)
+        extra += RUNOFF_MASK_SECONDS_PER_PIXEL_POLYGON_DAY * pixels * polygons * days
+    if any(m not in MODULE_SECONDS_PER_CELL_DAY and m != "Runoff_mask" for m in shape.modules):
+        extra += MODULES_SECONDS_PER_CELL_DAY * cells * days
+    return extra
+
+
 def module_memory(shape: CodeShape, cells: int) -> tuple[float, tuple[str, ...]]:
     """The memory the modules of `shape` add, and the notes on what it assumed (see `MODULE_BYTES_PER_CELL`,
     `RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON` and `MODULES_BYTES_PER_CELL`): the per-cell term of each measured module, the
@@ -465,7 +506,7 @@ def module_memory(shape: CodeShape, cells: int) -> tuple[float, tuple[str, ...]]
         extra += RUNOFF_MASK_BYTES_PER_PIXEL_POLYGON * pixels * polygons
     if any(m not in MODULE_BYTES_PER_CELL and m != "Runoff_mask" for m in shape.modules):
         extra += MODULES_BYTES_PER_CELL * cells
-        notes.append("A module that is on has no memory measurement yet, so its memory is an upper bound.")
+        notes.append("A module that is on has not been measured yet, so its memory and time are upper bounds.")
     return extra, tuple(notes)
 
 
@@ -476,17 +517,16 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
         time    T = CELLS_FIXED_SECONDS + p * cells * days,  p = CELLS_SECONDS_PER_CELL_DAY
         memory  R = CELLS_BASE_BYTES + q * cells + modules,  q = CELLS_BYTES_PER_CELL
 
-    with the time raised by `MODULES_SECONDS_PER_CELL_DAY` when a module is on and the memory by the module terms
-    of `module_memory`. The request is the rule of
+    with the time raised by the module terms of `module_time` and the memory by those of `module_memory`. The request
+    is the rule of
     `estimate`: cores for `MEMORY_HEADROOM` times the memory (the draft's own when set and larger),
     1.5 times the time plus `CELLS_FETCH_ALLOWANCE_SECONDS` as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
     run of this draft or of a snapshot has been measured."""
     days, cells = shape.simulated_days, shape.cells
     if not days or days < 1 or not cells or cells < 1:
         return None
-    per_day = CELLS_SECONDS_PER_CELL_DAY + (MODULES_SECONDS_PER_CELL_DAY if shape.modules else 0.0)
     extra, notes = module_memory(shape, cells)
-    time = CELLS_FIXED_SECONDS + per_day * cells * days
+    time = CELLS_FIXED_SECONDS + CELLS_SECONDS_PER_CELL_DAY * cells * days + module_time(shape, cells, days)
     memory = CELLS_BASE_BYTES + CELLS_BYTES_PER_CELL * cells + extra
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
     wanted = math.ceil(TIME_HEADROOM * time) + CELLS_FETCH_ALLOWANCE_SECONDS

@@ -408,12 +408,16 @@ network (a 4320 x 1740 = 7,516,800-pixel box); Wyoming is 67,480 cells in a 158,
 
 | Network | Modules on | SLURM | MaxRSS | Elapsed |
 |---|---|---|---|---|
-| Global | none | 22437593 | 10.32 GB | |
+| Global | none | 22437593 | 10.32 GB | 7 min 26 s (WBM 6 min 29 s) |
 | Global | Glaciers | 22585042 | 10.51 GB | 6 min 39 s |
 | Global | Irrigation | 22579973 | 16.04 GB | 15 min 39 s |
 | Global | Runoff_mask | 22585600 | 37.51 GB | 16 min 26 s |
 | Global | Glaciers, Runoff_mask, Irrigation | 22579798 | 41.91 GB | 26 min 57 s |
-| Wyoming | none, Glaciers, Runoff_mask, both, Irrigation | | 0.50, 0.72, 0.93, 0.93, 0.64 GB | |
+| Wyoming | none, Glaciers, Runoff_mask, both, Irrigation | 22437414, 22442834, 22443040, 22443133, 22443974 | 0.50, 0.72, 0.93, 0.93, 0.64 GB | 86, 79, 71, 83, 185 s |
+
+Elapsed is the SLURM job's, fetch included (the module-free runs' overhead: 57 s on Global, 69 s on Wyoming).
+In time Glaciers costs nothing a run's spread tells apart; Irrigation has a fixed part (Wyoming +99 s); `Runoff_mask` costs
+no time on Wyoming's small box and about 9 minutes on Global's.
 
 Where it goes. `Runoff_mask` is about 27 GB of the 37.5 on Global: `runoffMask_init` makes one full-box
 layer per polygon (`wbm.pl` 5182, `@mask = map(($maskMaster == $$_[0]), @ID)`), and the component tracking
