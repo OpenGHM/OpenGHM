@@ -110,16 +110,20 @@ describe("viewWindow", () => {
     expect(w.width / w.height).toBeCloseTo(ratios[aspect]);
   }
 
-  it("fills the panel with the world's full height for a global box or one that crosses the antimeridian", () => {
+  it("shows the world's full width for a global box or one that crosses the antimeridian", () => {
     for (const box of [WORLD, PACIFIC]) {
-      // A tall panel crops the sides of the world rather than leaving empty bands.
+      // A tall panel shows the whole world with open ground above and below, never cropped at the sides.
       const tall = viewWindow(box, "tall");
-      expect(tall.height).toBe(THUMBNAIL_HEIGHT);
+      expect(tall.x).toBe(0);
+      expect(tall.width).toBe(THUMBNAIL_WIDTH);
+      expect(tall.height).toBeGreaterThan(THUMBNAIL_HEIGHT);
+      expect(tall.y).toBeCloseTo((THUMBNAIL_HEIGHT - tall.height) / 2);
       expect(tall.width / tall.height).toBeCloseTo(0.7);
-      // A panel wider than the world shows all of it, at the panel's shape.
+      // A panel wider than the world shows all of its width, trimming the polar edges.
       const wide = viewWindow(box, "wide");
       expect(wide.width).toBe(THUMBNAIL_WIDTH);
       expect(wide.width / wide.height).toBeCloseTo(2.2);
+      expect(viewWindow(box, 1.4).width).toBe(THUMBNAIL_WIDTH);
       expect(viewWindow(box, 1.4).width / viewWindow(box, 1.4).height).toBeCloseTo(1.4);
     }
   });

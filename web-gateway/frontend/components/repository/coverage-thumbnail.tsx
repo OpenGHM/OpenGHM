@@ -110,21 +110,22 @@ function placeWindow(middle: number, size: number, limit: number): number {
 }
 
 /**
- * The part of the panel's 360 x 180 grid the SVG shows: the whole grid for a
+ * The part of the panel's 360 x 180 grid the SVG shows: the world's full width for a
  * global box or one that crosses the antimeridian, otherwise a window of the
  * panel's shape (`aspect`) centred on the box and 1.6 times its size on the
  * axis that needs more. The window slides to stay inside the world, so a box
  * near a pole or the date line is framed off-centre rather than off the map.
  * The SVG draws it with "slice", so a panel that differs a little from the
- * window's shape crops the long axis slightly and the box stays in view. The
- * whole grid is drawn with "meet" instead, so the world is never cropped.
+ * window's shape crops the long axis slightly and the box stays in view. A
+ * global window is always the world's full width, so its sides are never cropped.
  */
 export function viewWindow(box: CoverageBox, aspect: ThumbnailAspect | number = "wide"): ViewWindow {
   const ratio = typeof aspect === "number" ? aspect : ASPECT_RATIO[aspect];
   if (coverageLabel(box) === "Global" || box.west > box.east) {
-    // The whole height of the world, as wide as the panel needs (cropped at the
-    // sides on a tall panel); a panel wider than the world shows it whole.
-    const width = Math.min(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT * ratio);
+    // The whole width of the world, at the panel's shape: a panel taller than the
+    // world shows it whole with open ground above and below, a wider one trims the
+    // polar edges. Never the sides: a cropped world reads as a region.
+    const width = THUMBNAIL_WIDTH;
     const height = width / ratio;
     return { x: (THUMBNAIL_WIDTH - width) / 2, y: (THUMBNAIL_HEIGHT - height) / 2, width, height };
   }
