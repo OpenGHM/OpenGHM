@@ -133,6 +133,8 @@ class UserProfileResponse(UserResponse):
 class LoginRequest(BaseModel):
     email: LowercaseEmail
     password: str
+    # The browser's device token from an earlier sign-in (app.core.login_throttle).
+    device_token: str | None = None
 
 
 class RegisterRequest(BaseModel):
@@ -368,6 +370,9 @@ class AuthResponse(BaseModel):
     refresh_token: str
     expires_in: int
     user: UserResponse
+    # Set on a password sign-in: the frontend keeps it in an httpOnly cookie
+    # and sends it back with the next one.
+    device_token: str | None = None
 
 
 class RegisteredResponse(BaseModel):

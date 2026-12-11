@@ -32,7 +32,7 @@ function passwordSignInError(code: string | null | undefined): string {
     case "deactivated":
       return `This account is deactivated. Contact the OpenGHM team at ${CONTACT_EMAIL}.`;
     case "rate_limited":
-      return "Too many attempts. Try again in a few minutes.";
+      return "Too many attempts. Sign in from a device you have used before, reset your password, or try again in 15 minutes.";
     default:
       return "Invalid email or password.";
   }

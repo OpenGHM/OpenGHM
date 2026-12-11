@@ -9,11 +9,13 @@ from datetime import timedelta
 
 import pytest
 from conftest import SSO_SECRET
+from jose import jwt
 from route_helpers import make_user
 
 from app.api.v1 import auth as auth_router
 from app.core import login_throttle
-from app.core.login_throttle import EMAIL_LIMIT, IP_LIMIT, WINDOW
+from app.core.config import settings
+from app.core.login_throttle import DEVICE_LIMIT, EMAIL_LIMIT, IP_LIMIT, WINDOW
 
 PASSWORD = "a-long-password-1"
 TRUSTED = {"X-Internal-Auth": SSO_SECRET, "X-Client-IP": "128.210.7.7"}
@@ -65,7 +67,10 @@ def test_the_failure_past_the_email_limit_is_a_429(auth_client, db):
     fail(auth_client, EMAIL_LIMIT)
     response = attempt(auth_client)
     assert response.status_code == 429
-    assert response.json() == {"detail": "Too many sign-in attempts. Try again in a few minutes."}
+    detail = response.json()["detail"]
+    assert "device you have used before" in detail
+    assert "reset your password" in detail
+    assert "15 minutes" in detail
 
 
 def test_a_correct_password_does_not_get_past_a_throttled_email(auth_client, db):
@@ -163,7 +168,7 @@ def test_the_ip_limit_blocks_every_email_from_that_address(auth_client, db):
         assert attempt(auth_client, f"guess{i}@example.org", headers=TRUSTED).status_code == 401
     response = attempt(auth_client, password=PASSWORD, headers=TRUSTED)
     assert response.status_code == 429
-    assert response.json()["detail"] == "Too many sign-in attempts. Try again in a few minutes."
+    assert response.json()["detail"] == "Too many sign-in attempts. Try again in 15 minutes."
 
 
 def test_under_the_ip_limit_still_signs_in(auth_client, db):
@@ -318,3 +323,111 @@ def test_cilogon_sign_in_is_not_throttled_and_counts_nothing(auth_client, db):
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "ok"
     assert len(db.login_failures.docs) == EMAIL_LIMIT
+
+
+# ---- the device token ---------------------------------------------------------
+
+
+def owner_device_token(auth_client, db) -> str:
+    add_user(db)
+    response = attempt(auth_client, password=PASSWORD)
+    assert response.status_code == 200
+    token = response.json()["device_token"]
+    assert token
+    return token
+
+
+def with_device(auth_client, token, password="wrong-password", email="u1@example.org", headers=None):
+    return auth_client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": password, "device_token": token},
+        headers=headers or {},
+    )
+
+
+def test_a_password_sign_in_returns_a_device_token_and_renewing_keeps_the_device(auth_client, db):
+    token = owner_device_token(auth_client, db)
+    claims = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    assert claims["typ"] == "device"
+    assert claims["email"] == "u1@example.org"
+    again = with_device(auth_client, token, PASSWORD).json()["device_token"]
+    assert jwt.decode(again, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])["did"] == claims["did"]
+
+
+def test_an_owner_with_a_device_token_signs_in_while_strangers_have_locked_the_email(auth_client, db):
+    token = owner_device_token(auth_client, db)
+    fail(auth_client, EMAIL_LIMIT)
+    assert attempt(auth_client, password=PASSWORD).status_code == 429
+    assert with_device(auth_client, token, PASSWORD).status_code == 200
+
+
+def test_a_wrong_password_with_a_device_token_counts_against_the_device_not_the_email(auth_client, db):
+    token = owner_device_token(auth_client, db)
+    for _ in range(DEVICE_LIMIT):
+        assert with_device(auth_client, token).status_code == 401
+    kinds = {d["kind"] for d in db.login_failures.docs.values()}
+    assert kinds == {"device"}
+    blocked = with_device(auth_client, token, PASSWORD)
+    assert blocked.status_code == 429
+    assert audited(db, "login_throttled")[-1]["detail"]["reason"] == "too_many_failures_for_device"
+    # The email key was never touched: someone without the token still signs in.
+    assert attempt(auth_client, password=PASSWORD).status_code == 200
+
+
+def test_the_device_limit_ends_with_the_window(auth_client, db):
+    token = owner_device_token(auth_client, db)
+    for _ in range(DEVICE_LIMIT):
+        with_device(auth_client, token)
+    age_failures(db, WINDOW + timedelta(seconds=1))
+    assert with_device(auth_client, token, PASSWORD).status_code == 200
+
+
+def test_the_ip_key_still_applies_to_a_device_token(auth_client, db):
+    token = owner_device_token(auth_client, db)
+    for i in range(IP_LIMIT):
+        assert attempt(auth_client, f"guess{i}@example.org", headers=TRUSTED).status_code == 401
+    assert with_device(auth_client, token, PASSWORD, headers=TRUSTED).status_code == 429
+
+
+def test_a_device_token_for_another_email_is_ignored(auth_client, db):
+    add_user(db)
+    add_user(db, "u2")
+    other = with_device(auth_client, None, PASSWORD, email="u2@example.org").json()["device_token"]
+    fail(auth_client, EMAIL_LIMIT)
+    assert with_device(auth_client, other, PASSWORD).status_code == 429
+    assert with_device(auth_client, other).status_code == 429
+
+
+@pytest.mark.parametrize("kind", ["tampered", "expired", "wrong_type", "garbage", "wrong_key"])
+def test_a_bad_device_token_is_ignored(auth_client, db, kind):
+    token = owner_device_token(auth_client, db)
+    claims = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    key = settings.SECRET_KEY
+    if kind == "tampered":
+        head, body, sig = token.split(".")
+        token = f"{head}.{body}.{sig[:-2]}{'AA' if not sig.endswith('AA') else 'BB'}"
+    elif kind == "expired":
+        token = jwt.encode({**claims, "exp": 1}, key, algorithm=settings.JWT_ALGORITHM)
+    elif kind == "wrong_type":
+        token = jwt.encode({**claims, "typ": "access"}, key, algorithm=settings.JWT_ALGORITHM)
+    elif kind == "wrong_key":
+        token = jwt.encode(claims, "another-secret-key", algorithm=settings.JWT_ALGORITHM)
+    else:
+        token = "not-a-token"
+    fail(auth_client, EMAIL_LIMIT)
+    assert with_device(auth_client, token, PASSWORD).status_code == 429
+    # And its failures are counted against the email, as with no token.
+    assert {d["kind"] for d in db.login_failures.docs.values()} == {"email"}
+
+
+def test_a_password_reset_clears_the_email_failures(auth_client, db, sent_emails):
+    add_user(db)
+    fail(auth_client, EMAIL_LIMIT)
+    assert attempt(auth_client, password=PASSWORD).status_code == 429
+    auth_client.post("/api/v1/auth/forgot-password", json={"email": "u1@example.org"})
+    token = sent_emails[0][1].text.split("token=")[1].split("&")[0].split()[0]
+    reset = auth_client.post(
+        "/api/v1/auth/reset-password", json={"token": token, "new_password": "brand-new-pass-1"}
+    )
+    assert reset.status_code == 200, reset.text
+    assert not [d for d in db.login_failures.docs.values() if d["kind"] == "email"]

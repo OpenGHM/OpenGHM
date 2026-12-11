@@ -9,6 +9,11 @@ rather than trusting the TTL index on `expires_at`, because Mongo's reaper runs
 about once a minute. The counters live in Mongo, not in the pod, so a restart
 does not hand an attacker a fresh allowance.
 
+The email key alone would let a stranger lock anyone out, so a sign-in that
+carries a valid device token for that email (a browser the owner has signed in
+from) skips the email key and is counted under its device id instead. A
+missing, forged, expired or other-email token changes nothing.
+
 A blocked attempt records nothing, so a key holds at most its limit in
 documents, and a correct password during the window gets no further than a wrong
 one: the check runs before the password is looked at. A correct sign-in clears
@@ -24,6 +29,8 @@ import ipaddress
 import secrets
 from datetime import datetime, timedelta, timezone
 
+from jose import JWTError, jwt
+
 from app.core.config import settings
 
 COLLECTION = "login_failures"
@@ -31,9 +38,49 @@ COLLECTION = "login_failures"
 WINDOW = timedelta(minutes=15)
 EMAIL_LIMIT = 10
 IP_LIMIT = 50
+DEVICE_LIMIT = 10
+
+# A device token (OWASP "device cookie"): a signed claim that a browser has
+# signed in to this email before. A stranger who is locking the address out
+# holds none, so it exempts the owner from the email key and gives them a key of
+# their own (the device id).
+DEVICE_TOKEN_TTL = timedelta(days=180)
 
 _EMAIL = "email"
 _IP = "ip"
+_DEVICE = "device"
+
+
+def issue_device_token(email: str, device_id: str | None = None) -> str:
+    """A fresh device token for `email`; pass the id of a valid one to renew it
+    without changing which device it is."""
+    now = datetime.now(timezone.utc)
+    claims = {
+        "typ": "device",
+        "email": email.strip().lower(),
+        "did": device_id or secrets.token_hex(16),
+        "iat": now,
+        "exp": now + DEVICE_TOKEN_TTL,
+    }
+    return jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def device_id_for(token: str | None, email: str) -> str | None:
+    """The device id in `token` when it is valid, unexpired, a device token and
+    bound to `email`; otherwise None (the attempt is treated as from no known
+    device)."""
+    if not token:
+        return None
+    try:
+        claims = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except JWTError:
+        return None
+    did = claims.get("did")
+    if claims.get("typ") != "device" or not isinstance(did, str) or not did:
+        return None
+    if claims.get("email") != email.strip().lower():
+        return None
+    return did
 
 
 def client_ip(x_internal_auth: str | None, x_client_ip: str | None) -> str | None:
@@ -75,17 +122,21 @@ def client_ip(x_internal_auth: str | None, x_client_ip: str | None) -> str | Non
     return str(address)
 
 
-def _keys(email: str, ip: str | None) -> list[tuple[str, str, int]]:
-    keys = [(_EMAIL, email.strip().lower(), EMAIL_LIMIT)]
+def _keys(email: str, ip: str | None, device_id: str | None = None) -> list[tuple[str, str, int]]:
+    if device_id is not None:
+        keys = [(_DEVICE, device_id, DEVICE_LIMIT)]
+    else:
+        keys = [(_EMAIL, email.strip().lower(), EMAIL_LIMIT)]
     if ip is not None:
         keys.append((_IP, ip, IP_LIMIT))
     return keys
 
 
-async def blocked_by(db, email: str, ip: str | None) -> str | None:
-    """"email" or "ip" when that key has used up its failures, else None."""
+async def blocked_by(db, email: str, ip: str | None, device_id: str | None = None) -> str | None:
+    """"email", "device" or "ip" when that key has used up its failures, else
+    None. With a `device_id` the device key stands in for the email key."""
     since = datetime.now(timezone.utc) - WINDOW
-    for kind, key, limit in _keys(email, ip):
+    for kind, key, limit in _keys(email, ip, device_id):
         count = await db[COLLECTION].count_documents(
             {"kind": kind, "key": key, "created_at": {"$gte": since}}
         )
@@ -94,9 +145,9 @@ async def blocked_by(db, email: str, ip: str | None) -> str | None:
     return None
 
 
-async def record_failure(db, email: str, ip: str | None) -> None:
+async def record_failure(db, email: str, ip: str | None, device_id: str | None = None) -> None:
     now = datetime.now(timezone.utc)
-    for kind, key, _limit in _keys(email, ip):
+    for kind, key, _limit in _keys(email, ip, device_id):
         await db[COLLECTION].insert_one(
             {
                 "_id": secrets.token_hex(16),

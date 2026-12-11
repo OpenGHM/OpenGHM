@@ -32,7 +32,7 @@ CALLERS: dict[str, dict] = {
         "headers": token_for("unverified"),
     },
     # A valid, unexpired token for an account an administrator has since
-    # deactivated: get_current_user trusts the token, only the gate reads the DB.
+    # deactivated: get_current_user reads the account, so the token is refused outright.
     "deactivated": {
         "user": make_user("deactivated", is_active=False, can_run_simulations=True),
         "headers": token_for("deactivated"),
@@ -112,7 +112,7 @@ EXPECTED: dict[str, dict[str, int]] = {
     "anonymous": {r: 401 for r in ROUTES},
     "guest": {r: 403 for r in ROUTES},
     "unverified": {**NOT_OWNER, "submit": 403, "derive": 201},
-    "deactivated": {**NOT_OWNER, "submit": 403, "derive": 403, "duplicate": 403},
+    "deactivated": {r: 401 for r in ROUTES},
     "not_permitted": {**NOT_OWNER, "submit": 403, "derive": 201},
     "permitted_other": {**NOT_OWNER, "submit": 404, "derive": 201},
     "owner": {"list": 200, "stats": 200, "submit": 202, "derive": 201, "duplicate": 201,
@@ -210,7 +210,6 @@ def _submit(client, db, headers, owner=OWNER):
     [
         ("guest", "not_permitted_to_run"),
         ("unverified", "email_not_verified"),
-        ("deactivated", "account_inactive"),
         ("not_permitted", "not_permitted_to_run"),
     ],
 )

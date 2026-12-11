@@ -177,7 +177,8 @@ async def login(
     # Before the password is looked at, so a correct one does not get through
     # while the address or the IP is over its failures (app.core.login_throttle).
     # The reason is audited, never shown: the person is told only to wait.
-    blocked = await login_throttle.blocked_by(db, body.email, ip)
+    device_id = login_throttle.device_id_for(body.device_token, body.email)
+    blocked = await login_throttle.blocked_by(db, body.email, ip, device_id)
     if blocked:
         await log_event(
             "login_throttled",
@@ -186,13 +187,18 @@ async def login(
         )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many sign-in attempts. Try again in a few minutes.",
+            detail=(
+                "Too many sign-in attempts for this account. Sign in from a device you have "
+                "used before, reset your password, or try again in 15 minutes."
+                if blocked == "email"
+                else "Too many sign-in attempts. Try again in 15 minutes."
+            ),
         )
 
     user = await db.users.find_one({"email": body.email})
 
     if not user or not user.get("password_hash"):
-        await login_throttle.record_failure(db, body.email, ip)
+        await login_throttle.record_failure(db, body.email, ip, device_id)
         await log_event(
             "login_failed", actor_id="anonymous", detail={"attempted_email": body.email}
         )
@@ -202,7 +208,7 @@ async def login(
         )
 
     if not verify_password(body.password, user["password_hash"]):
-        await login_throttle.record_failure(db, body.email, ip)
+        await login_throttle.record_failure(db, body.email, ip, device_id)
         await log_event(
             "login_failed",
             actor_id=str(user["_id"]),
@@ -226,7 +232,7 @@ async def login(
         )
 
     await log_event("login_succeeded", actor_id=str(user["_id"]), actor_email=user["email"])
-    return await _issue_tokens(
+    response = await _issue_tokens(
         db,
         str(user["_id"]),
         user["email"],
@@ -234,6 +240,9 @@ async def login(
         display_name(user.get("name"), user.get("email")),
         user_agent=user_agent,
     )
+    # Issued (or renewed, keeping the device id) on every password sign-in.
+    response.device_token = login_throttle.issue_device_token(user["email"], device_id)
+    return response
 
 
 @router.post(
@@ -443,6 +452,8 @@ async def reset_password(body: ResetPasswordRequest):
     # attacker, possibly on a device the user no longer holds) has to
     # re-authenticate.
     revoked = await sessions.revoke_all_sessions(str(user["_id"]))
+    # The owner proved they hold the inbox: strangers' failures no longer lock them out.
+    await login_throttle.clear_email(db, user["email"])
     await log_event(
         "password_reset_completed",
         actor_id=str(user["_id"]),

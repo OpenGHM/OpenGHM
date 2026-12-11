@@ -6,6 +6,7 @@ import { cookies, headers } from "next/headers";
 import "./auth.types";
 import type { UserRole } from "./auth.types";
 import { clientIp } from "./client-ip";
+import { DEVICE_COOKIE, deviceCookieOptions } from "./device-cookie";
 import { SSO_CONNECT_COOKIE, readConnectCookie } from "./sso-connect";
 
 /**
@@ -54,6 +55,8 @@ type BackendAuthResponse = {
   refresh_token: string;
   expires_in: number;
   user: { id: string; email: string; name: string; role: UserRole };
+  // Only a password sign-in carries one (see lib/device-cookie.ts).
+  device_token?: string | null;
 };
 
 /** Mirrors backend SsoLoginResponse (web-gateway/backend/app/models/user.py). */
@@ -172,6 +175,15 @@ export const authConfig: NextAuthConfig = {
         if (!credentials?.email || !credentials?.password) return null;
 
         const ip = clientIp(request?.headers?.get("x-forwarded-for"));
+        // authorize() runs inside the /api/auth/callback/credentials route
+        // handler, where the cookie store is readable and writable. A store
+        // that refuses must not turn into a refused sign-in.
+        let deviceToken: string | undefined;
+        try {
+          deviceToken = (await cookies()).get(DEVICE_COOKIE)?.value;
+        } catch {
+          deviceToken = undefined;
+        }
         try {
           const res = await fetch(`${BACKEND_URL}/api/v1/auth/login`, {
             method: "POST",
@@ -198,6 +210,7 @@ export const authConfig: NextAuthConfig = {
             body: JSON.stringify({
               email: credentials.email,
               password: credentials.password,
+              ...(deviceToken ? { device_token: deviceToken } : {}),
             }),
           });
 
@@ -213,6 +226,13 @@ export const authConfig: NextAuthConfig = {
           }
 
           const data = (await res.json()) as BackendAuthResponse;
+          if (data.device_token) {
+            try {
+              (await cookies()).set(DEVICE_COOKIE, data.device_token, deviceCookieOptions());
+            } catch {
+              // Only the owner's exemption from the email lockout is lost.
+            }
+          }
           return {
             id: data.user.id,
             email: data.user.email,

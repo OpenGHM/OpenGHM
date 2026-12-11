@@ -9,7 +9,7 @@ from app.core.audit import log_event
 from app.core.authz import require_permission
 from app.core.database import get_db
 from app.core.roles import Permission, Role
-from app.core.security import get_current_user
+from app.core.security import forget_user, get_current_user
 from app.models.job import ACTIVE_STATUSES
 from app.services import run_storage
 from app.models.user import (
@@ -442,9 +442,11 @@ async def admin_update_user(
     if email_changed:
         audit_detail["previous_email"] = target["email"]
 
-    # Deactivation has to take effect now, not whenever the target's access
-    # token happens to expire — revoke every session so their next request
-    # (or refresh) fails immediately.
+    # A role or active-flag change reaches the target's existing access tokens
+    # through get_current_user's account check: at once on this pod, within
+    # ACCOUNT_CACHE_TTL (10 s) on another. Deactivation also revokes every
+    # session, so the token fails the session check and cannot be refreshed.
+    forget_user(user_id)
     if updates.get("is_active") is False:
         audit_detail["sessions_revoked"] = str(
             await sessions.revoke_all_sessions(user_id)

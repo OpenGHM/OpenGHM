@@ -93,13 +93,32 @@ draft page shows the same card when the backend answers 401 to its first read.
 `get_current_user()` resolves in this order:
 
 1. **`Authorization: Bearer <JWT>`** — HS256, signed with `SECRET_KEY`, decoded
-   locally. Works in every environment. A payload that no longer parses (a role
-   renamed since the token was minted, say) is a 401, not a 500.
+   locally, then checked against Mongo (below). Works in every environment. A
+   payload that no longer parses (a role renamed since the token was minted,
+   say) is a 401, not a 500.
 2. **`X-Mock-Role: admin|staff|user|guest`** — password-free login, honoured
    **only** when `ENVIRONMENT=development` **and** `ALLOW_MOCK_AUTH=true`. The
    frontend (`getBackendAuth()` in `web-gateway/frontend/lib/api-client.ts`) sends it
    only under `next dev`, for a session that carries no backend token.
 3. Otherwise 401.
+
+**The token is not the whole answer**
+([ADR 0059](../decisions/0059-a-lockout-a-stranger-cannot-use-and-an-account-check-on-every-token.md)).
+A JWT is stateless, so on its own it would outlive a logout, a deactivation and a
+demotion for up to `JWT_EXPIRE_MINUTES` (60). After decoding, `get_current_user`
+therefore asks Mongo: the token's `sid` session must still exist in
+`refresh_tokens` (and be unexpired), the user document must exist and be active,
+and the request carries the document's current `role` and `name`, not the
+token's. Any miss is a 401 (`Could not validate credentials`), so the frontend
+treats it as an expired token and its refresh then fails. A token with no `sid`
+(minted before sessions existed; the application mints none now) skips the
+session check and gets the user-document check. A pod keeps each positive answer
+for 10 seconds per (session, user) (`ACCOUNT_CACHE_TTL`, in-process), because the
+frontend polls some GETs every few seconds; only successes are cached. So a
+logout, deactivation, session revocation, deletion or role change takes effect
+**at once on the pod that handled it** (`forget_session` / `forget_user` drop
+that pod's entries) and **within about 10 seconds on any other pod**. Mock
+identities (below) skip the check.
 
 The two flags are separate on purpose. `ENVIRONMENT=development` also selects
 logging and debug behaviour, so a dev-flavoured deployment that is reachable
@@ -133,7 +152,8 @@ each wrong password, and each attempt for an address with no password account, i
 them). Within 15 minutes, 10 failures for one email, or 50 for one client IP, make
 the next attempt a 429 before the password is looked at, so a correct one does not
 get through; blocked attempts are not counted and are audited as `login_throttled`
-with the reason. A correct sign-in clears its email's failures, not the IP's.
+with the reason. A correct sign-in, and a completed password reset, clear the
+email's failures, not the IP's.
 An unknown address counts like a wrong password, so the throttle does not reveal
 which accounts exist. CILogon sign-in neither counts nor is counted. The IP is the
 browser's, not the frontend pod's: the backend has no Ingress, so the frontend's
@@ -144,6 +164,23 @@ address would let fifty bad guesses lock out everyone. An IPv6 client is keyed b
 its /64, and only a public address counts. On Anvil Cloud (checked 2026-10-18 on
 dev) the ingress gives every request `X-Forwarded-For: 10.42.14.0`, a cluster
 address, so there only the per-email limit applies.
+
+**The email limit cannot be allowed to lock the owner out.** Anyone can type 10
+wrong passwords for an address they do not own, and on our deployment the email
+key is the only brake, so on its own it would let a stranger block any account.
+It uses the OWASP device-cookie design: every successful password sign-in
+returns a `device_token`, a JWT signed with `SECRET_KEY` (`typ: device`, the
+lowercased email, a random device id, 180 days). The frontend keeps it in the
+httpOnly cookie `openghm_device` (Secure when `AUTH_URL` is https, SameSite=Lax,
+path `/`, 180 days; set in `authorize()` in `web-gateway/frontend/lib/auth.ts`, which runs
+inside the `/api/auth` route handler, and renewed on each success) and sends it back as
+`device_token` in `POST /auth/login`. If it is valid, unexpired and for the email being
+tried, that attempt skips the email key: its failures are counted under the device
+id (`kind: device`, 10 per 15 minutes) and the IP key as before. A missing,
+tampered, expired or other-email token changes nothing. A blocked email is told it
+can sign in from a device it has used before, reset the password, or wait 15
+minutes. CILogon sign-in issues no device token; an SSO-only account has no
+password to guess.
 
 **An email address is lowercased wherever it is taken or stored.** Every request
 model that carries one uses `LowercaseEmail`
@@ -356,7 +393,8 @@ so a stolen refresh token is detectable: whoever refreshes second gets a 401.
 
 Everything is revoked, on every device, when the account's control may have
 changed hands — password reset, admin deactivation. A user has no page for
-their own devices; only an admin can list and revoke them (below).
+their own devices; only an admin can list and revoke them (below). Revoking a
+session ends its access token too, within the 10 seconds above.
 
 The same view over *another* user, `/users/{id}/sessions`, is gated on
 `user:manage` — **admin only, not staff**, unlike the rest of the staff
@@ -396,10 +434,12 @@ password hash and the CILogon fields (§3).
   targets the caller's own account, for any field (400), and it refuses to take
   the last active admin out of the role or deactivate them (400). Deactivating
   revokes every session at once; each change is audited as `user_admin_updated`.
-  A deactivated account cannot sign in or refresh (401), and the routes that
-  read the user's document (a snapshot draft's creation, a submit, a publish)
-  refuse it as `account_inactive`; a read with an access token that has not
-  expired yet still works, since reads trust the token (60 minutes at most).
+  A deactivated account cannot sign in or refresh (401), and its existing
+  access tokens are refused on every route (401) because the session is gone and
+  the document is inactive (§2): at once on the pod that took the change, within
+  about 10 seconds elsewhere. A role change applies to existing tokens the same
+  way. `account_inactive` remains the gate's answer for any caller that reaches
+  it with an inactive document.
 - **The admin console.** `/admin` opens for staff and admin; any other role sees
   a page that says so. Staff get Overview, Users, Simulations and the Audit log,
   read-only: a user's role and status controls and their device list are the

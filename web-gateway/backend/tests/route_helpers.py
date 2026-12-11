@@ -287,8 +287,13 @@ class FakeCollection:
 
 
 class FakeDB:
+    # The newest one: get_current_user's account check (conftest's autouse
+    # `_account_db`) reads its `users`, whichever fixture made it.
+    latest: "FakeDB | None" = None
+
     def __init__(self) -> None:
         self._collections: dict[str, FakeCollection] = {}
+        FakeDB.latest = self
 
     def __getattr__(self, name: str) -> FakeCollection:
         if name.startswith("_"):
@@ -300,6 +305,41 @@ class FakeDB:
 
 
 NOW = datetime(2026, 9, 30, tzinfo=timezone.utc)
+
+# sub -> role of every account `token_for` has minted a token for.
+MINTED: dict[str, Role] = {}
+
+
+class _AccountUsers:
+    """`users` as get_current_user sees it: the real collection, and for an id
+    `token_for` minted a token for that has no document, a default one. A test
+    that wants the account missing mints its token with `create_access_token`."""
+
+    def __init__(self, real) -> None:
+        self._real = real
+
+    async def find_one(self, query: dict, **kw):
+        doc = await self._real.find_one(query, **kw)
+        if doc is None and set(query) == {"_id"} and query["_id"] in MINTED:
+            return make_user(query["_id"], MINTED[query["_id"]])
+        return doc
+
+
+class AccountDB:
+    """The fake Mongo with `_AccountUsers` for `users`; security.get_db returns it."""
+
+    def __init__(self, real: FakeDB) -> None:
+        self._real = real
+
+    @property
+    def users(self):
+        return _AccountUsers(self._real.users)
+
+    def __getattr__(self, name: str):
+        return getattr(self._real, name)
+
+    def __getitem__(self, name: str):
+        return getattr(self, name)
 
 
 def make_user(
@@ -360,7 +400,12 @@ def make_job(job_id: str, owner: str, status: str = "DRAFT") -> dict:
 
 
 def token_for(sub: str, role: Role = Role.USER) -> dict[str, str]:
-    """Authorization header carrying a token minted by the app's own function."""
+    """Authorization header carrying a token minted by the app's own function.
+
+    get_current_user checks the account behind every token. Module-level headers
+    are minted before any database exists, so the user is only registered here;
+    `AccountDB` answers for it when a test has not put a document of its own in."""
+    MINTED[sub] = role
     token = create_access_token(
         {"sub": sub, "email": f"{sub}@example.org", "role": role.value, "name": sub}
     )

@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -9,8 +10,9 @@ from jose import JWTError, jwt
 from pydantic import ValidationError
 
 from app.core.config import settings
+from app.core.database import get_db
 from app.core.roles import Role, parse_role
-from app.models.user import TokenPayload
+from app.models.user import TokenPayload, display_name
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +94,81 @@ def generate_refresh_token() -> tuple[str, str, datetime]:
     return raw, hash_token(raw), expires_at
 
 
+# --- the per-request account check --------------------------------------------
+#
+# A JWT is stateless, so on its own it outlives a logout, a deactivation and a
+# demotion until it expires (JWT_EXPIRE_MINUTES). `get_current_user` therefore
+# also asks Mongo, at most once per ACCOUNT_CACHE_TTL seconds per (session, user)
+# in this process, whether the session still exists and the account is still
+# active, and takes the role and name from the user document, not the token.
+# The effect of a revoke or a role change is thus "within ACCOUNT_CACHE_TTL
+# seconds" on another pod and at once on the pod that handled the change
+# (`forget_session` / `forget_user`). Only successes are cached.
+ACCOUNT_CACHE_TTL = 10.0
+_SESSIONS = "refresh_tokens"
+
+# (sid or None, user id) -> (expires at on the monotonic clock, role, name)
+_account_cache: dict[tuple[str | None, str], tuple[float, str, str]] = {}
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+def reset_account_cache() -> None:
+    _account_cache.clear()
+
+
+def forget_session(session_id: str) -> None:
+    """Drop this pod's cached answers for one session (logout)."""
+    for key in [k for k in _account_cache if k[0] == session_id]:
+        _account_cache.pop(key, None)
+
+
+def forget_user(user_id: str) -> None:
+    """Drop this pod's cached answers for every session of a user (deactivation,
+    role change, sign out everywhere, deletion)."""
+    for key in [k for k in _account_cache if k[1] == user_id]:
+        _account_cache.pop(key, None)
+
+
+def _unauthorized(detail: str = "Could not validate credentials") -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def _current_account(claims: TokenPayload) -> tuple[str, str]:
+    """(role, name) the account has now; 401 when the session is gone or the
+    account is missing or deactivated."""
+    key = (claims.sid, claims.sub)
+    now = _monotonic()
+    cached = _account_cache.get(key)
+    if cached is not None and cached[0] > now:
+        return cached[1], cached[2]
+
+    db = get_db()
+    if claims.sid:
+        session = await db[_SESSIONS].find_one({"_id": claims.sid, "user_id": claims.sub})
+        expires_at = session.get("expires_at") if session else None
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if session is None or (expires_at is not None and expires_at < datetime.now(timezone.utc)):
+            _account_cache.pop(key, None)
+            raise _unauthorized()
+    user = await db.users.find_one({"_id": claims.sub})
+    if user is None or not user.get("is_active", True):
+        _account_cache.pop(key, None)
+        raise _unauthorized()
+    role = user["role"]
+    role = getattr(role, "value", role)
+    name = display_name(user.get("name"), user.get("email"))
+    _account_cache[key] = (now + ACCOUNT_CACHE_TTL, role, name)
+    return role, name
+
+
 async def get_current_user(
     authorization: str | None = Header(default=None),
     x_mock_role: str | None = Header(default=None, alias="X-Mock-Role"),
@@ -99,7 +176,8 @@ async def get_current_user(
     """
     Auth dependency — three-tier resolution:
 
-    1. Bearer JWT present → validate and use (dev + prod)
+    1. Bearer JWT present → validate, then check the session and account
+       (`_current_account`) and use the account's current role (dev + prod)
     2. Dev mode + mock auth enabled + X-Mock-Role header → mock user (local testing)
     3. Else → 401
     """
@@ -112,8 +190,10 @@ async def get_current_user(
                 settings.SECRET_KEY,
                 algorithms=[settings.JWT_ALGORITHM],
             )
-            return TokenPayload(**payload)
-        except (JWTError, ValidationError) as exc:
+            claims = TokenPayload(**payload)
+            role, name = await _current_account(claims)
+            return claims.model_copy(update={"role": parse_role(role), "name": name})
+        except (JWTError, ValidationError, ValueError) as exc:
             # ValidationError covers an unparseable/unknown role claim
             # (e.g. a token minted before a role rename) — the token is
             # untrusted input either way, so this is a 401, not a 500.

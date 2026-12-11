@@ -107,7 +107,7 @@ describe("a refused password sign-in", () => {
 
   it("says to wait when there were too many attempts", async () => {
     expect((await submit({ error: "CredentialsSignin", code: "rate_limited" })).textContent).toBe(
-      "Too many attempts. Try again in a few minutes."
+      "Too many attempts. Sign in from a device you have used before, reset your password, or try again in 15 minutes."
     );
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { cookieStore, requestHeaders, currentSession } = vi.hoisted(() => ({
-  cookieStore: { get: vi.fn(), delete: vi.fn() },
+  cookieStore: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
   requestHeaders: { get: vi.fn() },
   currentSession: vi.fn(),
 }));
@@ -267,6 +267,69 @@ describe("the email-and-password sign-in", () => {
       expect(init.headers).not.toHaveProperty("X-Internal-Auth");
     }
     vi.unstubAllEnvs();
+  });
+
+  it("sends the device cookie to the backend as device_token, and nothing when there is none", async () => {
+    answer(401, {});
+    cookieStore.get.mockImplementation((name: string) =>
+      name === "openghm_device" ? { value: "dev.tok.en" } : undefined,
+    );
+    await authorize(creds);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...creds, device_token: "dev.tok.en" });
+    cookieStore.get.mockReturnValue(undefined);
+    await authorize(creds);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(creds);
+  });
+
+  it("sets the device cookie from the backend's device token: httpOnly, lax, site-wide, 180 days", async () => {
+    vi.stubEnv("AUTH_URL", "https://dev.example.org");
+    answer(200, {
+      access_token: "a",
+      refresh_token: "r",
+      expires_in: 60,
+      user: { id: "u1", email: "ada@purdue.edu", name: "Ada", role: "user" },
+      device_token: "new.device.token",
+    });
+    await authorize(creds);
+    expect(cookieStore.set).toHaveBeenCalledWith("openghm_device", "new.device.token", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      path: "/",
+      maxAge: 180 * 24 * 60 * 60,
+    });
+    vi.unstubAllEnvs();
+  });
+
+  it("sets no cookie on a refusal or a response without a device token", async () => {
+    answer(401, { detail: "Invalid email or password" });
+    await authorize(creds);
+    answer(200, {
+      access_token: "a",
+      refresh_token: "r",
+      expires_in: 60,
+      user: { id: "u1", email: "ada@purdue.edu", name: "Ada", role: "user" },
+    });
+    await authorize(creds);
+    expect(cookieStore.set).not.toHaveBeenCalled();
+  });
+
+  it("still signs in when the cookie store refuses to read or write", async () => {
+    answer(200, {
+      access_token: "a",
+      refresh_token: "r",
+      expires_in: 60,
+      user: { id: "u1", email: "ada@purdue.edu", name: "Ada", role: "user" },
+      device_token: "t",
+    });
+    cookieStore.get.mockImplementation(() => {
+      throw new Error("outside a request scope");
+    });
+    cookieStore.set.mockImplementation(() => {
+      throw new Error("read-only cookies");
+    });
+    expect(await authorize(creds)).toMatchObject({ id: "u1" });
+    cookieStore.set.mockReset();
   });
 
   it("names a refusal for too many attempts", async () => {

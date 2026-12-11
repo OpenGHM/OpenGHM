@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.database import get_db
-from app.core.security import generate_refresh_token, hash_token
+from app.core.security import forget_session, forget_user, generate_refresh_token, hash_token
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +90,7 @@ async def find_session_by_token(raw_token: str) -> dict | None:
 async def revoke_session(session_id: str) -> None:
     """Sign out one device."""
     await get_db()[COLLECTION].delete_one({"_id": session_id})
+    forget_session(session_id)
 
 
 async def revoke_all_sessions(user_id: str, except_session_id: str | None = None) -> int:
@@ -106,6 +107,9 @@ async def revoke_all_sessions(user_id: str, except_session_id: str | None = None
     if except_session_id is not None:
         query["_id"] = {"$ne": except_session_id}
     result = await get_db()[COLLECTION].delete_many(query)
+    # The kept session's answer goes too (one cheap re-read); simpler than
+    # picking the others out.
+    forget_user(user_id)
     return result.deleted_count
 
 

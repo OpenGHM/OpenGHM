@@ -197,7 +197,7 @@ else declares one.
 | `jobs` | one document per **snapshot draft** — editing or submitted, including the SLURM ids once it runs |
 | `refresh_tokens` | one document per signed-in device, TTL-reaped |
 | `pending_sso_signups` | half-finished SSO steps: sign-ups for a provider that gave no email (30 minutes) and connect intents from the profile (10 minutes), TTL-reaped |
-| `login_failures` | one document per failed password sign-in, by email and by client IP, TTL-reaped after 15 minutes: the sign-in throttle ([authentication.md](authentication.md#email-and-password)) |
+| `login_failures` | one document per failed password sign-in, by email (or by device id when the attempt carries a valid device token) and by client IP, TTL-reaped after 15 minutes: the sign-in throttle ([authentication.md](authentication.md#email-and-password)) |
 | `audit_events` | append-only, `auth`, `job`, `system` and `content` categories |
 | `datasets` | the browsable catalogue of published snapshots |
 | `model_inputs` | the same, for published model inputs ([ADR 0015](../decisions/0015-model-input-is-a-published-artifact.md)) |

@@ -19,15 +19,34 @@ from dataclasses import dataclass, field
 
 from slurmly import SlurmSSHClient, SubmittedJob, get_preset
 from slurmly.testing import FakeTransport
-from route_helpers import FakeDB
+from route_helpers import AccountDB, FakeDB
 
 from app.api.v1 import auth as auth_router
 from app.api.v1 import jobs as jobs_router
 from app.api.v1 import users as users_router
-from app.core import audit, authz, pending_sso, sessions
+from app.core import audit, authz, pending_sso, security, sessions
 from app.core.config import settings
 from app.services import job_live, published_answer, retention, run_start, slurm, tree_browse, wbm_code
 from app.wbm_init import model_input
+
+
+@pytest.fixture(autouse=True)
+def _account_db(monkeypatch):
+    """get_current_user checks the account behind every token in the newest fake
+    Mongo, whichever fixture made it (a test with none sees an empty one)."""
+    FakeDB.latest = None
+    monkeypatch.setattr(security, "get_db", lambda: AccountDB(FakeDB.latest or FakeDB()))
+    yield
+    FakeDB.latest = None
+
+
+@pytest.fixture(autouse=True)
+def _fresh_account_cache():
+    """get_current_user's 10 s account cache is process-wide; a test starts without
+    another's answers."""
+    security.reset_account_cache()
+    yield
+    security.reset_account_cache()
 
 
 @pytest.fixture(autouse=True)
