@@ -475,6 +475,13 @@ def test_a_year_range_comes_from_run_start_or_the_spinup():
     assert pub.expected_output(INIT.replace("Run_End ", "File_Size => 'month', Run_End "))[0] is None
 
 
+def test_a_var_list_narrows_the_variables_expected_per_file():
+    # WBM aggregates only the Output_vars that PostProcessing's Var_list names (Wyoming_tracking_Post)
+    text = INIT.replace("Temporal_Aggregation => 1", "Temporal_Aggregation => 1, Var_list => 'discharge glMelt'")
+    assert pub.expected_output(text)[1] == ["discharge"]
+    assert pub.expected_output(INIT.replace("Temporal_Aggregation => 1", "Temporal_Aggregation => 1, Var_list => ''"))[1] == ["runoff", "discharge"]
+
+
 @pytest.mark.parametrize("bad", ["abc", "AB" * 32, "ab" * 31, BASE])
 def test_a_bad_id_is_bad_input(bad, run, meta_path, store):
     assert code_of(run, meta_path, store, snapshot_id=bad) == pub.EXIT_BAD_INPUT

@@ -653,7 +653,8 @@ def expected_output(init_text: str) -> Tuple[Optional[List[int]], Optional[List[
     ``years`` are those from the first year (``Run_Start``, else the spinup's ``Start``,
     as ``sim`` reads it) to the last (``Run_End``). One daily file per year is expected,
     ``daily/wbm_<year>.nc``. ``variables`` are those in ``Output_vars``, expected as
-    ``monthly/<variable>/wbm_<year>.nc`` when the init turns temporal aggregation on.
+    ``monthly/<variable>/wbm_<year>.nc`` when the init turns temporal aggregation on, narrowed
+    to the ``PostProcessing`` block's ``Var_list`` when it names any.
     Either is ``None`` when the init does not say, and ``notes`` says what was therefore
     not checked. Files beyond these are fine.
     """
@@ -679,6 +680,11 @@ def expected_output(init_text: str) -> Tuple[Optional[List[int]], Optional[List[
                      "the variables were not checked")
     else:
         variables = [v for v in raw.split() if re.fullmatch(r"\w+", v) and "Msk" not in v]
+        # PostProcessing's Var_list narrows the aggregated variables to those it names (WBM.pm,
+        # `next if $ppParam{Var_list} && ...`): the others get no monthly/<variable>/ files.
+        listed = (sim._perl_scalar(init_text, "Var_list") or "").split()
+        if listed:
+            variables = [v for v in variables if v in listed]
     return years, variables, notes
 
 
