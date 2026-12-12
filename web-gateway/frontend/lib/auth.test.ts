@@ -272,13 +272,52 @@ describe("the email-and-password sign-in", () => {
   it("sends the device cookie to the backend as device_token, and nothing when there is none", async () => {
     answer(401, {});
     cookieStore.get.mockImplementation((name: string) =>
-      name === "openghm_device" ? { value: "dev.tok.en" } : undefined,
+      name === "openghm_device" ? { value: "dev.tok.en" } : undefined, // the legacy cookie is still read
     );
     await authorize(creds);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...creds, device_token: "dev.tok.en" });
     cookieStore.get.mockReturnValue(undefined);
     await authorize(creds);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(creds);
+  });
+
+  it("reads and writes one device cookie per account, named from the lowercased email", async () => {
+    const { deviceCookieName } = await import("./device-cookie");
+    expect(deviceCookieName("Ada@Purdue.edu")).toBe(deviceCookieName("ada@purdue.edu"));
+    expect(deviceCookieName("ada@purdue.edu")).toMatch(/^openghm_device_[0-9a-f]{16}$/);
+    expect(deviceCookieName("ada@purdue.edu")).not.toBe(deviceCookieName("bob@purdue.edu"));
+    const ada = deviceCookieName("ada@purdue.edu");
+    answer(200, {
+      access_token: "a",
+      refresh_token: "r",
+      expires_in: 60,
+      user: { id: "u1", email: "ada@purdue.edu", name: "Ada", role: "user" },
+      device_token: "new.device.token",
+    });
+    cookieStore.get.mockImplementation((name: string) =>
+      name === ada ? { value: "ada.own.token" } : name === "openghm_device" ? { value: "legacy" } : undefined,
+    );
+    await authorize(creds);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).device_token).toBe("ada.own.token");
+    expect(cookieStore.set).toHaveBeenCalledWith(ada, "new.device.token", expect.any(Object));
+    // The legacy cookie is not Ada's (undecodable here), so it is left for its owner.
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the legacy cookie and drops it once it is this account's token", async () => {
+    const payload = Buffer.from(JSON.stringify({ email: "ada@purdue.edu" })).toString("base64url");
+    const legacy = `h.${payload}.s`;
+    answer(200, {
+      access_token: "a",
+      refresh_token: "r",
+      expires_in: 60,
+      user: { id: "u1", email: "ada@purdue.edu", name: "Ada", role: "user" },
+      device_token: "new.device.token",
+    });
+    cookieStore.get.mockImplementation((name: string) => (name === "openghm_device" ? { value: legacy } : undefined));
+    await authorize(creds);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).device_token).toBe(legacy);
+    expect(cookieStore.delete).toHaveBeenCalledWith("openghm_device");
   });
 
   it("sets the device cookie from the backend's device token: httpOnly, lax, site-wide, 180 days", async () => {
@@ -291,7 +330,7 @@ describe("the email-and-password sign-in", () => {
       device_token: "new.device.token",
     });
     await authorize(creds);
-    expect(cookieStore.set).toHaveBeenCalledWith("openghm_device", "new.device.token", {
+    expect(cookieStore.set).toHaveBeenCalledWith(expect.stringMatching(/^openghm_device_[0-9a-f]{16}$/), "new.device.token", {
       httpOnly: true,
       sameSite: "lax",
       secure: true,

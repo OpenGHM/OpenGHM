@@ -11,6 +11,14 @@ export const MAX_PAGE = 1_000_000;
 /** The largest integer a URL param may carry; keeps `String(n)` free of exponents. */
 const MAX_SAFE_DIGITS = 15;
 
+/**
+ * The longest decimal a URL param may carry. Longer than an integer's limit on
+ * purpose: the resolution presets are written with `String(5 / 60)`
+ * ("0.08333333333333333", 19 chars), and those links must round-trip. Digits
+ * and one dot only, so `String(n)` of the result is never an exponent.
+ */
+const MAX_DECIMAL_LENGTH = 32;
+
 /** A non-negative integer written only with ASCII digits, else `null`. */
 export function parseUintParam(v: string | null | undefined): number | null {
   if (v == null || !/^\d+$/.test(v) || v.length > MAX_SAFE_DIGITS) return null;
@@ -19,7 +27,7 @@ export function parseUintParam(v: string | null | undefined): number | null {
 
 /** A non-negative decimal (`0.25`) written plainly, else `null`. */
 export function parseDecimalParam(v: string | null | undefined): number | null {
-  if (v == null || !/^\d+(\.\d+)?$/.test(v) || v.length > MAX_SAFE_DIGITS) return null;
+  if (v == null || !/^\d+(\.\d+)?$/.test(v) || v.length > MAX_DECIMAL_LENGTH) return null;
   return Number(v);
 }
 

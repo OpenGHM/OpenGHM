@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PAGE, parseDecimalParam, parsePageNumber, parseUintParam } from "./url-params";
+import { SPATIAL_RES_PRESETS } from "./repository/data";
 import { parseCatalogueFilters } from "./repository/url-filters";
 
 describe("strict numeric URL params", () => {
@@ -11,6 +12,15 @@ describe("strict numeric URL params", () => {
   it("accepts a plain decimal", () => {
     expect(parseDecimalParam("0.25")).toBe(0.25);
     for (const bad of ["1e21", "0x1", " ", ".5", "Infinity"]) expect(parseDecimalParam(bad)).toBeNull();
+  });
+  it("keeps the repository resolution presets exactly as the filter writes them", () => {
+    for (const { degrees } of SPATIAL_RES_PRESETS) {
+      const written = String(degrees);
+      expect(parseDecimalParam(written)).toBe(degrees);
+    }
+    expect(parseDecimalParam("0.08333333333333333")).toBe(5 / 60);
+    expect(parseDecimalParam("0.008333333333333333")).toBe(30 / 3600);
+    expect(parseDecimalParam("0." + "1".repeat(40))).toBeNull();
   });
   it("clamps and defaults the page", () => {
     expect(parsePageNumber("7")).toBe(7);

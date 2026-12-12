@@ -213,6 +213,42 @@ async def _candidate(
     )
 
 
+#: What a candidate's reason says when its files could not be read at this moment (the bucket failed, not the
+#: dataset): `UNREADABLE_PHRASE` is what a save looks for to answer 503, retryable, rather than 422.
+UNREADABLE_PHRASE = "could not be read right now"
+
+
+async def _candidate_or_unreadable(
+    source: model_input.Source,
+    version: str,
+    mi_id: str,
+    entry: dict,
+    info: tuple[str, str, tuple[float, float, float, float] | None],
+    linked: bool,
+) -> choices_mod.Candidate | None:
+    """`_candidate`, except that a read that fails at the bucket costs only this dataset: it is still
+    listed, with a reason, so one bad read does not take every choice away."""
+    try:
+        return await _candidate(source, version, mi_id, entry, info, linked)
+    except model_input.ModelInputError as exc:
+        relative = entry.get("init")
+        path = (
+            model_input.container_path(model_input.Location("model-inputs", mi_id, relative))
+            if isinstance(relative, str) and relative
+            else None
+        )
+        if path is None:
+            return None
+        logger.warning("Could not read the dataset %s of model input %s: %s", relative, mi_id[:8], exc)
+        code = str(entry.get("code") or "")
+        return choices_mod.Candidate(
+            path, code, str(entry.get("name") or code or relative.rsplit("/", 1)[-1]).strip(), "",
+            str(entry.get("unit") or ""), f"Its files {UNREADABLE_PHRASE}. Try again in a few minutes.", None, (),
+            mi_id, info[0], info[1], str(entry.get("subcategory") or ""), None, linked,
+            category=str(entry.get("category") or ""), spatial=info[2],
+        )
+
+
 def _label_of(entry: dict) -> str:
     """A dataset's label: its subcategory, else its category (what a file field is matched by)."""
     return str(entry.get("subcategory") or entry.get("category") or "")
@@ -389,7 +425,7 @@ async def read_choices(
             info = {i: _described(m) for i, m in zip(source.model_input_ids, infos)}
             entries = await model_input.source_datasets(source)
             found_linked = await model_input.gather(
-                _candidate(source, version, i, e, info[i], True) for i, e in entries
+                _candidate_or_unreadable(source, version, i, e, info[i], True) for i, e in entries
             )
         except model_input.ModelInputError as exc:
             logger.warning("Could not read the datasets of the model inputs of %s: %s", snapshot_id, exc)

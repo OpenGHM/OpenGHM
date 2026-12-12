@@ -83,6 +83,7 @@ from datetime import date
 from typing import Mapping, Sequence, Union
 
 from app.models.job import MAX_RUN_SECONDS, MAX_WALLTIME_SECONDS, JobParameters
+from app.wbm_init import output_vars_list
 from app.wbm_init.changes import Unset
 
 
@@ -98,15 +99,15 @@ ChangeValue = Union[str, int, float, Unset]
 # and for `--id` (sim.py `_SIM_ID_RE`). Both end up as a path component and as
 # a positional or option value, so a leading `-` (read as a flag) or `.` (`.`
 # and `..`) is refused here on top of the toolkit's own rule.
-_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 # A toolkit install directory is named for a public commit. It is also printed
 # inside double quotes in the script, so it stays to a conservative alphabet.
-_COMMIT_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
+_COMMIT_RE = re.compile(r"^[A-Za-z0-9._+-]+\Z")
 # A WBM output variable is an identifier (`runoff`, `streamAge`, `discharge_ps`).
 # They are joined with spaces into one `Output_vars` value, so whitespace in
 # a name would silently become two variables.
-_VARIABLE_RE = re.compile(r"^[A-Za-z0-9_]+$")
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_VARIABLE_RE = re.compile(r"^[A-Za-z0-9_]+\Z")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
 #: The lines WBM prints and exits 0 after. `Failed to warp` goes to its stderr
 #: (`WBM.pm`, the gdalwarp failure), `Nothing to do` to its log: so the script
@@ -617,7 +618,7 @@ def render_job_body(
 
 CHANGES_FILENAME = "changes.json"
 _CHANGES_DELIMITER = "OPENGHM_CHANGES"
-_KEY_PATH_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")
+_KEY_PATH_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*\Z")
 
 # The init key paths a submit sets today, and what each is checked against.
 RUN_START_KEY = "MT_Code_Name.Run_Start"
@@ -830,7 +831,7 @@ def _check_output_vars(value: str) -> str:
 # SLURM --time
 # ---------------------------------------------------------------------------
 
-_SLURM_TIME_RE = re.compile(r"^(?:(\d+)-)?(\d+)(?::(\d{1,2}))?(?::(\d{1,2}))?$")
+_SLURM_TIME_RE = re.compile(r"^(?:(\d+)-)?(\d+)(?::(\d{1,2}))?(?::(\d{1,2}))?\Z")
 
 
 def parse_slurm_time(value: str) -> int:
@@ -1059,6 +1060,9 @@ def run_overrides(
         raise SubmitInputError(
             "Output variables must be names made of letters, digits and underscores."
         )
+    unknown = unknown_variables_message(parameters.variables, model_code_version(snapshot))
+    if unknown:
+        raise SubmitInputError(unknown)
     output_vars = " ".join(parameters.variables)
     return RunOverrides(
         run_start=start if start != defaults.temporal_range_start else None,
@@ -1082,6 +1086,83 @@ def unsupported_fields(parameters: JobParameters, snapshot: dict) -> list[str]:
     ):
         fields.append("parameters.spatial_domain")
     return fields
+
+
+def unknown_variables_message(variables: Sequence[str], code_version: str | None) -> str | None:
+    """Why output variable names are refused: the ones WBM does not write on `code_version` (the generated
+    option list of `Output_vars`, `app.wbm_init.output_vars_list`). None when all are known, or when the
+    version has no list (nothing can be judged then). A name that is not even a name
+    (`_VARIABLE_RE`) is `run_overrides`'s refusal, not this one."""
+    if not code_version:
+        return None
+    # imported here: the tree reads the same files at import, and this module is imported before it
+    from app.wbm_init import tree
+
+    known = set(output_vars_list.names(tree.tree_version(code_version)))
+    if not known:
+        return None
+    unknown = [n for n in dict.fromkeys(variables) if _VARIABLE_RE.match(n) and n not in known]
+    return ("WBM does not write these output variables: " + ", ".join(unknown) + ".") if unknown else None
+
+
+@dataclass(frozen=True)
+class InputProblem:
+    """One thing about a draft's own fields (period, variables, spatial domain) that a submit refuses, in
+    the shape of a check's finding (`rule`, `message`, the `paths` it concerns)."""
+
+    rule: str
+    message: str
+    paths: tuple[str, ...]
+
+
+def run_input_problems(parameters: JobParameters, snapshot: dict) -> list[InputProblem]:
+    """Everything `unsupported_fields` and `run_overrides` would refuse a submit of `parameters` for, each
+    one with the submit's own wording, so the checks say what the submit will. A draft may be saved
+    incomplete: these are the checks' and the submit's, not the save's."""
+    out: list[InputProblem] = []
+    fields = unsupported_fields(parameters, snapshot)
+    if fields:
+        out.append(
+            InputProblem(
+                "unsupported_fields",
+                "These settings cannot run yet, because a run cannot apply them: "
+                f"{', '.join(fields)}. Reset them and submit again.",
+                tuple(fields),
+            )
+        )
+    for kind, value, key in (
+        ("run start", parameters.temporal_range_start, RUN_START_KEY),
+        ("run end", parameters.temporal_range_end, RUN_END_KEY),
+    ):
+        try:
+            _check_date(kind, value)
+        except SubmitInputError as exc:
+            out.append(InputProblem("run_period_invalid", str(exc), (key,)))
+    out.extend(variable_problems(parameters.variables, model_code_version(snapshot), required=True))
+    return out
+
+
+def variable_problems(
+    variables: Sequence[str], code_version: str | None, *, required: bool
+) -> list[InputProblem]:
+    """The refusals of a list of output variables: none chosen (when `required`), a name that is not a name,
+    a name WBM does not write."""
+    if not variables:
+        return (
+            [InputProblem("output_variables_required", "Choose at least one output variable.", (OUTPUT_VARS_KEY,))]
+            if required
+            else []
+        )
+    if not all(_VARIABLE_RE.match(n) for n in variables):
+        return [
+            InputProblem(
+                "output_variables_invalid",
+                "Output variables must be names made of letters, digits and underscores.",
+                (OUTPUT_VARS_KEY,),
+            )
+        ]
+    unknown = unknown_variables_message(variables, code_version)
+    return [InputProblem("output_variables_unknown", unknown, (OUTPUT_VARS_KEY,))] if unknown else []
 
 
 def _is_snapshot_domain(domain, snapshot: dict) -> bool:

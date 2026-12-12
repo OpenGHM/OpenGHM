@@ -95,6 +95,13 @@ def _check_style(vmin: float | None, vmax: float | None, log: bool | None) -> No
         raise HTTPException(status_code=422, detail={"code": "output_request_refused", "message": message})
 
 
+def _keep(response: Response | None, cache: str) -> None:
+    """A published snapshot's answers carry the same `Cache-Control` whatever their encoding: its output
+    never changes. A run's answers (`_PRIVATE_CACHE`) are left as they were: no header but the image's."""
+    if response is not None and cache == _PUBLIC_CACHE:
+        response.headers["Cache-Control"] = cache
+
+
 async def _call(awaitable: Awaitable):
     try:
         return await awaitable
@@ -128,6 +135,7 @@ def _register(prefix: str, source_dep: Callable, cache: str) -> None:
         vmax: float | None = Query(None, alias="max", allow_inf_nan=False, description="legend high end"),
         log: bool | None = Query(None, description="log scale; absent: the legend's own"),
         source: OutputSource = Depends(source_dep),
+        response: Response = None,
     ):
         """A north-up map of one time step over the box (default: the whole grid), coloured by the
         variable's legend, transparent where there is no data. `ramp`, `min`, `max` and `log` each
@@ -137,6 +145,7 @@ def _register(prefix: str, source_dep: Callable, cache: str) -> None:
             source, variable=variable, resolution=resolution, start=start, bbox=bbox, width=width, height=height,
             ramp=ramp, vmin=vmin, vmax=vmax, log=log, image=image, projection=projection))
         if encoding == "json":
+            _keep(response, cache)
             return answer
         try:
             body = base64.b64decode(answer["base64"], validate=True)
@@ -153,10 +162,13 @@ def _register(prefix: str, source_dep: Callable, cache: str) -> None:
         end: str | None = Query(None, **DATE),
         display: bool = Query(False, description="values as the run's MT shows them (stored x scale + offset)"),
         source: OutputSource = Depends(source_dep),
+        response: Response = None,
     ) -> dict:
         """The values of the cell nearest `point` over the period, one per time step."""
-        return await _call(wbm_output.series(
+        found = await _call(wbm_output.series(
             source, variable=variable, resolution=resolution, point=point, start=start, end=end, display=display))
+        _keep(response, cache)
+        return found
 
     @router.get(f"{prefix}/output/subset")
     async def get_output_subset(
@@ -177,7 +189,8 @@ def _register(prefix: str, source_dep: Callable, cache: str) -> None:
             headers={
                 "Content-Disposition": f'attachment; filename="{download.filename}"',
                 "Content-Length": str(download.size),
-                "Cache-Control": "private, no-store",
+                # a published snapshot's subset is the same file every time; a run's is not kept anywhere
+                "Cache-Control": cache if cache == _PUBLIC_CACHE else "private, no-store",
             },
         )
 

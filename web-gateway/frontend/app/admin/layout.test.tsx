@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
-const { auth, redirect } = vi.hoisted(() => ({
+const { auth, redirect, forbidden } = vi.hoisted(() => ({
   auth: vi.fn(),
+  forbidden: vi.fn(() => {
+    throw new Error("forbidden");
+  }),
   redirect: vi.fn((to: string) => {
     throw new Error(`redirect:${to}`);
   }),
 }));
 vi.mock("@/lib/auth", () => ({ auth }));
-vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("next/navigation", () => ({ redirect, forbidden }));
 vi.mock("@/components/landing/header", () => ({ Header: () => null }));
 vi.mock("@/components/landing/footer", () => ({ Footer: () => null }));
 vi.mock("@/components/admin/admin-nav", () => ({
@@ -35,12 +38,10 @@ describe("the admin layout", () => {
     await expect(renderLayout()).rejects.toThrow("redirect:/auth/signin?callbackUrl=%2Fadmin");
   });
 
-  it("tells a signed-in user without the role that they have no access, and links home", async () => {
+  it("answers 403 (forbidden) to a signed-in user without the role, and renders nothing of the console", async () => {
     auth.mockResolvedValue({ user: { role: "user", name: "Ada", email: "ada@example.org" } });
-    await renderLayout();
-    expect(screen.getByText("You do not have access to the admin console")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to home" }).getAttribute("href")).toBe("/");
-    expect(screen.queryByText("inside")).toBeNull();
+    await expect(renderLayout()).rejects.toThrow("forbidden");
+    expect(forbidden).toHaveBeenCalledOnce();
     expect(redirect).not.toHaveBeenCalled();
   });
 

@@ -38,9 +38,9 @@ MAX_LIST_LENGTH = 8192
 OUTPUT_VARS_MONTHLY = "Output_vars_m"
 
 # WBM's own number form (`isNumber`): a digit before the point, so `.5` is not a number to it.
-_NUMBER_RE = re.compile(r"^[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+(\.[0-9]*)?)?$")
-_INT_RE = re.compile(r"^[-+]?[0-9]+$")
-_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_NUMBER_RE = re.compile(r"^[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?\Z")
+_INT_RE = re.compile(r"^[-+]?[0-9]+\Z")
+_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 REFUSED_MESSAGES = {

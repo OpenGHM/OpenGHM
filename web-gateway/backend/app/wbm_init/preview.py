@@ -58,7 +58,7 @@ CODE_GATEWAY_KEYS = GATEWAY_KEYS + ("ID",)
 #: The text of a line the changes remove, in an edit; the line is not shown as an `add`.
 _DROPPED = "\x00"
 
-_PATH_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$", re.ASCII)
+_PATH_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*\Z", re.ASCII)
 
 
 class PreviewError(ValueError):

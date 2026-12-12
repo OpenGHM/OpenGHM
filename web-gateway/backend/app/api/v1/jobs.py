@@ -11,7 +11,7 @@ import random
 import string
 import uuid
 from datetime import datetime, timezone
-from typing import Literal, Sequence
+from typing import Literal, Sequence, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
@@ -37,6 +37,7 @@ from app.core.roles import Permission, Role
 from app.models.job import (
     ACTIVE_STATUSES,
     CANCELLABLE_STATUSES,
+    MAX_ABOUT_NAME_LENGTH,
     MAX_CORES,
     MAX_RUN_SECONDS,
     TERMINAL_STATUSES,
@@ -50,6 +51,7 @@ from app.models.job import (
     JobParameters,
     JobResponse,
     JobStatsResponse,
+    JobStatus,
     JobStatusResponse,
     LogStream,
     ModelInputState,
@@ -359,7 +361,9 @@ def _duplicate_document(
     `dataset_title` is read from the snapshot again by the caller, not copied."""
     about = copy.deepcopy(source.get("about"))
     if about and about.get("name"):
-        about["name"] = f"{about['name']} (copy)"
+        suffix = " (copy)"
+        # the copy's name stays within the limit a name may have: the source's is cut, not the suffix
+        about["name"] = f"{about['name'][: MAX_ABOUT_NAME_LENGTH - len(suffix)].rstrip()}{suffix}"
     return _new_draft_document(
         job_id=job_id,
         # a copy starts from what its source did, a code version as much as a snapshot (ADR 0050)
@@ -704,6 +708,8 @@ async def update_simulation(
         effective = await _resolve_effective_model_input(doc)
         return _doc_to_response(doc, effective=effective)
 
+    about_set: dict = {}
+    about_unset: dict = {}
     if "about" in changes and changes["about"] is not None:
         # Key by key: what the client sends replaces those keys and no others,
         # so a client that edits only `name` leaves `creator` and `keywords`
@@ -721,7 +727,16 @@ async def update_simulation(
                 "invalid_about",
                 f"The about block is not valid once merged: {exc.errors()[0]['msg']}",
             )
-        changes["about"] = validated.model_dump(exclude_none=True, mode="json") or None
+        merged_about = validated.model_dump(exclude_none=True, mode="json")
+        # Written key by key (`about.name`), never the merged block whole: two edits of different keys
+        # that read the same stored block would otherwise each write it back without the other's key.
+        sent_about = changes.pop("about")
+        if isinstance(doc.get("about"), dict) and merged_about:
+            about_set = {f"about.{key}": merged_about[key] for key in sent_about if key in merged_about}
+            about_unset = {f"about.{key}": "" for key in sent_about if key not in merged_about}
+        else:
+            # nothing stored to write into (or nothing left of it): the block is set or cleared whole
+            about_set, about_unset = {"about": merged_about or None}, {}
 
     basis = draft_basis.basis_of(doc)
     code = isinstance(basis, CodeBasis)
@@ -814,7 +829,10 @@ async def update_simulation(
     changes["updated_at"] = datetime.now(timezone.utc)
     # The status is part of the filter: a submit or a delete between the read
     # above and here must not have an edit written under it.
-    written = await db.jobs.update_one({"_id": job_id, "status": "DRAFT"}, {"$set": changes})
+    update: dict = {"$set": {**changes, **about_set}}
+    if about_unset:
+        update["$unset"] = about_unset
+    written = await db.jobs.update_one({"_id": job_id, "status": "DRAFT"}, update)
     updated = await db.jobs.find_one({"_id": job_id})
     if written.matched_count == 0:
         if updated is None:
@@ -946,6 +964,10 @@ async def _load_parameters(
     return await model_parameters.load(snapshot, snapshot_id)
 
 
+#: How many refused keys a 422 names; the rest are counted (`more_errors`).
+_MAX_REFUSED_KEYS = 50
+
+
 def _refuse_list(message: str, field: str = draft_inputs.LIST_FIELD) -> HTTPException:
     return _error(
         status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1043,7 +1065,9 @@ async def _settle(
 
     requested, swaps = previous, ()
     try:
-        if has_sent and sent_ids is not None:
+        # A code basis has no base list, and its GET says `[]` for "no inputs yet": sending that back
+        # is the same as sending `null`, not an empty list that "would run nothing".
+        if has_sent and sent_ids is not None and not (isinstance(basis, CodeBasis) and not sent_ids):
             planned = draft_inputs.plan(base, previous, sent_ids, catalogue)
             requested, swaps = planned.listed, planned.swaps
         elif has_sent:
@@ -1105,18 +1129,32 @@ async def _settle(
             pass  # a model input that cannot be read refuses nothing here; the toolkit checks again
         else:
             errors = await wbm_forks.check_originals(source, forks)
+    if any(model_parameters.UNREADABLE_PHRASE in message for message in errors.values()):
+        # the bucket failed, not the draft: a person can only try again, so it is no validation error
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "model_input_unavailable",
+            "The model inputs could not be read right now, so the parameters cannot be checked. "
+            "Try again in a few minutes.",
+        )
     if errors:
         code = (
             "invalid_model_inputs"
             if set(errors) == {draft_inputs.LIST_FIELD}
             else "invalid_custom_params"
         )
+        # A refusal names its keys and says why; past a page of them the rest is only counted, so the
+        # answer stays the size of the first few mistakes however many a request carries.
+        shown = dict(list(errors.items())[:_MAX_REFUSED_KEYS])
+        more = len(errors) - len(shown)
         raise _error(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             code,
             "These model parameters cannot be used: "
-            + "; ".join(f"{path}: {message}" for path, message in errors.items()),
-            errors=errors,
+            + "; ".join(f"{path}: {message}" for path, message in shown.items())
+            + (f"; and {more} more." if more else ""),
+            errors=shown,
+            **({"more_errors": more} if more else {}),
         )
     return _Settled(kept, list(forks), draft_inputs.stored_form(base, final), loaded)
 
@@ -1664,6 +1702,12 @@ async def submit_simulation(
             status.HTTP_409_CONFLICT,
             "not_a_draft",
             f"Only a snapshot draft that is still being edited can be submitted; this one is {doc['status']}.",
+        )
+    if (doc.get("test_run") or {}).get("state") == "testing":
+        raise _error(
+            status.HTTP_409_CONFLICT,
+            "test_run_active",
+            "A test run of this snapshot draft is still going. Cancel it or wait for its result, then submit.",
         )
 
     # Every refusal below is kept on the draft as `last_submit_error`, so a
@@ -2803,7 +2847,9 @@ async def delete_simulation(
     if deleted.deleted_count == 0:
         # A submit claimed the draft between the read and the delete, or
         # another request deleted it: nothing was deleted, so nothing is said to
-        # have been.
+        # have been. If it is gone, another delete won: the answer is the one a missing draft gets.
+        if await db.jobs.find_one({"_id": job_id}, projection={"_id": 1}) is None:
+            raise HTTPException(status_code=404, detail="Job not found")
         raise _error(
             status.HTTP_409_CONFLICT,
             "job_changed",
@@ -2915,12 +2961,18 @@ async def list_jobs(
 ):
     db = get_db()
     query: dict = _job_scope_query(user, user_id)
-    if status_filter:
-        upper = status_filter.upper()
+    upper = (status_filter or "").strip().upper()
+    if upper:
         if upper == "ACTIVE":
             query["status"] = {"$in": ACTIVE_STATUSES}
-        else:
+        elif upper in get_args(JobStatus):
             query["status"] = upper
+        else:
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "invalid_status",
+                f"Unknown status. Use ACTIVE or one of: {', '.join(get_args(JobStatus))}.",
+            )
 
     total_count = await db.jobs.count_documents(query)
     total_pages = max(1, math.ceil(total_count / page_size))

@@ -80,7 +80,6 @@ class _Meta(BaseModel):
     state: ContentState
     created_at: datetime
     updated_at: datetime
-    updated_by: str | None = None
 
 
 # ---- workshops --------------------------------------------------------------
@@ -143,6 +142,13 @@ class Workshop(_Meta):
     status: Literal["upcoming", "past"]
 
 
+class AdminWorkshop(Workshop):
+    """`Workshop` as the admin routes answer it: with the account that last saved it, which the anonymous
+    routes never send (an internal user id)."""
+
+    updated_by: str | None = None
+
+
 class WorkshopCard(_Meta):
     """A workshop as the Community page lists it: no body, materials or details,
     but how many materials there are."""
@@ -201,6 +207,13 @@ class Tutorial(_Meta):
     url: str | None = None
     body: dict | None = None
     position: int
+
+
+class AdminTutorial(Tutorial):
+    """`Tutorial` as the admin routes answer it: with the account that last saved it, which the anonymous
+    routes never send (an internal user id)."""
+
+    updated_by: str | None = None
 
 
 class TutorialCard(_Meta):
@@ -287,6 +300,13 @@ class NewsPost(_Meta):
     body: dict | None = None
 
 
+class AdminNewsPost(NewsPost):
+    """`NewsPost` as the admin routes answer it: with the account that last saved it, which the anonymous
+    routes never send (an internal user id)."""
+
+    updated_by: str | None = None
+
+
 # ---- bulk actions -----------------------------------------------------------
 
 #: At most this many items in one bulk request.
@@ -353,6 +373,13 @@ class Publication(_Meta):
     citation: str | None = None
 
 
+class AdminPublication(Publication):
+    """`Publication` as the admin routes answer it: with the account that last saved it, which the anonymous
+    routes never send (an internal user id)."""
+
+    updated_by: str | None = None
+
+
 # ---- settings and files ------------------------------------------------------
 
 DEFAULT_HERO_TITLE = "Learn, publish and work together"
@@ -386,6 +413,12 @@ class CommunitySettings(BaseModel):
     groups_intro: str = DEFAULT_GROUPS_INTRO
     #: None until an admin saves the settings for the first time.
     updated_at: datetime | None = None
+
+
+class AdminCommunitySettings(CommunitySettings):
+    """`CommunitySettings` as the admin routes answer it: with the account that last saved it, which the anonymous
+    routes never send (an internal user id)."""
+
     updated_by: str | None = None
 
 

@@ -30,13 +30,13 @@ SLUG_MAX_LENGTH = 80
 #: that proxies GET /api/v1/community/files/{id}).
 FILE_URL_PREFIX = "/api/community/files/"
 
-_SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_FILE_URL_RE = re.compile(r"^/api/community/files/[0-9a-f]{24}$")
+_SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
+_FILE_URL_RE = re.compile(r"^/api/community/files/[0-9a-f]{24}\Z")
 #: Whitespace, control characters and backslash. A browser reads `/\evil.com`
 #: as `//evil.com`, and strips tabs and newlines out of `java\tscript:`.
 _FORBIDDEN_URL_CHARS = re.compile(r"[\s\x00-\x1f\x7f\\]")
-_LANGUAGE_RE = re.compile(r"^[A-Za-z0-9_+#.-]{0,32}$")
+_LANGUAGE_RE = re.compile(r"^[A-Za-z0-9_+#.-]{0,32}\Z")
 
 
 # ---- slug, date, URL -----------------------------------------------------

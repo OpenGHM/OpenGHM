@@ -431,3 +431,21 @@ def test_a_password_reset_clears_the_email_failures(auth_client, db, sent_emails
     )
     assert reset.status_code == 200, reset.text
     assert not [d for d in db.login_failures.docs.values() if d["kind"] == "email"]
+
+
+def test_a_device_sign_in_clears_that_devices_failures_and_leaves_the_email_key_alone(auth_client, db):
+    token = owner_device_token(auth_client, db)
+    fail(auth_client, EMAIL_LIMIT - 1)  # a stranger, no device token
+    for _ in range(3):
+        assert with_device(auth_client, token).status_code == 401  # the owner's slips
+    assert with_device(auth_client, token, PASSWORD).status_code == 200
+    kinds = [d["kind"] for d in db.login_failures.docs.values()]
+    assert kinds.count("email") == EMAIL_LIMIT - 1  # not wiped: the stranger gains no fresh guesses
+    assert "device" not in kinds
+
+
+def test_a_sign_in_without_a_device_token_still_clears_the_email_key(auth_client, db):
+    add_user(db)
+    fail(auth_client, 3)
+    assert attempt(auth_client, password=PASSWORD).status_code == 200
+    assert db.login_failures.docs == {}

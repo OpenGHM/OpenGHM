@@ -232,6 +232,18 @@ class JobParametersInput(JobParameters):
     temporal_range_end: str = Field(..., description="ISO date, e.g. 2010-12-31, or empty")
     spatial_domain: SpatialDomainInput | None = None
 
+    @field_validator("custom_params")
+    @classmethod
+    def _v_custom_params_size(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        """Refused before any key is looked up: a request too big to be a draft's is not echoed back."""
+        if v is None:
+            return v
+        if len(v) > MAX_CUSTOM_PARAMS:
+            raise ValueError(f"custom_params holds at most {MAX_CUSTOM_PARAMS} parameters")
+        if any(len(k) > MAX_CUSTOM_PARAM_KEY_LENGTH for k in v):
+            raise ValueError(f"a custom parameter's name is at most {MAX_CUSTOM_PARAM_KEY_LENGTH} characters")
+        return v
+
     @field_validator("temporal_range_start", "temporal_range_end", mode="before")
     @classmethod
     def _v_date(cls, v: Any) -> Any:
@@ -243,6 +255,11 @@ class JobParametersInput(JobParameters):
 
 
 _POST_PROCESSING_CHOICES = ("standard", "climatology")
+
+#: How many custom parameters a request may carry, and how long a key may be: the tree has a few hundred
+#: fields, so more is not a draft's, and a refusal names its keys, so they must stay short enough to echo.
+MAX_CUSTOM_PARAMS = 500
+MAX_CUSTOM_PARAM_KEY_LENGTH = 200
 
 
 def read_stored_parameters(raw: Any) -> Any:
@@ -696,6 +713,26 @@ class SimulationUpdateRequest(BaseModel):
     #: ones it added that none reads; what the client may change is to swap a base input for
     #: another of the same category (the fields that read the old one are repointed).
     model_input_ids: list[str] | None = None
+
+    @field_validator("about", mode="before")
+    @classmethod
+    def _v_about_strip(cls, v: Any) -> Any:
+        """The text a person types is kept without the spaces around it, so a name or a keyword of
+        spaces only is empty, and refused as an empty one is, rather than saved."""
+        if not isinstance(v, dict):
+            return v
+        out = dict(v)
+        for key in ("name", "description"):
+            if isinstance(out.get(key), str):
+                out[key] = out[key].strip()
+        if isinstance(out.get("keywords"), list):
+            out["keywords"] = [k.strip() if isinstance(k, str) else k for k in out["keywords"]]
+        if isinstance(out.get("creator"), list):
+            out["creator"] = [
+                {**c, "name": c["name"].strip()} if isinstance(c, dict) and isinstance(c.get("name"), str) else c
+                for c in out["creator"]
+            ]
+        return out
 
     @field_validator("about")
     @classmethod

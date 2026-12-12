@@ -22,9 +22,13 @@ Two weaknesses in sign-in and session handling.
 
 1. **A device token exempts the owner from the email lockout.** A successful password sign-in returns `device_token`,
    a JWT signed with `SECRET_KEY` (`typ: device`, lowercased email, random device id, 180 days). The frontend keeps it in
-   the httpOnly cookie `openghm_device` and sends it with the next sign-in. When it is valid and for the email being
-   tried, the attempt skips the email key and is counted under the device id (10 per 15 minutes); the IP key still
-   applies. Anything else is treated as today. A blocked email's message says to sign in from a known device, reset the
+   an httpOnly cookie of its own per account (`openghm_device_<first 16 hex of sha256(lowercased email)>`, at most 5 per
+   browser; the old shared `openghm_device` is still read and retired once renewed) and sends the one for the email
+   being tried with the next sign-in. When it is valid and for that email, the attempt skips the email key and is counted
+   under the device id (10 per 15 minutes); the IP key still applies. A successful sign-in with a device token clears only
+   that device's failures and leaves the email key alone: its failures are a stranger's, and clearing them at every owner
+   sign-in would give the stranger ten fresh guesses each time. A sign-in without a device token still clears the email
+   key, as the owner there has shown the password is right and no device key exists to hold the failures. Anything else is treated as today. A blocked email's message says to sign in from a known device, reset the
    password, or wait 15 minutes. A completed password reset clears the email's failures. SSO sign-in issues no token.
 2. **Every access token is checked against Mongo.** `get_current_user` requires the token's `sid` session to exist
    and be unexpired, the user document to exist and be active, and it takes `role` and `name` from the document. A miss
@@ -32,6 +36,9 @@ Two weaknesses in sign-in and session handling.
    pod for 10 seconds per (session, user); sign-out, revocation, deactivation, deletion and role changes drop the
    local entry. The effect is at once on the pod that made the change and within about 10 seconds on the others.
    Mock identities (development only) are untouched.
+3. **A refresh token is spent atomically.** `POST /auth/refresh` matches the session on the current token hash and
+   unexpired `expires_at` and rotates it in one `find_one_and_update`, so parallel refreshes with one token give one 200
+   and the rest 401, and a refresh racing a logout is 401.
 
 ## Alternatives considered
 

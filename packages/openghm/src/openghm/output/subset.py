@@ -337,9 +337,9 @@ def _check_limits(plan: _Plan, steps: int, rows: Tuple[int, int], cols: Tuple[in
     if total > limits.MAX_CELLS_READ:
         per_step = total // max(steps, 1)
         raise OpenghmError(
-            f"this request reads {total / 1e6:,.0f} million cells ({steps:,} time steps of {per_step:,} cells: "
+            f"this request reads {total:,} cells ({steps:,} time steps of {per_step:,} cells: "
             f"a file's data is read in chunks, whole, however small the area); one call may read at most "
-            f"{limits.MAX_CELLS_READ / 1e6:,.0f} million. Ask for a shorter period or a smaller area."
+            f"{limits.MAX_CELLS_READ:,}. Ask for a shorter period or a smaller area."
         )
     if req.format == "nc":
         size = steps * (rows[1] - rows[0]) * (cols[1] - cols[0]) * 4
@@ -630,7 +630,12 @@ def subset(source: Source, req: Request) -> dict:
         row, col = grid.row_of(req.point[1]), grid.col_of(req.point[0])
         if not (0 <= row < grid.rows and 0 <= col < grid.cols):
             w, s, e, n = grid.bounds
-            raise OpenghmError(f"the point {req.point[0]:g},{req.point[1]:g} is outside the grid ({w:g},{s:g},{e:g},{n:g})")
+            lon, lat = req.point
+            beyond = [f"{d} of the {side} edge ({b:.10g})" for d, side, b, out in (
+                (f"{w - lon:.6g} degrees west", "west", w, lon < w), (f"{lon - e:.6g} degrees east", "east", e, lon > e),
+                (f"{s - lat:.6g} degrees south", "south", s, lat < s), (f"{lat - n:.6g} degrees north", "north", n, lat > n)) if out]
+            raise OpenghmError(f"the point {lon:.10g},{lat:.10g} is outside the grid (west {w:.10g}, south {s:.10g}, "
+                               f"east {e:.10g}, north {n:.10g}); it is {' and '.join(beyond)}")
         rows, cols = (row, row + 1), (col, col + 1)
     else:
         if req.bbox is None:

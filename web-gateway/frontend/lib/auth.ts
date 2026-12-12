@@ -5,8 +5,16 @@ import Credentials from "next-auth/providers/credentials";
 import { cookies, headers } from "next/headers";
 import "./auth.types";
 import type { UserRole } from "./auth.types";
+import { safeRedirectUrl } from "./auth-redirect";
 import { clientIp } from "./client-ip";
-import { DEVICE_COOKIE, deviceCookieOptions } from "./device-cookie";
+import {
+  DEVICE_COOKIE,
+  DEVICE_COOKIE_PREFIX,
+  MAX_DEVICE_COOKIES,
+  deviceCookieName,
+  deviceCookieOptions,
+  deviceTokenEmail,
+} from "./device-cookie";
 import { SSO_CONNECT_COOKIE, readConnectCookie } from "./sso-connect";
 
 /**
@@ -180,7 +188,12 @@ export const authConfig: NextAuthConfig = {
         // that refuses must not turn into a refused sign-in.
         let deviceToken: string | undefined;
         try {
-          deviceToken = (await cookies()).get(DEVICE_COOKIE)?.value;
+          const store = await cookies();
+          // This account's own cookie, else the one cookie older versions set
+          // for every account (the backend ignores a token for another email).
+          deviceToken =
+            store.get(deviceCookieName(credentials.email as string))?.value ??
+            store.get(DEVICE_COOKIE)?.value;
         } catch {
           deviceToken = undefined;
         }
@@ -228,7 +241,22 @@ export const authConfig: NextAuthConfig = {
           const data = (await res.json()) as BackendAuthResponse;
           if (data.device_token) {
             try {
-              (await cookies()).set(DEVICE_COOKIE, data.device_token, deviceCookieOptions());
+              const store = await cookies();
+              const name = deviceCookieName(data.user.email);
+              store.set(name, data.device_token, deviceCookieOptions());
+              // Migrate: the legacy shared cookie is dropped once it is this
+              // account's token (renewed above); another account's stays.
+              const legacy = store.get(DEVICE_COOKIE)?.value;
+              if (legacy && deviceTokenEmail(legacy) === data.user.email.toLowerCase()) {
+                store.delete(DEVICE_COOKIE);
+              }
+              // A browser keeps at most MAX_DEVICE_COOKIES accounts.
+              const others = (store.getAll?.() ?? [])
+                .map((c) => c.name)
+                .filter((n) => n.startsWith(DEVICE_COOKIE_PREFIX) && n !== name);
+              for (const extra of others.slice(0, Math.max(0, others.length - (MAX_DEVICE_COOKIES - 1)))) {
+                store.delete(extra);
+              }
             } catch {
               // Only the owner's exemption from the email lockout is lost.
             }
@@ -305,6 +333,12 @@ export const authConfig: NextAuthConfig = {
   ],
 
   callbacks: {
+    // A `callbackUrl` arrives in a link, so it is untrusted: anything that is not
+    // a same-origin address, or does not parse, becomes the site root instead of
+    // a 500 from the library's default (lib/auth-redirect.ts).
+    redirect({ url, baseUrl }) {
+      return safeRedirectUrl(url, baseUrl);
+    },
     async signIn({ user, account, profile }) {
       if (account?.provider !== "cilogon" || !profile) return true;
 

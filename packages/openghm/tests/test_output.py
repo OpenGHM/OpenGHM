@@ -618,7 +618,7 @@ def test_every_ramp_has_a_256_level_table_and_ends_where_it_should():
 def test_a_call_over_the_cell_limit_is_refused_before_anything_is_read(work, monkeypatch):
     monkeypatch.setattr(limits, "MAX_CELLS_READ", 100 * ROWS * COLS)
     src = source_of(work)
-    with pytest.raises(OpenghmError, match=r"reads 0 million cells \(366 time steps of 48 cells.*at most 0 million"):
+    with pytest.raises(OpenghmError, match=r"reads 17,568 cells \(366 time steps of 48 cells.*at most 4,800\."):
         cut(src, point=cell(1, 1), start="2000")
     assert cut(src, point=cell(1, 1), start="2000-01", end="2000-03")["read"] == {"cells": 91 * ROWS * COLS, "limit": 100 * ROWS * COLS}
 
@@ -1219,3 +1219,28 @@ def test_the_answer_names_its_projection_and_json_refuses_one(work):
                                  "--format", "png", "--start", "2000-03", "--projection", "mercator", "--json"])
     assert r.exit_code == 0, r.output
     assert json.loads(r.output)["projection"] == "mercator"
+
+
+# ---- points on the grid's outer bounds -----------------------------------------------------------
+
+
+def test_a_point_on_any_outer_bound_is_the_edge_cell_and_one_past_it_is_refused(work):
+    src = source_of(work)
+    kw = dict(start="2000-01-01", end="2000-01-01")
+    for (lon, lat), want in [((-97.0, 41.25), (2, COLS - 1)), ((-101.0, 41.25), (2, 0)),
+                             ((-99.75, 43.0), (ROWS - 1, 2)), ((-99.75, 40.0), (0, 2)),
+                             ((-97.0, 43.0), (ROWS - 1, COLS - 1)), ((-101.0, 40.0), (0, 0)),
+                             ((-97.0 + 1e-11, 43.0 + 1e-11), (ROWS - 1, COLS - 1))]:
+        a = cut(src, point=(lon, lat), **kw)
+        assert (a["point"]["row"], a["point"]["col"]) == want, (lon, lat)
+    for pt in [(-96.99, 41.25), (-101.01, 41.25), (-99.75, 43.01), (-99.75, 39.99)]:
+        with pytest.raises(OpenghmError, match="outside the grid"):
+            cut(src, point=pt, **kw)
+
+
+def test_the_outside_message_tells_the_point_from_the_bound(work):
+    with pytest.raises(OpenghmError) as e:
+        cut(source_of(work), point=(-96.9999, 41.0), start="2000-01-01")
+    msg = str(e.value)
+    assert "the point -96.9999,41 is outside the grid (west -101, south 40, east -97, north 43)" in msg
+    assert "0.0001 degrees east of the east edge (-97)" in msg

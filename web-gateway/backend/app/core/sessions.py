@@ -44,12 +44,21 @@ async def create_session(user_id: str, user_agent: str | None = None) -> tuple[s
     return session_id, raw
 
 
-async def rotate_session(session_id: str) -> str:
+def _rotation(token_hash: str, expires_at: datetime) -> dict:
+    return {
+        "token_hash": token_hash,
+        "expires_at": expires_at,
+        "last_used_at": datetime.now(timezone.utc),
+    }
+
+
+async def rotate_session(session_id: str) -> str | None:
     """Issue a fresh refresh token for an existing session, in place.
 
     Rotating rather than creating means a device keeps one session row for
     its whole lifetime, so "sign out this device" and the session list stay
-    stable across refreshes. Returns the new raw refresh token.
+    stable across refreshes. Returns the new raw refresh token, or None when
+    the session no longer exists (it was revoked meanwhile).
 
     Deliberately does not touch `user_agent`: refreshes are made
     server-to-server by the Next.js runtime, not by the browser, so the
@@ -58,33 +67,31 @@ async def rotate_session(session_id: str) -> str:
     at sign-in with something useless.
     """
     raw, token_hash, expires_at = generate_refresh_token()
-    await get_db()[COLLECTION].update_one(
-        {"_id": session_id},
-        {
-            "$set": {
-                "token_hash": token_hash,
-                "expires_at": expires_at,
-                "last_used_at": datetime.now(timezone.utc),
-            }
-        },
+    doc = await get_db()[COLLECTION].find_one_and_update(
+        {"_id": session_id}, {"$set": _rotation(token_hash, expires_at)}
     )
-    return raw
+    return raw if doc is not None else None
 
 
-async def find_session_by_token(raw_token: str) -> dict | None:
-    """Look up a live session by its raw refresh token.
+async def rotate_by_token(raw_token: str) -> tuple[dict, str] | None:
+    """Spend a refresh token: rotate the session that holds it, atomically.
 
-    Returns None for unknown *and* expired tokens — callers can't
-    distinguish the two, which is intentional.
+    One `find_one_and_update` matches the session on the *current* token hash
+    and an unexpired `expires_at`, and writes the new hash in the same step.
+    Of any number of parallel refreshes with the same token exactly one
+    matches; the rest, and a refresh that races a logout (the document is
+    gone), find nothing and get None. Returns (session document as it was
+    before, new raw refresh token), or None for an unknown, spent, expired or
+    revoked token. Callers cannot tell those apart, on purpose.
     """
-    doc = await get_db()[COLLECTION].find_one({"token_hash": hash_token(raw_token)})
+    raw, token_hash, expires_at = generate_refresh_token()
+    doc = await get_db()[COLLECTION].find_one_and_update(
+        {"token_hash": hash_token(raw_token), "expires_at": {"$gt": datetime.now(timezone.utc)}},
+        {"$set": _rotation(token_hash, expires_at)},
+    )
     if doc is None:
         return None
-
-    expires_at = doc.get("expires_at")
-    if expires_at is None or expires_at < datetime.now(timezone.utc):
-        return None
-    return doc
+    return doc, raw
 
 
 async def revoke_session(session_id: str) -> None:

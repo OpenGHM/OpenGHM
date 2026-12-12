@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from app.models.job import CodeBasis, JobParameters
-from app.services import compute_estimate, draft_basis, model_parameters
+from app.services import compute_estimate, draft_basis, job_script, model_parameters
 from app.wbm_init import compose as wbm_compose
 from app.wbm_init import cross_rules, required, tree
 
@@ -25,6 +25,8 @@ class CodeChecks:
     composed: wbm_compose.Composed
     problems: list[required.Problem]
     cross: cross_rules.Checks
+    #: Output variable names the code version does not write (a code basis may choose none: WBM has defaults).
+    variables: list[job_script.InputProblem] = dataclasses.field(default_factory=list)
 
     @property
     def errors(self) -> list[dict]:
@@ -32,7 +34,7 @@ class CodeChecks:
         already says are left out), each `{rule, level, message, paths}`."""
         return [
             {"rule": p.rule, "level": "error", "message": p.message, "paths": list(p.paths)}
-            for p in self.problems
+            for p in (*self.variables, *self.problems)
         ] + [
             dataclasses.asdict(f)
             for f in self.cross.errors
@@ -63,7 +65,8 @@ async def check(
     composed = wbm_compose.compose(parameters, tree.tree_version(version), choices=loaded.choices)
     problems = required.problems(parameters, composed, catalogue)
     cross = await cross_rules.check(draft_basis.NO_SNAPSHOT_ID, snapshot, loaded, parameters, catalogue, listed)
-    return CodeChecks(loaded, composed, problems, cross)
+    variables = job_script.variable_problems(parameters.variables, version, required=False)
+    return CodeChecks(loaded, composed, problems, cross, variables)
 
 
 async def estimate(

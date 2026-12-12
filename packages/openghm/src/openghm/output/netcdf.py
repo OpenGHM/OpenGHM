@@ -64,6 +64,22 @@ def number_attr(value) -> Optional[float]:
         return None
 
 
+_EDGE = 1e-6  # of a cell: how far past an outer bound a point still counts as on it (float noise in a bound)
+
+
+def _index(f: float, n: int) -> int:
+    """The nearest cell index of fractional index ``f`` on an axis of ``n`` cells.
+
+    A point on an outer bound (within ``_EDGE`` of a cell) belongs to the edge cell; one further out
+    stays outside (an index below 0 or at ``n`` or more).
+    """
+    if -0.5 - _EDGE <= f < -0.5:
+        return 0
+    if n - 0.5 <= f <= n - 0.5 + _EDGE:
+        return n - 1
+    return int(math.floor(f + 0.5))
+
+
 @dataclass(frozen=True)
 class Grid:
     """A regular lat/lon grid by its first cell centre and step; ``dlat < 0`` would be north-up."""
@@ -94,11 +110,11 @@ class Grid:
         return min(lons) - hx, min(lats) - hy, max(lons) + hx, max(lats) + hy
 
     def row_of(self, lat: float) -> int:
-        """The row whose centre is nearest ``lat`` (not clipped)."""
-        return int(math.floor((lat - self.lat0) / self.dlat + 0.5))
+        """The row whose centre is nearest ``lat`` (not clipped, except at the outer edges, see ``_index``)."""
+        return _index((lat - self.lat0) / self.dlat, self.rows)
 
     def col_of(self, lon: float) -> int:
-        return int(math.floor((lon - self.lon0) / self.dlon + 0.5))
+        return _index((lon - self.lon0) / self.dlon, self.cols)
 
     def same_as(self, other: "Grid") -> bool:
         step = min(abs(self.dlat), abs(self.dlon)) * _REGULAR

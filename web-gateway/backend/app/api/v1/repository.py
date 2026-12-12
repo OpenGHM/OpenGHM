@@ -96,6 +96,7 @@ async def _browse_folder(
     422 ``invalid_path``, 404 ``path_not_found``, 503 ``listing_unavailable``."""
     try:
         folder = tree_browse.validate_path(path)
+        cursor = tree_browse.validate_cursor(cursor)
         return await tree_browse.list_folder(kind, artifact_id, folder, cursor)
     except tree_browse.InvalidPath as exc:
         raise HTTPException(
@@ -327,6 +328,19 @@ def paginate(datasets: list[DatasetResponse], *, page: int, page_size: int) -> R
     return RepositoryListResponse(items=items, totalCount=total_count, totalPages=total_pages, page=page)
 
 
+def _check_years(year_start: int | None, year_end: int | None) -> None:
+    """422 `invalid_year_range` for a range that ends before it starts, as an inverted box is refused: it
+    would match nothing, and a person who typed it is told so rather than shown an empty list."""
+    if year_start is not None and year_end is not None and year_start > year_end:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_year_range",
+                "message": f"year_start ({year_start}) must not be after year_end ({year_end}).",
+            },
+        )
+
+
 @router.get("/datasets", response_model=RepositoryListResponse)
 async def list_datasets(
     q: str | None = Query(default=None, description="Full-text search (about.name, about.description, about.keywords)"),
@@ -338,6 +352,7 @@ async def list_datasets(
     page: int = Query(default=1, ge=1, le=MAX_PAGE),
     page_size: int = Query(default=5, ge=1, le=100),
 ) -> RepositoryListResponse:
+    _check_years(year_start, year_end)
     datasets = await _load_all_datasets()
     datasets = filter_datasets(
         datasets,
@@ -389,6 +404,7 @@ async def list_catalogue(
     (``?tag=a&tag=b``), they are not comma lists. ``north``/``south``/``east``/
     ``west`` select by overlap with the spatial coverage; a partial or invalid
     box is 422 ``invalid_bounding_box``."""
+    _check_years(year_start, year_end)
     try:
         box = parse_box(north, south, east, west)
     except InvalidBoundingBox as exc:
@@ -504,7 +520,7 @@ async def get_dataset_links(dataset_id: str) -> SnapshotLinks:
 
 #: The query a draft reads a snapshot's data with when it has a list of model inputs of its own (ADR 0046):
 #: the ids, in order, repeated; left out, the snapshot's own.
-_MODEL_INPUT_ID = re.compile(r"^[0-9a-f]{64}$")
+_MODEL_INPUT_ID = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 def _checked_input_ids(ids: list[str] | None) -> list[str] | None:
@@ -741,6 +757,46 @@ async def get_dataset_coverage(
     )
 
 
+_MAX_CHECK_ERRORS = 100
+
+
+async def _settle_findings(dataset_id: str, snapshot: dict, body: DraftChecksRequest, basis=None) -> list[dict]:
+    """What a save or a submit would refuse the draft's model parameters and list of model inputs for
+    (`jobs.settle_run_changes`, the same call), as check findings `{rule, level, message, paths}`, so the
+    checks say it too. Only the 422 refusals are findings; an answer that is not the draft's fault (503) goes on."""
+    from app.api.v1 import jobs  # the submit's own rules for the parameters
+
+    try:
+        await jobs.settle_run_changes(dataset_id, snapshot, body.parameters, body.model_input_ids, basis=basis)
+    except HTTPException as exc:
+        detail = exc.detail
+        if exc.status_code != 422 or not isinstance(detail, dict):
+            raise
+        errors = detail.get("errors")
+        code = str(detail.get("code") or "invalid_custom_params")
+        if isinstance(errors, dict) and errors:
+            found = [
+                {"rule": code, "level": "error", "message": str(message), "paths": [str(path)]}
+                for path, message in errors.items()
+            ]
+        else:
+            found = [{"rule": code, "level": "error", "message": str(detail.get("message") or ""), "paths": []}]
+        return found[:_MAX_CHECK_ERRORS]
+    return []
+
+
+def _without_repeats(refused: list[dict], found: list[dict]) -> list[dict]:
+    """`refused` less the ones about a key that `found` (the rules' own findings) already says something of:
+    a dataset whose file is missing is refused by the save and is a coverage finding, and one line is enough."""
+    said = {path for finding in found for path in finding["paths"]}
+    return [f for f in refused if not (f["paths"] and set(f["paths"]) <= said)]
+
+
+def _input_findings(problems: list[job_script.InputProblem]) -> list[dict]:
+    return [{"rule": p.rule, "level": "error", "message": p.message, "paths": list(p.paths)} for p in problems]
+
+
+
 @router.post("/datasets/{dataset_id}/checks")
 async def get_draft_checks(
     dataset_id: str,
@@ -763,6 +819,8 @@ async def get_draft_checks(
         loaded = await model_parameters.load(doc["document"], dataset_id)
     except model_parameters.Unavailable as exc:
         raise HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message})
+    # what a save refuses the parameters for is said here too, and the rest of the checks still answer
+    refused = await _settle_findings(dataset_id, doc["document"], body)
     checks = await cross_rules.check(
         dataset_id,
         doc["document"],
@@ -771,8 +829,13 @@ async def get_draft_checks(
         await model_parameters.read_catalogue(get_db()),
         body.model_input_ids,
     )
+    found = [dataclasses.asdict(f) for f in checks.errors]
     return DraftChecksResponse(
-        errors=[dataclasses.asdict(f) for f in checks.errors],
+        errors=[
+            *_input_findings(job_script.run_input_problems(body.parameters, doc["document"])),
+            *_without_repeats(refused, found),
+            *found,
+        ],
         warnings=[dataclasses.asdict(f) for f in checks.warnings],
         files_checked=checks.files_checked,
         compute=await _compute_estimate(doc["document"], dataset_id, body),
@@ -800,13 +863,14 @@ async def get_code_draft_checks(
     estimate of a run of the draft from its network's cells (``basis: "cells"``, unmeasured: ADR 0050
     section 5), null while the period or the network's cells are not known; its cores follow the body's
     ``slurm_config.cores`` as for a snapshot. The same checks gate the submit. 404 ``wbm_code_unknown``."""
-    _code_loaded(version)
+    basis, snapshot, _loaded = _code_loaded(version)
     db = get_db()
+    refused = await _settle_findings(draft_basis.NO_SNAPSHOT_ID, snapshot, body, basis=basis)
     checked = await code_run.check(version, body.parameters, body.model_input_ids, db)
     cores = body.slurm_config.cores if body.slurm_config else None
     found = await code_run.estimate(version, body.parameters, body.model_input_ids, cores, checked, db)
     return DraftChecksResponse(
-        errors=checked.errors,
+        errors=[*_without_repeats(refused, checked.errors), *checked.errors],
         warnings=checked.warnings,
         files_checked=checked.cross.files_checked,
         compute=_estimate_response(found),
@@ -931,7 +995,13 @@ async def post_code_init_preview(
     """``init-preview`` for a draft that starts from the WBM code ``version``: the init composed on an empty
     one (``wbm_init.compose``, the same call as ``checks``), every line an ``add`` and none numbered. 404
     ``wbm_code_unknown``."""
-    _code_loaded(version)
+    from app.api.v1 import jobs  # the submit's own rules for the parameters
+
+    basis, snapshot, _loaded = _code_loaded(version)
+    # refused as a save refuses it: the 422 of the settle step, as for a snapshot's preview
+    await jobs.settle_run_changes(
+        draft_basis.NO_SNAPSHOT_ID, snapshot, body.parameters, body.model_input_ids, basis=basis
+    )
     checked = await code_run.check(version, body.parameters, body.model_input_ids, get_db())
     try:
         shown = wbm_preview.render_empty(checked.composed.changes)

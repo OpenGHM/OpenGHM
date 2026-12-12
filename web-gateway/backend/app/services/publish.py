@@ -56,8 +56,8 @@ OUTCOME_NAME = "publish-outcome.json"
 #: Where the job's `--metadata` file is written, in the run's slurmly directory.
 METADATA_NAME = "publish-metadata.json"
 
-_SNAPSHOT_ID_RE = re.compile(r"^[0-9a-f]{64}$")
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+_SNAPSHOT_ID_RE = re.compile(r"^[0-9a-f]{64}\Z")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*\Z")
 # The longest slug made of a name. A slug is a label, not a key (ADR 0014).
 _SLUG_MAX = 100
 

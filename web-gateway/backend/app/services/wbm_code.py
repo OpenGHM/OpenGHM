@@ -55,8 +55,8 @@ CODE_NAME = "wbm"
 CACHE_SECONDS = 60.0
 RETRY_SECONDS = 15.0
 _READ_TIMEOUT = 3.0
-_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
-_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_HASH_RE = re.compile(r"^[0-9a-f]{64}\Z")
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
 
 
 class ManifestInvalid(ValueError):

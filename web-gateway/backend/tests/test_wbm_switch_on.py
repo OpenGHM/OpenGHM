@@ -186,9 +186,10 @@ def test_a_dated_datasets_first_file_stops_only_a_field_that_wbm_opens_it_for(bu
     assert ch.field_reason(melt, None, True) is not None
 
 
-def test_a_folder_of_data_that_cannot_be_listed_leaves_the_datasets_unread(bucket, monkeypatch):
+def test_a_folder_of_data_that_cannot_be_listed_marks_only_its_datasets(bucket, monkeypatch):
     """The descriptors are read but one data folder cannot be listed: whether its file is there is not
-    known, so no dataset is offered rather than one that may be missing its data."""
+    known, so the datasets of that folder are listed with a reason (never offered as if their data were there),
+    and every other dataset is still offered."""
     snapshot_id, doc, _ = snapshot_of("v2")
     real = model_input.list_names
 
@@ -198,7 +199,11 @@ def test_a_folder_of_data_that_cannot_be_listed_leaves_the_datasets_unread(bucke
         return await real(location)
 
     monkeypatch.setattr(model_input, "list_names", down)
-    assert run(model_parameters.read_choices(doc, snapshot_id, "23.9.0")) is None
+    choices = run(model_parameters.read_choices(doc, snapshot_id, "23.9.0"))
+    assert choices is not None
+    unread = [c for c in choices.candidates if c.reason and model_parameters.UNREADABLE_PHRASE in c.reason]
+    assert unread and all("/irrigation/" in c.path for c in unread)
+    assert any(c.reason is None for c in choices.candidates)
 
 
 def test_wbm_22_1_1_reads_what_23_9_0_refuses(bucket):
@@ -798,12 +803,13 @@ def test_a_save_with_a_dataset_outside_the_model_input_is_a_422_at_that_field(cl
     assert list(response.json()["detail"]["errors"]) == ["Glaciers.glVolume"]
 
 
-def test_a_save_of_a_draft_when_the_model_input_cannot_be_read_is_refused_for_the_module_only(client, db, snapshots, bucket):
+def test_a_save_of_a_draft_when_the_model_input_cannot_be_read_is_a_retryable_503_for_the_module_only(client, db, snapshots, bucket):
     make_draft(db, snapshots, "v2")
     bucket.fail = OSError("down")
     response = patch(client, db, GLACIERS_ON)
-    assert response.status_code == 422
-    assert set(response.json()["detail"]["errors"]) == {"Glaciers.glMelt", "Glaciers.glArea"}
+    # the bucket failed, not the draft: a 503 to try again, not a validation error
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "model_input_unavailable"
     # a draft that names no module of that kind needs no model input
     assert patch(client, db, {"wbmParam.alpha": "3"}).status_code == 200
 

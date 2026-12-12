@@ -18,7 +18,11 @@ A blocked attempt records nothing, so a key holds at most its limit in
 documents, and a correct password during the window gets no further than a wrong
 one: the check runs before the password is looked at. A correct sign-in clears
 its email's failures but not the IP's: one success must not erase what the same
-address did to other accounts.
+address did to other accounts. A correct sign-in *with a device token* clears
+only that device's failures and leaves the email key alone: the failures on the
+email key are a stranger's (the owner's were counted under the device), and
+wiping them on every owner sign-in would hand the stranger ten fresh guesses each
+time.
 
 The count-then-insert is not atomic, so a burst of parallel guesses can pass the
 limit by about as many as are in flight. bcrypt makes each of those slow, and
@@ -161,3 +165,8 @@ async def record_failure(db, email: str, ip: str | None, device_id: str | None =
 
 async def clear_email(db, email: str) -> None:
     await db[COLLECTION].delete_many({"kind": _EMAIL, "key": email.strip().lower()})
+
+
+async def clear_device(db, device_id: str) -> None:
+    """Forget one device's failures; the email key is left as it is."""
+    await db[COLLECTION].delete_many({"kind": _DEVICE, "key": device_id})

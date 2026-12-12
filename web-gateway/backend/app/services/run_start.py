@@ -96,7 +96,7 @@ RunStartAlignment = Literal["year", "month", "none"]
 _FILE_SIZE_RE = re.compile(r"\bFile_Size\b\s*=>\s*(?:'([^']*)'|\"([^\"]*)\")")
 _FILE_SIZE_KEY_RE = re.compile(r"\bFile_Size\b\s*=>")
 _TIME_SERIES_KEY_RE = re.compile(r"\bTime_Series\b\s*=>")
-_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\Z")
 # The toolkit's `_PERL_VALUE`: a quoted value, or a bare one up to `,`, `}` or the end of the line.
 _PERL_VALUE = r"(?:'([^']*)'|\"([^\"]*)\"|([^,}\n]+))"
 

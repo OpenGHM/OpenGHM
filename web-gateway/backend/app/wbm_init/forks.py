@@ -43,7 +43,7 @@ COPY_FOLDER = "/wbm/wbm_init/datasets/"
 #: The roots a descriptor is read from: the model input, as `/wbm/data/` and as `/wbm/data_init/`.
 _ORIGIN_ROOTS = ("/wbm/data/", "/wbm/data_init/")
 #: A copy's file name, which the toolkit also requires of `to`.
-_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.init$")
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.init\Z")
 
 SetValue = str | float
 

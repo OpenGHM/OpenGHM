@@ -74,8 +74,8 @@ class Finding:
 # The run as it will be
 # ---------------------------------------------------------------------------
 
-_NUMBER_RE = re.compile(r"^[-+]?\d+(\.\d*)?([eE][-+]?\d+(\.\d*)?)?$")
-_ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_NUMBER_RE = re.compile(r"^[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?\Z")
+_ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\Z")
 
 #: A top-level init key that holds a block file when it is a path: `Reservoirs => '/wbm/...init'`.
 _BLOCK_FILE_SUFFIX = ".init"
@@ -351,7 +351,12 @@ def _end_of_month(d: date) -> date:
 
 def _int(text: str) -> int:
     """WBM's `int` of a number's text; 0 when it is not one (`Loops => 'x'` counts as 0)."""
-    return int(float(text)) if _NUMBER_RE.match(text) else 0
+    if not _NUMBER_RE.match(text):
+        return 0
+    try:
+        return int(float(text))
+    except (OverflowError, ValueError):  # `1e999` is infinite: no int of it
+        return 0
 
 
 @dataclass(frozen=True)

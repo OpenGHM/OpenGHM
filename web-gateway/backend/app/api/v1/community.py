@@ -22,6 +22,11 @@ from app.core.authz import require_permission
 from app.core.database import get_db
 from app.core.roles import Permission
 from app.models.community import (
+    AdminCommunitySettings,
+    AdminNewsPost,
+    AdminPublication,
+    AdminTutorial,
+    AdminWorkshop,
     BulkDeleteRequest,
     BulkRequest,
     BulkResult,
@@ -73,9 +78,9 @@ def _with_id(doc: dict) -> dict:
     return {**doc, "id": doc["_id"]}
 
 
-def _workshop(doc: dict) -> Workshop:
+def _workshop(doc: dict) -> AdminWorkshop:
     status = community_content.workshop_status(doc.get("date"), doc.get("end_date"))
-    return Workshop.model_validate({**_with_id(doc), "status": status})
+    return AdminWorkshop.model_validate({**_with_id(doc), "status": status})
 
 
 def _workshop_card(doc: dict) -> WorkshopCard:
@@ -89,8 +94,8 @@ def _workshop_card(doc: dict) -> WorkshopCard:
     )
 
 
-def _tutorial(doc: dict) -> Tutorial:
-    return Tutorial.model_validate(_with_id(doc))
+def _tutorial(doc: dict) -> AdminTutorial:
+    return AdminTutorial.model_validate(_with_id(doc))
 
 
 def _tutorial_card(doc: dict) -> TutorialCard:
@@ -101,12 +106,12 @@ def _has_content(body: dict | None) -> bool:
     return bool(body and body.get("content"))
 
 
-def _news(doc: dict) -> NewsPost:
-    return NewsPost.model_validate(_with_id(doc))
+def _news(doc: dict) -> AdminNewsPost:
+    return AdminNewsPost.model_validate(_with_id(doc))
 
 
-def _settings(doc: dict | None) -> CommunitySettings:
-    return CommunitySettings.model_validate(doc or {})
+def _settings(doc: dict | None) -> AdminCommunitySettings:
+    return AdminCommunitySettings.model_validate(doc or {})
 
 
 def _now() -> datetime:
@@ -311,13 +316,13 @@ def _changes(user: TokenPayload, fields: dict) -> dict:
     return {**fields, "updated_at": _now(), "updated_by": user.sub}
 
 
-@admin_router.get("/workshops", response_model=list[Workshop])
+@admin_router.get("/workshops", response_model=list[AdminWorkshop])
 async def list_workshops(_user: TokenPayload = Depends(_content_manager)):
     docs = await get_db()[WORKSHOPS].find({}).sort([("date", -1), ("created_at", -1)]).to_list(None)
     return [_workshop(d) for d in docs]
 
 
-@admin_router.post("/workshops", status_code=201, response_model=Workshop)
+@admin_router.post("/workshops", status_code=201, response_model=AdminWorkshop)
 async def create_workshop(body: WorkshopInput, user: TokenPayload = Depends(_content_manager)):
     fields = body.model_dump()
     if await _slug_taken(WORKSHOPS, body.slug, None):
@@ -328,7 +333,7 @@ async def create_workshop(body: WorkshopInput, user: TokenPayload = Depends(_con
     return _workshop(doc)
 
 
-@admin_router.get("/workshops/{item_id}", response_model=Workshop)
+@admin_router.get("/workshops/{item_id}", response_model=AdminWorkshop)
 async def get_workshop_admin(item_id: str, _user: TokenPayload = Depends(_content_manager)):
     doc = await get_db()[WORKSHOPS].find_one({"_id": item_id})
     if doc is None:
@@ -336,7 +341,7 @@ async def get_workshop_admin(item_id: str, _user: TokenPayload = Depends(_conten
     return _workshop(doc)
 
 
-@admin_router.put("/workshops/{item_id}", response_model=Workshop)
+@admin_router.put("/workshops/{item_id}", response_model=AdminWorkshop)
 async def update_workshop(
     item_id: str, body: WorkshopInput, user: TokenPayload = Depends(_content_manager)
 ):
@@ -359,13 +364,13 @@ async def delete_workshop(item_id: str, user: TokenPayload = Depends(_content_ma
     return Response(status_code=204)
 
 
-@admin_router.get("/tutorials", response_model=list[Tutorial])
+@admin_router.get("/tutorials", response_model=list[AdminTutorial])
 async def list_tutorials(_user: TokenPayload = Depends(_content_manager)):
     docs = await get_db()[TUTORIALS].find({}).sort("position", 1).to_list(None)
     return [_tutorial(d) for d in docs]
 
 
-@admin_router.post("/tutorials", status_code=201, response_model=Tutorial)
+@admin_router.post("/tutorials", status_code=201, response_model=AdminTutorial)
 async def create_tutorial(body: TutorialInput, user: TokenPayload = Depends(_content_manager)):
     if await _slug_taken(TUTORIALS, body.slug, None):
         raise _slug_conflict()
@@ -400,7 +405,7 @@ async def reorder_tutorials(
     return Response(status_code=204)
 
 
-@admin_router.get("/tutorials/{item_id}", response_model=Tutorial)
+@admin_router.get("/tutorials/{item_id}", response_model=AdminTutorial)
 async def get_tutorial_admin(item_id: str, _user: TokenPayload = Depends(_content_manager)):
     doc = await get_db()[TUTORIALS].find_one({"_id": item_id})
     if doc is None:
@@ -408,7 +413,7 @@ async def get_tutorial_admin(item_id: str, _user: TokenPayload = Depends(_conten
     return _tutorial(doc)
 
 
-@admin_router.put("/tutorials/{item_id}", response_model=Tutorial)
+@admin_router.put("/tutorials/{item_id}", response_model=AdminTutorial)
 async def update_tutorial(
     item_id: str, body: TutorialInput, user: TokenPayload = Depends(_content_manager)
 ):
@@ -434,13 +439,13 @@ async def delete_tutorial(item_id: str, user: TokenPayload = Depends(_content_ma
 # ---- admin: news posts -------------------------------------------------------
 
 
-@admin_router.get("/news", response_model=list[NewsPost])
+@admin_router.get("/news", response_model=list[AdminNewsPost])
 async def list_news(_user: TokenPayload = Depends(_content_manager)):
     docs = await get_db()[NEWS].find({}).sort([("date", -1), ("created_at", -1)]).to_list(None)
     return [_news(d) for d in docs]
 
 
-@admin_router.post("/news", status_code=201, response_model=NewsPost)
+@admin_router.post("/news", status_code=201, response_model=AdminNewsPost)
 async def create_news(body: NewsInput, user: TokenPayload = Depends(_content_manager)):
     if await _slug_taken(NEWS, body.slug, None):
         raise _slug_conflict()
@@ -450,7 +455,7 @@ async def create_news(body: NewsInput, user: TokenPayload = Depends(_content_man
     return _news(doc)
 
 
-@admin_router.get("/news/{item_id}", response_model=NewsPost)
+@admin_router.get("/news/{item_id}", response_model=AdminNewsPost)
 async def get_news_admin(item_id: str, _user: TokenPayload = Depends(_content_manager)):
     doc = await get_db()[NEWS].find_one({"_id": item_id})
     if doc is None:
@@ -458,7 +463,7 @@ async def get_news_admin(item_id: str, _user: TokenPayload = Depends(_content_ma
     return _news(doc)
 
 
-@admin_router.put("/news/{item_id}", response_model=NewsPost)
+@admin_router.put("/news/{item_id}", response_model=AdminNewsPost)
 async def update_news(
     item_id: str, body: NewsInput, user: TokenPayload = Depends(_content_manager)
 ):
@@ -484,33 +489,33 @@ async def delete_news(item_id: str, user: TokenPayload = Depends(_content_manage
 # ---- admin: publications -----------------------------------------------------
 
 
-@admin_router.get("/publications", response_model=list[Publication])
+@admin_router.get("/publications", response_model=list[AdminPublication])
 async def list_publications(_user: TokenPayload = Depends(_content_manager)):
     docs = await get_db()[PUBLICATIONS].find({}).to_list(None)
     docs.sort(key=lambda d: d["title"])
     docs.sort(key=lambda d: d["year"], reverse=True)
-    return [Publication.model_validate(_with_id(d)) for d in docs]
+    return [AdminPublication.model_validate(_with_id(d)) for d in docs]
 
 
-@admin_router.post("/publications", status_code=201, response_model=Publication)
+@admin_router.post("/publications", status_code=201, response_model=AdminPublication)
 async def create_publication(
     body: PublicationInput, user: TokenPayload = Depends(_content_manager)
 ):
     doc = _new_document(user, body.model_dump())
     await get_db()[PUBLICATIONS].insert_one(doc)
     await _audit(user, "community.publication.create", doc["_id"], title=body.title, state=body.state)
-    return Publication.model_validate(_with_id(doc))
+    return AdminPublication.model_validate(_with_id(doc))
 
 
-@admin_router.get("/publications/{item_id}", response_model=Publication)
+@admin_router.get("/publications/{item_id}", response_model=AdminPublication)
 async def get_publication_admin(item_id: str, _user: TokenPayload = Depends(_content_manager)):
     doc = await get_db()[PUBLICATIONS].find_one({"_id": item_id})
     if doc is None:
         raise _not_found("publication")
-    return Publication.model_validate(_with_id(doc))
+    return AdminPublication.model_validate(_with_id(doc))
 
 
-@admin_router.put("/publications/{item_id}", response_model=Publication)
+@admin_router.put("/publications/{item_id}", response_model=AdminPublication)
 async def update_publication(
     item_id: str, body: PublicationInput, user: TokenPayload = Depends(_content_manager)
 ):
@@ -521,7 +526,7 @@ async def update_publication(
     )
     await _audit(user, "community.publication.update", item_id, title=body.title, state=body.state)
     doc = await get_db()[PUBLICATIONS].find_one({"_id": item_id})
-    return Publication.model_validate(_with_id(doc))
+    return AdminPublication.model_validate(_with_id(doc))
 
 
 @admin_router.delete("/publications/{item_id}", status_code=204)
@@ -537,12 +542,12 @@ async def delete_publication(item_id: str, user: TokenPayload = Depends(_content
 # ---- admin: settings ----------------------------------------------------------
 
 
-@admin_router.get("/settings", response_model=CommunitySettings)
+@admin_router.get("/settings", response_model=AdminCommunitySettings)
 async def get_settings(_user: TokenPayload = Depends(_content_manager)):
     return _settings(await get_db()[SETTINGS].find_one({"_id": SETTINGS_ID}))
 
 
-@admin_router.put("/settings", response_model=CommunitySettings)
+@admin_router.put("/settings", response_model=AdminCommunitySettings)
 async def put_settings(
     body: CommunitySettingsInput, user: TokenPayload = Depends(_content_manager)
 ):

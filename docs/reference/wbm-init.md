@@ -71,7 +71,7 @@ Line numbers are 23.9.0; 22.1.1 is the same unless the row says so.
 | `read_Layer` (M:801-818; M(22):744-761) | A number is returned as it is (M:812); a file GDAL opens is read as a raster (M:814); anything else goes through `attrib` and is sampled at 2001-01-01 (M:817) | Number, raster, init or ID. A time-series init in such a field is sampled on one date |
 | `init_DSet` (M:438-453; M(22):386-401) | The same three branches, but a time series stays a time series | |
 | A number in a layer field | A number reaches a method call (`->lclip`, `->double`, `->hclip`) as a plain scalar wherever the code then works on the result | Aborts: `IrrEfficiency` (measured: `w_irreff_num`), `soilAWCapacity` (`v2_awc_num`). The same pattern is at W:5022, W:4463, M:3459-3461 |
-| `isNumber` (M:455-460; M(22):403-407) | `^[-+]?\d+(\.\d*)?([eE][-+]?\d+(\.\d*)?)?$`. `.5` is not a number; `1e-3`, `+5` and `5.` are | A number must be written with a leading digit |
+| `isNumber` (M:455-460; M(22):403-407) | `^[-+]?\d+(\.\d*)?([eE][-+]?\d+(\.\d*)?)?$` as the code is written (M:455-460). The gateway holds a stricter form, `^[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?\Z`: no fraction in the exponent (the regex above lets `1e5.5` through, but it is no number to `float`, which the gateway converts with, and WBM's own arithmetic does not take one either: not measured), and no trailing newline, which `$` would let through. `.5` is not a number; `1e-3`, `+5` and `5.` are | A number must be written with a leading digit |
 | `set_default($v, $d)` (R:1791-1795) | The default when the value is undefined **or the empty string**; `0` and `'0'` are kept | `''` is safe only for a key read with `set_default` |
 | `read_init` (M:351-386; M(22):336-369) | Strips `\r`, repairs `=> ,` to `=> ''` (M:366), checks ASCII (M:360; absent in 22.1.1), `eval`s the text (M:366-367). The keys of `wbm_reqParams()` must be truthy (M:376; M(22):361): `ID MT_Code_Name Output_vars MT_Precip MT_airT Network Projection Routing rootingDepth` (M:97-100) | A whitespace-only `Output_vars` is truthy and gives a run with no output (W:264; W(22):247) |
 | `read_param_str($H, $key)` (M:388-399; M(22):373-382) | A false value is empty; a string for which `isInitFile` holds is read as an init; a hash reference is the block; anything else dies | A block key takes a block or the path of an init holding it |
@@ -766,7 +766,7 @@ The validator rules of the tree's `validation` section carry this evidence:
 - `forbidden_keys`: error: FreeWaterEvap, MT_relHumidity, ^spinup_ (section 6)
 - `reference_prefixes`: error: a dataset or file reference outside the allowed prefixes of section 6
 - `ascii`: error: non-ASCII byte in the written init or in any data .init / block file used by a 23.9.0 run
-- `output_vars`: error: a name not in the version's option list (the tree's options_from), an empty list, or a whitespace-only list
+- `output_vars`: error: a name not in the version's option list (the tree's options_from), an empty list, or a whitespace-only list. Built as the checks' `output_variables_unknown` (a snapshot basis and a code basis) from `app/wbm_init/output_vars/<version>.txt`, with `output_variables_required` and `output_variables_invalid` for a snapshot basis (the submit's own refusals); a version with no list is not judged
 
 The `availability` options, with the lines that require each (W:583-641 holds the checks):
 

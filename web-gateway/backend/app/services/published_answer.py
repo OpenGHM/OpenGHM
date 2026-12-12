@@ -60,8 +60,8 @@ from app.wbm_init import model_input
 logger = logging.getLogger(__name__)
 
 _LIST_TIMEOUT = 10.0
-_YEAR_FILE_RE = re.compile(r"^wbm_(\d{4})\.nc$")
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_YEAR_FILE_RE = re.compile(r"^wbm_(\d{4})\.nc\Z")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
 _MODEL_INPUTS_REASON = (
     "model_input_override",

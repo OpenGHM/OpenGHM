@@ -122,19 +122,26 @@ async def _issue_tokens(
     name: str,
     session_id: str | None = None,
     user_agent: str | None = None,
+    raw_refresh: str | None = None,
 ) -> AuthResponse:
     """Mint an access+refresh pair for one device.
 
     Shared by login/refresh/sso/change-password so they stay in sync — a raw
     refresh token is only ever returned here, never stored. Pass
     `session_id` to rotate an existing device's session (the refresh path);
-    omit it to start a new one (a fresh sign-in).
+    omit it to start a new one (a fresh sign-in). The refresh route has already
+    rotated atomically (`sessions.rotate_by_token`) and passes `raw_refresh`.
+    A session revoked between the check and the rotation is a 401.
     """
     name = display_name(name, email)
     if session_id is None:
         session_id, raw_refresh = await sessions.create_session(user_id, user_agent)
-    else:
+    elif raw_refresh is None:
         raw_refresh = await sessions.rotate_session(session_id)
+        if raw_refresh is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token"
+            )
 
     token_data = {
         "sub": user_id,
@@ -220,7 +227,12 @@ async def login(
             detail="Invalid email or password",
         )
 
-    await login_throttle.clear_email(db, body.email)
+    if device_id is not None:
+        # The owner's own failures were counted under the device. The email
+        # key holds a stranger's guesses: leave them (ADR 0059).
+        await login_throttle.clear_device(db, device_id)
+    else:
+        await login_throttle.clear_email(db, body.email)
 
     if not user.get("is_active", True):
         await log_event(
@@ -321,13 +333,16 @@ async def refresh(body: RefreshRequest):
     the same account are untouched.
     """
     db = get_db()
-    session = await sessions.find_session_by_token(body.refresh_token)
+    # One atomic step: the token is spent by whoever matches it first, so
+    # parallel refreshes with the same token yield exactly one 200.
+    rotated = await sessions.rotate_by_token(body.refresh_token)
 
-    if session is None:
+    if rotated is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
+    session, new_refresh = rotated
 
     user = await db.users.find_one({"_id": session["user_id"]})
     if user is None:
@@ -354,6 +369,7 @@ async def refresh(body: RefreshRequest):
         user["role"],
         display_name(user.get("name"), user.get("email")),
         session_id=session["_id"],
+        raw_refresh=new_refresh,
     )
 
 

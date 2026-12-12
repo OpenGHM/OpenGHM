@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Lets app/admin/layout.tsx call forbidden(): a signed-in user without the
+  // role gets a real 403, not a 200 page that says no.
+  experimental: { authInterrupts: true },
   async headers() {
     return [
       {

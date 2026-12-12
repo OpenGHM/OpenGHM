@@ -335,7 +335,7 @@ previews the draft the POST would create: it answers with the same fields,
 built by the same code, with an empty `id`, and stores nothing and writes no
 audit event. The new-snapshot-draft screen shows it until the user saves, so the
 defaults stay defined in the backend. A copy takes the snapshot,
-slug, `about` (a name it has gets " (copy)"; one it lacks stays absent), model
+slug, `about` (a name it has gets " (copy)", the name cut so the result is at most 300 characters; one it lacks stays absent), model
 input, parameters and compute, and nothing of the simulation. A new draft has no name,
 and none is stored for it: the name is a label, with no uniqueness rule, and it is
 not a path, a SLURM name or the run id (`sim_id`). What the list, a draft's page header and the browser tab's title show for one is made in the frontend (`displayName`, from `defaultName`): the snapshot's short
@@ -438,7 +438,10 @@ what is stored, a reload, a link out of it and Back or Forward ask first
 own filter carries the status, so once it has moved past `DRAFT`, or a submit
 lands between the read and the write, the answer is `409 not_a_draft` and a
 finished simulation's own record cannot be rewritten. `about` is merged key by key (a
-key sent as `null` is removed, `about: null` clears the block), `parameters`
+key sent as `null` is removed, `about: null` clears the block) and written key by key too
+(`$set about.name`, `$unset about.keywords`), so two overlapping edits of different keys both
+survive; the merged block is validated whole, and a name, description, keyword or creator name
+is stored without the spaces around it and refused when nothing is left of it (422), `parameters`
 replaces the stored object and cannot be `null`, and `slurm_config` changes the
 fields sent. A start date is checked (below) only when it differs from the
 stored one. An edit writes no audit event.
@@ -791,7 +794,8 @@ only the model inputs that have at least one of the selected subcategories.
 
 - `q` is a case-insensitive substring over `about.name`, `about.description`,
   `about.keywords` and `about.tags`.
-- `year_start`/`year_end` select by overlap with the temporal coverage
+- `year_start`/`year_end` select by overlap with the temporal coverage (a start after the end is
+  422 `invalid_year_range`, as an inverted box is refused)
   (`simulation.temporalCoverage`; a model input's `coverage.temporalCoverage`).
   An artifact with no temporal coverage, which a climatological model input
   may not have, never matches an active year filter.
@@ -868,6 +872,9 @@ The routes are in `web-gateway/backend/app/api/v1/community.py`, two routers in
 one module; what content may contain is checked in
 `web-gateway/backend/app/services/community_content.py`, and uploads are
 handled in `web-gateway/backend/app/services/community_files.py`.
+
+The anonymous answers (`GET /community` and the detail pages) carry no `updated_by`, an internal user id: it is on
+the admin models only (`Admin*` in `app/models/community.py`).
 
 **Public**, anonymous, under `/api/v1/community`: `GET /` (published settings,
 workshop cards, tutorial cards and publications in one response),
@@ -1315,6 +1322,20 @@ a person could not read anonymously. 404 for an id that is not a snapshot, and 5
 asks it once when the page opens and again when the parameters change; a failure of the check never
 blocks a submit.
 
+The checks answer what a save and a submit would refuse, as errors in the same shape, for both bases
+(`POST /repository/datasets/{id}/checks` and `/wbm-code/{version}/checks`; the previews refuse with the
+save's own 422): the custom parameters and forks the tree refuses and a list of model inputs that
+cannot be (`rule` `invalid_custom_params` or `invalid_model_inputs`, the key in `paths`; a key a cross
+rule already speaks of is not said twice); for a snapshot basis also an empty variable list
+(`output_variables_required`), an empty or unreal date (`run_period_invalid`), a name that is not a name
+(`output_variables_invalid`), a spatial domain the run cannot apply (`unsupported_fields`) and, for either basis,
+a variable name WBM does not write on the code version (`output_variables_unknown`, from the generated
+`Output_vars` option list; none is judged for a version with no list). The words are the submit's. A save stays
+lenient: a draft may be incomplete. A read of the model inputs that fails at the bucket costs only the
+datasets it concerns (listed with a reason), and a save that depends on one is 503 `model_input_unavailable`,
+never a validation error. A request is capped before any key is looked up: at most 500 custom parameters of at
+most 200 characters in the name, and a 422 names at most 50 keys (`more_errors` counts the rest).
+
 **What submit refuses.**
 - A draft the snapshot answers, unless the body says `{"rerun": true}`: 409
   `answered_by_published`, before the Anvil checks. A rerun is audited with
@@ -1670,8 +1691,9 @@ because a job may exist. A job that is not queued or running answers 409
 both directories, the work directory only if it is exactly
 `ANVIL_OUTPUT_BASE/<sim_id>` and not a symlink, and then the document; if a
 removal fails the document stays. The delete of the document is conditional on
-the status that was read: when it removes nothing (a submit claimed the draft
-meanwhile) the answer is 409 `job_changed`, with no `job_deleted` event. Anvil purges scratch files untouched for 30 days
+the status that was read: when it removes nothing because a submit claimed the draft
+meanwhile the answer is 409 `job_changed`, with no `job_deleted` event; when another delete won
+the race and the draft is gone, 404. Anvil purges scratch files untouched for 30 days
 (per file, so a run can be left half there), and a daily check sets `files: purged` on a job whose work directory is gone.
 The gateway also deletes a finished run's directories itself, `RUN_RETENTION_DAYS` (14) after it ended, and keeps the
 document (`files: expired`): see "Run storage" below.
@@ -1826,7 +1848,8 @@ the draft gets no `sim_id`, `work_dir` or `submit_script` from it.
   (live, by byte offset like the run's logs). Owner only; a draft only (409
   `not_a_draft`); one at a time per draft (409 `test_run_active`) and
   `TEST_RUN_MAX_ACTIVE_PER_USER` per user, admin and staff exempt (429
-  `test_run_limit`).
+  `test_run_limit`). A submit while a test is `testing` is refused (409 `test_run_active`: cancel the test or
+  wait for its result), so the submit's claim never races a test's writes.
 - **Checks before anything is sent** are the submit's that decide whether the run
   starts: the snapshot and its code, unsupported fields, the model parameters,
   the start and period, the cross-rules. Not the ones about size (the time limit,
@@ -1921,7 +1944,9 @@ and what they mean is the toolkit's.
   of files a day old that runs before a download, at most every ten minutes.
 - **Nothing is stored.** No cache, no derivative, no job document field: each request is
   one SSH round trip, about a second plus the read. `Cache-Control` is `public,
-  max-age=3600` for a snapshot's maps and `private, no-cache` for a run's.
+  max-age=3600` for everything a published snapshot answers (PNG and JSON map, series, and the NetCDF
+  subset: its output never changes) and, for a run's, `private, no-cache` on the PNG map and
+  `private, no-store` on the subset.
 
 **In the UI**, a published snapshot's output is the Download section's "Simulation
 output" dialog (`web-gateway/frontend/components/repository/output-dialog.tsx`). The

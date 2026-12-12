@@ -77,7 +77,9 @@ not trust the token. They read the user's document at call time, through
 The frontend's `web-gateway/frontend/proxy.ts` also gates `/dashboard` and `/admin`, but that is a
 redirect for the user's benefit. Nothing is authorized there. It keeps the query
 in `callbackUrl`, and treats a session whose refresh failed (`session.error`) as
-signed out. The one exception is a server action from a page that is already
+signed out. A signed-in user without the role who opens `/admin/*` gets a real 403
+(`forbidden()` in `app/admin/layout.tsx`, enabled by `experimental.authInterrupts`, rendered
+by `app/forbidden.tsx` with a generic title). The one exception is a server action from a page that is already
 open, which is let through so it can return "session expired" as data. A job
 page then shows a sign-in banner instead of an error.
 
@@ -101,6 +103,12 @@ draft page shows the same card when the backend answers 401 to its first read.
    frontend (`getBackendAuth()` in `web-gateway/frontend/lib/api-client.ts`) sends it
    only under `next dev`, for a session that carries no backend token.
 3. Otherwise 401.
+
+**A refresh token is spent atomically.** `POST /auth/refresh` rotates with one
+`find_one_and_update` (`sessions.rotate_by_token`) that matches the session on the
+current `token_hash` and an unexpired `expires_at` and writes the new hash in the same
+step. Of N parallel refreshes with one token exactly one gets 200 and the rest 401, and a
+refresh that races a logout (the session document is gone) is a 401 too.
 
 **The token is not the whole answer**
 ([ADR 0059](../decisions/0059-a-lockout-a-stranger-cannot-use-and-an-account-check-on-every-token.md)).
@@ -152,8 +160,10 @@ each wrong password, and each attempt for an address with no password account, i
 them). Within 15 minutes, 10 failures for one email, or 50 for one client IP, make
 the next attempt a 429 before the password is looked at, so a correct one does not
 get through; blocked attempts are not counted and are audited as `login_throttled`
-with the reason. A correct sign-in, and a completed password reset, clear the
-email's failures, not the IP's.
+with the reason. A correct sign-in without a device token, and a completed password
+reset, clear the email's failures, not the IP's; a correct sign-in *with* a valid
+device token clears only that device's failures and leaves the email key alone
+(below).
 An unknown address counts like a wrong password, so the throttle does not reveal
 which accounts exist. CILogon sign-in neither counts nor is counted. The IP is the
 browser's, not the frontend pod's: the backend has no Ingress, so the frontend's
@@ -170,14 +180,22 @@ wrong passwords for an address they do not own, and on our deployment the email
 key is the only brake, so on its own it would let a stranger block any account.
 It uses the OWASP device-cookie design: every successful password sign-in
 returns a `device_token`, a JWT signed with `SECRET_KEY` (`typ: device`, the
-lowercased email, a random device id, 180 days). The frontend keeps it in the
-httpOnly cookie `openghm_device` (Secure when `AUTH_URL` is https, SameSite=Lax,
-path `/`, 180 days; set in `authorize()` in `web-gateway/frontend/lib/auth.ts`, which runs
-inside the `/api/auth` route handler, and renewed on each success) and sends it back as
+lowercased email, a random device id, 180 days). The frontend keeps it in an
+httpOnly cookie **per account**, `openghm_device_<first 16 hex of sha256(lowercased email)>`
+(Secure when `AUTH_URL` is https, SameSite=Lax, path `/`, 180 days; set in `authorize()` in
+`web-gateway/frontend/lib/auth.ts`, which runs inside the `/api/auth` route handler, and
+renewed on each success; names in `lib/device-cookie.ts`). One cookie per account because
+a token is bound to one email, so a single shared cookie would exempt only the last
+account signed in to in that browser. A browser keeps at most 5 of them. The pre-existing
+shared cookie `openghm_device` is still read as a fallback, and removed once it is renewed
+for the account it belongs to. The cookie for the email being tried is sent back as
 `device_token` in `POST /auth/login`. If it is valid, unexpired and for the email being
 tried, that attempt skips the email key: its failures are counted under the device
-id (`kind: device`, 10 per 15 minutes) and the IP key as before. A missing,
-tampered, expired or other-email token changes nothing. A blocked email is told it
+id (`kind: device`, 10 per 15 minutes) and the IP key as before. On success
+with a device token only that device's failures are cleared: the email key's failures
+are a stranger's, and wiping them at each owner sign-in would hand the stranger ten
+fresh guesses every time. A missing, tampered, expired or other-email token changes
+nothing. A blocked email is told it
 can sign in from a device it has used before, reset the password, or wait 15
 minutes. CILogon sign-in issues no device token; an SSO-only account has no
 password to guess.

@@ -35,7 +35,7 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 CHUNK_BYTES = 256 * 1024
 FILENAME_MAX = 200
 
-_FILE_ID_RE = re.compile(r"^[0-9a-f]{24}$")
+_FILE_ID_RE = re.compile(r"^[0-9a-f]{24}\Z")
 _OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _MP4_BOXES = (b"ftyp", b"moov", b"mdat", b"free", b"wide", b"skip")
 

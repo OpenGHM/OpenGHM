@@ -113,6 +113,24 @@ def artifact_prefix(kind: Kind, artifact_id: str) -> str:
     return f"{kind}/{artifact_id}/"
 
 
+def has_unsendable_char(text: str) -> bool:
+    """Whether `text` holds a character that does not survive the trip to the bucket and back: a C0 or C1
+    control (the bucket answers a listing with it as an XML character reference, which no parser takes), a
+    surrogate, or U+FFFE or U+FFFF."""
+    return any(
+        ord(c) < 32 or 0x7F <= ord(c) <= 0x9F or 0xD800 <= ord(c) <= 0xDFFF or ord(c) in (0xFFFE, 0xFFFF)
+        for c in text
+    )
+
+
+def validate_cursor(cursor: str | None) -> str | None:
+    """The continuation token of a listing as the caller sent it. Raises `InvalidPath` for one that is
+    not the plain text the bucket gave out (it is sent back to the bucket, which echoes it in its answer)."""
+    if cursor and (len(cursor) > _MAX_PATH or has_unsendable_char(cursor)):
+        raise InvalidPath("The cursor is not one a listing gave.")
+    return cursor
+
+
 def validate_path(path: str, *, file: bool = False) -> str:
     """The path as a folder (a trailing `/` added, `""` the root) or, with
     `file`, as one file. Raises `InvalidPath` for a leading `/`, an empty, `.`
@@ -120,7 +138,7 @@ def validate_path(path: str, *, file: bool = False) -> str:
     empty or ends with `/`."""
     if len(path) > _MAX_PATH:
         raise InvalidPath("The path is too long.")
-    if "\\" in path or any(ord(c) < 32 or ord(c) == 127 for c in path):
+    if "\\" in path or has_unsendable_char(path):
         raise InvalidPath("The path holds a backslash or a control character.")
     if file:
         if path.endswith("/"):
@@ -155,7 +173,7 @@ def validate_names(names: list[str]) -> list[str]:
             base in ("", ".", "..")
             or "/" in base
             or "\\" in base
-            or any(ord(c) < 32 or ord(c) == 127 for c in base)
+            or has_unsendable_char(base)
             or len(name) > _MAX_NAME
         ):
             raise InvalidSelection(f"'{name}' is not a file or folder name.")

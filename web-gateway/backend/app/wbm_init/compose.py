@@ -44,7 +44,7 @@ ROUTING_METHOD = "Routing.method"
 #: The run `ID` a composed init carries when the caller has none yet (the checks, the parameters
 #: endpoint): a draft is only given its run's id when it is submitted.
 PLACEHOLDER_RUN_ID = "draft"
-_RUN_ID_RE = re.compile(r"^[A-Za-z0-9_]+$")
+_RUN_ID_RE = re.compile(r"^[A-Za-z0-9_]+\Z")
 
 
 @dataclass(frozen=True)

@@ -126,6 +126,8 @@ def _matches(doc: dict, query: dict) -> bool:
                     ok = value != arg
                 elif op == "$exists":
                     ok = (found is not _ABSENT) == arg
+                elif op == "$gt":
+                    ok = value is not None and value > arg
                 elif op == "$gte":
                     ok = value is not None and value >= arg
                 elif op == "$lte":
@@ -251,7 +253,12 @@ class FakeCollection:
                         for container, last in places[key]:
                             container.pop(last, None)
                     else:
-                        doc.pop(key, None)
+                        *parents, last = key.split(".")
+                        holder = doc
+                        for part in parents:
+                            holder = holder.get(part) if isinstance(holder, dict) else None
+                        if isinstance(holder, dict):
+                            holder.pop(last, None)
                 for key, item in update.get("$addToSet", {}).items():
                     items = doc.setdefault(key, [])
                     item = bson_roundtrip(item)
@@ -268,6 +275,17 @@ class FakeCollection:
                 _assign(doc, key, bson_roundtrip(value))
             self.docs[doc["_id"]] = doc
         return type("R", (), {"matched_count": 0})()
+
+    async def find_one_and_update(self, query: dict, update: dict, **_kw):
+        """The document as it was before the update (Mongo's default), or None.
+        Nothing awaits between the match and the write, so it is atomic as the
+        real one is."""
+        for doc in self.docs.values():
+            if _matches(doc, query):
+                before = copy.deepcopy(doc)
+                await self.update_one({"_id": doc["_id"]}, update)
+                return before
+        return None
 
     async def delete_one(self, query: dict):
         for key, doc in list(self.docs.items()):
