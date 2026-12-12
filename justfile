@@ -14,6 +14,7 @@
 #   just rebuild          — force-rebuild the backend image (no cache)
 #   just ps               — show running containers
 #   just build-all        — build frontend + backend images (linux/amd64)
+#   just image-build / image-deploy <dir> <tag> — build a WBM image, then build its SIF on Anvil
 #
 # Deploying this instance — pushing images to the Anvil registry, applying
 # manifests to the cluster — is not here. Those recipes live in the private
@@ -300,3 +301,21 @@ build-backend:
 
 # Build both images
 build-all: build-frontend build-backend
+
+# ─── WBM images (the Dockerfile ones: v1-lite, v2-lite, v3-lite, tools-lite) ─
+
+# Build a WBM image from images/<dir>/Dockerfile, e.g.
+#   just image-build wbm-v3-lite wbm-v3-lite:3.0.0
+# <tag> must be the one that image's deploy_to_anvil.sh expects as IMG (its
+# default is on line 6 or 9 of the script: v3 is wbm-v3-lite:3.0.0, v1 and v2
+# still use wbm-v1-full:latest / wbm-v2-full:latest).
+[doc("Build a WBM image from images/<dir>/Dockerfile")]
+image-build dir tag:
+    docker build --platform linux/amd64 -t {{tag}} images/{{dir}}
+
+# Copy a built image to Anvil and `apptainer build` the SIF there. Overwrites
+# the SIF at that image's path on Anvil (a published copy is the retained one).
+# Needs the `openghm` ssh alias. Then see ops/docs/reference/changing-an-image.md.
+[doc("Copy a built WBM image to Anvil and build its SIF there")]
+image-deploy dir tag:
+    cd images/{{dir}} && IMG={{tag}} ./deploy_to_anvil.sh
