@@ -650,6 +650,33 @@ def _inline_copy(code_root: str, workdir: str) -> Optional[DirCopy]:
     return DirCopy(src, posixpath.join(workdir, INLINE_DIR_NAME), writable=True)
 
 
+#: Where a run's writable folder for WBM's polygon key (mask) files is kept, in its work directory.
+POLYGON_KEYS_DIR_NAME = "polygon_keys"
+#: The read-only code mounts a ``pol_key_dir`` may point into.
+_READONLY_CODE_PREFIXES = ("/wbm/model/", "/wbm/utilities/", "/wbm/lib_dir/")
+_POL_KEY_DIR_RE = re.compile(r"""^[ \t]*pol_key_dir\s*=>\s*(['"])(/[^'"]+)\1""", re.M)
+
+
+def _polygon_keys_bind(code_root: str) -> Optional[str]:
+    """Where the code tree's ``model/RIMS.conf`` puts the polygon key files, when that is inside a
+    read-only code mount; ``None`` otherwise (no RIMS.conf, the key commented out, or a path elsewhere).
+
+    ``utilities/spatial_aggregation.pl`` creates ``pol_key_dir`` and writes a key file there for each
+    polygon aggregation. Since upstream a52f0b6 (WBM 26.10.0) RIMS.conf sets it to
+    ``/wbm/utilities/RIMS_polygon_keys/``, inside ``/wbm/utilities``, which a run mounts read-only, so a
+    run binds a writable folder of its own there (:func:`_resolve_run`)."""
+    try:
+        with open(posixpath.join(code_root, "model", "RIMS.conf"), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    m = _POL_KEY_DIR_RE.search(text)
+    if not m:
+        return None
+    path = posixpath.normpath(m.group(2))
+    return path if any((path + "/").startswith(p) and path + "/" != p for p in _READONLY_CODE_PREFIXES) else None
+
+
 def _wbm_exec_argv(
     ctx: RuntimeContext, mounts: List[Mount], inner_cmd: List[str], *, gdal_cache: bool = False,
     inline: bool = False,
@@ -828,6 +855,8 @@ class _Resolved:
     code: Optional[CodeBasis] = None
     #: The writable copy of the code tree's ``model/_Inline`` to stage; ``None`` when it has none.
     inline_copy: Optional[DirCopy] = None
+    #: The run's writable folder bound at the code's ``pol_key_dir``; ``None`` when it needs none.
+    polygon_keys_dir: Optional[str] = None
 
 
 def slurm_walltime(text: object) -> Optional[timedelta]:
@@ -996,6 +1025,8 @@ def _resolve_run(
     cache_root = config.model_input_root()
 
     inline_copy = _inline_copy(code_root, workdir)
+    polygon_keys_bind = _polygon_keys_bind(code_root)
+    polygon_keys_dir = posixpath.join(workdir, POLYGON_KEYS_DIR_NAME) if polygon_keys_bind else None
 
     # split mounts: read (model inputs + snapshot, :ro) + write (per-sim scratch)
     mounts = [
@@ -1011,6 +1042,8 @@ def _resolve_run(
         Mount(posixpath.join(code_root, "utilities"), "/wbm/utilities", True),
         *_optional_code_mounts(code_root),
         *([Mount(inline_copy.dst, INLINE_BIND, False)] if inline_copy else []),
+        # after /wbm/utilities (or the mount it is in): a bind inside a read-only one
+        *([Mount(polygon_keys_dir, polygon_keys_bind, False)] if polygon_keys_bind else []),
     ]
 
     threads = wbm_threads(cores if slurm_script else _slurm_cpus_per_task())
@@ -1079,7 +1112,7 @@ def _resolve_run(
         init_filename=init_filename, persim_init_content=persim_init_content, snap=snap,
         version=version, model_inputs=model_inputs, cores=cores, walltime=walltime,
         account=account, partition=partition, output_base=output_base,
-        spool_mode="fresh" if opts.test else opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis, inline_copy=inline_copy,
+        spool_mode="fresh" if opts.test else opts.spool, spool_plan=spool_plan, post_processing=pp, fork_files=fork_files, code=basis, inline_copy=inline_copy, polygon_keys_dir=polygon_keys_dir,
         view_tree=view.tree(view_root) if view is not None else None,
         data_id_db=data_id_db.generated_file(
             view_root, has_lib_dir=any(m.container == "/wbm/lib_dir" for m in mounts),
@@ -1128,6 +1161,8 @@ def _persim_files(r: _Resolved) -> Tuple[GeneratedFile, List[DirCopy], List[str]
         posixpath.join(r.persim_wbm_init, r.init_filename), r.persim_init_content
     )
     dirs = [r.spool_dir, r.output_dir, r.run_state_dir]
+    if r.polygon_keys_dir:
+        dirs.append(r.polygon_keys_dir)
     if r.spool_plan:
         dirs.append(posixpath.join(r.spool_dir, posixpath.basename(SPOOL_CACHE_BIND)))   # its mount point
     # a code-basis run starts with no wbm_init but its own init (and forks)

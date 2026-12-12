@@ -659,3 +659,39 @@ def test_a_code_without_lib_dir_mounts_none(tmp_path, listed):
     make_code(tmp_path)
     _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
     assert "/wbm/lib_dir" not in {m.container for m in built.mounts}
+
+
+RIMS_CONF_A52F0B6 = """{
+  names_file		=> '/wbm/data/DataID_DB.csv',
+  pol_key_dir		=> '/wbm/utilities/RIMS_polygon_keys/',
+  cloud_spool_dir       => '/wbm/cloud_spool/',              # Must end with slash
+};
+"""
+
+
+def test_a_pol_key_dir_inside_utilities_gets_a_writable_folder_of_the_run(tmp_path, listed):
+    root = make_code(tmp_path)
+    (root / "model" / "RIMS.conf").write_text(RIMS_CONF_A52F0B6)
+    _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
+    containers = [m.container for m in built.mounts]
+    keys = {m.container: m for m in built.mounts}["/wbm/utilities/RIMS_polygon_keys"]
+    assert keys.host == str(tmp_path / "out/sim1/polygon_keys") and not keys.readonly
+    assert containers.index("/wbm/utilities/RIMS_polygon_keys") > containers.index("/wbm/utilities")
+    assert str(tmp_path / "out/sim1/polygon_keys") in built.staged_dirs
+
+
+def test_a_pol_key_dir_commented_out_or_absent_mounts_nothing(tmp_path, listed):
+    root = make_code(tmp_path)
+    (root / "model" / "RIMS.conf").write_text("{\n#  pol_key_dir\t\t=> '/net/nfs/merrimack/raid/data/RIMS_polygon_keys/',\n};\n")
+    _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
+    assert not any("polygon_keys" in m.host for m in built.mounts)
+    (root / "model" / "RIMS.conf").unlink()
+    _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
+    assert not any("polygon_keys" in m.host for m in built.mounts)
+
+
+def test_a_pol_key_dir_outside_the_code_mounts_nothing(tmp_path, listed):
+    root = make_code(tmp_path)
+    (root / "model" / "RIMS.conf").write_text("{\n  pol_key_dir => '/wbm/wbm_output/keys/',\n};\n")
+    _ctx, built = build_run(opts(tmp_path), code_config(tmp_path))
+    assert not any("polygon_keys" in m.host for m in built.mounts)

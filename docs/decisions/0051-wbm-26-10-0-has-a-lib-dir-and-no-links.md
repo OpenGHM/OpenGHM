@@ -91,6 +91,15 @@ of it fits.
     reads only `wbm_init/`, `wbm_output/<id>/` and `WBM_run_state/`, and the spool variant hashes the init,
     image, code and network, so the file is never published or hashed.
 
+12. **A run binds a writable folder of its own at the code's `pol_key_dir`** when `model/RIMS.conf` sets it
+    (uncommented) to a path inside a read-only code mount (`/wbm/model/`, `/wbm/utilities/`, `/wbm/lib_dir/`):
+    `<work dir>/polygon_keys`, mounted after them and used by both the WBM run and `PostProcessing.pl`
+    (`sim._polygon_keys_bind`). `utilities/spatial_aggregation.pl` creates that folder and writes a key
+    (mask) file per polygon set; upstream a52f0b6 (`26.10.0-r1`) sets it to
+    `/wbm/utilities/RIMS_polygon_keys/`. A run of a tree that sets it elsewhere or not at all is unchanged.
+    The runtime creates the empty mount point `utilities/RIMS_polygon_keys/` in the code cache; the tree
+    hash counts files only, so the cached tree still verifies.
+
 ## Alternatives considered
 
 | Option | Why it lost |
@@ -124,3 +133,8 @@ of it fits.
   (SLURM 22437414), Wyoming 366 days (SLURM 22437494) and Global 31 days on 7 cores (SLURM 22437593). The
   compute estimate's constants hold for 26.10.0 within their headrooms (the numbers are in
   `compute_estimate.py`).
+- `wbm-code/wbm/26.10.0-r1/` (2026-12-12) is upstream a52f0b6: the 26.10.0 tree with UNH's fix for a
+  Polygon_Aggregation `IDs` that names a data `.init` (`lib_dir/RIMS/WBM.pm` line 1064) and a `RIMS.conf`
+  that sets `pol_key_dir` (item 12): tree hash `22cef023…`, pinned to `wbm-v3-lite` 3.0.0. A Wyoming_tracking_Post
+  run of one year (SLURM 22667850) post-processed in 123 s and wrote 276 western-states aggregates
+  (the output's spatial_agg folder, `.nc` and `.csv`) and its key file in `<work dir>/polygon_keys`.
