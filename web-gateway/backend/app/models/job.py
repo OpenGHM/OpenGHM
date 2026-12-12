@@ -683,8 +683,8 @@ class CodeDeriveRequest(BaseModel):
     image is accepted."""
 
     #: The code's name in the manifest; `wbm` is the only one there is.
-    name: str = "wbm"
-    version: str = Field(min_length=1)
+    name: str = Field(default="wbm", min_length=1, max_length=64, pattern=r"^[0-9A-Za-z._-]+$")
+    version: str = Field(min_length=1, max_length=64, pattern=r"^[0-9A-Za-z._-]+$")
     slug: str | None = Field(default=None, max_length=MAX_SLUG_LENGTH)
 
 

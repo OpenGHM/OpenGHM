@@ -189,6 +189,8 @@ def _encodable(value: str) -> str:
         value.encode("utf-8")
     except UnicodeEncodeError:
         raise PydanticCustomError("invalid_text", "must be valid text")
+    if any(ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 for c in value):
+        raise PydanticCustomError("invalid_text", "must not contain control characters")
     return value
 
 
