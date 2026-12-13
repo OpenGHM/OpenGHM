@@ -27,7 +27,7 @@ export function ForeignDraft() {
             >
               <Lock />
             </span>
-            <h2 id="foreign-draft-title" className="text-xl font-[650] tracking-[-0.01em] text-foreground">
+            <h2 id="foreign-draft-title" className="text-[20px] font-[650] tracking-[-0.01em] text-foreground">
               This snapshot draft belongs to another user
             </h2>
             <p className="max-w-md text-sm text-muted-foreground text-pretty">
