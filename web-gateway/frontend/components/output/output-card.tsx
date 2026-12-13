@@ -96,7 +96,8 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
     resolved && !problem && screenPixels !== null
       ? `${base}/map?${mapQuery({ variable: resolved.variable.name, resolution: resolved.resolution, date: resolved.date }, effective, width)}`
       : null;
-  const map = useOutputJson<MapAnswer>(mapUrl);
+  const [mapRetry, setMapRetry] = useState(0);
+  const map = useOutputJson<MapAnswer>(mapUrl, mapRetry);
   const legend = map.data?.legend ?? null;
   const image = useMemo(
     () => (map.data ? { url: `data:${map.data.mediaType ?? "image/png"};base64,${map.data.base64}`, bbox: map.data.bbox } : null),
@@ -108,7 +109,8 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
     resolved && effective.point
       ? `${base}/series?${seriesQuery({ variable: resolved.variable.name, resolution: resolved.resolution, date: resolved.date }, effective.point)}`
       : null;
-  const series = useOutputJson<Series>(seriesUrl);
+  const [seriesRetry, setSeriesRetry] = useState(0);
+  const series = useOutputJson<Series>(seriesUrl, seriesRetry);
   const shown = useMemo(() => {
     if (!series.data || series.dataUrl !== seriesUrl) return null;
     const keep = filterSeries(
@@ -247,9 +249,14 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
         {map.problem && (
           <p
             role="alert"
-            className="absolute inset-x-3 bottom-3 z-[1000] rounded-lg bg-card/95 px-3 py-2 text-sm text-destructive shadow-sm"
+            className="absolute inset-x-3 bottom-3 z-[1000] flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-card/95 px-3 py-2 text-sm text-destructive shadow-sm"
           >
             {map.problem.message}
+            {map.problem.kind === "error" && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setMapRetry((n) => n + 1)}>
+                Try again
+              </Button>
+            )}
           </p>
         )}
       </div>
@@ -292,6 +299,11 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
                 {series.problem.kind === "limit" && resolution === "daily"
                   ? " Daily series are read for the calendar year of the chosen date."
                   : ""}
+                {series.problem.kind === "error" && (
+                  <Button type="button" variant="outline" size="sm" className="ml-3" onClick={() => setSeriesRetry((n) => n + 1)}>
+                    Try again
+                  </Button>
+                )}
               </p>
             )}
             {shown && !series.problem && (

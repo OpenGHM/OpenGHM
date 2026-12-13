@@ -116,6 +116,43 @@ describe("the Output card", () => {
     await waitFor(() => expect(lastMap().searchParams.has("ramp")).toBe(false));
   });
 
+  it("offers Try again when Anvil cannot be reached for a map, and asks for it again", async () => {
+    let failing = true;
+    stub({
+      "/map": () =>
+        failing
+          ? Response.json({ detail: { code: "anvil_unreachable", message: "down" } }, { status: 503 })
+          : Response.json({ bbox: inventory.grid.bounds, units: "mm", time: "2001", legend, base64: "AA==" }),
+    });
+    render(<OutputCard source={source} />);
+    await screen.findByText("Anvil could not be reached to read the output. Try again in a moment.");
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("image").textContent).toBe("image"));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("offers Try again when Anvil cannot be reached for a cell's series", async () => {
+    search = "ovar=runoff&ores=monthly&odate=2000-03&opoint=1.25,2.5";
+    let failing = true;
+    stub({
+      "/series": () =>
+        failing
+          ? Response.json({ detail: { code: "anvil_unreachable", message: "down" } }, { status: 503 })
+          : Response.json({
+              point: { lon: 1.25, lat: 2.5, cellLon: 1.25, cellLat: 2.5 },
+              units: "mm",
+              times,
+              values: times.map((_, i) => i),
+            }),
+    });
+    render(<OutputCard source={source} />);
+    const retry = await screen.findAllByRole("button", { name: "Try again" });
+    failing = false;
+    fireEvent.click(retry[retry.length - 1]);
+    await screen.findByText(/24 of 24 points/);
+  });
+
   it("does not ask for a map whose range is upside down", async () => {
     stub();
     render(<OutputCard source={source} />);
