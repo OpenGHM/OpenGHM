@@ -311,7 +311,15 @@ async def register(body: RegisterRequest):
         "created_at": now,
         "updated_at": now,
     }
-    await db.users.insert_one(doc)
+    try:
+        await db.users.insert_one(doc)
+    except DuplicateKeyError:
+        # Two submissions of the same address raced past the lookup above; the
+        # unique index on users.email let one in.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists",
+        )
     await log_event("user_registered", actor_id=user_id, actor_email=body.email)
 
     # Best-effort — send_email() itself swallows provider errors so a flaky

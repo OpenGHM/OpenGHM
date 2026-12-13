@@ -11,6 +11,9 @@ import { Recaptcha } from "@/components/auth/recaptcha";
 
 /** The shortest password the form accepts. */
 const MIN_PASSWORD_LENGTH = 8;
+/** The longest name and organization the backend stores (models/user.py). */
+const MAX_NAME_LENGTH = 100;
+const MAX_ORGANIZATION_LENGTH = 200;
 
 const FIELD_LABELS: Record<string, string> = {
   email: "Email",
@@ -160,6 +163,7 @@ export function RegisterForm({ siteKey }: { siteKey: string }) {
               onChange={(e) => setName(e.target.value)}
               placeholder="Jane Smith"
               required
+              maxLength={MAX_NAME_LENGTH}
               autoComplete="name"
             />
           </div>
@@ -183,6 +187,7 @@ export function RegisterForm({ siteKey }: { siteKey: string }) {
               value={organization}
               onChange={(e) => setOrganization(e.target.value)}
               placeholder="Purdue University"
+              maxLength={MAX_ORGANIZATION_LENGTH}
               autoComplete="organization"
             />
           </div>

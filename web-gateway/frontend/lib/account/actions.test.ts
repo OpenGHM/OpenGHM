@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const { cookieStore, currentSession, client } = vi.hoisted(() => ({
   cookieStore: { set: vi.fn() },
   currentSession: vi.fn(),
-  client: { post: vi.fn(), delete: vi.fn() },
+  client: { post: vi.fn(), delete: vi.fn(), patch: vi.fn() },
 }));
 vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
 vi.mock("@/lib/auth", () => ({ auth: currentSession }));
 vi.mock("@/lib/api-client", () => ({ getApiClient: async () => client }));
 
-import { changePassword, connectCilogon, disconnectCilogon } from "@/lib/account/actions";
+import { changePassword, connectCilogon, disconnectCilogon, updateMe } from "@/lib/account/actions";
 import { SSO_CONNECT_COOKIE } from "@/lib/sso-connect";
 
 afterEach(() => {
@@ -116,5 +116,20 @@ describe("changePassword", () => {
       ok: false,
       message: "Failed to change password.",
     });
+  });
+});
+
+describe("updateMe", () => {
+  it("returns a 422's field errors as one sentence: a list as the message crashed the profile page", async () => {
+    client.patch.mockRejectedValue({
+      response: {
+        data: {
+          detail: [{ type: "name_length", loc: ["body", "name"], msg: "name must be 1 to 100 characters", input: "N" }],
+        },
+      },
+    });
+    const result = await updateMe({ name: "N".repeat(101) });
+    expect(result).toEqual({ ok: false, message: "Name must be 1 to 100 characters." });
+    expect(typeof (result as { message: unknown }).message).toBe("string");
   });
 });

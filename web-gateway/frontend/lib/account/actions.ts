@@ -4,13 +4,23 @@ import { cookies } from "next/headers";
 import { getApiClient } from "@/lib/api-client";
 import { auth } from "@/lib/auth";
 import { SSO_CONNECT_COOKIE, SSO_CONNECT_MAX_AGE_SECONDS, connectCookieValue } from "@/lib/sso-connect";
+import { refusalMessage } from "@/lib/account/refusal";
 import type { UserProfile } from "@/lib/account/types";
+
+/**
+ * The signed-in user's profile, or the error the read failed with. The profile
+ * page needs the difference between a 401 (the backend no longer accepts the
+ * session: sign in again) and any other failure (say so, keep the page).
+ */
+export async function fetchMeOrThrow(): Promise<UserProfile> {
+  const client = await getApiClient();
+  const res = await client.get<UserProfile>("/api/v1/users/me");
+  return res.data;
+}
 
 export async function fetchMe(): Promise<UserProfile | null> {
   try {
-    const client = await getApiClient();
-    const res = await client.get<UserProfile>("/api/v1/users/me");
-    return res.data;
+    return await fetchMeOrThrow();
   } catch {
     return null;
   }
@@ -24,10 +34,7 @@ export async function updateMe(
     const res = await client.patch<UserProfile>("/api/v1/users/me", updates);
     return { ok: true, profile: res.data };
   } catch (err) {
-    const detail =
-      (err as { response?: { data?: { detail?: string } } })?.response?.data
-        ?.detail ?? "Update failed.";
-    return { ok: false, message: detail };
+    return { ok: false, message: refusalMessage(err, "Update failed.") };
   }
 }
 
@@ -94,10 +101,7 @@ export async function connectCilogon(): Promise<{ ok: true } | { ok: false; mess
     });
     return { ok: true };
   } catch (err) {
-    const detail =
-      (err as { response?: { data?: { detail?: string } } })?.response?.data
-        ?.detail ?? "Could not start connecting CILogon.";
-    return { ok: false, message: detail };
+    return { ok: false, message: refusalMessage(err, "Could not start connecting CILogon.") };
   }
 }
 
@@ -109,9 +113,6 @@ export async function disconnectCilogon(): Promise<{ ok: true } | { ok: false; m
     await client.delete("/api/v1/users/me/sso");
     return { ok: true };
   } catch (err) {
-    const detail =
-      (err as { response?: { data?: { detail?: string } } })?.response?.data
-        ?.detail ?? "Could not disconnect CILogon.";
-    return { ok: false, message: detail };
+    return { ok: false, message: refusalMessage(err, "Could not disconnect CILogon.") };
   }
 }

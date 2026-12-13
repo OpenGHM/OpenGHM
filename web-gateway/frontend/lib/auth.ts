@@ -509,6 +509,11 @@ export const authConfig: NextAuthConfig = {
 
   pages: {
     signIn: "/auth/signin",
+    // Without this, a callback Auth.js cannot match to a sign-in it started (the
+    // state cookie expired after 15 minutes, a second tab, the back button after
+    // CILogon) lands on its own bare "problem with the server configuration"
+    // page, status 500. The sign-in page says the CILogon sign-in did not work.
+    error: "/auth/signin",
   },
 
   session: {

@@ -1,6 +1,7 @@
 "use server";
 
 import { getApiClient } from "@/lib/api-client";
+import { refusalMessage } from "@/lib/account/refusal";
 
 /**
  * Revokes the current user's refresh token on the backend (see
@@ -35,9 +36,9 @@ export async function resendVerificationEmail(): Promise<{
     );
     return { ok: true, message: res.data.detail };
   } catch (err) {
-    const detail =
-      (err as { response?: { data?: { detail?: string } } })?.response?.data
-        ?.detail ?? "Could not resend verification email. Please try again.";
-    return { ok: false, message: detail };
+    return {
+      ok: false,
+      message: refusalMessage(err, "Could not resend verification email. Please try again."),
+    };
   }
 }

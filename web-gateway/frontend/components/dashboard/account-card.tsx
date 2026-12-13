@@ -136,6 +136,7 @@ export function AccountCard({
                   id="account-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  maxLength={100}
                 />
               </div>
               <div className="space-y-1.5">
@@ -145,6 +146,7 @@ export function AccountCard({
                   value={organization}
                   onChange={(e) => setOrganization(e.target.value)}
                   placeholder="Purdue University"
+                  maxLength={200}
                 />
               </div>
               {profileError && (

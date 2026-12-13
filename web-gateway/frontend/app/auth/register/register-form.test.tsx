@@ -31,6 +31,12 @@ describe("the register form", () => {
     expect(screen.getByLabelText("Password").getAttribute("aria-describedby")).toBe("password-help");
   });
 
+  it("limits the name and organization to what the backend stores", () => {
+    render(<RegisterForm siteKey="" />);
+    expect(screen.getByLabelText("Full name").getAttribute("maxlength")).toBe("100");
+    expect(screen.getByLabelText("Organization (optional)").getAttribute("maxlength")).toBe("200");
+  });
+
   it("shows a mismatch under the confirm field once it has been left, and clears it when they match", () => {
     render(<RegisterForm siteKey="" />);
     fill("Password", "long-enough-1");

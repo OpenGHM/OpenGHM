@@ -19,6 +19,9 @@ LowercaseEmail = Annotated[EmailStr, AfterValidator(str.lower)]
 # custom error so the 422 reads "must be at least 8 characters" for the field
 # the form names, not pydantic's "Value error, ..." wrapping.
 MIN_PASSWORD_LENGTH = 8
+# bcrypt reads only the first 72 bytes: with a longer password any ending would
+# sign in, and the person would never know. Refuse it instead of truncating.
+MAX_PASSWORD_BYTES = 72
 
 
 def _long_enough(value: str) -> str:
@@ -27,6 +30,16 @@ def _long_enough(value: str) -> str:
             "password_too_short",
             "must be at least {min_length} characters",
             {"min_length": MIN_PASSWORD_LENGTH},
+        )
+    try:
+        size = len(value.encode("utf-8"))
+    except UnicodeEncodeError:  # a lone surrogate: bcrypt could not take it
+        raise PydanticCustomError("invalid_text", "must be valid text")
+    if size > MAX_PASSWORD_BYTES:
+        raise PydanticCustomError(
+            "password_too_long",
+            "must be at most {max_bytes} bytes (about {max_bytes} characters)",
+            {"max_bytes": MAX_PASSWORD_BYTES},
         )
     return value
 
@@ -148,6 +161,19 @@ class RegisterRequest(BaseModel):
     # so this stays optional rather than required.
     recaptcha_token: str | None = None
 
+    # The same rules as editing the profile (UserUpdateRequest): an account
+    # must not be able to start with a name the profile page would refuse to
+    # save, or one Mongo cannot store.
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _clean_name(v)
+
+    @field_validator("organization")
+    @classmethod
+    def _organization(cls, v: str | None) -> str | None:
+        return _clean_organization(v)
+
 
 class SsoLoginRequest(BaseModel):
     """POST /auth/sso-login — see app.core.config.INTERNAL_SERVICE_SECRET
@@ -202,6 +228,26 @@ def display_name(name: object, email: str | None) -> str:
     return (email or "").split("@")[0]
 
 
+def _clean_name(v: str | None) -> str:
+    if v is None:
+        raise PydanticCustomError("name_required", "name cannot be null")
+    v = _encodable(v).strip()
+    if not 1 <= len(v) <= 100:
+        raise PydanticCustomError("name_length", "name must be 1 to 100 characters")
+    return v
+
+
+def _clean_organization(v: str | None) -> str | None:
+    if v is None:
+        return None
+    v = _encodable(v).strip()
+    if len(v) > 200:
+        raise PydanticCustomError(
+            "organization_length", "organization must be at most 200 characters"
+        )
+    return v or None
+
+
 class UserUpdateRequest(BaseModel):
     """PATCH /users/me — self-service profile edits only. No `role` field:
 
@@ -215,26 +261,12 @@ class UserUpdateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _name(cls, v: str | None) -> str:
-        if v is None:
-            raise PydanticCustomError("name_required", "name cannot be null")
-        v = _encodable(v).strip()
-        if not 1 <= len(v) <= 100:
-            raise PydanticCustomError(
-                "name_length", "name must be 1 to 100 characters"
-            )
-        return v
+        return _clean_name(v)
 
     @field_validator("organization")
     @classmethod
     def _organization(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
-        v = _encodable(v).strip()
-        if len(v) > 200:
-            raise PydanticCustomError(
-                "organization_length", "organization must be at most 200 characters"
-            )
-        return v or None
+        return _clean_organization(v)
 
 
 class UserListResponse(BaseModel):

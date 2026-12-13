@@ -215,6 +215,12 @@ describe("whether CILogon is configured", () => {
   });
 });
 
+describe("where NextAuth sends its errors", () => {
+  it("shows them on the sign-in page, not on Auth.js's own 500 page", () => {
+    expect(authConfig.pages).toMatchObject({ signIn: "/auth/signin", error: "/auth/signin" });
+  });
+});
+
 describe("the email-and-password sign-in", () => {
   type Authorize = (c: Record<string, string>, r?: unknown) => Promise<unknown>;
   const authorize = (authConfig.providers[0] as unknown as { authorize: Authorize }).authorize;

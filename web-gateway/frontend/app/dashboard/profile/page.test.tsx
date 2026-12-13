@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
-const { requireSession, fetchMe } = vi.hoisted(() => ({
+const { requireSession, fetchMe, redirectToSignIn } = vi.hoisted(() => ({
   requireSession: vi.fn(),
   fetchMe: vi.fn(),
+  redirectToSignIn: vi.fn(() => {
+    throw new Error("redirect");
+  }),
 }));
 vi.mock("@/lib/auth", () => ({ cilogonConfigured: false }));
-vi.mock("@/lib/auth-guard", () => ({ requireSession }));
-vi.mock("@/lib/account/actions", () => ({ fetchMe }));
+vi.mock("@/lib/auth-guard", () => ({
+  requireSession,
+  redirectToSignIn,
+  isUnauthorizedError: (e: unknown) => (e as { response?: { status?: number } })?.response?.status === 401,
+}));
+vi.mock("@/lib/account/actions", () => ({ fetchMeOrThrow: fetchMe }));
 vi.mock("@/components/layout/page-hero", () => ({
   PageHero: () => null,
   PageBody: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -50,5 +57,13 @@ describe("the profile page", () => {
     fetchMe.mockRejectedValue(new Error("boom"));
     await renderPage();
     expect(screen.getByText(/Failed to load your profile/)).toBeTruthy();
+  });
+
+  it("sends the visitor to sign in, back to the profile, when the backend answers 401", async () => {
+    requireSession.mockResolvedValue({});
+    const unauthorized = Object.assign(new Error("401"), { response: { status: 401 } });
+    fetchMe.mockRejectedValue(unauthorized);
+    await expect(renderPage()).rejects.toThrow("redirect");
+    expect(redirectToSignIn).toHaveBeenCalledWith("/dashboard/profile");
   });
 });
