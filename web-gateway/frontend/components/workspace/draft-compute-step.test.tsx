@@ -204,7 +204,7 @@ describe("DraftComputeStep: the estimate from the recommendation", () => {
     compute({ local: { ...LOCAL, slurm: { cores: null } }, recommended: { cores: 16, walltime: "111:30:00" } });
     expect(tile("Estimated time").textContent).toContain("4 d 15 hModel snapshot's recommendation");
     expect(tile("Estimated time").textContent).not.toMatch(/limit for one job|\d+ jobs/);
-    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job, up to 2 weeks in all.");
+    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in next jobs, up to 2 weeks in all.");
     expect(tile("Time limit").textContent).not.toContain("How long SLURM lets the job run");
   });
 
@@ -355,15 +355,11 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
 
   it("says a run cut to one job's limit goes on in more than one job", () => {
     compute({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job, up to 2 weeks in all.");
+    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in next jobs, up to 2 weeks in all.");
     cleanup();
-    // nine days estimated is 216 h of work: three jobs of 96 h (the 50% headroom is on what one job asks, not on the work)
+    // ADR 0037: the limit is said as a time, never as a number of jobs
     compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 9 * 86400, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("Time limit").textContent).toContain("The run goes on in next jobs (about 3), up to 2 weeks in all.");
-    cleanup();
-    // twelve and a half days (302 h) fits the 4 jobs the 2 weeks allow, and is never said to take five
-    compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 302 * 3600, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("Time limit").textContent).toContain("(about 4)");
+    expect(tile("Time limit").textContent).not.toMatch(/about \d/);
   });
 
   it("agrees with itself: the stepper, the memory bar and its legend all use the estimate's cores, not the snapshot's", () => {
