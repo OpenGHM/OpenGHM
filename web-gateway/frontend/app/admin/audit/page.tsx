@@ -11,7 +11,7 @@ import { auditHref, parseDay } from "@/lib/admin/audit-href";
 import { loadOrSignIn } from "@/lib/admin/load";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import type { AuditFilters, AuditLogListResponse } from "@/lib/admin/types";
-import { parsePageNumber } from "@/lib/url-params";
+import { firstParam, parsePageNumber } from "@/lib/url-params";
 
 export const metadata: Metadata = { title: "Audit log | OpenGHM Admin" };
 
@@ -20,22 +20,23 @@ const EMPTY_AUDIT: AuditLogListResponse = { items: [], total_count: 0, page: 1, 
 export default async function AdminAuditPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; category?: string; actor_id?: string; date_from?: string; date_to?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const page = parsePageNumber(params.page);
+  const page = parsePageNumber(firstParam(params.page));
+  const categoryParam = firstParam(params.category);
   const category =
-    params.category === "auth" ||
-    params.category === "job" ||
-    params.category === "system" ||
-    params.category === "content"
-      ? params.category
+    categoryParam === "auth" ||
+    categoryParam === "job" ||
+    categoryParam === "system" ||
+    categoryParam === "content"
+      ? categoryParam
       : undefined;
   const filters: AuditFilters = {
     category,
-    actor_id: params.actor_id?.trim().slice(0, 128) || undefined,
-    date_from: parseDay(params.date_from),
-    date_to: parseDay(params.date_to),
+    actor_id: firstParam(params.actor_id)?.trim().slice(0, 128) || undefined,
+    date_from: parseDay(firstParam(params.date_from)),
+    date_to: parseDay(firstParam(params.date_to)),
   };
 
   const auditResult = await loadOrSignIn(pathWithQuery("/admin/audit", params), () =>

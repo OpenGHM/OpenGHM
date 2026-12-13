@@ -37,3 +37,12 @@ export function parsePageNumber(v: string | null | undefined): number {
   const n = v.length > MAX_SAFE_DIGITS ? MAX_PAGE : Number(v);
   return n < 1 ? 1 : Math.min(n, MAX_PAGE);
 }
+
+/**
+ * One query parameter as a string. A repeated key (`?q=a&q=b`) reaches a page as
+ * an array, and a string method called on it (`.trim()`) is a crash that blanks
+ * the page; the first value is the one used, as everywhere else.
+ */
+export function firstParam(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v;
+}

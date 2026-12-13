@@ -10,7 +10,7 @@ import { fetchUsers } from "@/lib/admin/actions";
 import { loadOrSignIn } from "@/lib/admin/load";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import type { UserListResponse } from "@/lib/admin/types";
-import { parsePageNumber } from "@/lib/url-params";
+import { firstParam, parsePageNumber } from "@/lib/url-params";
 
 export const metadata: Metadata = { title: "Users | OpenGHM Admin" };
 
@@ -19,20 +19,22 @@ const EMPTY_USERS: UserListResponse = { items: [], total_count: 0, page: 1, tota
 export default async function AdminUsersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; role?: string; q?: string; is_active?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth();
   const isAdmin = session?.user.role === "admin";
 
   const params = await searchParams;
-  const page = parsePageNumber(params.page);
+  const page = parsePageNumber(firstParam(params.page));
+  const roleParam = firstParam(params.role);
+  const isActiveParam = firstParam(params.is_active);
   const role =
-    params.role === "admin" || params.role === "staff" || params.role === "user" || params.role === "guest"
-      ? params.role
+    roleParam === "admin" || roleParam === "staff" || roleParam === "user" || roleParam === "guest"
+      ? roleParam
       : undefined;
-  const q = params.q?.trim() || undefined;
+  const q = firstParam(params.q)?.replace(/\0/g, "").trim().slice(0, 100) || undefined;
   const isActive =
-    params.is_active === "true" ? true : params.is_active === "false" ? false : undefined;
+    isActiveParam === "true" ? true : isActiveParam === "false" ? false : undefined;
 
   const usersResult = await loadOrSignIn(pathWithQuery("/admin/users", params), () =>
     fetchUsers(page, role, { q, is_active: isActive })
@@ -48,7 +50,7 @@ export default async function AdminUsersPage({
           : "Read-only view — role and status changes require admin."
       }
     >
-      <UserSearchFilters initialQuery={q} role={role} status={params.is_active} />
+      <UserSearchFilters initialQuery={q} role={role} status={isActiveParam} />
 
       <Card>
         <CardHeader>
@@ -68,7 +70,7 @@ export default async function AdminUsersPage({
                 page={page}
                 totalPages={users.total_pages}
                 basePath="/admin/users"
-                params={{ role, q, is_active: params.is_active }}
+                params={{ role, q, is_active: isActiveParam }}
               />
             </>
           )}

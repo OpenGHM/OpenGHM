@@ -12,7 +12,7 @@ import { pathWithQuery } from "@/lib/auth-redirect";
 import { fetchJobs } from "@/lib/jobs/actions";
 import { STATUS_TABS, parseStatusFilter } from "@/lib/jobs/filters";
 import type { JobListResponse } from "@/lib/jobs/types";
-import { parsePageNumber } from "@/lib/url-params";
+import { firstParam, parsePageNumber } from "@/lib/url-params";
 
 export const metadata: Metadata = { title: "Simulations | OpenGHM Admin" };
 
@@ -21,13 +21,13 @@ const EMPTY_JOBS: JobListResponse = { items: [], total_count: 0, page: 1, total_
 export default async function AdminJobsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; status?: string; user_id?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const page = parsePageNumber(params.page);
+  const page = parsePageNumber(firstParam(params.page));
   // An unknown status would answer 422 and blank the list.
-  const statusFilter = parseStatusFilter(params.status);
-  const userId = params.user_id || undefined;
+  const statusFilter = parseStatusFilter(firstParam(params.status));
+  const userId = firstParam(params.user_id) || undefined;
 
   const jobsResult = await loadOrSignIn(pathWithQuery("/admin/jobs", params), () =>
     fetchJobs(page, statusFilter, userId || "*")
