@@ -60,3 +60,26 @@ describe("CitationCard", () => {
     expect(container.querySelector("pre")!.textContent).not.toContain("author");
   });
 });
+
+describe("corner cases: odd authors and missing links", () => {
+  it("cites a v3 snapshot with no creators and no relatedLink, and does not split an astral initial", () => {
+    const base = fakeDataset();
+    // the spec asks for one creator at least; a record that has none must still cite
+    const bare = { ...base, about: { ...base.about, creator: [], relatedLink: undefined } } as unknown as typeof base;
+    const { container, unmount } = render(<CitationCard dataset={bare} path="/repository/x" siteUrl="https://openghm.org" />);
+    const pre = () => container.querySelector("pre")!.textContent!;
+    expect(pre()).toBe(`${base.about.name} [Dataset]. (2026). OpenGHM. https://openghm.org/repository/x`);
+    expect(screen.queryByText(/primary publication/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "BibTeX" }));
+    expect(pre()).not.toContain("author");
+    unmount();
+
+    // a given name that starts with a character outside the BMP, and a one-word name
+    const odd = { ...base, about: { ...base.about, creator: [{ name: "\u{1D49C}da Lovelace" }, { name: "Plato" }] } } as typeof base;
+    const again = render(<CitationCard dataset={odd} path="/repository/x" siteUrl="https://openghm.org" />);
+    const text = again.container.querySelector("pre")!.textContent!;
+    expect(text).toContain("Lovelace, \u{1D49C}.");
+    expect(text).not.toContain("\uD835.");
+    expect(text).toContain("Plato (2026)");
+  });
+});

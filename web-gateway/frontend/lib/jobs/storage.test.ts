@@ -3,6 +3,7 @@ import {
   bytesToGb,
   daysUntil,
   describeBytes,
+  describeCount,
   describeRunSize,
   filesGone,
   parseLimit,
@@ -127,5 +128,20 @@ describe("a limit typed in gigabytes", () => {
     expect(parseLimit("1.5", "files")).toBeUndefined();
     expect(bytesToGb(1.5e12)).toBe("1500");
     expect(bytesToGb(2.5e9)).toBe("2.5");
+  });
+});
+
+describe("corner cases: sizes at a unit's edge", () => {
+  it("rolls a size that rounds up to the next unit over, and survives huge and odd values", () => {
+    expect(describeBytes(999_600)).toBe("1 MB");
+    expect(describeBytes(999_600_000)).toBe("1 GB");
+    expect(describeBytes(999_600_000_000)).toBe("1 TB");
+    expect(describeBytes(999_499_999)).toBe("999 MB");
+    expect(describeBytes(99_960_000_000)).toBe("100 GB");
+    expect(describeBytes(5e15)).toBe("5000 TB");
+    expect(describeBytes(0)).toBe("0 B");
+    expect(describeBytes(-5)).toBe("0 B");
+    expect(describeBytes(Number.NaN)).toBe("0 B");
+    expect(describeCount(12_345_678_901)).toBe("12,345,678,901");
   });
 });

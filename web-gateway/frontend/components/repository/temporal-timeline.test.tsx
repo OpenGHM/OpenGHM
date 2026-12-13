@@ -45,3 +45,20 @@ describe("TemporalTimeline", () => {
     expect(container.firstChild).toBeNull();
   });
 });
+
+describe("corner cases: coverages at the extremes", () => {
+  it("keeps the bar on the scale for one day, a century and a reversed coverage", () => {
+    const day = timelineAxis("2000-02-29", "2000-02-29")!;
+    expect(day.width).toBe(0);
+    expect(day.left).toBeGreaterThan(0);
+    // a coverage longer than the widest step is clamped to the bar, never past it
+    const long = timelineAxis("1700-01-01", "2200-12-31")!;
+    expect(long.left).toBeGreaterThanOrEqual(0);
+    expect(long.left + long.width).toBeLessThanOrEqual(100);
+    expect(long.ticks).toHaveLength(5);
+    // end before start: no negative width
+    expect(timelineAxis("2009-12-31", "2000-01-01")!.width).toBe(0);
+    // a run ending mid-year lights only the ticks it reaches into (intended: 2010 is past June 2005)
+    expect([...timelineAxis("2000-01-01", "2005-06-30")!.lit]).toEqual([2000]);
+  });
+});

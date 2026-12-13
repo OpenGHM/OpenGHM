@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ComputeEstimate } from "@/lib/jobs/types";
+import type { ComputeEstimate, SpoolCheck } from "@/lib/jobs/types";
 import {
   ANVIL_SHARED_MB_PER_CORE,
   automaticWalltimeLabel,
@@ -459,3 +459,46 @@ describe("the estimate (ADR 0048)", () => {
     expect(describeEstimateMemory(ESTIMATE)).toBe("for about 7.6 GB of memory");
   });
 });
+
+describe("corner cases: no measured post-processing, odd walltimes, a cached answer with no clock", () => {
+  const rec = { cores: 8, walltime: "5:14:53" };
+
+  it("treats a missing postProcessingWalltime as zero, never as a failure, and shows an unreadable check time as no time", () => {
+    // a v3 snapshot that post-processes but has no measured post-processing time
+    expect(effectiveCompute({ cores: null }, rec, true)).toMatchObject({
+      cores: 8,
+      walltime: "7:52:20",
+      walltimeCapped: false,
+      includesPostProcessing: false,
+    });
+    expect(runOverLimitFor(rec, true)).toBeNull();
+    expect(postProcessingShare({ ...rec, postProcessingWalltime: "garbage" }, true)).toBe(0);
+    // a recommendation SLURM cannot read: nothing is estimated, and it is shown as written
+    expect(recommendedSeconds({ cores: 1, walltime: "soon" })).toBeNull();
+    expect(withHeadroom("soon")).toBeNull();
+    expect(describeSlurmTime("soon")).toBe("soon");
+    expect(effectiveCompute({ cores: 4 }, { cores: 1, walltime: "soon" })).toMatchObject({ walltime: null, walltimeCapped: false });
+    // SLURM's own shapes: days with hours only, and the cap for one job
+    expect(parseSlurmTime("4-0")).toBe(4 * 86400);
+    expect(withHeadroom("4-0")).toBe("96:00:00");
+    expect(effectiveCompute({ cores: null }, { cores: 8, walltime: "100:00:00" }).walltimeCapped).toBe(true);
+    // an estimate of 0 s and a check whose time does not parse
+    expect(describeEstimateRange({ ...ESTIMATE_ZERO, estimated_seconds: 0 })).toBe("0 s");
+    const check = { state: "cached", checked_at: "not a time" } as unknown as SpoolCheck;
+    const note = describeEstimateWithCache({ ...ESTIMATE_ZERO, estimated_seconds_again: 60 }, check).notes[0];
+    expect(note).not.toContain("checked )");
+  });
+});
+
+const ESTIMATE_ZERO: ComputeEstimate = {
+  cores: 3,
+  walltime: "6:45:00",
+  walltime_seconds: 24300,
+  estimated_seconds: 16200,
+  memory_bytes: 7_600_000_000,
+  basis: "measured",
+  simulated_days: 41,
+  reference_days: 41,
+  capped: false,
+  reference: {},
+};

@@ -29,3 +29,24 @@ describe("OutputVariablesTable", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 });
+
+describe("corner cases: no variables, many variables, long names", () => {
+  it("renders an empty list as a header only, and 54 long-named variables behind one button", () => {
+    const { unmount } = render(<OutputVariablesTable variables={[]} />);
+    expect(screen.getAllByRole("row")).toHaveLength(1);
+    expect(screen.queryByRole("button")).toBeNull();
+    unmount();
+
+    const many = Array.from({ length: 54 }, (_, i) => ({
+      name: `IrrFlow_mm_${"x".repeat(80)}_${i}`,
+      fullName: `Irrigation flow ${"very long ".repeat(30)}${i}`,
+      unit: "m3/sec",
+    }));
+    render(<OutputVariablesTable variables={many} />);
+    expect(screen.getAllByRole("row")).toHaveLength(1 + 5);
+    fireEvent.click(screen.getByRole("button", { name: "Show 49 more" }));
+    expect(screen.getAllByRole("row")).toHaveLength(1 + 54);
+    // the long full name wraps instead of widening the table
+    expect(screen.getByText(many[0].fullName).className).toContain("whitespace-normal");
+  });
+});

@@ -85,9 +85,20 @@ export function treeHref(pathname: string, folder: string, file: string | null =
  */
 export function treeBaseUrl(files: ListedFile[]): string | null {
   for (const f of files) {
-    if (f.url && f.path && f.url.endsWith(f.path)) return f.url.slice(0, f.url.length - f.path.length);
+    if (!f.url || !f.path) continue;
+    // The backend writes the URL with the key percent-encoded (`quote(key)`), the path as it is.
+    for (const spelled of [f.path, quotePath(f.path)]) {
+      if (f.url.endsWith(spelled)) return f.url.slice(0, f.url.length - spelled.length);
+    }
   }
   return null;
+}
+
+/** A key as Python's `urllib.parse.quote` writes it: `/` stays, and so do only `A-Za-z0-9_.-~`. */
+function quotePath(path: string): string {
+  return encodeURIComponent(path)
+    .replaceAll("%2F", "/")
+    .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 /** A `.json` file's text, pretty-printed when it parses; otherwise as it is. */

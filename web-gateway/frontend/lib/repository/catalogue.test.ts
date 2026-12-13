@@ -306,3 +306,14 @@ describe("card text", () => {
     expect(periodLabel(one)).toBe("2001");
   });
 });
+
+describe("corner cases: tags nobody listed", () => {
+  it("humanizes an unknown tag, including one named like an Object property", () => {
+    expect(humanizeTag("constructor")).toBe("Constructor");
+    expect(humanizeTag("toString")).toBe("ToString");
+    expect(humanizeTag("__proto__")).toBe("Proto");
+    expect(humanizeTag("---")).toBe("---");
+    expect(humanizeTag("")).toBe("");
+    expect(humanizeTag("water_tracking-v3")).toBe("Water tracking v3");
+  });
+});

@@ -12,7 +12,7 @@ function formatAuthorAPA(name: string): string {
   const last = parts[parts.length - 1];
   const initials = parts
     .slice(0, -1)
-    .map((p) => p[0].toUpperCase() + ".")
+    .map((p) => Array.from(p)[0].toUpperCase() + ".")
     .join(" ");
   return `${last}, ${initials}`;
 }

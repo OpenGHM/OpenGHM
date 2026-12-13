@@ -339,8 +339,7 @@ export const ABOUT_TAGS = Object.keys(TAG_LABELS) as AboutTag[];
 /** A tag as people read it: "ancillary-data" is "Ancillary data". The URL and the
  *  API keep the raw value; an unknown tag is capitalised with its hyphens spaced. */
 export function humanizeTag(tag: string): string {
-  const known = (TAG_LABELS as Record<string, string | undefined>)[tag];
-  if (known) return known;
+  if (Object.hasOwn(TAG_LABELS, tag)) return TAG_LABELS[tag as AboutTag];
   const spaced = tag.replace(/[_-]+/g, " ").trim();
   if (!spaced) return tag;
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);

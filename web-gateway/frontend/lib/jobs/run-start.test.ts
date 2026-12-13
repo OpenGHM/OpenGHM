@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRunStart, nearestValidStart, runStartRulePhrase } from "@/lib/jobs/run-start";
+import { checkRunStart, isRealDate, nearestValidStart, runStartRulePhrase } from "@/lib/jobs/run-start";
 
 describe("the run-start rule", () => {
   it("says the rule as a phrase, and nothing when there is none", () => {
@@ -44,5 +44,26 @@ describe("the run-start rule", () => {
     expect(nearestValidStart("year", "2000-03-01", "2000-02-01", "2000-12-31")).toBeNull();
     expect(nearestValidStart("none", "2000-03-01")).toBeNull();
     expect(checkRunStart("year", "2000-09-01")?.suggestion).toBe("2001-01-01");
+  });
+});
+
+describe("corner cases: leap days and calendar edges", () => {
+  it("knows which February 29 exists, and suggests the nearest start across one", () => {
+    expect(isRealDate("2000-02-29")).toBe(true);
+    expect(isRealDate("1900-02-29")).toBe(false);
+    expect(isRealDate("2100-02-29")).toBe(false);
+    expect(isRealDate("2024-02-29")).toBe(true);
+    expect(isRealDate("2023-02-29")).toBe(false);
+    expect(isRealDate("2000-12-31")).toBe(true);
+    expect(isRealDate("2000-13-01")).toBe(false);
+    expect(isRealDate("2000-1-1")).toBe(false);
+    expect(isRealDate("0050-06-15")).toBe(true);
+    // a start on a leap day is off the month rule, and March 1 is one day away, February 1 is 28
+    expect(checkRunStart("month", "2000-02-29")?.suggestion).toBe("2000-03-01");
+    expect(nearestValidStart("year", "2000-12-31")).toBe("2001-01-01");
+    expect(nearestValidStart("month", "2000-12-31")).toBe("2001-01-01");
+    // 366-day year: July 2 is 183 days from both January 1s, so the earlier wins the tie
+    expect(nearestValidStart("year", "2000-07-02")).toBe("2000-01-01");
+    expect(nearestValidStart("year", "2000-07-03")).toBe("2001-01-01");
   });
 });

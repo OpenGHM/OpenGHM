@@ -414,7 +414,8 @@ export function describeEstimateWithCache(
     case "cached": {
       const again = estimate.estimated_seconds_again;
       const time = again != null && again < estimate.estimated_seconds ? describeDuration(again) : first;
-      return { time, notes: [`This draft's days are in the cache (checked ${clockTime(spool.checked_at)})`] };
+      const at = clockTime(spool.checked_at);
+      return { time, notes: [`This draft's days are in the cache${at ? ` (checked ${at})` : ""}`] };
     }
     case "none":
       return { time: first, notes: ["The first run of these inputs builds its days"] };

@@ -44,7 +44,10 @@ const iso = (y: number, m: number, d: number) =>
 
 const dayNumber = (value: string) => {
   const [y, m, d] = value.split("-").map(Number);
-  return Date.UTC(y, m - 1, d) / 86_400_000;
+  // `Date.UTC` reads a year 0 to 99 as 1900 to 1999.
+  const date = new Date(0);
+  date.setUTCFullYear(y, m - 1, d);
+  return date.getTime() / 86_400_000;
 };
 
 /** A full ISO date that exists: 2000-02-30 does not. */

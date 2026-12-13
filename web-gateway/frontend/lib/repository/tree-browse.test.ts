@@ -116,3 +116,19 @@ describe("treeFailureCode", () => {
     expect(treeFailureCode(new Error("connect ECONNREFUSED"), "listing_unavailable")).toBe("listing_unavailable");
   });
 });
+
+describe("corner cases: paths that need escaping", () => {
+  it("reads the tree's root off a listed file whose URL is percent-encoded (spaces, unicode, # and ?)", () => {
+    // The backend writes `url` with `quote(key)` (app/services/tree_browse.py), the listing's `path` raw.
+    const root = "https://s3.example/bkt/snapshots/x/";
+    const path = "wbm_output/été 2000/a b#1?.nc";
+    const url = `${root}wbm_output/%C3%A9t%C3%A9%202000/a%20b%231%3F.nc`;
+    expect(treeBaseUrl([file(path, url)])).toBe(root);
+    // a plain file after it still tells the same, and the first that tells wins
+    expect(treeBaseUrl([file(path, url), file("a.txt", `${root}a.txt`)])).toBe(root);
+    // links to such a path keep it one query value
+    expect(treeHref("/repository/x/files", "été 2000/", path)).toBe(
+      "/repository/x/files?path=%C3%A9t%C3%A9%202000/&file=wbm_output/%C3%A9t%C3%A9%202000/a%20b%231%3F.nc"
+    );
+  });
+});

@@ -45,3 +45,30 @@ describe("matchesVariable", () => {
     expect(matchesVariable(item, "  ")).toBe(true);
   });
 });
+
+describe("corner cases: the 54 output variables of a WBM v3 snapshot", () => {
+  const V3 = [
+    "runoff", "runoff_ps", "runoff_pu", "runoff_pr", "runoff_pg", "irrRunoff", "glMelt", "discharge", "discharge_ps",
+    "discharge_pu", "discharge_pr", "soilMoist", "soilMoist_ps", "soilMoist_pg", "soilMoist_pr", "soilMoist_pu",
+    "grdWater", "grndWater_ps", "grndWater_pu", "grndWater_pr", "grndWater_pg", "irrigationGross", "GrossIrr_ps",
+    "GrossIrr_pu", "GrossIrr_pr", "GrossIrr_pg", "irrigationFlow", "IrrFlow_mm_ps", "IrrFlow_mm_pg", "IrrFlow_mm_pr",
+    "IrrFlow_mm_pu", "irrigationGrwt", "IrrGrwt_mm_ps", "IrrGrwt_mm_pg", "IrrGrwt_mm_pr", "IrrGrwt_mm_pu",
+    "irrigationExtra", "etIrrCrops", "etIrrCrops_mm_ps", "etIrrCrops_mm_pg", "etIrrCrops_mm_pr", "etIrrCrops_mm_pu",
+    "runoff_pst", "runoff_irr", "runoff_rlt", "discharge_pst", "discharge_irr", "discharge_rlt", "grndWater_pst",
+    "grndWater_irr", "grndWater_rlt", "dischMsk", "runoffMsk", "grndWtMsk",
+  ];
+
+  it("loses no variable to grouping, and tolerates an empty list, duplicates and an empty name", () => {
+    const groups = groupVariables(items(...V3));
+    expect(groups.flatMap((g) => g.items).map((i) => i.name).sort()).toEqual([...V3].sort());
+    expect(groups.find((g) => g.base === "runoff")!.items).toHaveLength(8);
+    // a name that differs only in case is another base
+    expect(groups.find((g) => g.base === "IrrFlow")!.items).toHaveLength(4);
+    // singles follow the groups, in the order they were given
+    expect(groups[groups.length - 1].base).toBeNull();
+    expect(groups[groups.length - 1].items.map((i) => i.name).slice(0, 3)).toEqual(["irrRunoff", "glMelt", "grdWater"]);
+    expect(groupVariables([])).toEqual([]);
+    expect(groupVariables(items("a_1", "a_2", "")).map((g) => g.base)).toEqual(["a", null]);
+    expect(groupVariables(items("x_1", "x_1")).map((g) => g.items.length)).toEqual([2]);
+  });
+});

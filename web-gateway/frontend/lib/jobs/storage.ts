@@ -13,14 +13,19 @@ export function describeBytes(value: number): string {
     ["MB", 1e6],
     ["kB", 1e3],
   ];
-  for (const [unit, size] of units) {
+  for (const [i, [unit, size]] of units.entries()) {
     if (value >= size) {
+      // 999.6 MB reads as 1000 MB once rounded: say 1 GB.
+      if (i > 0 && value / size >= 999.5) {
+        const [up, upSize] = units[i - 1];
+        return `${(value / upSize).toFixed(1).replace(/\.0$/, "")} ${up}`;
+      }
       const n = value / size;
       if (n >= 100 || unit === "kB" || unit === "MB") return `${Math.round(n)} ${unit}`;
       return `${n.toFixed(1).replace(/\.0$/, "")} ${unit}`;
     }
   }
-  return `${Math.max(0, Math.round(value))} B`;
+  return `${Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0} B`;
 }
 
 /** `1,100`. */
