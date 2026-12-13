@@ -335,6 +335,16 @@ class UserAdminUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     organization: str | None = Field(default=None, max_length=200)
 
+    @field_validator("role", "is_active", "can_run_simulations")
+    @classmethod
+    def _not_cleared(cls, value):
+        # These three have no "unset": a null stored on the account is not a
+        # state the rest of the code (the response models, the permission
+        # check) can read, and it made every later read of that user a 500.
+        if value is None:
+            raise ValueError("cannot be null; omit the field to leave it as it is")
+        return value
+
 
 class AuditLogEntry(BaseModel):
     id: str

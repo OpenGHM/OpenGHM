@@ -116,3 +116,14 @@ def test_the_user_list_refuses_a_page_number_mongo_cannot_skip_to(auth_client, d
     for page in ("99999999999999999999", "9223372036854775807", "1000001"):
         assert auth_client.get("/api/v1/users", params={"page": page}, headers=ADMIN).status_code == 422
     assert auth_client.get("/api/v1/users", params={"page": "1000000"}, headers=ADMIN).status_code == 200
+
+
+def test_a_null_role_active_flag_or_run_permission_is_refused_and_changes_nothing(auth_client, db):
+    _admin(db)
+    db.users.docs["alice"] = make_user("alice")
+    before = dict(db.users.docs["alice"])
+
+    for field in ("role", "is_active", "can_run_simulations"):
+        response = auth_client.patch("/api/v1/users/alice", json={field: None}, headers=ADMIN)
+        assert response.status_code == 422, field
+    assert db.users.docs["alice"] == before
