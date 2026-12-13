@@ -123,8 +123,10 @@ export function RunComputeTiles({
   const asked = measured ? describeDuration(measured.walltime_seconds) : compute.walltime ? describeSlurmTime(compute.walltime) : null;
   const capped = measured ? measured.capped : compute.walltimeCapped;
   // A run longer than one job's limit goes on in next jobs (ADR 0037), up to `MAX_RUN_SECONDS` in all: the tile's
-  // figure is one job's, so the lines say the whole run's limit and, when capped, about how many jobs it takes.
-  const jobs = capped && measured ? Math.ceil((measured.estimated_seconds * 1.5) / MAX_WALLTIME_SECONDS) : null;
+  // figure is one job's, so the lines say the whole run's limit and, when capped, about how many jobs it takes. A job
+  // that is cut at the cap does one job's limit of work, so the count is the estimate over it: the 50% headroom is only
+  // on what one job asks SLURM for (a run over the 2 weeks is refused, so 4 jobs is the most this can say).
+  const jobs = capped && measured ? Math.ceil(measured.estimated_seconds / MAX_WALLTIME_SECONDS) : null;
   const askedLines = capped
     ? [
         `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: the estimate plus 50% is longer.`,

@@ -357,9 +357,13 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     compute({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
     expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in a next job, up to 2 weeks in all.");
     cleanup();
-    // nine days estimated: 13.5 days asked in all, about four jobs of 96 h
+    // nine days estimated is 216 h of work: three jobs of 96 h (the 50% headroom is on what one job asks, not on the work)
     compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 9 * 86400, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("Time limit").textContent).toContain("The run goes on in next jobs (about 4), up to 2 weeks in all.");
+    expect(tile("Time limit").textContent).toContain("The run goes on in next jobs (about 3), up to 2 weeks in all.");
+    cleanup();
+    // twelve and a half days (302 h) fits the 4 jobs the 2 weeks allow, and is never said to take five
+    compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 302 * 3600, walltime: "96:00:00", walltime_seconds: 345600 }) });
+    expect(tile("Time limit").textContent).toContain("(about 4)");
   });
 
   it("agrees with itself: the stepper, the memory bar and its legend all use the estimate's cores, not the snapshot's", () => {
