@@ -647,6 +647,25 @@ def _walk_files(root: str) -> List[str]:
     return out
 
 
+def _without_comments(text: str) -> str:
+    """``text`` with each Perl ``#`` comment (to the end of its line, outside quotes) removed; a quote
+    that is open at a line's end stays open on the next line, as a multi-line ``'...'`` value does."""
+    out, quote = [], ""
+    for line in text.split("\n"):
+        kept = []
+        for ch in line:
+            if quote:
+                if ch == quote:
+                    quote = ""
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#":
+                break
+            kept.append(ch)
+        out.append("".join(kept))
+    return "\n".join(out)
+
+
 def expected_output(init_text: str) -> Tuple[Optional[List[int]], Optional[List[str]], List[str]]:
     """What the run's init says its output holds: ``(years, variables, notes)``.
 
@@ -660,6 +679,7 @@ def expected_output(init_text: str) -> Tuple[Optional[List[int]], Optional[List[
     """
     notes: List[str] = []
     years: Optional[List[int]] = None
+    init_text = _without_comments(init_text)      # a commented-out key is not the init's
     start = sim._perl_scalar(init_text, "Run_Start") or sim._perl_scalar(init_text, "Start")
     end = sim._perl_scalar(init_text, "Run_End")
     file_size = sim._perl_scalar(init_text, "File_Size")
@@ -675,14 +695,21 @@ def expected_output(init_text: str) -> Tuple[Optional[List[int]], Optional[List[
     raw = sim._perl_scalar(init_text, "Output_vars")
     if not raw or not raw.split():
         notes.append("the init lists no Output_vars: the variables were not checked")
-    elif sim._perl_scalar(init_text, "Temporal_Aggregation") != "1":
+    elif sim._perl_scalar(init_text, "Temporal_Aggregation") in (None, "", "0"):      # Perl's false
         notes.append("the init does not turn on Temporal_Aggregation, so no per-variable files are expected: "
                      "the variables were not checked")
+    elif (sim._perl_scalar(init_text, "TA_depth") or "").lower() == "day":
+        # WBM.pm makes no monthly/ directory for TA_depth 'day': only daily files are written
+        notes.append("the init's TA_depth is day, so no monthly per-variable files are expected: "
+                     "the variables were not checked")
     else:
-        variables = [v for v in raw.split() if re.fullmatch(r"\w+", v) and "Msk" not in v]
+        # WBM skips the runoff masks (`Msk_...`) unless Runoff_mask asks for them, which is not checked here
+        variables = [v for v in raw.split() if re.fullmatch(r"\w+", v) and "Msk_" not in v]
         # PostProcessing's Var_list narrows the aggregated variables to those it names (WBM.pm,
         # `next if $ppParam{Var_list} && ...`): the others get no monthly/<variable>/ files.
-        listed = (sim._perl_scalar(init_text, "Var_list") or "").split()
+        # A Var_list of '0' is false in Perl, so it names nothing.
+        listed_raw = sim._perl_scalar(init_text, "Var_list") or ""
+        listed = [] if listed_raw == "0" else listed_raw.split()
         if listed:
             variables = [v for v in variables if v in listed]
     return years, variables, notes
