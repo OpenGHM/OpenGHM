@@ -20,6 +20,11 @@ export function ImagePreview({
 }) {
   // Remembers which address failed, so a new address gets a new try.
   const [failed, setFailed] = useState<string | null>(null);
+  // A load that failed before this component hydrated fires no `onError` any
+  // more (the page is server-rendered): ask the element once it is there.
+  const check = (el: HTMLImageElement | null) => {
+    if (el && el.complete && el.naturalWidth === 0) queueMicrotask(() => setFailed(src));
+  };
   if (!src || failed === src) {
     return (
       <div
@@ -33,7 +38,13 @@ export function ImagePreview({
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element -- an admin's preview of any stored address, not a site image
-    <img src={src} alt={alt} className={cn("rounded-xl object-cover", className)} onError={() => setFailed(src)} />
+    <img
+      ref={check}
+      src={src}
+      alt={alt}
+      className={cn("rounded-xl object-cover", className)}
+      onError={() => setFailed(src)}
+    />
   );
 }
 
