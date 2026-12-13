@@ -346,6 +346,8 @@ describe("TreeBrowser preview", () => {
     setup(`${PATHNAME}?file=gone.txt`);
     await screen.findByText("This file is not in the tree.");
     expect(screen.getByRole("link", { name: "Back to the root of the tree" })).toBeTruthy();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("link", { name: "Download" })).toBeNull();
   });
 
   it("closes on Escape by pushing the folder's URL without ?file=, and Back reopens it", async () => {

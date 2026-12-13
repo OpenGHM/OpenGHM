@@ -50,6 +50,8 @@ export function TreePreviewSheet({
   onClose: () => void;
   onRetry: () => void;
 }) {
+  // A file known to be missing or malformed has nothing to download (an unreachable store may still have it).
+  const missing = view.status === "error" && view.code !== "preview_unavailable";
   const name = file ? file.slice(file.lastIndexOf("/") + 1) : "";
   return (
     <Sheet open={file !== null} onOpenChange={(open) => !open && onClose()}>
@@ -67,7 +69,7 @@ export function TreePreviewSheet({
             onRetry={onRetry}
           />
         </SheetBody>
-        {url && (
+        {url && !missing && (
           <SheetFooter className="justify-end">
             <CopyUrlButton url={url} label={name} />
             <Button variant="outline" size="sm" asChild>
