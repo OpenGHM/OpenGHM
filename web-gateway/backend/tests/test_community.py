@@ -1049,3 +1049,29 @@ def test_a_large_file_streams_back_whole(http):
     data = PNG + bytes(range(256)) * (3 * MiB // 256)
     f = upload(http, "big.png", data).json()
     assert http.get(f["url"].replace("/api/community", PUBLIC)).content == data
+
+
+# ---- input hardening: control characters, strict booleans, web addresses -------------
+
+
+@pytest.mark.parametrize("bad", ["a\x00b", "a\x07b", "a\x1fb", "a\x7fb", "a\nb", "a\tb", "a\x85b"])
+def test_a_single_line_field_refuses_control_characters(http, bad):
+    assert http.post(f"{ADMIN_URL}/workshops", json=workshop(title=bad), headers=ADMIN).status_code == 422
+    assert http.post(f"{ADMIN_URL}/publications", json=publication(title=bad), headers=ADMIN).status_code == 422
+    assert http.post(f"{ADMIN_URL}/publications", json=publication(venue=bad), headers=ADMIN).status_code == 422
+    assert http.post(
+        f"{ADMIN_URL}/workshops",
+        json=workshop(details=[{"label": bad, "value": "x"}]),
+        headers=ADMIN,
+    ).status_code == 422
+    assert http.put(f"{ADMIN_URL}/settings", json={"hero_title": bad}, headers=ADMIN).status_code == 422
+
+
+@pytest.mark.parametrize("bad", ["a\x00b", "a\x07b", "a\x1bb"])
+def test_a_multi_line_field_refuses_control_characters_but_keeps_newlines(http, bad):
+    assert http.post(f"{ADMIN_URL}/workshops", json=workshop(summary=bad), headers=ADMIN).status_code == 422
+    assert http.post(
+        f"{ADMIN_URL}/tutorials", json=tutorial(snippet=bad), headers=ADMIN
+    ).status_code == 422
+    created = create(http, "tutorials", tutorial(snippet="line one\n\tline two"))
+    assert created["snippet"] == "line one\n\tline two"

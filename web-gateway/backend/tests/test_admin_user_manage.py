@@ -127,3 +127,16 @@ def test_a_null_role_active_flag_or_run_permission_is_refused_and_changes_nothin
         response = auth_client.patch("/api/v1/users/alice", json={field: None}, headers=ADMIN)
         assert response.status_code == 422, field
     assert db.users.docs["alice"] == before
+
+
+# ---- input hardening ---------------------------------------------------------------
+
+
+def test_an_admin_edit_refuses_control_characters_in_a_name_or_organization(auth_client, db):
+    _admin(db)
+    db.users.docs["alice"] = make_user("alice")
+    for field in ("name", "organization"):
+        for bad in ("Al\x00ice", "Al\x07ice", "Al\nice", "Al\x7fice"):
+            r = auth_client.patch("/api/v1/users/alice", json={field: bad}, headers=ADMIN)
+            assert r.status_code == 422, (field, bad)
+    assert db.users.docs["alice"]["name"] == "alice"

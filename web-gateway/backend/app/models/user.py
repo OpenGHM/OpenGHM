@@ -5,6 +5,7 @@ from pydantic_core import PydanticCustomError
 from datetime import datetime
 
 from app.core.roles import RoleField
+from app.models.text import SingleLine
 
 # An address as a request carries it. EmailStr lowercases only the domain, but
 # users.email is the account's unique key and looked up by equality, so
@@ -332,8 +333,8 @@ class UserAdminUpdateRequest(BaseModel):
     # Profile fixes (a misspelt name, a changed institution, a new address).
     # A new address is stored unverified: see admin_update_user.
     email: LowercaseEmail | None = None
-    name: str | None = Field(default=None, min_length=1, max_length=100)
-    organization: str | None = Field(default=None, max_length=200)
+    name: SingleLine | None = Field(default=None, min_length=1, max_length=100)
+    organization: SingleLine | None = Field(default=None, max_length=200)
 
     @field_validator("role", "is_active", "can_run_simulations")
     @classmethod

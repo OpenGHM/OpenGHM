@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.models.text import MultiLine, SingleLine
 from app.services import community_content as content
 
 ContentState = Literal["draft", "published"]
@@ -48,29 +49,29 @@ def _written(**fields) -> ConfigDict:
 class WorkshopCover(BaseModel):
     model_config = _written()
     url: ImageUrl
-    alt: str = Field("", max_length=300)
-    caption: str | None = Field(None, max_length=300)
+    alt: SingleLine = Field("", max_length=300)
+    caption: SingleLine | None = Field(None, max_length=300)
 
     _blank = field_validator("caption", mode="before")(_blank_to_none)
 
 
 class WorkshopLink(BaseModel):
     model_config = _written()
-    label: str = Field(min_length=1, max_length=80)
+    label: SingleLine = Field(min_length=1, max_length=80)
     url: LinkUrl
 
 
 class WorkshopDetail(BaseModel):
     model_config = _written()
-    label: str = Field(min_length=1, max_length=80)
-    value: str = Field(min_length=1, max_length=300)
+    label: SingleLine = Field(min_length=1, max_length=80)
+    value: SingleLine = Field(min_length=1, max_length=300)
 
 
 class WorkshopMaterial(BaseModel):
     model_config = _written()
-    name: str = Field(min_length=1, max_length=200)
+    name: SingleLine = Field(min_length=1, max_length=200)
     url: LinkUrl
-    note: str | None = Field(None, max_length=300)
+    note: SingleLine | None = Field(None, max_length=300)
 
     _blank = field_validator("note", mode="before")(_blank_to_none)
 
@@ -90,15 +91,15 @@ class WorkshopInput(BaseModel):
 
     state: ContentState
     slug: Slug
-    title: str = Field(min_length=1, max_length=200)
-    summary: str = Field("", max_length=500)
+    title: SingleLine = Field(min_length=1, max_length=200)
+    summary: MultiLine = Field("", max_length=500)
     #: The first day; none while it is not decided.
     date: IsoDate | None = None
     end_date: IsoDate | None = None
     #: Shown instead of the formatted date, e.g. "February–March 2027".
-    when_label: str | None = Field(None, max_length=100)
-    format: str | None = Field(None, max_length=60)
-    location: str | None = Field(None, max_length=200)
+    when_label: SingleLine | None = Field(None, max_length=100)
+    format: SingleLine | None = Field(None, max_length=60)
+    location: SingleLine | None = Field(None, max_length=200)
     cover: WorkshopCover | None = None
     signup: WorkshopLink | None = None
     details: list[WorkshopDetail] = Field(default_factory=list, max_length=20)
@@ -175,15 +176,15 @@ class TutorialInput(BaseModel):
 
     state: ContentState
     slug: Slug
-    title: str = Field(min_length=1, max_length=200)
-    summary: str = Field("", max_length=400)
+    title: SingleLine = Field(min_length=1, max_length=200)
+    summary: MultiLine = Field("", max_length=400)
     kind: TutorialKind
     minutes: int | None = Field(None, ge=1, le=600)
     level: TutorialLevel
     #: Plain text for the card's dark code header; may be "".
-    snippet: str = Field("", max_length=600)
+    snippet: MultiLine = Field("", max_length=600)
     #: None: the kind's default ("Start tutorial", "Open notebook", "Watch video").
-    action_label: str | None = Field(None, max_length=60)
+    action_label: SingleLine | None = Field(None, max_length=60)
     url: LinkUrl | None = None
     body: dict | None = None
 
@@ -260,7 +261,7 @@ def _today() -> str:
 class NewsCover(BaseModel):
     model_config = _written()
     url: ImageUrl
-    alt: str = Field("", max_length=300)
+    alt: SingleLine = Field("", max_length=300)
 
 
 class NewsInput(BaseModel):
@@ -268,14 +269,14 @@ class NewsInput(BaseModel):
 
     state: ContentState
     slug: Slug
-    title: str = Field(min_length=1, max_length=200)
+    title: SingleLine = Field(min_length=1, max_length=200)
     tag: NewsTag = "other"
-    summary: str = Field("", max_length=400)
+    summary: MultiLine = Field("", max_length=400)
     cover: NewsCover | None = None
     #: The post's own date, shown on the card; defaults to today (UTC).
     date: IsoDate = Field(default_factory=_today)
     #: The text of the card's link, when it has one.
-    link_label: str | None = Field(DEFAULT_NEWS_LINK_LABEL, max_length=80)
+    link_label: SingleLine | None = Field(DEFAULT_NEWS_LINK_LABEL, max_length=80)
     #: Where the card leads when the post has no body of its own.
     link_url: NewsLinkUrl | None = None
     body: dict | None = None
@@ -350,14 +351,14 @@ class PublicationInput(BaseModel):
     state: ContentState
     year: int = Field(ge=1900, le=2100)
     type: PublicationType
-    title: str = Field(min_length=1, max_length=400)
-    authors: str = Field("", max_length=1000)
-    venue: str = Field("", max_length=400)
+    title: SingleLine = Field(min_length=1, max_length=400)
+    authors: SingleLine = Field("", max_length=1000)
+    venue: SingleLine = Field("", max_length=400)
     #: e.g. "DOI".
-    link_label: str | None = Field(None, max_length=40)
+    link_label: SingleLine | None = Field(None, max_length=40)
     link_url: LinkUrl | None = None
     #: None: "<authors> (<year>). <title>. <venue>."
-    citation: str | None = Field(None, max_length=2000)
+    citation: MultiLine | None = Field(None, max_length=2000)
 
     _blank = field_validator("link_label", "link_url", "citation", mode="before")(_blank_to_none)
 
@@ -398,11 +399,11 @@ DEFAULT_GROUPS_INTRO = (
 class CommunitySettingsInput(BaseModel):
     model_config = _written()
 
-    hero_title: str = Field(DEFAULT_HERO_TITLE, min_length=1, max_length=200)
-    hero_intro: str = Field(DEFAULT_HERO_INTRO, max_length=1000)
+    hero_title: SingleLine = Field(DEFAULT_HERO_TITLE, min_length=1, max_length=200)
+    hero_intro: MultiLine = Field(DEFAULT_HERO_INTRO, max_length=1000)
     show_groups: bool = True
-    groups_title: str = Field(DEFAULT_GROUPS_TITLE, min_length=1, max_length=200)
-    groups_intro: str = Field(DEFAULT_GROUPS_INTRO, max_length=1000)
+    groups_title: SingleLine = Field(DEFAULT_GROUPS_TITLE, min_length=1, max_length=200)
+    groups_intro: MultiLine = Field(DEFAULT_GROUPS_INTRO, max_length=1000)
 
 
 class CommunitySettings(BaseModel):

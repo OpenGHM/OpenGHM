@@ -13,6 +13,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from app.models.text import SingleLine
+
 FeedKind = Literal["news", "workshop", "dataset"]
 #: Colours a card's tag pill; the closed list of News posts' tags.
 FeedTag = Literal["announcement", "dataset", "event", "other"]
@@ -81,8 +83,8 @@ class Sources(BaseModel):
 class HomeUpdatesSettingsInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
 
-    title: str = Field(DEFAULT_TITLE, min_length=1, max_length=200)
-    eyebrow: str = Field(DEFAULT_EYEBROW, min_length=1, max_length=100)
+    title: SingleLine = Field(DEFAULT_TITLE, min_length=1, max_length=200)
+    eyebrow: SingleLine = Field(DEFAULT_EYEBROW, min_length=1, max_length=100)
     count: int = Field(DEFAULT_COUNT, ge=COUNT_MIN, le=COUNT_MAX)
     sources: Sources = Field(default_factory=Sources)
     #: In the order they show, first first.
