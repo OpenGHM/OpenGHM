@@ -29,6 +29,11 @@ export function StatCard({
   );
 }
 
+/** Runs that were submitted: `total` counts every job, and a snapshot draft that was never submitted is not a run. */
+export function submittedRuns(stats: JobStatsResponse | null): number | null {
+  return stats ? Math.max(0, stats.total - stats.draft) : null;
+}
+
 /** The overview's figures. `null` for either means that figure could not be
  *  loaded: a dash, never a zero that looks like an answer. */
 export function SiteStatsCards({
@@ -42,7 +47,7 @@ export function SiteStatsCards({
     // Five figures in two columns would leave one alone, so the last takes the full row on a phone.
     <div className="grid grid-cols-2 gap-3 max-sm:[&>:last-child]:col-span-2 sm:grid-cols-5">
       <StatCard label="Total users" value={userCount ?? "—"} />
-      <StatCard label="Total simulations" value={stats?.total ?? "—"} />
+      <StatCard label="Total simulations" value={submittedRuns(stats) ?? "—"} />
       <StatCard label="Running" value={stats?.running ?? "—"} valueClass={HUE.RUNNING.icon} />
       <StatCard label="Completed" value={stats?.completed ?? "—"} valueClass={HUE.COMPLETED.icon} />
       <StatCard label="Failed" value={stats?.failed ?? "—"} valueClass={HUE.FAILED.icon} />
