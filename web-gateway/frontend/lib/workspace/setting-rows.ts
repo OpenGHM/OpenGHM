@@ -60,6 +60,17 @@ export function rowLeads(step: string): ReadonlySet<string> {
 /** A step that has rows. */
 export const hasRows = (step: string): boolean => (STEP_ROWS[step] ?? []).length > 0;
 
+/**
+ * What a `fields` row's own check says about a value, or null: the number of spin-up loops cannot be negative
+ * (docs/reference/wbm-init.md says WBM reads a non-number as 0 and has no upper limit, and nothing gives a negative
+ * count a meaning, so it is refused rather than guessed).
+ */
+export function fieldsProblem(path: string, value: string | null): string | null {
+  if (path !== "Spinup.Loops" || value === null || value.trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n < 0 ? "The number of spin-up loops cannot be negative. Use 0 for no spin-up." : null;
+}
+
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /**
@@ -70,6 +81,7 @@ export function summarizeFields(id: string, read: (path: string) => string | nul
   if (id !== "spinup") return { value: "", meta: "" };
   const loops = Number(read("Spinup.Loops") ?? "0");
   const meta = "Settles soil moisture and groundwater before the run starts";
+  if (fieldsProblem("Spinup.Loops", read("Spinup.Loops")) !== null) return { value: "Invalid number of loops", meta };
   if (!Number.isFinite(loops) || loops <= 0) return { value: "No spin-up", meta };
   const start = read("Spinup.Start")?.trim() ?? "";
   const end = read("Spinup.End")?.trim() ?? "";

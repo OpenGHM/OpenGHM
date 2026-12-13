@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STEP_ROWS, hasRows, rowLeads, summarizeFields } from "@/lib/workspace/setting-rows";
+import { STEP_ROWS, hasRows, rowLeads, summarizeFields, fieldsProblem } from "@/lib/workspace/setting-rows";
 import { DRAFT_STEPS } from "@/lib/workspace/draft-wizard";
 
 describe("the rows of a section (ADR 0054)", () => {
@@ -33,6 +33,13 @@ describe("the spin-up as one line", () => {
     expect(summarizeFields("spinup", read({})).value).toBe("No spin-up");
     expect(summarizeFields("spinup", read({ "Spinup.Loops": "0" })).value).toBe("No spin-up");
     expect(summarizeFields("spinup", read({ "Spinup.Loops": "x" })).value).toBe("No spin-up");
+  });
+
+  it("does not call a negative number of loops no spin-up: it is invalid", () => {
+    expect(fieldsProblem("Spinup.Loops", "-1")).toMatch(/cannot be negative/);
+    expect(fieldsProblem("Spinup.Loops", "0")).toBeNull();
+    expect(fieldsProblem("Spinup.Start", "-1")).toBeNull();
+    expect(summarizeFields("spinup", read({ "Spinup.Loops": "-1" })).value).toBe("Invalid number of loops");
   });
 
   it("says the loops and the years they run over", () => {

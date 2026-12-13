@@ -9,6 +9,7 @@ import { pruneInapplicable, scopeOf, type ShowEnv } from "@/components/workspace
 import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { describeShowIf } from "@/lib/workspace/show-if";
+import { fieldsProblem } from "@/lib/workspace/setting-rows";
 import { forcingCoverage } from "@/lib/workspace/code-basis";
 import { effectiveValue, isChanged, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 
@@ -64,7 +65,10 @@ export function FieldsSettingRow({
   const [open, setOpen] = useState(false);
   const paths = fields.map((f) => f.path);
   const changed = paths.some((p) => isChanged(p, custom));
-  const messages = paths.flatMap((p) => (errors[p] ? [errors[p]] : []));
+  const messages = fields.flatMap((f) => {
+    const message = errors[f.path] ?? fieldsProblem(f.path, effectiveValue(f, custom));
+    return message ? [message] : [];
+  });
   return (
     <>
       <SettingRow
@@ -144,13 +148,20 @@ export function FieldsDrawer({
     return { start: later ? spinupStart : coverage.start, end: coverage.end };
   };
   const dirty = JSON.stringify(staged ?? null) !== JSON.stringify(custom ?? null);
+  // What a field's own check refuses, said beside it; Apply waits until none is left.
+  const problems = Object.fromEntries(
+    fields.flatMap((f) => {
+      const message = fieldsProblem(f.path, effectiveValue(f, staged));
+      return message ? [[f.path, message] as const] : [];
+    })
+  );
   return (
     <SettingDrawer
       eyebrow={eyebrow}
       help={help}
       title={title}
       returnTo={id}
-      canApply={dirty}
+      canApply={dirty && Object.keys(problems).length === 0}
       onApply={() => onApply(staged)}
       onClose={onClose}
     >
@@ -161,7 +172,7 @@ export function FieldsDrawer({
             field={field}
             custom={staged}
             datasetId={datasetId}
-            error={errors[field.path]}
+            error={problems[field.path] ?? errors[field.path]}
             showKeys={false}
             dateRange={rangeOf(field.path)}
             when={field.show_if ? describeShowIf(field.show_if, scope) : null}

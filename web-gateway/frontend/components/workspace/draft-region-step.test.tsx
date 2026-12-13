@@ -491,6 +491,17 @@ describe("the draft region step: the spin-up", () => {
     expect(screen.queryByLabelText("Save spin-up aggregates")).toBeNull();
   });
 
+  it("refuses a negative number of loops: it is said beside the box, Apply stays off, and the row is not No spin-up", () => {
+    step({ modelParameters: TREE });
+    openSpinup();
+    fireEvent.change(loops(), { target: { value: "-1" } });
+    expect(inDrawer().getByText(/cannot be negative/)).toBeTruthy();
+    expect((inDrawer().getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(loops(), { target: { value: "1" } });
+    expect(inDrawer().queryByText(/cannot be negative/)).toBeNull();
+    expect((inDrawer().getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("lays out the spin-up dates once the draft has loops, with the snapshot's start, and says it in the row", () => {
     step({ modelParameters: TREE, parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "2" } } });
     expect(spinupRow().textContent).toContain("2 loops");
