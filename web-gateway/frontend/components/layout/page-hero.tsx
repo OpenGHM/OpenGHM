@@ -95,7 +95,7 @@ export function PageHero({
   return (
     <div
       className={cn(
-        "relative overflow-clip bg-hero text-hero-foreground",
+        "relative overflow-clip bg-hero text-hero-foreground [overflow-wrap:anywhere]",
         overlap ? (compact ? "pb-[92px]" : "pb-[120px]") : "pb-14",
         className,
       )}
@@ -249,7 +249,7 @@ export function PageBody({
   return (
     <Comp
       className={cn(
-        "relative mx-auto w-full max-w-[1360px] px-4 pb-24 sm:px-7",
+        "relative mx-auto w-full max-w-[1360px] px-4 pb-24 [overflow-wrap:anywhere] sm:px-7",
         overlap ? "-mt-[72px]" : "pt-8",
         className,
       )}

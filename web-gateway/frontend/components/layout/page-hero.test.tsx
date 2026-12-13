@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 vi.mock("@/components/landing/header", () => ({ Header: () => <header>site header</header> }));
 
-import { PageHero } from "@/components/layout/page-hero";
+import { PageBody, PageHero } from "@/components/layout/page-hero";
 
 afterEach(cleanup);
 
@@ -31,5 +31,18 @@ describe("PageHero", () => {
     );
     expect(screen.getByRole("region", { name: "One" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Two" })).toBeTruthy();
+  });
+});
+
+describe("long words", () => {
+  it("lets an unbroken word in the band or the body wrap instead of pushing the page wider", () => {
+    const { container } = render(
+      <>
+        <PageHero title={"T".repeat(300)} />
+        <PageBody>{"B".repeat(300)}</PageBody>
+      </>,
+    );
+    expect(container.firstElementChild?.className).toContain("[overflow-wrap:anywhere]");
+    expect(container.querySelector("main")?.className).toContain("[overflow-wrap:anywhere]");
   });
 });

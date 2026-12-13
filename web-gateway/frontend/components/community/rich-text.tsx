@@ -27,7 +27,7 @@ export function RichText({ doc, className }: { doc: RichTextDoc | RichTextNode |
   const blocks = doc ? children(doc) : [];
   const leadIndex = blocks.findIndex((b) => b.type === "paragraph" && !isCta(b) && hasContent(b));
   return (
-    <div className={cn("flex flex-col gap-[18px]", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]", className)}>
       {blocks.map((block, i) => renderBlock(block, i, { lead: i === leadIndex, depth: 0 }))}
     </div>
   );
@@ -214,14 +214,15 @@ function renderList(node: RichTextNode, key: number, ctx: Ctx): ReactNode {
   const items = children(node).filter((c) => c.type === "listItem");
   const nested = ctx.within === "item";
   return (
-    <Tag key={key} className={cn("flex flex-col", nested ? "mt-1.5" : "max-w-[720px]")}>
+    <Tag key={key} className={cn("flex flex-col", nested ? "mt-1.5" : "max-w-[720px] overflow-x-auto")}>
       {items.map((item, i) => {
         const mark = ordered ? String(start + i).padStart(2, "0") : "—";
         return (
           <li
             key={i}
             className={cn(
-              "grid grid-cols-[44px_minmax(0,1fr)] items-baseline gap-x-3.5",
+              "grid items-baseline gap-x-3.5",
+              nested ? "grid-cols-[20px_minmax(0,1fr)] gap-x-2" : "grid-cols-[44px_minmax(0,1fr)]",
               nested ? "py-1" : "border-t border-border py-3.5",
               !nested && i === items.length - 1 && "border-b",
             )}

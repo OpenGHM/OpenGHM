@@ -108,12 +108,12 @@ export function PublicationsSection({ publications }: { publications: Publicatio
                   {p.authors && <span className="text-[13.5px] leading-normal text-foreground/80">{p.authors}</span>}
                   {p.venue && <span className="text-[13.5px] text-muted-foreground italic">{p.venue}</span>}
                 </div>
-                <div className="flex flex-none items-start gap-1.5">
+                <div className="flex max-w-full flex-none flex-wrap items-start gap-1.5">
                   {href && (
                     <a
                       href={href}
                       {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                      className="inline-flex min-h-10 items-center gap-1 rounded-[10px] bg-muted px-3 font-mono text-[12.5px] transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="inline-flex min-h-10 max-w-full items-center gap-1 rounded-[10px] bg-muted px-3 font-mono text-[12.5px] transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {p.link_label?.trim() || "Link"}
                       <ArrowUpRight aria-hidden="true" className="size-3.5" />

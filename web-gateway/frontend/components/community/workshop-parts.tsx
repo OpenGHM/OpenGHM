@@ -108,7 +108,7 @@ export function WorkshopDetails({ workshop: w, when }: { workshop: Workshop; whe
       </dl>
       {w.signup && signupHref && (
         <div className="border-t border-border pt-3.5 pb-1.5">
-          <Button asChild size="lg" className="h-11 w-full justify-between">
+          <Button asChild size="lg" className="h-auto min-h-11 w-full justify-between py-2.5 text-left whitespace-normal">
             <a
               href={signupHref}
               {...(isExternalHref(signupHref) ? { target: "_blank", rel: "noopener noreferrer" } : {})}

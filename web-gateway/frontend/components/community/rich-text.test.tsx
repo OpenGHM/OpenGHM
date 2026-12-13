@@ -378,3 +378,23 @@ describe("className", () => {
     expect((container.firstChild as HTMLElement).className).toContain("max-w-[760px]");
   });
 });
+
+describe("long and deep content", () => {
+  it("lets a word with no spaces break instead of widening the page", () => {
+    const c = html(doc(p(text("A".repeat(500)))));
+    expect(c.firstElementChild?.className).toContain("[overflow-wrap:anywhere]");
+    expect(c.firstElementChild?.className).toContain("min-w-0");
+  });
+
+  it("keeps a deeply nested list inside its column: narrow marks inside, a scroll box outside", () => {
+    const item = (inner: RichTextNode): RichTextNode => ({ type: "listItem", content: [p(text("x")), inner] });
+    const leaf: RichTextNode = { type: "listItem", content: [p(text("leaf"))] };
+    let list: RichTextNode = { type: "bulletList", content: [leaf] };
+    for (let i = 0; i < 8; i++) list = { type: "bulletList", content: [item(list)] };
+    const c = html(doc(list));
+    const lists = c.querySelectorAll("ul");
+    expect(lists[0].className).toContain("overflow-x-auto");
+    expect(lists[1].className).not.toContain("overflow-x-auto");
+    expect(lists[1].querySelector("li")?.className).toContain("grid-cols-[20px_minmax(0,1fr)]");
+  });
+});
