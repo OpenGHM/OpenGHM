@@ -101,3 +101,22 @@ def test_verify_password_refuses_text_longer_than_bcrypt_reads():
     assert verify_password("a" * 72, stored) is True
     assert verify_password("a" * 72 + "b", stored) is False
     assert verify_password("a" * 100, stored) is False
+
+
+# ---- a profile name: no direction overrides, not only invisible characters ----------------------
+
+import pytest
+from pydantic import ValidationError
+
+from app.models.user import UserUpdateRequest
+
+
+@pytest.mark.parametrize("name", ["\u202eRLO", "a\u2066b", "\u200b", "\u200b \u200c\u2060"])
+def test_profile_name_refuses_overrides_and_invisible_only(name):
+    with pytest.raises(ValidationError):
+        UserUpdateRequest(name=name)
+
+
+@pytest.mark.parametrize("name", ["مرحبا", "👩‍💻", "می‌خواهم", "李雷"])
+def test_profile_name_keeps_rtl_joiners_and_emoji(name):
+    assert UserUpdateRequest(name=name).name == name

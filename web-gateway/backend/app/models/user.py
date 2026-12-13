@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StrictBool, field_validator
 from pydantic_core import PydanticCustomError
 from datetime import datetime
+import unicodedata
 
 from app.core.roles import RoleField
 from app.models.text import SingleLine
@@ -211,6 +212,12 @@ class CompleteSsoSignupRequest(BaseModel):
     name: str
 
 
+# The explicit bidirectional overrides, embeddings and isolates (U+202A-202E, U+2066-2069). One in a
+# name reorders the text around it in every list that shows it (an admin's user list, the audit
+# log); nobody types one by accident. The zero-width joiners emoji and Persian need are not in it.
+_BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
 def _encodable(value: str) -> str:
     """Refuse a string Mongo cannot store (a lone surrogate fails UTF-8)."""
     try:
@@ -219,6 +226,8 @@ def _encodable(value: str) -> str:
         raise PydanticCustomError("invalid_text", "must be valid text")
     if any(ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 for c in value):
         raise PydanticCustomError("invalid_text", "must not contain control characters")
+    if any(c in _BIDI_CONTROLS for c in value):
+        raise PydanticCustomError("invalid_text", "must not contain text-direction override characters")
     return value
 
 
@@ -236,6 +245,10 @@ def _clean_name(v: str | None) -> str:
     v = _encodable(v).strip()
     if not 1 <= len(v) <= 100:
         raise PydanticCustomError("name_length", "name must be 1 to 100 characters")
+    # Zero-width and other invisible characters are not whitespace to str.strip, so a name made of
+    # nothing else would pass and show as a blank.
+    if all(unicodedata.category(c)[0] in "ZC" for c in v):
+        raise PydanticCustomError("name_length", "name must contain a visible character")
     return v
 
 
