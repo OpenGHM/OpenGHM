@@ -427,10 +427,12 @@ function WizardBody({
         window.history.pushState(null, "", url);
       }
       focusRequest.current = field ?? null;
+      // The navigation's highlight follows, as when its own link is clicked.
+      chooseSection(sectionOfStep(wanted));
       setTab(tabOfField(field));
       setTarget((t) => ({ step: wanted, tick: t.tick + 1 }));
     },
-    [hrefFor]
+    [hrefFor, chooseSection]
   );
   const selectSection = useCallback(
     (step: Anchor, section: (typeof SETTINGS_SECTIONS)[number]["id"]) => {

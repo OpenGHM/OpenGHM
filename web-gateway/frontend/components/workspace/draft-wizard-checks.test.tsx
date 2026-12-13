@@ -209,6 +209,17 @@ describe("Region and period, with the checks of the rules", () => {
     expect(screen.getByLabelText("Start").getAttribute("aria-invalid")).toBeNull();
   });
 
+  it("moves the navigation's highlight to the step a Fix link goes to", async () => {
+    answer({ errors: [MSK] });
+    stored();
+    await waitFor(() => expect(submit().disabled).toBe(true));
+    const current = () => document.querySelector('nav [aria-current="location"]')?.textContent ?? "";
+    expect(current()).not.toContain("Outputs");
+    // the output variables are in the Outputs section
+    fireEvent.click(screen.getByRole("button", { name: "Fix output variables" }));
+    await waitFor(() => expect(current()).toContain("Outputs"));
+  });
+
   it("drops the error once the date is edited, and asks again about what was typed", async () => {
     answer({ errors: [COVERAGE] });
     stored();
