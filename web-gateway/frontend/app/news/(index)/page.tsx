@@ -48,7 +48,7 @@ export default async function NewsPage() {
             {items.map((item) => (
               <li key={`${item.kind}:${item.id}`} className="grid">
                 <div className="w-full">
-                  <UpdateCard item={item} showDate />
+                  <UpdateCard item={item} showDate headingLevel={2} />
                 </div>
               </li>
             ))}

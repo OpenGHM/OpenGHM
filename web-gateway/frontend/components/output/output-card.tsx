@@ -202,7 +202,8 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
           <Tabs value={resolution} onValueChange={(r) => update({ resolution: r as OutputResolution })}>
             <TabsList aria-label="Resolution" className="h-9">
               {offered.map((r) => (
-                <TabsTrigger key={r} value={r} className="px-3 text-[13px]">
+                // These tabs choose a setting; there is no panel for each, so none is pointed at.
+                <TabsTrigger key={r} value={r} aria-controls={undefined} className="px-3 text-[13px]">
                   {RESOLUTION_LABELS[r]}
                 </TabsTrigger>
               ))}

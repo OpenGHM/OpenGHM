@@ -6,9 +6,9 @@
  */
 export function DevelopmentNotice() {
   return (
-    <div role="note" className="bg-hero-attention px-4 py-1.5 text-center text-[13px] leading-5 text-hero">
+    <section aria-label="Development notice" className="bg-hero-attention px-4 py-1.5 text-center text-[13px] leading-5 text-hero">
       <strong className="font-semibold">This website is under development.</strong>{" "}
       Features and data may change, and some are not available yet.
-    </div>
+    </section>
   );
 }

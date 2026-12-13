@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { useId } from "react";
 import type { ComponentType, ElementType, ReactNode } from "react";
 import { Header } from "@/components/landing/header";
 import { cn } from "@/lib/utils";
@@ -90,6 +91,7 @@ export function PageHero({
   compact = false,
   className,
 }: PageHeroProps) {
+  const titleId = useId();
   return (
     <div
       className={cn(
@@ -124,7 +126,8 @@ export function PageHero({
 
       <Header variant="overlay" />
 
-      <div
+      <section
+        aria-labelledby={titleId}
         className={cn(
           "relative mx-auto flex w-full max-w-[1360px] flex-col px-4 sm:px-7",
           compact ? "gap-3 pt-3" : "gap-[22px] pt-6 lg:pt-10",
@@ -143,6 +146,7 @@ export function PageHero({
         )}
         {meta}
         <h1
+          id={titleId}
           className={cn(
             "font-bold text-white",
             compact
@@ -164,7 +168,7 @@ export function PageHero({
         )}
         {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
         {children}
-      </div>
+      </section>
     </div>
   );
 }

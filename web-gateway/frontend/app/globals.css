@@ -27,6 +27,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-text: var(--destructive-text);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-skeleton: var(--skeleton);
@@ -125,6 +126,8 @@
   --skeleton-shine: rgb(255 255 255 / 0.75);
   --skeleton-shine-hero: rgb(255 255 255 / 0.14);
   --destructive: oklch(0.577 0.245 27.325);
+  /* Destructive as text on its own 10% tint (pills, badges): --destructive is 4:1 there, this is 5:1. */
+  --destructive-text: oklch(0.505 0.213 27.518);
   --border: #e3e7ea;
   /* The edge of a form field (Input, Textarea); a fill is bg-muted. */
   --input: #d3d9de;
@@ -230,6 +233,7 @@
   --skeleton: oklch(0.269 0 0);
   --skeleton-shine: rgb(255 255 255 / 0.08);
   --destructive: oklch(0.704 0.191 22.216);
+  --destructive-text: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);

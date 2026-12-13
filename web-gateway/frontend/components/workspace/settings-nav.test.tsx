@@ -79,4 +79,36 @@ describe("SettingsNav", () => {
     expect(screen.getByText("1 left").className).toContain("text-warning");
     expect(screen.getByText("1 core").className).not.toContain("text-warning");
   });
+
+  describe("recentring the active link in a row that scrolls", () => {
+    const scrollTo = vi.fn();
+    const matchMedia = (reduce: boolean) =>
+      vi.fn().mockImplementation((query: string) => ({ matches: reduce && query.includes("prefers-reduced-motion"), media: query }));
+
+    function scrollingRow(reduce: boolean) {
+      vi.stubGlobal("matchMedia", matchMedia(reduce));
+      Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => 900 });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 300 });
+      HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+      nav({ active: "processes" });
+    }
+
+    afterEach(() => {
+      scrollTo.mockClear();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
+      Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+    });
+
+    it("glides when motion is allowed", () => {
+      scrollingRow(false);
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
+    });
+
+    it("jumps when the person asked for less motion", () => {
+      scrollingRow(true);
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: "auto" }));
+    });
+  });
 });

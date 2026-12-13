@@ -40,7 +40,7 @@ function SearchBody({
         <input
           role="combobox"
           aria-expanded={flat.length > 0}
-          aria-controls={listId}
+          aria-controls={flat.length > 0 ? listId : undefined}
           aria-activedescendant={current ? optionId(current) : undefined}
           aria-autocomplete="list"
           aria-label="Search settings or init keys"
@@ -70,7 +70,7 @@ function SearchBody({
         </kbd>
       </div>
 
-      <div id={listId} role="listbox" aria-label="Results" className="max-h-[60vh] overflow-y-auto p-2">
+      <div className="max-h-[60vh] overflow-y-auto p-2">
         {query.trim() === "" ? (
           <p className="px-3 py-6 text-center text-sm text-muted-foreground">
             Type a setting, a process or an init key, for example precipitation, irrigation or alpha.
@@ -80,40 +80,42 @@ function SearchBody({
             Nothing matches &ldquo;{query.trim()}&rdquo;.
           </p>
         ) : (
-          result.groups.map((group) => (
-            <div key={group.section} role="group" aria-label={group.label} className="pb-1">
-              <p aria-hidden="true" className="px-3 pt-2 pb-1 text-[13px] font-semibold tracking-wide text-primary uppercase">
-                {group.label}
-              </p>
-              {group.entries.map((entry) => {
-                const on = entry === current;
-                return (
-                  <div
-                    key={entry.id}
-                    id={optionId(entry)}
-                    role="option"
-                    aria-selected={on}
-                    onMouseMove={() => setMarked(flat.indexOf(entry))}
-                    onClick={() => choose(entry)}
-                    className={cn(
-                      "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-1.5",
-                      on && "bg-accent"
-                    )}
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-foreground">{entry.label}</span>
-                      {entry.keys.length > 0 && (
-                        <span className="block truncate font-mono text-[13px] text-muted-foreground">
-                          {entry.keys.join(", ")}
-                        </span>
+          <div id={listId} role="listbox" aria-label="Results">
+            {result.groups.map((group) => (
+              <div key={group.section} role="group" aria-label={group.label} className="pb-1">
+                <p aria-hidden="true" className="px-3 pt-2 pb-1 text-[13px] font-semibold tracking-wide text-primary uppercase">
+                  {group.label}
+                </p>
+                {group.entries.map((entry) => {
+                  const on = entry === current;
+                  return (
+                    <div
+                      key={entry.id}
+                      id={optionId(entry)}
+                      role="option"
+                      aria-selected={on}
+                      onMouseMove={() => setMarked(flat.indexOf(entry))}
+                      onClick={() => choose(entry)}
+                      className={cn(
+                        "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-1.5",
+                        on && "bg-accent"
                       )}
-                    </span>
-                    <span className="shrink-0 text-[13px] text-muted-foreground">{KIND_WORD[entry.kind]}</span>
-                  </div>
-                );
-              })}
-            </div>
-          ))
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-foreground">{entry.label}</span>
+                        {entry.keys.length > 0 && (
+                          <span className="block truncate font-mono text-[13px] text-muted-foreground">
+                            {entry.keys.join(", ")}
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-[13px] text-muted-foreground">{KIND_WORD[entry.kind]}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         )}
         {result.more > 0 && (
           <p className="px-3 py-2 text-center text-[13px] text-muted-foreground">

@@ -34,7 +34,7 @@ import { essentials, type Essential } from "@/lib/workspace/essentials";
 import { coefficientItems } from "@/lib/workspace/parameter-list";
 import { keysElsewhere } from "@/lib/workspace/placement";
 import { allModules, moduleIsOn } from "@/lib/workspace/model-parameters";
-import { revealSetting, scrollToElement } from "@/lib/workspace/reveal-setting";
+import { prefersReducedMotion, revealSetting, scrollToElement } from "@/lib/workspace/reveal-setting";
 import { buildSearchIndex, resolveTarget, type SearchEntry } from "@/lib/workspace/settings-search";
 import { useOpenedProcesses } from "@/lib/workspace/use-opened-processes";
 import type { RunFigures } from "@/lib/workspace/run-figures";
@@ -475,7 +475,7 @@ export function DraftSettingsPage({
           type="button"
           size="sm"
           className="min-h-10"
-          onClick={() => document.getElementById("draft-run-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          onClick={() => document.getElementById("draft-run-panel")?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" })}
         >
           Go to Run
         </Button>

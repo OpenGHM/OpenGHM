@@ -15,7 +15,7 @@ const STATUS_STYLE: Record<DependencyStatus, string> = {
   ok: "bg-success/10 text-success border-success/25",
   degraded: "bg-warning/10 text-warning border-warning/25",
   unconfigured: "bg-muted text-muted-foreground border-border",
-  error: "bg-destructive/10 text-destructive border-destructive/25",
+  error: "bg-destructive/10 text-destructive-text border-destructive/25",
 };
 
 const STATUS_LABEL: Record<DependencyStatus, string> = {
@@ -160,7 +160,7 @@ export default async function AdminSystemPage() {
             {Object.entries(info.settings).map(([key, value]) => (
               <div key={key} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5">
                 <dt className="text-muted-foreground" title={key}>
-                  {settingLabel(key)} <span className="font-mono text-[11px] text-muted-foreground/70">{key}</span>
+                  {settingLabel(key)} <span className="font-mono text-[11px] text-muted-foreground">{key}</span>
                 </dt>
                 <dd className="min-w-0 break-words text-right font-medium text-foreground">
                   {Array.isArray(value) ? value.join(", ") || "—" : String(value)}

@@ -18,7 +18,7 @@ export function segmentClass(selected: boolean): string {
 
 /** The count after a segment's label. */
 export function segmentCountClass(): string {
-  return "font-mono text-xs font-normal tabular-nums opacity-70";
+  return "font-mono text-xs font-normal tabular-nums opacity-85";
 }
 
 /** The small dot before a segment's label: `tone` is a `bg-*` class, and the

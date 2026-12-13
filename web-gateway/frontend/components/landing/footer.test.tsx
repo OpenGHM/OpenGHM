@@ -25,6 +25,13 @@ describe("the footer", () => {
     expect(screen.queryByRole("heading", { name: "Legal" })).toBeNull();
   });
 
+  it("titles its columns with h2s, so no page's heading order skips a level", () => {
+    render(<Footer />);
+    for (const title of ["Platform", "Community"]) {
+      expect(screen.getByRole("heading", { name: title }).tagName).toBe("H2");
+    }
+  });
+
   it("links only to pages that exist", () => {
     render(<Footer />);
     const hrefs = screen

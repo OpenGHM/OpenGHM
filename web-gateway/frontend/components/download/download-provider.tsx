@@ -236,7 +236,7 @@ function DownloadDialogBody({
             className={cn(
               "relative flex size-12 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
               tone === "failed"
-                ? "bg-destructive/10 text-destructive ring-destructive/20"
+                ? "bg-destructive/10 text-destructive-text ring-destructive/20"
                 : tone === "done"
                   ? "bg-success/10 text-success ring-success/20"
                   : "bg-primary/10 text-primary ring-primary/15"

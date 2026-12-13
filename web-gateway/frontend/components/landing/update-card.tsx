@@ -14,7 +14,17 @@ import type { FeedItem } from "@/lib/home/types";
  * link text is stretched over the whole card; an address that leaves the site
  * opens in a new tab, and one that is not safe makes the card a plain one.
  */
-export function UpdateCard({ item, showDate = false }: { item: FeedItem; showDate?: boolean }) {
+export function UpdateCard({
+  item,
+  showDate = false,
+  headingLevel = 3,
+}: {
+  item: FeedItem;
+  showDate?: boolean;
+  /** `/news` has no section heading above the cards, so its titles are h2s. */
+  headingLevel?: 2 | 3;
+}) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   const href = safeHref(item.href);
   const external = href ? isExternalHref(href) : false;
   const LinkIcon = external ? ArrowUpRight : ArrowRight;
@@ -46,7 +56,7 @@ export function UpdateCard({ item, showDate = false }: { item: FeedItem; showDat
             </time>
           )}
         </div>
-        <h3 className="text-lg leading-[1.3] font-[650] tracking-[-0.02em] text-pretty">{item.title}</h3>
+        <Heading className="text-lg leading-[1.3] font-[650] tracking-[-0.02em] text-pretty">{item.title}</Heading>
         {item.summary && (
           <p className="text-sm leading-[1.6] text-pretty text-muted-foreground">{item.summary}</p>
         )}

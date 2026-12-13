@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SwitchBox } from "@/components/workspace/switch-box";
 import { cn } from "@/lib/utils";
+import { prefersReducedMotion } from "@/lib/workspace/reveal-setting";
 import type { SectionBadge } from "@/lib/workspace/section-badges";
 import {
   SETTINGS_SECTIONS,
@@ -58,7 +59,7 @@ export function SettingsNav({
     if (!el || !link || el.scrollWidth <= el.clientWidth) return;
     const target = link.offsetLeft - (el.clientWidth - link.offsetWidth) / 2;
     const left = Math.max(0, target);
-    if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior: "smooth" });
+    if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior: prefersReducedMotion() ? "auto" : "smooth" });
     else el.scrollLeft = left;
   }, [active]);
 

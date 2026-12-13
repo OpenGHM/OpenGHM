@@ -11,7 +11,8 @@ const ACTION_ATTRIBUTE = "data-setting-action";
 const withAttribute = (attribute: string, id: string): HTMLElement | null =>
   Array.from(document.querySelectorAll<HTMLElement>(`[${attribute}]`)).find((el) => el.getAttribute(attribute) === id) ?? null;
 
-const prefersReducedMotion = (): boolean =>
+/** Whether the person asked the system for less motion (smooth scrolling then jumps instead). */
+export const prefersReducedMotion = (): boolean =>
   typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Scrolls `element` to the middle of the window, smoothly unless the person asked for less motion. */

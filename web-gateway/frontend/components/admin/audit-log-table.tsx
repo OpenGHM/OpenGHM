@@ -22,7 +22,7 @@ function ActionBadge({ action }: { action: string }) {
   return (
     <span
       className={`rounded-full px-2.5 py-0.5 font-mono text-[11.5px] ${
-        isFailure ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground/80"
+        isFailure ? "bg-destructive/10 text-destructive-text" : "bg-muted text-foreground/80"
       }`}
     >
       {action}

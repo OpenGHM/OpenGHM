@@ -114,3 +114,12 @@ describe("an update card", () => {
     expect(screen.getByText("October 10, 2026")).toBeTruthy();
   });
 });
+
+describe("an update card's title", () => {
+  it("is an h3 under a section heading, and an h2 where the page has none above it (/news)", () => {
+    const { rerender } = render(<UpdateCard item={feedItem({ title: "Card title" })} />);
+    expect(screen.getByRole("heading", { name: "Card title" }).tagName).toBe("H3");
+    rerender(<UpdateCard item={feedItem({ title: "Card title" })} headingLevel={2} />);
+    expect(screen.getByRole("heading", { name: "Card title" }).tagName).toBe("H2");
+  });
+});

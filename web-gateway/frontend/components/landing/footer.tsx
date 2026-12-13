@@ -87,9 +87,9 @@ function FooterColumn({
 }) {
   return (
     <div>
-      <h5 className="mb-4 font-mono text-xs font-medium tracking-[0.06em] text-primary uppercase">
+      <h2 className="mb-4 font-mono text-xs font-medium tracking-[0.06em] text-primary uppercase">
         {title}
-      </h5>
+      </h2>
       <ul className="space-y-3">
         {links.map((link) => {
           const anchor = (

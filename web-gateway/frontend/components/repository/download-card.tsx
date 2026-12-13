@@ -53,6 +53,7 @@ function Command({ command, tone }: { command: string; tone: "dark" | "light" })
       <ScrollX
         className="min-w-0 flex-1"
         scrollerClassName="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        label="Command"
         fadeClassName={dark ? "from-hero" : "from-card"}
       >
         <code

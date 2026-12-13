@@ -53,6 +53,18 @@ describe("SettingsSearch", () => {
     expect(screen.getByText(/Nothing matches/)).toBeTruthy();
   });
 
+  it("has no empty listbox (a listbox needs options) before anything is typed or when nothing matches", () => {
+    const { box } = opened();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect(box.getAttribute("aria-controls")).toBeNull();
+    fireEvent.change(box, { target: { value: "zzzz" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(box, { target: { value: "alpha" } });
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    expect(box.getAttribute("aria-controls")).toBe(screen.getByRole("listbox").id);
+  });
+
   it("marks the first result and moves the mark with the arrow keys, wrapping", () => {
     const { box } = opened();
     fireEvent.change(box, { target: { value: "coefficient" } });

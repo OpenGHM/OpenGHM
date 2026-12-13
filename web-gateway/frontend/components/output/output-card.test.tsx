@@ -86,6 +86,15 @@ describe("the Output card", () => {
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Yearly", "Monthly"]);
   });
 
+  it("does not point its resolution tabs at panels that do not exist", async () => {
+    stub();
+    render(<OutputCard source={source} />);
+    await waitFor(() => expect(screen.getByTestId("image").textContent).toBe("image"));
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab.getAttribute("aria-controls")).toBeNull();
+    }
+  });
+
   it("restores a view from the URL, and steps with previous and next", async () => {
     search = "ovar=runoff&ores=monthly&odate=2000-03&oramp=DarkBlue&omin=1&omax=9&olog=1";
     stub();
