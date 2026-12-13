@@ -182,6 +182,33 @@ describe("a create that works and a fill that does not", () => {
     expect(result).toMatchObject({ ok: true, notSaved: ["start"], patchError: null });
   });
 
+  it("withholds only the model parameter the server refuses: the name and the other values are still saved", async () => {
+    const update = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        reason: "error",
+        message: "These model parameters cannot be used: wbmParam.infiltrFrac: Must be between 0 and 1.",
+        status: 422,
+        code: "invalid_custom_params",
+        fieldErrors: { "wbmParam.infiltrFrac": "Must be between 0 and 1." },
+      })
+      .mockImplementationOnce(async (_id: string, patch: DraftUpdateRequest) =>
+        ok({ ...named(created, patch.about?.name ?? null, 2), parameters: { ...created.parameters, ...patch.parameters } } as Job)
+      );
+    const local = {
+      ...base(),
+      name: "Run A",
+      parameters: { ...base().parameters, custom_params: { "wbmParam.infiltrFrac": "7", "wbmParam.alpha": "6" } },
+    };
+    const { saver } = deps({ update });
+    const result = await saver.save("snap-1", local, CTX);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1][1].about).toEqual({ name: "Run A", description: null });
+    expect(update.mock.calls[1][1].parameters?.custom_params).toEqual({ "wbmParam.alpha": "6" });
+    expect(result).toMatchObject({ ok: true, notSaved: ["custom"], patchError: null });
+  });
+
   it("withholds a start that does not suit the snapshot, saves the rest, and names the start", async () => {
     const { update, saver } = deps();
     const local = {

@@ -19,8 +19,10 @@
  *   caller opens the draft anyway. Only a failed create is `ok: false`.
  */
 import type { ActionResult, Job, DraftUpdateRequest } from "@/lib/jobs/types";
+import { customParamErrors, INVALID_CUSTOM_PARAMS } from "@/lib/workspace/model-parameters";
 import {
   buildDraftPatch,
+  refuseCustom,
   refuseGroups,
   refuseStart,
   unsavedFields,
@@ -134,7 +136,11 @@ export function createNewDraftSaver(deps: SaveNewDraftDeps) {
               message: result.message,
               suggestion: result.suggestedStart ?? null,
             })
-          : refuseGroups(refusals, patch, { message: result.message, code: result.code, paths: result.fields });
+          : result.code === INVALID_CUSTOM_PARAMS
+            ? // the refused keys are named in `fieldErrors`: only they are withheld, as a stored draft's saver does,
+              // not every group of the patch (the model inputs and the name were lost with one bad parameter)
+              refuseCustom(refusals, patch, { message: result.message, errors: customParamErrors(result) })
+            : refuseGroups(refusals, patch, { message: result.message, code: result.code, paths: result.fields });
     }
 
     return { ok: true, job: current, notSaved: unsavedFields(local, current, ctx), patchError };
