@@ -83,3 +83,27 @@ describe("corner cases: odd authors and missing links", () => {
     expect(text).toContain("Plato (2026)");
   });
 });
+
+describe("corner cases: family-first names and BibTeX special characters", () => {
+  it("keeps a 'Family, Given' name as written instead of splitting on the last space", () => {
+    const base = fakeDataset();
+    const ds = { ...base, about: { ...base.about, creator: [{ name: "Grogan, Danielle" }] } } as typeof base;
+    const { container } = render(<CitationCard dataset={ds} path="/repository/x" siteUrl="https://openghm.org" />);
+    expect(container.querySelector("pre")!.textContent).toContain("Grogan, D. (2026)");
+    fireEvent.click(screen.getByRole("button", { name: "BibTeX" }));
+    expect(container.querySelector("pre")!.textContent).toContain("author    = {Grogan, Danielle}");
+  });
+
+  it("escapes braces and LaTeX specials in the BibTeX title and authors", () => {
+    const base = fakeDataset();
+    const ds = {
+      ...base,
+      about: { ...base.about, name: "Rain & snow {50% of a_b} #1", creator: [{ name: "Ann O_Neil" }] },
+    } as typeof base;
+    const { container } = render(<CitationCard dataset={ds} path="/repository/x" siteUrl="https://openghm.org" />);
+    fireEvent.click(screen.getByRole("button", { name: "BibTeX" }));
+    const text = container.querySelector("pre")!.textContent!;
+    expect(text).toContain("title     = {Rain \\& snow \\{50\\% of a\\_b\\} \\#1}");
+    expect(text).toContain("author    = {O\\_Neil, Ann}");
+  });
+});

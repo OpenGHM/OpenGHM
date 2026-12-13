@@ -6,23 +6,33 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { cn } from "@/lib/utils";
 import { Dataset } from "@/lib/repository/types";
 
+/** "Grogan, Danielle" is already family-first: split it there instead of on the last space. */
+function splitName(name: string): { family: string; given: string[] } {
+  const trimmed = name.trim();
+  const comma = trimmed.indexOf(",");
+  if (comma > 0) {
+    return { family: trimmed.slice(0, comma).trim(), given: trimmed.slice(comma + 1).trim().split(/\s+/).filter(Boolean) };
+  }
+  const parts = trimmed.split(/\s+/);
+  return { family: parts[parts.length - 1], given: parts.slice(0, -1) };
+}
+
 function formatAuthorAPA(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length < 2) return name;
-  const last = parts[parts.length - 1];
-  const initials = parts
-    .slice(0, -1)
-    .map((p) => Array.from(p)[0].toUpperCase() + ".")
-    .join(" ");
-  return `${last}, ${initials}`;
+  const { family, given } = splitName(name);
+  if (given.length === 0) return name.trim();
+  const initials = given.map((p) => Array.from(p)[0].toUpperCase() + ".").join(" ");
+  return `${family}, ${initials}`;
 }
 
 function formatAuthorBibTeX(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length < 2) return name;
-  const last = parts[parts.length - 1];
-  const first = parts.slice(0, -1).join(" ");
-  return `${last}, ${first}`;
+  const { family, given } = splitName(name);
+  if (given.length === 0) return name.trim();
+  return `${family}, ${given.join(" ")}`;
+}
+
+/** BibTeX field text: a stray brace unbalances the entry, and `& % $ # _` break the LaTeX that prints it. */
+function bibEscape(text: string): string {
+  return text.replace(/[\\{}&%$#_]/g, (c) => (c === "\\" ? "\\textbackslash{}" : `\\${c}`));
 }
 
 /**
@@ -44,11 +54,11 @@ function buildAPA(dataset: Citable, url: string): string {
 
 function buildBibTeX(dataset: Citable, url: string): string {
   const year = new Date(dataset.about.datePublished).getUTCFullYear();
-  const authors = dataset.about.creator.map((c) => formatAuthorBibTeX(c.name)).join(" and ");
+  const authors = dataset.about.creator.map((c) => bibEscape(formatAuthorBibTeX(c.name))).join(" and ");
   const key = dataset.id.replace(/[^a-zA-Z0-9_]/g, "_");
   const fields = [
     authors && `  author    = {${authors}}`,
-    `  title     = {${dataset.about.name}}`,
+    `  title     = {${bibEscape(dataset.about.name)}}`,
     `  year      = {${year}}`,
     `  publisher = {OpenGHM}`,
     url && `  url       = {${url}}`,

@@ -282,3 +282,14 @@ describe("CatalogueResults while a refetch is pending", () => {
     expect(screen.getAllByRole("link")).toHaveLength(2);
   });
 });
+
+describe("CatalogueResults past the last page", () => {
+  it("says the page is past the end, not that nothing is published, and offers the last page", () => {
+    const { onChange } = setup(response([], { totalCount: 11, totalPages: 2 }), filters({ page: 3 }));
+    expect(screen.queryByText("Nothing has been published yet")).toBeNull();
+    expect(screen.queryByText("No results match these filters")).toBeNull();
+    expect(screen.getByText("This page is past the last page")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Go to the last page" }));
+    expect(onChange).toHaveBeenCalledWith({ page: 2 });
+  });
+});

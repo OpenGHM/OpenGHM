@@ -177,6 +177,18 @@ export function CatalogueResults({
               Retry
             </Button>
           </div>
+        ) : result.items.length === 0 && result.totalCount > 0 && result.totalPages >= 1 ? (
+          // A link to a page past the end (`?page=99`): the results exist, this page just has none.
+          <div className="flex flex-col items-center gap-2 rounded-card bg-card px-6 py-14 text-center shadow-card">
+            <SearchX aria-hidden="true" className="size-10 text-muted-foreground/60" />
+            <h2 className="text-lg font-semibold text-foreground">This page is past the last page</h2>
+            <p className="max-w-sm text-sm text-muted-foreground">
+              There {result.totalPages === 1 ? "is 1 page" : `are ${result.totalPages} pages`} of results.
+            </p>
+            <Button type="button" onClick={() => onChange({ page: result.totalPages })} className="mt-2 h-10 rounded-[11px] bg-hero px-4 font-semibold text-white hover:bg-hero/85 sm:h-9">
+              Go to the last page
+            </Button>
+          </div>
         ) : result.items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 rounded-card bg-card px-6 py-14 text-center shadow-card">
             <SearchX aria-hidden="true" className="size-10 text-muted-foreground/60" />
