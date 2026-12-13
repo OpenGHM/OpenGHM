@@ -54,7 +54,7 @@ import {
 } from "@/lib/workspace/draft-wizard";
 import { useLeaveGuard, type LeaveTarget } from "@/lib/workspace/leave-guard";
 import { describeNotSaved } from "@/lib/workspace/save-new-draft";
-import { checkProblems, customAnchor } from "@/lib/workspace/draft-checks";
+import { checkProblems, customAnchor, withoutRepeats } from "@/lib/workspace/draft-checks";
 import { basisOf, basisRef, parseBasisRef } from "@/lib/jobs/basis";
 import { missingByPath, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
 import { draftChanges } from "@/lib/workspace/draft-changes";
@@ -531,7 +531,7 @@ function WizardBody({
     const kept = isCode && problems.some((p) => p.field === "start" || p.field === "end")
       ? findings.filter((f) => f.rule !== PERIOD_REQUIRED)
       : findings;
-    return [...problems, ...checkProblems(kept, changedPaths(local.parameters), tree)];
+    return withoutRepeats(problems, checkProblems(kept, changedPaths(local.parameters), tree));
   }, [problems, checks, local.parameters, tree, isCode]);
   // The list of sections flags the steps that hold something wrong. It is about what the client knows; a
   // code-basis draft is checked as it is edited, so there it follows what a submit would refuse (a

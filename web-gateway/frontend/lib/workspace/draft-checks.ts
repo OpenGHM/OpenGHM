@@ -104,6 +104,13 @@ export function checkProblems(
   });
 }
 
+/** `own` followed by the `checked` problems that say something `own` does not already say (the same field and the
+ *  same words: the client and the backend both refuse an empty output list), so the Run panel lists a problem once. */
+export function withoutRepeats(own: readonly SubmitProblem[], checked: readonly SubmitProblem[]): SubmitProblem[] {
+  const said = new Set(own.map((p) => `${p.field ?? ""}\u0000${p.message}`));
+  return [...own, ...checked.filter((p) => !said.has(`${p.field ?? ""}\u0000${p.message}`))];
+}
+
 /** What the checks say about the run period, one text for each date input: the messages of
  *  the findings that concern that date, joined. Null when nothing does. */
 export function dateMessages(findings: readonly CheckFinding[]): { start: string | null; end: string | null } {

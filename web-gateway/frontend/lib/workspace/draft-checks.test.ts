@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CheckFinding } from "@/lib/jobs/types";
-import { checkField, checkProblems, customAnchor, customStep, dateMessages } from "./draft-checks";
+import { checkField, checkProblems, customAnchor, customStep, dateMessages, withoutRepeats } from "./draft-checks";
 import { fakeParamField } from "./fixtures";
 import { changedPaths, type ModelParameters } from "./model-parameters";
 
@@ -195,5 +195,19 @@ describe("customAnchor", () => {
     const problems = checkProblems([finding(["wbmParam.alpha"])], null, tree());
     expect(problems[0].step).toBe("parameters");
     expect(customStep(["wbmParam.alpha"], tree())).toBe("land");
+  });
+});
+
+describe("withoutRepeats", () => {
+  const own = { field: "variables" as const, step: "outputs" as const, message: "Choose at least one output variable." };
+
+  it("lists a problem the client and the checks both say once", () => {
+    const checked = [{ ...own }, { step: "land" as const, message: "Something else." }];
+    expect(withoutRepeats([own], checked)).toEqual([own, { step: "land", message: "Something else." }]);
+  });
+
+  it("keeps a problem of the same field that says something else", () => {
+    const other = { ...own, message: "Output variables must be names." };
+    expect(withoutRepeats([own], [other])).toEqual([own, other]);
   });
 });
