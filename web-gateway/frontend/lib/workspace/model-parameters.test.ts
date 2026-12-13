@@ -32,6 +32,7 @@ import {
   switchOnModule,
   type ParamField,
   type ParamModule,
+  withLeadingZero,
 } from "@/lib/workspace/model-parameters";
 import {
   FORK_PRECIP_INIT,
@@ -495,5 +496,17 @@ describe("a column chosen from the header of a table", () => {
     expect(pruneColumns(runoff, { "Runoff_mask.attFile": TABLE_OTHER, "Runoff_mask.colID": "Id" })).toEqual({
       "Runoff_mask.attFile": TABLE_OTHER,
     });
+  });
+});
+
+describe("withLeadingZero", () => {
+  it("writes the zero WBM's number form needs before a bare point", () => {
+    expect(withLeadingZero(".5")).toBe("0.5");
+    expect(withLeadingZero("-.5")).toBe("-0.5");
+    expect(withLeadingZero("+.25e3")).toBe("+0.25e3");
+  });
+
+  it("leaves everything else as typed", () => {
+    for (const text of ["", "5", "5.", "0.5", "-1", "1e3", "abc", "."]) expect(withLeadingZero(text)).toBe(text);
   });
 });

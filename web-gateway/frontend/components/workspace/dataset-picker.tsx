@@ -41,7 +41,7 @@ import {
   type Period,
 } from "@/lib/workspace/data-view";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
-import { isFileField, type DatasetCandidate, type ParamField } from "@/lib/workspace/model-parameters";
+import { isFileField, withLeadingZero, type DatasetCandidate, type ParamField } from "@/lib/workspace/model-parameters";
 
 /** What the staged choice is: one of the listed datasets, or a constant typed for a field that takes a number. */
 type Choice = { kind: "dataset"; value: string } | { kind: "constant"; text: string };
@@ -502,7 +502,7 @@ export function ConstantCard({
           value={text}
           className="h-10 rounded-lg font-mono md:text-sm"
           onFocus={() => !selected && onSelect()}
-          onChange={(e) => onType(e.target.value)}
+          onChange={(e) => onType(withLeadingZero(e.target.value))}
         />
       </div>
     </div>

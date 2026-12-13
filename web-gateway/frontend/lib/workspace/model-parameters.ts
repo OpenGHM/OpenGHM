@@ -230,6 +230,11 @@ export const INIT_UNAVAILABLE = "init_unavailable";
 /** The types the wizard edits; the others are shown, not changed. */
 const EDITABLE_TYPES: ReadonlySet<FieldType> = new Set(["number", "int", "enum", "bool01", "string", "date"]);
 
+/** A number as WBM reads it (`isNumber`): a digit before the point, so `.5` is not one. A browser number input hands
+ *  `.5` over as typed, and the backend refuses it, so the wizard writes the leading zero: `.5` is `0.5`, `-.5` is
+ *  `-0.5`. Anything else is returned as it came. */
+export const withLeadingZero = (text: string): string => text.replace(/^([-+]?)\.(?=[0-9])/, "$10.");
+
 /** Whether a field is given a dataset from the model input (a module being switched on). */
 export const hasCandidates = (field: ParamField): boolean => field.candidates != null && field.candidates.length > 0;
 

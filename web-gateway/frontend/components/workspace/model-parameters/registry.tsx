@@ -17,6 +17,7 @@ import {
   effectiveValue,
   columnChoice,
   hasCandidates,
+  withLeadingZero,
   isColumnField,
   isChanged,
   isConstantForDataset,
@@ -81,7 +82,7 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange, place
           CONTROL_INPUT,
           unit && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         )}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(withLeadingZero(e.target.value))}
       />
       {unit && (
         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[14px] text-muted-foreground">
