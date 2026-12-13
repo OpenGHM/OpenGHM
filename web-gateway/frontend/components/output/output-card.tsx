@@ -207,7 +207,7 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
             </TabsList>
           </Tabs>
         </div>
-        <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        <div className="flex max-w-full min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
           Date
           <DatePicker resolution={resolution} steps={steps} date={date} onChange={(d) => update({ date: d })} />
         </div>

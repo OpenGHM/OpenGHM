@@ -39,7 +39,7 @@ export function DatePicker({
   };
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex w-full min-w-0 items-center gap-1.5">
       <Button
         type="button"
         variant="outline"
