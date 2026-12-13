@@ -122,6 +122,13 @@ def validate_about(raw: dict[str, Any]) -> dict[str, Any]:
     # the bounds a draft's own `about` is held to (a save), so a publish cannot carry what a draft could not
     if (problem := about_bounds_problem(about)) is not None:
         raise ComposeError([{"field": f"about.{problem[0]}", "message": problem[1]}])
+    # `about.license` is a bare SPDX identifier (the spec's words): the form refuses anything else, so
+    # the route must too, or a request made without the form publishes "" or a URL, immutably
+    license_ = (about.license or "").strip()
+    if not license_ or re.search(r"\s|://", license_):
+        raise ComposeError(
+            [{"field": "about.license", "message": "about.license must be a bare SPDX identifier, such as CC-BY-4.0"}]
+        )
     return about.model_dump(mode="json", exclude_none=True)
 
 

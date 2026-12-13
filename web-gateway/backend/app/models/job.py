@@ -696,6 +696,37 @@ def about_bounds_problem(v: Any) -> tuple[str, str] | None:
     for index, link in enumerate(getattr(v, "relatedLink", None) or []):
         if getattr(getattr(link, "url", None), "scheme", None) not in ("http", "https"):
             return f"relatedLink.{index}.url", f"about.relatedLink.{index}.url must be an http:// or https:// address"
+    return about_text_problem(v)
+
+
+def _control_problem(value: Any, allowed: str = "") -> bool:
+    value = getattr(value, "root", value)  # a keyword is a generated one-field root model
+    return isinstance(value, str) and any(
+        c not in allowed and (ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0) for c in value
+    )
+
+
+def about_text_problem(v: Any) -> tuple[str, str] | None:
+    """`(field, message)` for the first piece of an `about`'s text that holds a control character: a line
+    (name, license, a keyword, a creator's name, email or ORCID, a related link's words) may hold none, the
+    description only tab, newline and carriage return (the rule of `app.models.text`). A name with a newline
+    in it would be published, immutably, into the catalogue and the citation. None when it is clean."""
+    for key in ("name", "license"):
+        if _control_problem(getattr(v, key, None)):
+            return key, f"about.{key} must not contain control characters"
+    if _control_problem(getattr(v, "description", None), "\t\n\r"):
+        return "description", "about.description must not contain control characters"
+    for i, word in enumerate(getattr(v, "keywords", None) or []):
+        if _control_problem(word):
+            return f"keywords.{i}", f"about.keywords.{i} must not contain control characters"
+    for i, creator in enumerate(getattr(v, "creator", None) or []):
+        for part in ("name", "email", "orcid"):
+            if _control_problem(getattr(creator, part, None)):
+                return f"creator.{i}.{part}", f"about.creator.{i}.{part} must not contain control characters"
+    for i, link in enumerate(getattr(v, "relatedLink", None) or []):
+        for part in ("relation", "roleName", "description", "url"):
+            if _control_problem(getattr(link, part, None), "\t\n\r" if part == "description" else ""):
+                return f"relatedLink.{i}.{part}", f"about.relatedLink.{i}.{part} must not contain control characters"
     return None
 
 
