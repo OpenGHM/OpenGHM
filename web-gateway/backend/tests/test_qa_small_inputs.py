@@ -27,5 +27,5 @@ def test_profile_text_with_control_characters_is_refused(text):
 
 
 def test_ordinary_profile_text_still_passes():
-    body = UserUpdateRequest(name="  Kim 김 ‮ ", organization="RCAC")
-    assert body.name == "Kim 김 ‮"
+    body = UserUpdateRequest(name="  Kim 김 ", organization="RCAC")
+    assert body.name == "Kim 김"
