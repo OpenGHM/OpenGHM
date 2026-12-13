@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
+import { useId, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, Lock, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -69,9 +69,13 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange, place
   // as 0.5 (the next digit making 0.51). An emptied box on a field that shows WBM's default would fill itself again the
   // same way. So the text typed stays while `value` is the same number (or the box is empty), and goes once the value is another.
   const [typed, setTyped] = useState<string | null>(null);
-  useEffect(() => {
-    setTyped((t) => (t !== null && (t === value || sameNumberText(t, value)) ? t : null));
-  }, [value]);
+  // A new `value` from outside (a reset, an undo) drops a typed text that no longer stands for it; adjusted while
+  // rendering, the way React documents for state that follows a prop.
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    if (typed !== null && typed !== value && !sameNumberText(typed, value)) setTyped(null);
+  }
   const shown = typed !== null && (typed === "" || sameNumberText(typed, value)) ? typed : value;
   return (
     <div className="relative min-w-0 flex-1">
