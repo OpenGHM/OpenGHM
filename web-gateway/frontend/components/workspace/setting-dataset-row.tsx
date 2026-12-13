@@ -6,6 +6,7 @@ import { SLOT_HINTS } from "@/lib/workspace/code-basis";
 import { NETWORK_PATH, snapshotDatasetName, type DatasetRow } from "@/lib/workspace/dataset-choices";
 import { coverageYears, describeCoverageMeta, regionName, rowName, type Period } from "@/lib/workspace/data-view";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
+import { forkSummary, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import { isFileField, type ParamField } from "@/lib/workspace/model-parameters";
 
 /** The first sentence of the tree's help for a field: what it is, in one line. */
@@ -36,6 +37,7 @@ export function DatasetSettingRow({
   error,
   warning,
   note,
+  fork = null,
   onPick,
   onReset,
 }: {
@@ -50,6 +52,9 @@ export function DatasetSettingRow({
   error?: string;
   warning?: string | null;
   note?: string | null;
+  /** The draft's own copy of the dataset the field reads (Edit dataset): the row is changed by it even when it
+   *  reads the snapshot's dataset, and says what the copy sets. */
+  fork?: DatasetFork | null;
   onPick: () => void;
   onReset: () => void;
 }) {
@@ -75,7 +80,7 @@ export function DatasetSettingRow({
   const constant = field.edit_as === "number" && candidate === null && isNumber(row.value);
   const file = isFileField(field);
   const isNetwork = field.path === NETWORK_PATH;
-  const changed = row.changed && !fromCode;
+  const changed = (row.changed || fork !== null) && !fromCode;
   const own = snapshotDatasetName(field);
   // two datasets with one name are told apart by the years they cover
   const ownCandidate = (field.candidates ?? []).find((c) => c.current === true);
@@ -91,7 +96,7 @@ export function DatasetSettingRow({
       title={title}
       value={constant ? `${row.value}${field.unit ? ` ${field.unit}` : ""}` : rowName(row)}
       meta={constant ? "A constant: one value everywhere" : describeCoverageMeta(candidate, field.unit)}
-      was={changed ? wasName : null}
+      was={row.changed && !fromCode ? wasName : null}
       changed={changed}
       warning={warning ?? (row.orphan ? `${candidate?.model_input?.name ?? "The dataset's model input"} is no longer one of this run's model inputs. Choose another dataset for it.` : null)}
       note={note}
@@ -99,6 +104,7 @@ export function DatasetSettingRow({
       onReset={changed ? onReset : null}
       action={{ label: "Change", onClick: onPick }}
     >
+      {fork && <p className="text-[13.5px] leading-normal font-medium text-foreground">{forkSummary(fork)}</p>}
       {twin && !constant && <code className="block font-mono text-[13px] leading-snug break-all text-muted-foreground">{candidate.value.split("/").pop()}</code>}
       {!file && !constant && <CoverageView coverage={candidate?.temporal_coverage} period={period} className="max-w-sm pt-0.5" />}
     </SettingRow>

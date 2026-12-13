@@ -7,7 +7,7 @@ import { FieldsSettingRow } from "@/components/workspace/setting-fields-row";
 import { SettingsCardNote } from "@/components/workspace/setting-row";
 import type { ShowEnv } from "@/components/workspace/model-parameters/show-env";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
-import type { DatasetFork } from "@/lib/workspace/dataset-forks";
+import { forkAt, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import { NETWORK_PATH, chooseChange, isMarked, resetChange, type DatasetRow } from "@/lib/workspace/dataset-choices";
 import type { Period } from "@/lib/workspace/data-view";
 import { STEP_ROWS, summarizeFields, type RowPart, type RowSpec } from "@/lib/workspace/setting-rows";
@@ -123,6 +123,7 @@ export function stepRowItems(ctx: RowsContext): ReactNode[] {
           help={rowHelp(ctx.step, field.path)}
           error={ctx.errors[field.path]}
           note={field.path === NETWORK_PATH ? ctx.datasets.networkNote : null}
+          fork={forkAt(ctx.forks, field.path)}
           onPick={() => ctx.datasets.pick(field)}
           onReset={() => ctx.datasets.reset(field)}
         />

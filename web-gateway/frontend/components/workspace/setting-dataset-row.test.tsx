@@ -37,6 +37,24 @@ function show(props: Partial<React.ComponentProps<typeof DatasetSettingRow>> & {
   return { onPick, onReset };
 }
 
+describe("a dataset row with a copy of its dataset", () => {
+  it("is changed, says what the copy sets, and has a Reset though the field still reads the snapshot's dataset", () => {
+    const fork = { path: "MT_Precip.Primary", original: "/wbm/data/climate/a_precip.init", set: { Var_Scale: "172800" } };
+    const { onReset } = show({ fork });
+    const li = screen.getByRole("listitem");
+    expect(within(li).getByText("copy of a_precip.init, Var_Scale 172800")).toBeTruthy();
+    expect(within(li).getByText("Changed")).toBeTruthy();
+    fireEvent.click(within(li).getByRole("button", { name: "Reset Precipitation" }));
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no copy line and no Reset without one", () => {
+    show();
+    expect(screen.queryByText(/^copy of /)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset Precipitation" })).toBeNull();
+  });
+});
+
 describe("a dataset row", () => {
   it("says the dataset, its step, unit and the years it covers, and the coverage against the run", () => {
     const { onPick } = show();
