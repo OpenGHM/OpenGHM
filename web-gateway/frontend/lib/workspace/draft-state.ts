@@ -126,6 +126,16 @@ interface DraftPatch {
 
 const clone = <T>(value: T): T => structuredClone(value);
 
+/** The longest draft name the backend stores (`MAX_ABOUT_NAME_LENGTH`), in characters as Python counts them. */
+export const MAX_NAME_LENGTH = 300;
+
+/** A typed name cut to `MAX_NAME_LENGTH` characters (code points, so an emoji is one), so a name the backend would
+ *  refuse is never sent and silently lost from a new draft. */
+export function clampName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length > MAX_NAME_LENGTH ? chars.slice(0, MAX_NAME_LENGTH).join("") : name;
+}
+
 export function fromJob(job: Job): DraftLocal {
   return {
     name: job.about?.name ?? "",
@@ -631,6 +641,10 @@ export function submitProblems(
   for (const field of save.withheld) {
     add(field, `${FIELD_LABELS[field]} isn't saved yet. Fix it to continue.`);
   }
+  // A new draft has nothing saved, so nothing is withheld, yet a core count the backend would refuse is not
+  // a submit that can go: say so where it is typed. (A stored draft's own withheld message above wins.)
+  const coresProblem = validateSlurmConfig(local.slurm).cores;
+  if (coresProblem) add("cores", coresProblem);
 
   const seen = new Set<DraftField>();
   const unique = byField.filter((problem) => {

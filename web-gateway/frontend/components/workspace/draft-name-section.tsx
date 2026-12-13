@@ -1,5 +1,6 @@
 "use client";
 
+import { clampName } from "@/lib/workspace/draft-state";
 import { useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -60,7 +61,7 @@ export function DraftNameSection({
           className={FIELD_INPUT}
           aria-describedby={[serverErrors.name ? `${id}-name-error` : null, name.trim() ? null : `${id}-name-hint`].filter(Boolean).join(" ") || undefined}
           aria-invalid={serverErrors.name ? true : undefined}
-          onChange={(e) => onNameChange(e.target.value)}
+          onChange={(e) => onNameChange(clampName(e.target.value))}
         />
         {!name.trim() && (
           <p id={`${id}-name-hint`} className={FIELD_HINT}>

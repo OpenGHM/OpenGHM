@@ -13,6 +13,8 @@ import {
   refuseGroups,
   refuseStart,
   submitProblems,
+  clampName,
+  MAX_NAME_LENGTH,
   unsavedFields,
   type DraftContext,
   type DraftLocal,
@@ -644,6 +646,22 @@ describe("submitProblems", () => {
     expect(problems(fromJob(ok))).toEqual([]);
   });
 
+  describe("the core count", () => {
+    it.each([0, -1, 1.5, 129])("refuses %s cores on the Cores field, even when nothing is withheld (a new draft)", (cores) => {
+      const found = problems(edited(ok, { slurm: { cores } }));
+      expect(found.map((p) => p.field)).toEqual(["cores"]);
+      expect(found[0].message).toBe("Use a whole number from 1 to 128.");
+    });
+
+    it("keeps the withheld message of a stored draft, and accepts 1 and 128", () => {
+      const local = edited(ok, { slurm: { cores: 0 } });
+      const [stored] = problems(local, FOUND, null, { withheld: ["cores"], saving: false });
+      expect(stored.message).toContain("isn't saved yet");
+      expect(problems(edited(ok, { slurm: { cores: 1 } }))).toEqual([]);
+      expect(problems(edited(ok, { slurm: { cores: 128 } }))).toEqual([]);
+    });
+  });
+
   describe("the snapshot's multi-year aggregation", () => {
     // 2000-01-01 .. 2004-12-31 here; aggregation starts in 2001, so a simulation must
     // start in or before 2001 and end on or after 2001-12-31.
@@ -1034,5 +1052,17 @@ describe("post_processing: the Post-processing choice", () => {
     expect(out.errors).toEqual({ postProcessing: "Climatology is not available yet." });
     const changed = edited(job, { params: { post_processing: "standard" } });
     expect(buildDraftPatch(changed, job, FOUND, refusals).patch).not.toBeNull();
+  });
+});
+
+describe("clampName", () => {
+  it("keeps a name of up to 300 characters as it is", () => {
+    expect(clampName("a".repeat(300))).toBe("a".repeat(300));
+    expect(clampName("")).toBe("");
+  });
+  it("cuts a longer name at 300 characters, counting an emoji as one", () => {
+    expect(clampName("a".repeat(301))).toBe("a".repeat(MAX_NAME_LENGTH));
+    const emoji = "\u{1F642}".repeat(301);
+    expect(Array.from(clampName(emoji))).toHaveLength(300);
   });
 });

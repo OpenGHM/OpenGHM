@@ -28,6 +28,7 @@ import { draftSource } from "@/lib/jobs/draft-source";
 import type { ActionFailure, ActionResult, Job, SubmitError } from "@/lib/jobs/types";
 import { newerJob, writeDraftCache } from "@/lib/workspace/draft-cache";
 import {
+  clampName,
   fromJob,
   isDirty,
   submitProblems,
@@ -874,7 +875,7 @@ function WizardBody({
         changes={changes.count}
         onTabChange={setTab}
         rawName={local.name}
-        onRename={(value) => setLocal((l) => ({ ...l, name: value }))}
+        onRename={(value) => setLocal((l) => ({ ...l, name: clampName(value) }))}
         rawDescription={local.description}
         onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
         onSearch={() => setSearchOpen(true)}
