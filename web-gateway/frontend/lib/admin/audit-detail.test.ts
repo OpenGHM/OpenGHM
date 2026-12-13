@@ -60,3 +60,12 @@ describe("the audit log's address", () => {
     expect(parseDay("9999-12-31")).toBe("9999-12-31");
   });
 });
+
+describe("detailView with characters outside the BMP", () => {
+  it("never cuts an emoji in half (a lone surrogate fails hydration)", () => {
+    const view = detailView({ title: "😀".repeat(200) })!;
+    expect(view.expandable).toBe(true);
+    expect(view.summary).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect(Array.from(view.summary)).toHaveLength(90);
+  });
+});

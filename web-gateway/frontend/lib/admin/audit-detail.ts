@@ -28,9 +28,12 @@ export function detailView(detail: Record<string, unknown> | null): DetailView |
   if (!detail || Object.keys(detail).length === 0) return null;
   const full = detailPairs(detail).join(" · ");
   const nested = Object.values(detail).some((v) => v !== null && typeof v === "object");
-  const cut = full.length > SUMMARY_MAX;
+  // Counted in code points: a cut inside an emoji's surrogate pair leaves half a character, which the server
+  // renders as U+FFFD and the client does not, so the page fails to hydrate.
+  const chars = Array.from(full);
+  const cut = chars.length > SUMMARY_MAX;
   return {
-    summary: cut ? `${full.slice(0, SUMMARY_MAX - 1)}…` : full,
+    summary: cut ? `${chars.slice(0, SUMMARY_MAX - 1).join("")}…` : full,
     expandable: cut || nested,
     json: JSON.stringify(detail, null, 2),
   };
