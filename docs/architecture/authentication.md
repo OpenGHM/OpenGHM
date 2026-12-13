@@ -150,7 +150,8 @@ verification email and password reset by emailed token.
 
 **A chosen password is 8 characters to 72 bytes, and the API enforces it.** (bcrypt reads
 only the first 72 bytes, so a longer one is refused rather than silently cut: with it, any
-ending would sign in.) A registration's name and organization follow the profile's rules (name
+ending would sign in. Typing one at sign-in or as the current password is a wrong password for the
+same reason, `verify_password` in `security.py`.) A registration's name and organization follow the profile's rules (name
 1 to 100 characters, organization at most 200, no control characters). Register,
 reset-password and change-password all take theirs as `NewPassword`
 (`web-gateway/backend/app/models/user.py`), so a short one is a 422 whose error

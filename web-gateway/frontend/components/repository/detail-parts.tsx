@@ -226,7 +226,7 @@ export function CreatorsSection({ creators }: { creators: About["creator"] }) {
               aria-hidden="true"
               className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary font-semibold text-secondary-foreground"
             >
-              {creator.name.charAt(0).toUpperCase()}
+              {(Array.from(creator.name.trim())[0] ?? "").toUpperCase()}
             </div>
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-[14.5px] font-semibold [overflow-wrap:anywhere]">{creator.name}</span>

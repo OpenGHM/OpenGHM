@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.roles import Role, parse_role
-from app.models.user import TokenPayload, display_name
+from app.models.user import MAX_PASSWORD_BYTES, TokenPayload, display_name
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,13 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     try:
-        return bcrypt.checkpw(plain.encode(), hashed.encode())
+        raw = plain.encode()
+        # bcrypt reads only the first 72 bytes, so any longer text would match the
+        # stored password of its first 72 bytes whatever it ends in. A password is
+        # refused above that length when chosen (NewPassword); typing one is wrong.
+        if len(raw) > MAX_PASSWORD_BYTES:
+            return False
+        return bcrypt.checkpw(raw, hashed.encode())
     except UnicodeEncodeError:
         # A lone surrogate in what was typed: no stored password is that text.
         return False

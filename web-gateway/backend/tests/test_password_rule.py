@@ -93,3 +93,11 @@ def test_a_change_to_the_shortest_allowed_password_works(auth_client, db):
         headers=token_for("u1"),
     )
     assert response.status_code == 200, response.text
+
+
+def test_verify_password_refuses_text_longer_than_bcrypt_reads():
+    """Any ending past the 72nd byte used to sign in: bcrypt reads only the first 72."""
+    stored = hash_password("a" * 72)
+    assert verify_password("a" * 72, stored) is True
+    assert verify_password("a" * 72 + "b", stored) is False
+    assert verify_password("a" * 100, stored) is False
