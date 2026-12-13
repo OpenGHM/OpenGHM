@@ -97,7 +97,10 @@ export function ActiveProcessesSection({ processes }: { processes: readonly stri
 }
 
 /** One bordered link card per link; the title is the link and its box is the click target. */
-export function RelatedLinksSection({ links }: { links: NonNullable<About["relatedLink"]> }) {
+export function RelatedLinksSection({ links: all }: { links: NonNullable<About["relatedLink"]> }) {
+  // Only web addresses are links: a `javascript:` address would run script when followed.
+  const links = all.filter((link) => /^https?:\/\//i.test(link.url));
+  if (links.length === 0) return null;
   return (
     <DetailSection title="Related Links">
       <ul className="flex flex-col gap-3.5">

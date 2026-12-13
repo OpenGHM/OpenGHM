@@ -5,6 +5,7 @@ import { workspaceSession } from "@/lib/auth-guard";
 import { SignInRequired } from "@/components/workspace/sign-in-required";
 import { Footer } from "@/components/landing/footer";
 import { DraftWizard } from "@/components/workspace/draft-wizard";
+import { ForeignDraft } from "@/components/workspace/foreign-draft";
 import { JobDetail } from "@/components/workspace/job-detail";
 import { fetchMe } from "@/lib/account/actions";
 import { displayName } from "@/lib/jobs/display-name";
@@ -53,6 +54,9 @@ export default async function JobDetailPage({
   const job = result.data;
 
   if (job.status === "DRAFT") {
+    // An administrator or staff member can read another person's draft but not
+    // change it: the editor would offer every action and fail each with a 404.
+    if (job.user_id !== access.session.user.id) return <ForeignDraft />;
     // The snapshot the draft starts from: null means it left the repository,
     // a throw means it could not be read just now. The wizard tells them
     // apart, because only the first can never be submitted.

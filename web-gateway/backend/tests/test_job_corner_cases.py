@@ -84,6 +84,33 @@ def test_an_about_past_the_limits_of_a_drafts_about_is_refused_on_a_publish_too(
     assert exc.value.errors[0]["field"].startswith(field)
 
 
+@pytest.mark.parametrize("url", ["javascript:alert(document.domain)", "data:text/html,<b>x</b>", "ftp://example.org/x", "mailto:a@b.org"])
+def test_a_related_link_that_is_not_a_web_address_is_refused_on_a_publish(url):
+    """BUG (fixed): the schema's `uri` accepted `javascript:`, so a published snapshot could carry a link that runs
+    script in the reader's session of the repository page."""
+    link = {"relation": "documentation", "url": url}
+    with pytest.raises(publish.ComposeError) as exc:
+        publish.validate_about({**PUBLISH_ABOUT, "relatedLink": [link]})
+    assert exc.value.errors[0]["field"] == "about.relatedLink.0.url"
+
+
+def test_a_draft_cannot_save_a_related_link_that_is_not_a_web_address():
+    from pydantic import ValidationError
+
+    from app.models.job import SimulationUpdateRequest
+
+    link = {"relation": "documentation", "url": "javascript:alert(1)"}
+    with pytest.raises(ValidationError, match="http:// or https://"):
+        SimulationUpdateRequest(about={"relatedLink": [link]})
+    ok = SimulationUpdateRequest(about={"relatedLink": [{"relation": "documentation", "url": "https://example.org/"}]})
+    assert ok.about is not None
+
+
+def test_a_related_link_that_is_a_web_address_is_kept():
+    link = {"relation": "documentation", "url": "https://example.org/docs"}
+    assert publish.validate_about({**PUBLISH_ABOUT, "relatedLink": [link]})["relatedLink"][0]["url"].startswith("https://")
+
+
 def test_an_about_at_exactly_its_limits_is_accepted_and_a_name_is_kept_without_its_edges():
     about = {**PUBLISH_ABOUT, "name": "  " + "n" * (MAX_ABOUT_NAME_LENGTH - 2) + "  ",
              "keywords": [f"k{i}" for i in range(MAX_ABOUT_LIST_ITEMS)]}

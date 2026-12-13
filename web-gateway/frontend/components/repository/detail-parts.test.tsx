@@ -64,6 +64,29 @@ describe("RelatedLinksSection", () => {
   });
 });
 
+describe("RelatedLinksSection, an address that is not on the web", () => {
+  it("is not a link, and a section of only such addresses is not drawn", () => {
+    const { container } = render(
+      <RelatedLinksSection links={[{ relation: "x", roleName: "Bad", url: "javascript:alert(1)" }]} />,
+    );
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).toBe("");
+  });
+
+  it("is dropped beside the ones that are", () => {
+    render(
+      <RelatedLinksSection
+        links={[
+          { relation: "x", roleName: "Bad", url: "data:text/html,<b>x</b>" },
+          { relation: "y", roleName: "Good", url: "https://example.org/" },
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "Bad" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Good" })).toBeTruthy();
+  });
+});
+
 describe("CreatorsSection", () => {
   it("shows each creator's initial, and an email link only for one that has an email", () => {
     render(

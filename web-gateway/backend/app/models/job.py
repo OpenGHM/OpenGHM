@@ -683,14 +683,19 @@ def strip_about_text(v: Any) -> Any:
 
 def about_bounds_problem(v: Any) -> tuple[str, str] | None:
     """`(field, message)` for an `about` (a model with the spec's fields) past the gateway's own bounds on
-    what a person types (the schema sets none): a name is at most `MAX_ABOUT_NAME_LENGTH` characters, and
-    the lists at most `MAX_ABOUT_LIST_ITEMS`. None when it is within them."""
+    what a person types (the schema sets none): a name is at most `MAX_ABOUT_NAME_LENGTH` characters, the lists
+    at most `MAX_ABOUT_LIST_ITEMS`, and a related link is an http(s) address. None when it is within them."""
     if isinstance(getattr(v, "name", None), str) and len(v.name) > MAX_ABOUT_NAME_LENGTH:
         return "name", f"about.name must be at most {MAX_ABOUT_NAME_LENGTH} characters"
     for key in ("tags", "creator", "keywords", "relatedLink", "isBasedOn"):
         items = getattr(v, key, None)
         if items is not None and len(items) > MAX_ABOUT_LIST_ITEMS:
             return key, f"about.{key} holds at most {MAX_ABOUT_LIST_ITEMS} items"
+    # A related link is shown to every visitor of the snapshot as a link to follow. The schema's
+    # `uri` accepts any scheme (`javascript:`, `data:`), so the gateway keeps to the web.
+    for index, link in enumerate(getattr(v, "relatedLink", None) or []):
+        if getattr(getattr(link, "url", None), "scheme", None) not in ("http", "https"):
+            return f"relatedLink.{index}.url", f"about.relatedLink.{index}.url must be an http:// or https:// address"
     return None
 
 

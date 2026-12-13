@@ -864,6 +864,15 @@ def test_an_image_is_stored_listed_served_inline_and_deleted(http, mongo):
     assert ev["target_id"] == f["id"] and ev["detail"]["filename"] == "Photo One.png"
 
 
+def test_a_body_that_breaks_its_own_boundary_is_a_400_not_a_500(http, mongo):
+    r = http.post(
+        f"{ADMIN_URL}/files", content=b"x",
+        headers={**ADMIN, "content-type": "multipart/form-data; boundary=x"},
+    )
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "invalid_upload"
+    assert mongo.bucket.files == {}
+
+
 def test_bulk_delete_removes_files_audits_each_and_reports_missing(http, mongo):
     a = upload(http, "a.png", PNG).json()
     b = upload(http, "b.png", PNG).json()

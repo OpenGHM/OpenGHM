@@ -55,12 +55,18 @@ function buildJsonLd(dataset: Dataset) {
   };
 }
 
+/** JSON for a `<script>` element: `<` is escaped, so text from a snapshot's metadata (its
+ *  name, a link's description) cannot close the element with `</script>` and write markup. */
+export function jsonForScript(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
 export function DatasetJsonLd({ dataset }: { dataset: Dataset }) {
   const jsonLd = buildJsonLd(dataset);
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }}
     />
   );
 }

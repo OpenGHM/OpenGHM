@@ -239,6 +239,10 @@ async def read_upload(request: Request) -> UploadFile:
         form = await MultiPartParser(request.headers, limited()).parse()
     except MultiPartException as exc:
         raise UploadRefused(400, "invalid_upload", exc.message) from exc
+    except ValueError as exc:
+        # A body that does not follow its own boundary: python-multipart's parse errors
+        # (`MultipartParseError` and kin) are ValueErrors Starlette does not wrap.
+        raise UploadRefused(400, "invalid_upload", "The upload is not well-formed multipart data.") from exc
     upload = form.get("file")
     if not isinstance(upload, UploadFile):
         await form.close()
