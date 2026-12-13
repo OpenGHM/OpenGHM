@@ -11,6 +11,7 @@ import { RESOLUTION_LABELS, type OutputInventory, type OutputResolution, type Ou
 import {
   climatologyKinds,
   filterSeries,
+  isOutputInventory,
   formatPoint,
   mapQuery,
   mapWidth,
@@ -59,7 +60,9 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
   const [retry, setRetry] = useState(0);
 
   const inventoryLoad = useOutputJson<OutputInventory>(base, retry);
-  const inventory = inventoryLoad.data;
+  // An answer of the wrong shape is a problem of the card, not a throw into the route's error boundary.
+  const malformed = inventoryLoad.data !== null && !isOutputInventory(inventoryLoad.data);
+  const inventory = malformed ? null : inventoryLoad.data;
   const resolved = useMemo(() => (inventory ? resolveView(view, inventory) : null), [inventory, view]);
 
   // What is on screen, with the defaults made explicit, so that the URL says it all.
@@ -138,8 +141,11 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
   if (!inventory) {
     return (
       <DetailSection title="Output">
-        {inventoryLoad.problem ? (
-          <Problem problem={inventoryLoad.problem} onRetry={() => setRetry((n) => n + 1)} />
+        {malformed || inventoryLoad.problem ? (
+          <Problem
+            problem={inventoryLoad.problem ?? { kind: "error", message: "The output's inventory could not be read. Try again." }}
+            onRetry={() => setRetry((n) => n + 1)}
+          />
         ) : (
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />

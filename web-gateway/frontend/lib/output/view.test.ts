@@ -7,6 +7,7 @@ import {
   describeProblem,
   downloadOptions,
   filterSeries,
+  isOutputInventory,
   publishedFileUrl,
   mapQuery,
   mapWidth,
@@ -238,5 +239,16 @@ describe("publishedFileUrl", () => {
     const [step] = downloadOptions("yearly", "2001", years);
     expect(publishedFileUrl(undefined, "runoff", "yearly", step)).toBeNull();
     expect(publishedFileUrl({ ...published, runs: ["a", "b"] }, "runoff", "yearly", step)).toBeNull();
+  });
+});
+
+describe("isOutputInventory", () => {
+  it("accepts an inventory and rejects one of the wrong shape", () => {
+    expect(isOutputInventory(inventory)).toBe(true);
+    const older = { ...inventory, ramps: undefined };
+    expect(isOutputInventory(older)).toBe(true);
+    for (const bad of [null, [], "x", {}, { ...inventory, variables: {} }, { ...inventory, grid: {} }, { ...inventory, ramps: [1] }, { ...inventory, variables: [{ name: "a" }] }, { ...inventory, resolutions: { yearly: { years: "2000" } } }]) {
+      expect(isOutputInventory(bad)).toBe(false);
+    }
   });
 });

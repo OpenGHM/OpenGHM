@@ -202,6 +202,40 @@ export function convertDate(date: string | null, steps: string[]): string | null
   return steps.find((s) => s >= date.slice(0, s.length)) ?? steps[steps.length - 1];
 }
 
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+
+const isYears = (x: unknown) => Array.isArray(x) && x.every((y) => Number.isInteger(y));
+
+/**
+ * Whether `body` has the shape the card reads from an inventory: a grid with
+ * bounds and a cell size, each resolution's years, variables with a name and
+ * their years per resolution, and ramps that are names. A body that fails is
+ * shown as an unreadable output rather than thrown at while the card draws.
+ */
+export function isOutputInventory(body: unknown): body is OutputInventory {
+  if (!isRecord(body) || !isRecord(body.grid) || !isRecord(body.resolutions) || !Array.isArray(body.variables)) return false;
+  const bounds = body.grid.bounds;
+  if (!isRecord(bounds) || !(["west", "south", "east", "north"] as const).every((k) => typeof bounds[k] === "number")) return false;
+  if (typeof body.grid.cellSize !== "number") return false;
+  for (const r of OUTPUT_RESOLUTIONS) {
+    const axis = body.resolutions[r];
+    if (axis === undefined) continue;
+    if (!isRecord(axis) || !isYears(axis.years)) return false;
+    if ((axis.first !== undefined && typeof axis.first !== "string") || (axis.last !== undefined && typeof axis.last !== "string")) return false;
+  }
+  for (const v of body.variables) {
+    if (!isRecord(v) || typeof v.name !== "string" || !isRecord(v.resolutions)) return false;
+    for (const r of OUTPUT_RESOLUTIONS) {
+      const have = v.resolutions[r];
+      if (have !== undefined && (!isRecord(have) || !isYears(have.years))) return false;
+    }
+    if (v.resolutions.climatology !== undefined && !isRecord(v.resolutions.climatology)) return false;
+  }
+  return body.ramps === undefined || (Array.isArray(body.ramps) && body.ramps.every((r) => typeof r === "string"));
+}
+
 export interface Resolved {
   variable: OutputVariable;
   resolution: OutputResolution;

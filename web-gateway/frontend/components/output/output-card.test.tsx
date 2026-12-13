@@ -244,6 +244,21 @@ describe("the Output card", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
+  it("shows the card's own error, not a throw, for an inventory of the wrong shape", async () => {
+    for (const body of [{ variables: "runoff" }, { ...inventory, variables: [{ name: "runoff" }] }, null, []]) {
+      stub({ "/": () => Response.json(body) });
+      render(<OutputCard source={source} />);
+      if (body === null) {
+        // null reads as no body at all: the same refusal as any unreadable answer.
+        await screen.findByText("The output could not be read. Try again.");
+      } else {
+        await screen.findByText("The output's inventory could not be read. Try again.");
+      }
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      cleanup();
+    }
+  });
+
   it("offers a NetCDF download with its expected size", async () => {
     stub();
     render(<OutputCard source={source} />);
