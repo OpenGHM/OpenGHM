@@ -158,3 +158,16 @@ def test_an_admin_edit_takes_only_json_booleans(auth_client, db):
     )
     assert r.status_code == 200
     assert r.json()["can_run_simulations"] is True
+
+
+def test_the_user_list_survives_one_stored_email_that_is_not_an_address(auth_client, db):
+    _admin(db)
+    db.users.docs["alice"] = make_user("alice")
+    db.users.docs["broken"] = make_user("broken")
+    db.users.docs["broken"]["email"] = "not an address"
+
+    r = auth_client.get("/api/v1/users", headers=ADMIN)
+
+    assert r.status_code == 200
+    assert {u["id"]: u["email"] for u in r.json()["items"]}["broken"] == "not an address"
+    assert r.json()["total_count"] == 3

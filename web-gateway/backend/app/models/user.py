@@ -118,7 +118,8 @@ class UserResponse(BaseModel):
     """Shape returned to callers of /users/me and /users (admin list)."""
 
     id: str
-    email: EmailStr
+    #: Plain text on the way out: one stored address that fails EmailStr must not fail the whole list.
+    email: str
     name: str
     role: RoleField
     organization: str | None = None
