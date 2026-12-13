@@ -115,6 +115,17 @@ describe("the Output card", () => {
     await waitFor(() => expect(lastMap().searchParams.get("start")).toBe("2000-04"));
   });
 
+  it("drops a ramp the toolkit does not list from the map request and the URL", async () => {
+    search = "ovar=runoff&ores=yearly&odate=2001&oramp=Bogus&omin=1";
+    window.history.replaceState(null, "", "/repository/x?oramp=Bogus&omin=1");
+    stub();
+    render(<OutputCard source={source} />);
+    await waitFor(() => expect(screen.getByTestId("image").textContent).toBe("image"));
+    expect(lastMap().searchParams.has("ramp")).toBe(false);
+    expect(window.location.search).not.toContain("oramp");
+    expect(window.location.search).toContain("omin=1");
+  });
+
   it("redraws with the ramp chosen, and Reset goes back to the run's legend", async () => {
     stub();
     render(<OutputCard source={source} />);

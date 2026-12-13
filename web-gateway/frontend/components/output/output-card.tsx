@@ -64,8 +64,18 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
 
   // What is on screen, with the defaults made explicit, so that the URL says it all.
   const effective: ViewState = useMemo(
-    () => (resolved ? { ...view, variable: resolved.variable.name, resolution: resolved.resolution, date: resolved.date } : view),
-    [view, resolved]
+    () =>
+      resolved
+        ? {
+            ...view,
+            variable: resolved.variable.name,
+            resolution: resolved.resolution,
+            date: resolved.date,
+            // A ramp the toolkit does not list is dropped, so the URL (and a shared link) loses it too.
+            ramp: view.ramp !== null && inventory?.ramps && !inventory.ramps.includes(view.ramp) ? null : view.ramp,
+          }
+        : view,
+    [view, resolved, inventory]
   );
 
   useEffect(() => {
