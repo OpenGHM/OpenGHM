@@ -40,6 +40,7 @@ function section({
   error,
   onRetry,
   step = stepOf(state),
+  part,
   advanced = false,
   reveal = null,
 }: {
@@ -48,6 +49,8 @@ function section({
   /** The page's latest request to bring one key into view (`useRevealRequest`). */
   reveal?: RevealRequest | null;
   step?: string;
+  /** Which of the two sections of a step this draws (Where and When are `region_period`). */
+  part?: "where" | "when";
   state?: ModelParametersState;
   initial?: CustomParams | null;
   errors?: Record<string, string>;
@@ -61,6 +64,7 @@ function section({
       <ModelParametersSection
         state={state}
         step={step}
+        part={part}
         custom={custom}
         errors={errors}
         error={error}
@@ -329,6 +333,21 @@ describe("a step of the wizard: groups and tiers", () => {
 });
 
 describe("a step of the wizard: Reset all", () => {
+  it("in Where leaves the spin-up, which When shows, alone, and counts only its own", () => {
+    const tree = fakeModelParameters();
+    (tree.groups[0] as { children: unknown[] }).children.push(fakeParamField("Region.Extra", { key: "extra", label: "Extra", type: "int", current: "1" }));
+    const { onChange } = section({
+      state: { status: "ready", tree },
+      step: "region_period",
+      part: "where",
+      initial: { "Spinup.Loops": "2", "Region.Extra": "3" },
+    });
+    expect(changes()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Reset all" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset all" }));
+    expect(last(onChange)).toEqual({ "Spinup.Loops": "2" });
+  });
+
   it("has no toolbar: no search box, no filters, no Show advanced switch, and no Reset all while nothing changed", () => {
     section();
     expect(screen.queryByRole("searchbox")).toBeNull();

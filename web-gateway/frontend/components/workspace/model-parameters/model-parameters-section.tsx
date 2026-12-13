@@ -31,7 +31,7 @@ import { drawnPaths, rowHelp, stepRowItems, type RowsContext } from "@/component
 import { SETTINGS_SECTIONS, sectionOfStep, type DraftStep } from "@/lib/workspace/draft-wizard";
 import { withoutPaths } from "@/lib/workspace/placement";
 import { ownDatasetField } from "@/lib/workspace/process-list";
-import { hasRows, rowLeads, type RowPart } from "@/lib/workspace/setting-rows";
+import { STEP_ROWS, hasRows, rowLeads, type RowPart } from "@/lib/workspace/setting-rows";
 import { isCodeRef } from "@/lib/jobs/basis";
 import { SLOT_HINTS } from "@/lib/workspace/code-basis";
 import type { ComputeEstimate } from "@/lib/jobs/types";
@@ -1001,7 +1001,17 @@ export function ModelParametersSection({
   // the keys this section answers for: its group's, less what the page draws elsewhere (`hidden`)
   const ownPaths = new Set(kept.flatMap(pathsBelow));
   /** Whether a key of the draft belongs to this step. */
-  const owns = (path: string) => ownPaths.has(path);
+  // Where the step is two sections, the first one's "Reset all" is not the second's: the rows of the other part
+  // (the spin-up in When) are shown in the other step, and are left alone here.
+  const otherPart = new Set(
+    part === undefined
+      ? []
+      : (STEP_ROWS[step] ?? []).flatMap((spec) => {
+          if (!("part" in spec) || spec.part === undefined || spec.part === part) return [];
+          return spec.kind === "dataset" || spec.kind === "choice" ? [spec.path] : spec.kind === "fields" ? [...spec.paths] : [];
+        })
+  );
+  const owns = (path: string) => ownPaths.has(path) && !otherPart.has(path);
   const changed = new Set([...Object.keys(custom ?? {}), ...forkPaths(forks)].filter(owns)).size;
   const { showAdvanced } = useShowAdvanced();
   const setOpened = (path: string, on: boolean) =>

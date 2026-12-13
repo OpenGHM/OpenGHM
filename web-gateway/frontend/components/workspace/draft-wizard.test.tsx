@@ -942,7 +942,8 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
     pressSave();
     fireEvent.click(await screen.findByRole("button", { name: /^fix / }));
     expect(search()).toBe("?step=when");
-    await waitFor(() => expect(document.activeElement?.closest("[data-draft-field]")?.getAttribute("data-draft-field")).toBe("custom"));
+    // focus goes to the When section's heading (Where's Reset all no longer stands in for it)
+    await waitFor(() => expect(document.activeElement?.id).toBe("draft-section-when-heading"));
     first.unmount();
 
     forgetModelParameters();
