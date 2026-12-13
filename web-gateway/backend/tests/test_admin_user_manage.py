@@ -140,3 +140,21 @@ def test_an_admin_edit_refuses_control_characters_in_a_name_or_organization(auth
             r = auth_client.patch("/api/v1/users/alice", json={field: bad}, headers=ADMIN)
             assert r.status_code == 422, (field, bad)
     assert db.users.docs["alice"]["name"] == "alice"
+
+
+def test_an_admin_edit_takes_only_json_booleans(auth_client, db):
+    _admin(db)
+    db.users.docs["alice"] = make_user("alice")
+    for field in ("is_active", "can_run_simulations"):
+        for bad in ("yes", "1", 1, "true"):
+            r = auth_client.patch("/api/v1/users/alice", json={field: bad}, headers=ADMIN)
+            assert r.status_code == 422, (field, bad)
+    for bad in ("true", 1):
+        r = auth_client.patch("/api/v1/users/alice", json={"email_verified": bad}, headers=ADMIN)
+        assert r.status_code == 422, bad
+    assert db.users.docs["alice"]["is_active"] is True
+    r = auth_client.patch(
+        "/api/v1/users/alice", json={"can_run_simulations": True, "email_verified": True}, headers=ADMIN
+    )
+    assert r.status_code == 200
+    assert r.json()["can_run_simulations"] is True

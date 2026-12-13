@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from app.models.text import MultiLine, SingleLine
 from app.services import community_content as content
@@ -401,7 +401,7 @@ class CommunitySettingsInput(BaseModel):
 
     hero_title: SingleLine = Field(DEFAULT_HERO_TITLE, min_length=1, max_length=200)
     hero_intro: MultiLine = Field(DEFAULT_HERO_INTRO, max_length=1000)
-    show_groups: bool = True
+    show_groups: StrictBool = True
     groups_title: SingleLine = Field(DEFAULT_GROUPS_TITLE, min_length=1, max_length=200)
     groups_intro: MultiLine = Field(DEFAULT_GROUPS_INTRO, max_length=1000)
 

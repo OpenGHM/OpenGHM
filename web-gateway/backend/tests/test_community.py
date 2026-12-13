@@ -1075,3 +1075,15 @@ def test_a_multi_line_field_refuses_control_characters_but_keeps_newlines(http, 
     ).status_code == 422
     created = create(http, "tutorials", tutorial(snippet="line one\n\tline two"))
     assert created["snippet"] == "line one\n\tline two"
+
+
+@pytest.mark.parametrize("bad", ["yes", "1", 1, 0, "true", "on", None])
+def test_show_groups_takes_only_a_json_boolean(http, bad):
+    r = http.put(f"{ADMIN_URL}/settings", json={"show_groups": bad}, headers=ADMIN)
+    assert r.status_code == 422
+
+
+def test_show_groups_false_is_saved(http):
+    r = http.put(f"{ADMIN_URL}/settings", json={"show_groups": False}, headers=ADMIN)
+    assert r.status_code == 200
+    assert r.json()["show_groups"] is False

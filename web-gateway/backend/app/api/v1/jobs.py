@@ -15,7 +15,7 @@ from typing import Literal, Sequence, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, StrictBool, ValidationError
 from slurmly.exceptions import (
     InvalidJobSpec,
     SbatchError,
@@ -3040,7 +3040,7 @@ async def get_run_storage(user: TokenPayload = Depends(require_permission(Permis
 
 
 class RetentionHoldRequest(BaseModel):
-    hold: bool
+    hold: StrictBool
 
 
 @router.put("/{job_id}/retention-hold", response_model=JobResponse)

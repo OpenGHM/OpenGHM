@@ -6,7 +6,7 @@ these aren't shaped like either domain's resources.
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 DependencyStatus = Literal["ok", "degraded", "unconfigured", "error"]
 
@@ -172,7 +172,7 @@ class ScratchStatusResponse(BaseModel):
 
 
 class SpoolCacheClearRequest(BaseModel):
-    dry_run: bool = False
+    dry_run: StrictBool = False
 
 
 class SpoolDeletedUnit(BaseModel):

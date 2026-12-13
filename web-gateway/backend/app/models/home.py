@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool
 
 from app.models.text import SingleLine
 
@@ -75,9 +75,9 @@ def _unique_pins(pins: list[Pin]) -> list[Pin]:
 
 
 class Sources(BaseModel):
-    news: bool = True
-    workshops: bool = True
-    datasets: bool = True
+    news: StrictBool = True
+    workshops: StrictBool = True
+    datasets: StrictBool = True
 
 
 class HomeUpdatesSettingsInput(BaseModel):

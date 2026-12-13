@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, StrictBool, field_validator
 from pydantic_core import PydanticCustomError
 from datetime import datetime
 
@@ -324,8 +324,8 @@ class UserAdminUpdateRequest(BaseModel):
     """
 
     role: RoleField | None = None
-    is_active: bool | None = None
-    can_run_simulations: bool | None = None
+    is_active: StrictBool | None = None
+    can_run_simulations: StrictBool | None = None
     # Run-storage limits for this user (ADR 0058): a number sets one, null goes back to the default.
     storage_quota_bytes: int | None = Field(default=None, ge=0, le=10**15)
     storage_quota_files: int | None = Field(default=None, ge=0, le=10**9)
@@ -345,6 +345,14 @@ class UserAdminUpdateRequest(BaseModel):
         if value is None:
             raise ValueError("cannot be null; omit the field to leave it as it is")
         return value
+
+    @field_validator("email_verified", mode="before")
+    @classmethod
+    def _only_a_json_true(cls, v):
+        # Literal[True] would also take 1 and "true"; only the JSON value counts.
+        if v is not None and v is not True:
+            raise PydanticCustomError("not_true", "must be true or left out")
+        return v
 
 
 class AuditLogEntry(BaseModel):
