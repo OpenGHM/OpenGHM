@@ -10,6 +10,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from pymongo.errors import OperationFailure
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.core.audit import AuditCategory, log_event
@@ -70,12 +71,14 @@ async def list_audit_log(
         window: dict = {}
         if date_from is not None:
             window["$gte"] = datetime.combine(date_from, time.min, tzinfo=timezone.utc)
-        if date_to is not None:
+        if date_to is not None and date_to < date.max:
             # Up to the end of the day: strictly before the next midnight.
+            # (9999-12-31 has no next day: it is simply no upper bound.)
             window["$lt"] = datetime.combine(
                 date_to + timedelta(days=1), time.min, tzinfo=timezone.utc
             )
-        query["created_at"] = window
+        if window:
+            query["created_at"] = window
     if category is not None:
         if category is AuditCategory.AUTH:
             # Events written before the category field existed are all auth
@@ -181,7 +184,12 @@ async def _time_series(
     ]
     # The Motor client is tz_aware (app/core/database.py), so $dateTrunc's
     # bucket keys are aware UTC and match the bucket starts computed below.
-    counts = {row["_id"]: row["count"] async for row in db[collection].aggregate(pipeline)}
+    try:
+        counts = {row["_id"]: row["count"] async for row in db[collection].aggregate(pipeline)}
+    except OperationFailure:
+        # Python's zoneinfo knows names (system aliases such as `localtime`,
+        # `posixrules`) that Mongo's own zone database refuses.
+        raise HTTPException(status_code=400, detail=f"Unknown timezone: {tz}")
 
     points = []
     for i in range(buckets):

@@ -135,3 +135,33 @@ def test_a_page_number_past_what_mongo_can_skip_is_refused_not_a_500(api):
     for page in ("99999999999999999999", "9223372036854775807", "1000001"):
         assert api.get(AUDIT, params={"page": page}, headers=STAFF).status_code == 422
     assert api.get(AUDIT, params={"page": "1000000"}, headers=STAFF).status_code == 200
+
+
+def test_the_last_representable_day_as_the_end_of_the_range_is_not_a_500(api, db):
+    _event(db, "e1", "alice", _at(1))
+    # 9999-12-31 has no following day to bound the range with.
+    response = api.get(AUDIT, params={"date_to": "9999-12-31"}, headers=STAFF)
+    assert _ids(response) == ["e1"]
+
+
+def test_a_user_search_with_a_nul_byte_is_refused_not_a_500(auth_client, db):
+    db.users.docs["admin"] = make_user("admin", Role.ADMIN)
+    response = auth_client.get(
+        "/api/v1/users", params={"q": "a\x00b"}, headers=token_for("admin", Role.ADMIN)
+    )
+    assert response.status_code == 422
+
+
+def test_a_zone_python_knows_and_mongo_refuses_is_a_400_not_a_500(api, db, monkeypatch):
+    from pymongo.errors import OperationFailure
+
+    class _Refusing:
+        def aggregate(self, pipeline):
+            raise OperationFailure("unrecognized time zone identifier: posixrules")
+
+    monkeypatch.setattr(db, "jobs", _Refusing(), raising=False)
+    monkeypatch.setattr(type(db), "__getitem__", lambda self, name: _Refusing(), raising=False)
+    response = api.get(
+        "/api/v1/admin/metrics/jobs", params={"tz": "posixrules"}, headers=STAFF
+    )
+    assert response.status_code == 400

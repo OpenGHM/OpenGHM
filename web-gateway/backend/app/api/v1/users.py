@@ -175,7 +175,7 @@ async def list_users(
     page_size: int = Query(20, ge=1, le=100),
     role: Role | None = Query(None),
     q: str | None = Query(
-        None, min_length=1, max_length=100,
+        None, min_length=1, max_length=100, pattern=r"^[^\x00]+$",
         description="Case-insensitive substring match on email or name",
     ),
     is_active: bool | None = Query(None),
