@@ -18,5 +18,9 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  *  backend answers 422 to a malformed day, which the page would show as a failure. */
 export function parseDay(raw: string | undefined): string | undefined {
   if (!raw || !DAY.test(raw)) return undefined;
-  return Number.isNaN(Date.parse(`${raw}T00:00:00Z`)) ? undefined : raw;
+  // Date.parse rolls 2026-02-30 over to March 2 instead of refusing it, so the
+  // day must survive a round trip; the backend's calendar starts at year 1.
+  const parsed = new Date(`${raw}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) return undefined;
+  return raw >= "0001-01-01" ? raw : undefined;
 }

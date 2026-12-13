@@ -53,5 +53,10 @@ describe("the audit log's address", () => {
     expect(parseDay(undefined)).toBeUndefined();
     expect(parseDay("10/03/2026")).toBeUndefined();
     expect(parseDay("2026-13-45")).toBeUndefined();
+    expect(parseDay("2026-02-30")).toBeUndefined();
+    expect(parseDay("2027-02-29")).toBeUndefined();
+    expect(parseDay("2028-02-29")).toBe("2028-02-29");
+    expect(parseDay("0000-01-01")).toBeUndefined();
+    expect(parseDay("9999-12-31")).toBe("9999-12-31");
   });
 });
