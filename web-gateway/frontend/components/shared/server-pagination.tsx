@@ -34,7 +34,9 @@ export function ServerPagination({
   return (
     <div className="flex items-center justify-center gap-4 pt-4">
       {page > 1 ? (
-        <Link href={hrefFor(page - 1)}>
+        // Past the last page (a mangled or stale link), "Previous" is the last
+        // page, not the one before the number in the URL.
+        <Link href={hrefFor(Math.min(page - 1, totalPages))}>
           <Button variant="ghost" size="sm" className="max-sm:h-10">
             <ChevronLeft className="mr-1 size-4" />
             Previous

@@ -10,7 +10,7 @@ import { fetchUserLabels } from "@/lib/admin/actions";
 import { loadOrSignIn } from "@/lib/admin/load";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import { fetchJobs } from "@/lib/jobs/actions";
-import { STATUS_TABS } from "@/lib/jobs/filters";
+import { STATUS_TABS, parseStatusFilter } from "@/lib/jobs/filters";
 import type { JobListResponse } from "@/lib/jobs/types";
 import { parsePageNumber } from "@/lib/url-params";
 
@@ -25,7 +25,8 @@ export default async function AdminJobsPage({
 }) {
   const params = await searchParams;
   const page = parsePageNumber(params.page);
-  const statusFilter = params.status || undefined;
+  // An unknown status would answer 422 and blank the list.
+  const statusFilter = parseStatusFilter(params.status);
   const userId = params.user_id || undefined;
 
   const jobsResult = await loadOrSignIn(pathWithQuery("/admin/jobs", params), () =>

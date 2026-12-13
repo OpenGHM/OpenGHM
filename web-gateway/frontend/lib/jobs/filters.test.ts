@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PAGE_SIZE, listHref, parsePageSize, parseSort } from "@/lib/jobs/filters";
+import { DEFAULT_PAGE_SIZE, listHref, parsePageSize, parseSort, parseStatusFilter } from "@/lib/jobs/filters";
 
 describe("the list's URL", () => {
   it("has no query for the first page of the default list", () => {
@@ -26,5 +26,21 @@ describe("the list's view params", () => {
     expect(parseSort("created")).toBe("created");
     expect(parseSort("name")).toBe("updated");
     expect(parseSort(undefined)).toBe("updated");
+  });
+});
+
+describe("the list's status param", () => {
+  it("keeps a status the backend accepts, in any case", () => {
+    expect(parseStatusFilter("FAILED")).toBe("FAILED");
+    expect(parseStatusFilter("draft")).toBe("draft");
+    expect(parseStatusFilter("active")).toBe("active");
+    expect(parseStatusFilter("RUNNING")).toBe("RUNNING");
+  });
+
+  it("drops one it does not, so the list is not blanked by a 422", () => {
+    expect(parseStatusFilter("bogus")).toBeUndefined();
+    expect(parseStatusFilter("")).toBeUndefined();
+    expect(parseStatusFilter("<script>")).toBeUndefined();
+    expect(parseStatusFilter(undefined)).toBeUndefined();
   });
 });

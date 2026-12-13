@@ -23,6 +23,7 @@ import {
   PAGE_SIZES,
   listHref,
   parsePageSize,
+  parseStatusFilter,
   parseSort,
   tabForStatus,
   type ListSort,
@@ -44,7 +45,7 @@ export default async function WorkspacePage({
 
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const page = parsePageNumber(first(params.page));
-  const statusFilter = first(params.status) || undefined;
+  const statusFilter = parseStatusFilter(first(params.status));
   const pageSize = parsePageSize(first(params.size));
   const sort = parseSort(first(params.sort));
 

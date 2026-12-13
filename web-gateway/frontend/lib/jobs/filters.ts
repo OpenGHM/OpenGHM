@@ -76,6 +76,28 @@ export function tabForStatus(status: string | undefined): StatusTab | undefined 
   return STATUS_TABS.find((tab) => tab.value?.toUpperCase() === wanted);
 }
 
+/** Every `?status=` the backend accepts (`GET /jobs`): a job status, or `ACTIVE`
+ *  for the ones still waiting or running. Anything else it answers 422. */
+const KNOWN_STATUSES = [
+  "ACTIVE",
+  "DRAFT",
+  "PENDING",
+  "SUBMITTED",
+  "RUNNING",
+  "COMPLETING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+];
+
+/** The `?status=` value as a filter the backend accepts, else undefined (the
+ *  whole list). A hand-edited or stale link (`?status=bogus`) would otherwise
+ *  reach the backend, answer 422 and blank the list under an error card. */
+export function parseStatusFilter(value: string | undefined): string | undefined {
+  const wanted = value?.trim().toUpperCase();
+  return wanted && KNOWN_STATUSES.includes(wanted) ? value!.trim() : undefined;
+}
+
 /** The rows per page the list offers; the backend takes 1 to 100. */
 export const PAGE_SIZES = [10, 25, 50] as const;
 export const DEFAULT_PAGE_SIZE = 10;
