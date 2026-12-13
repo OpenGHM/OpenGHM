@@ -45,9 +45,12 @@ export function scrollToStep(step: Anchor, { focus = true }: { focus?: boolean }
  */
 export function focusDraftField(field: DraftField, step: Anchor): void {
   // Several sections mark a control `custom` (Where, Climate, Land, Outputs): a problem with a parameter belongs
-  // to the section of its step, not to the first one on the page, so the control is looked for in that section.
-  const root = () => document.getElementById(sectionElementId(sectionOfStep(step))) ?? document;
-  const find = () => root().querySelector<HTMLElement>(`[${ATTRIBUTE}="${field}"]`);
+  // to the section of its step, not to the first one on the page, so that field is looked for in that section only.
+  // Any other field is one control on the page, and may be drawn in a drawer outside its section.
+  const section = () => document.getElementById(sectionElementId(sectionOfStep(step)));
+  const where = <T extends Element>(look: (root: ParentNode) => T | null): T | null =>
+    look(section() ?? document) ?? (field === "custom" ? null : look(document));
+  const find = () => where((root) => root.querySelector<HTMLElement>(`[${ATTRIBUTE}="${field}"]`));
   const focus = () => {
     const marked = find();
     const target = marked?.matches(FOCUSABLE) ? marked : (marked?.querySelector<HTMLElement>(FOCUSABLE) ?? null);
@@ -60,8 +63,10 @@ export function focusDraftField(field: DraftField, step: Anchor): void {
   if (!find()) {
     // A drawer opener marked `custom` is one parameter's or process's own: it says nothing of which one this problem
     // is about, so only the disclosure that holds the controls is pressed for that field.
-    const opener = Array.from(root().querySelectorAll<HTMLElement>(`[${REVEALS}~="${field}"]`)).find(
-      (el) => !(field === "custom" && el.getAttribute("aria-haspopup") === "dialog")
+    const opener = where((root) =>
+      Array.from(root.querySelectorAll<HTMLElement>(`[${REVEALS}~="${field}"]`)).find(
+        (el) => !(field === "custom" && el.getAttribute("aria-haspopup") === "dialog")
+      ) ?? null
     );
     if (opener?.getAttribute("aria-expanded") === "false") {
       opener.click();

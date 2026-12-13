@@ -87,6 +87,20 @@ describe("checkProblems", () => {
     ]);
   });
 
+  it("names the key a refusal of the parameters is about, so two refused keys can be told apart", () => {
+    const refused = (path: string, message: string): CheckFinding => ({ rule: "invalid_custom_params", level: "error", message, paths: [path] });
+    const tree = treeOf({ land: ["wbmParam.alpha", "Spinup.Loops"] });
+    const problems = checkProblems(
+      [refused("wbmParam.alpha", "Must be between 0 and 1."), refused("Spinup.Loops", "Use a whole number."), refused("wbmParam.other", "Must be between 0 and 1.")],
+      { "wbmParam.alpha": "7", "Spinup.Loops": "3.5", "wbmParam.other": "9" },
+      tree
+    );
+    // a field of the tree by its label (the fixture's is its key), a key it lacks by the key
+    expect(problems.map((p) => p.label)).toEqual(["wbmParam.alpha", "Spinup.Loops", "wbmParam.other"]);
+    // a rule's own finding says what it is about itself
+    expect(checkProblems([finding(["wbmParam.alpha"], "x")], { "wbmParam.alpha": "7" }, tree)[0].label).toBeUndefined();
+  });
+
   it("links a required input a code basis lacks to the step of its key, with or without the tree", () => {
     const required = (paths: string[]): CheckFinding => ({ rule: "required_input", level: "error", message: "m", paths });
     expect(
@@ -204,6 +218,13 @@ describe("withoutRepeats", () => {
   it("lists a problem the client and the checks both say once", () => {
     const checked = [{ ...own }, { step: "land" as const, message: "Something else." }];
     expect(withoutRepeats([own], checked)).toEqual([own, { step: "land", message: "Something else." }]);
+  });
+
+  it("keeps two problems of one field that say the same words about different keys", () => {
+    const a = { field: "custom" as const, step: "parameters" as const, label: "Alpha", message: "Must be between 0 and 1." };
+    const b = { ...a, label: "Beta" };
+    expect(withoutRepeats([], [a, b])).toEqual([a, b]);
+    expect(withoutRepeats([a], [a, b])).toEqual([a, b]);
   });
 
   it("keeps a problem of the same field that says something else", () => {

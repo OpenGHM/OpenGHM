@@ -4,7 +4,10 @@ import { NETWORK_PATH } from "@/lib/workspace/dataset-choices";
 import { AIR_MAX_PATH, AIR_MEAN_PATH, AIR_MIN_PATH, PRECIP_PATH, REQUIRED_INPUT, ROOTING_PATH, SOIL_PATH, requiredProblemText } from "@/lib/workspace/code-basis";
 import { FIELD_STEP, PARAMETERS_ANCHOR, PROCESSES_ANCHOR, TREE_STEPS, WHEN_ANCHOR, type Anchor, type DraftStep } from "@/lib/workspace/draft-wizard";
 import { placeByPath } from "@/lib/workspace/placement";
-import { stepsByPath, type ModelParameters } from "@/lib/workspace/model-parameters";
+import { indexByPath, stepsByPath, type ModelParameters } from "@/lib/workspace/model-parameters";
+
+/** The rule a refusal of the draft's model parameters has among the checks (the backend's `invalid_custom_params`). */
+const INVALID_CUSTOM_PARAMS = "invalid_custom_params";
 
 /** The init key paths of the two run period inputs. */
 const RUN_START = "MT_Code_Name.Run_Start";
@@ -98,7 +101,14 @@ export function checkProblems(
       return { step: customAnchor(error.paths, tree), label: text.label, message: text.message };
     }
     const field = checkField(error.paths, customParams);
-    if (field === "custom") return { field, step: customAnchor(error.paths, tree), message: error.message };
+    if (field === "custom") {
+      // The backend refuses a key with a bare message ("Must be between 0 and 1."): with two keys refused, the lines
+      // must say which is which. A rule's own finding names what it is about in its text.
+      const named = error.rule === INVALID_CUSTOM_PARAMS && error.paths.length === 1 ? error.paths[0] : null;
+      const node = named !== null && tree ? indexByPath(tree).get(named) : undefined;
+      const label = named === null ? undefined : node ? (node.kind === "module" ? node.name : node.label) : named;
+      return { field, step: customAnchor(error.paths, tree), message: error.message, ...(label ? { label } : {}) };
+    }
     if (field) return { field, step: FIELD_STEP[field], message: error.message };
     return { step: customAnchor(error.paths, tree), message: error.message };
   });
@@ -107,8 +117,8 @@ export function checkProblems(
 /** `own` followed by the `checked` problems that say something `own` does not already say (the same field and the
  *  same words: the client and the backend both refuse an empty output list), so the Run panel lists a problem once. */
 export function withoutRepeats(own: readonly SubmitProblem[], checked: readonly SubmitProblem[]): SubmitProblem[] {
-  const said = new Set(own.map((p) => `${p.field ?? ""}\u0000${p.message}`));
-  return [...own, ...checked.filter((p) => !said.has(`${p.field ?? ""}\u0000${p.message}`))];
+  const said = new Set(own.map((p) => `${p.field ?? ""}\u0000${p.label ?? ""}\u0000${p.message}`));
+  return [...own, ...checked.filter((p) => !said.has(`${p.field ?? ""}\u0000${p.label ?? ""}\u0000${p.message}`))];
 }
 
 /** What the checks say about the run period, one text for each date input: the messages of
