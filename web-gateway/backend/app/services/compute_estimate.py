@@ -315,6 +315,15 @@ def _again_seconds(
     return again if again < first_seconds else None
 
 
+#: The least a job asks SLURM for. `--time=0` is not a short limit: SLURM reads zero as no limit.
+MIN_WALLTIME_SECONDS = 60
+
+
+def _request_time(seconds: int) -> str:
+    """`seconds` as a SLURM `--time`, at least `MIN_WALLTIME_SECONDS` and at most one job's limit."""
+    return job_script.format_slurm_time(min(max(seconds, MIN_WALLTIME_SECONDS), MAX_WALLTIME_SECONDS))
+
+
 def estimate(
     snapshot: Mapping[str, Any],
     shape: DraftShape | None = None,
@@ -356,7 +365,7 @@ def estimate(
     again = _again_seconds(snapshot, shape, days, extra_seconds, math.ceil(time))
     return ComputeEstimate(
         cores=cores,
-        walltime=job_script.format_slurm_time(min(wanted, MAX_WALLTIME_SECONDS)),
+        walltime=_request_time(wanted),
         time_seconds=math.ceil(time),
         memory_bytes=math.ceil(memory),
         basis=basis,
@@ -366,7 +375,7 @@ def estimate(
         capped=wanted > MAX_WALLTIME_SECONDS,
         time_seconds_again=again,
         walltime_again=(
-            job_script.format_slurm_time(min(math.ceil(TIME_HEADROOM * again), MAX_WALLTIME_SECONDS))
+            _request_time(math.ceil(TIME_HEADROOM * again))
             if again is not None
             else None
         ),

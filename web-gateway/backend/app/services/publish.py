@@ -39,6 +39,8 @@ from app.models.generated.snapshot import OpenGHMSnapshotMetadata
 from app.models.job import (
     GATEWAY_SET_ABOUT_FIELDS,
     PublishAbout,
+    about_bounds_problem,
+    strip_about_text,
     PublishFailure,
     PublishFailureCause,
     PublishRetry,
@@ -112,11 +114,14 @@ def validate_about(raw: dict[str, Any]) -> dict[str, Any]:
     The fields the gateway sets itself (`datePublished`, `url`, `isBasedOn`) are
     dropped from the input: what a person sent for them is never used. Raises
     `ComposeError` with the fields as `about.<path>`."""
-    given = {k: v for k, v in raw.items() if k not in GATEWAY_SET_ABOUT_FIELDS}
+    given = strip_about_text({k: v for k, v in raw.items() if k not in GATEWAY_SET_ABOUT_FIELDS})
     try:
         about = PublishAbout.model_validate(given)
     except ValidationError as exc:
         raise ComposeError(_errors(exc, prefix="about.")) from exc
+    # the bounds a draft's own `about` is held to (a save), so a publish cannot carry what a draft could not
+    if (problem := about_bounds_problem(about)) is not None:
+        raise ComposeError([{"field": f"about.{problem[0]}", "message": problem[1]}])
     return about.model_dump(mode="json", exclude_none=True)
 
 
@@ -127,13 +132,27 @@ def _iso(value: datetime) -> str:
 def _execution(job: dict, cores: int | None) -> dict[str, Any]:
     """`runtime.execution` from the job's own SLURM record: what it asked for
     (`cores`) and what SLURM says it did (`startedAt`, `finishedAt`, the time
-    between them, `slurmJobId`). A fact the job's record does not have is
-    `unknown`, which the spec allows in exactly these fields."""
-    started = real_time(job.get("slurm_start")) or real_time(job.get("started_at"))
-    finished = real_time(job.get("slurm_end")) or real_time(job.get("completed_at"))
+    it ran, `slurmJobId`). A fact the job's record does not have is
+    `unknown`, which the spec allows in exactly these fields.
+
+    A simulation that continued in later jobs (ADR 0037) ran for the time of all of them: it started with
+    its first job, finished with its last, and its elapsed time is the sum of what each job ran (the queue
+    waits between them are not run time), as `_peak_rss` takes the memory over all of them. One job whose
+    times are not recorded makes the elapsed time `unknown`: nothing is invented."""
+    current = (
+        real_time(job.get("slurm_start")) or real_time(job.get("started_at")),
+        real_time(job.get("slurm_end")) or real_time(job.get("completed_at")),
+    )
+    earlier = [
+        (real_time(p.get("slurm_start")), real_time(p.get("slurm_end")))
+        for p in job.get("previous_jobs") or []
+        if isinstance(p, dict)
+    ]
+    ran = [*earlier, current]
+    started, finished = ran[0][0], current[1]
     elapsed = (
-        job_script.format_slurm_time(max(0, int((finished - started).total_seconds())))
-        if started and finished
+        job_script.format_slurm_time(sum(max(0, int((end - start).total_seconds())) for start, end in ran))  # type: ignore[operator]
+        if all(start and end for start, end in ran)
         else "unknown"
     )
     slurm_id = str(job.get("slurm_job_id") or "")
@@ -450,7 +469,10 @@ def compose_code_metadata(
     inputs = list(job.get("model_input_ids") or [])
     problem = lambda field, message: ComposeError([{"field": field, "message": message}])  # noqa: E731
 
-    asked = list(dict.fromkeys(parameters.get("variables") or []))
+    # A draft that lists none runs on the tree's own `Output_vars` (`compose.compose` writes it), so that is what
+    # the snapshot records: refusing it here would only be known after the run.
+    listed = parameters.get("variables") or str(values.get("Output_vars") or "").split()
+    asked = list(dict.fromkeys(listed))
     lacking = [name for name in asked if name not in dictionary]
     if not asked or lacking:
         raise problem(

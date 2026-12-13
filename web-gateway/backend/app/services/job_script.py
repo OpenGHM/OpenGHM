@@ -1063,12 +1063,12 @@ def run_overrides(
     unknown = unknown_variables_message(parameters.variables, model_code_version(snapshot))
     if unknown:
         raise SubmitInputError(unknown)
-    output_vars = " ".join(parameters.variables)
+    output_vars = " ".join(dict.fromkeys(parameters.variables))  # a name once: the publish lists it once
     return RunOverrides(
         run_start=start if start != defaults.temporal_range_start else None,
         run_end=end if end != defaults.temporal_range_end else None,
         output_vars=(
-            output_vars if parameters.variables != defaults.variables else None
+            output_vars if output_vars.split() != defaults.variables else None
         ),
         post_processing=_post_processing_override(parameters.post_processing, own_post_processing),
     )

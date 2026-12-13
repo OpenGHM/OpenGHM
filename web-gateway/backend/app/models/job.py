@@ -661,6 +661,39 @@ MAX_ABOUT_NAME_LENGTH = 300
 MAX_ABOUT_LIST_ITEMS = 50
 
 
+def strip_about_text(v: Any) -> Any:
+    """The text a person types is kept without the spaces around it, so a name or a keyword of
+    spaces only is empty, and refused as an empty one is, rather than saved. The one rule of a draft's
+    `about` (a save) and of the `about` a publish is composed from."""
+    if not isinstance(v, dict):
+        return v
+    out = dict(v)
+    for key in ("name", "description"):
+        if isinstance(out.get(key), str):
+            out[key] = out[key].strip()
+    if isinstance(out.get("keywords"), list):
+        out["keywords"] = [k.strip() if isinstance(k, str) else k for k in out["keywords"]]
+    if isinstance(out.get("creator"), list):
+        out["creator"] = [
+            {**c, "name": c["name"].strip()} if isinstance(c, dict) and isinstance(c.get("name"), str) else c
+            for c in out["creator"]
+        ]
+    return out
+
+
+def about_bounds_problem(v: Any) -> tuple[str, str] | None:
+    """`(field, message)` for an `about` (a model with the spec's fields) past the gateway's own bounds on
+    what a person types (the schema sets none): a name is at most `MAX_ABOUT_NAME_LENGTH` characters, and
+    the lists at most `MAX_ABOUT_LIST_ITEMS`. None when it is within them."""
+    if isinstance(getattr(v, "name", None), str) and len(v.name) > MAX_ABOUT_NAME_LENGTH:
+        return "name", f"about.name must be at most {MAX_ABOUT_NAME_LENGTH} characters"
+    for key in ("tags", "creator", "keywords", "relatedLink", "isBasedOn"):
+        items = getattr(v, key, None)
+        if items is not None and len(items) > MAX_ABOUT_LIST_ITEMS:
+            return key, f"about.{key} holds at most {MAX_ABOUT_LIST_ITEMS} items"
+    return None
+
+
 class SimulationDeriveRequest(BaseModel):
     """POST /jobs/derive/{dataset_id} body — everything else about a new
     snapshot draft is inherited from the snapshot named in the path, so the
@@ -717,36 +750,16 @@ class SimulationUpdateRequest(BaseModel):
     @field_validator("about", mode="before")
     @classmethod
     def _v_about_strip(cls, v: Any) -> Any:
-        """The text a person types is kept without the spaces around it, so a name or a keyword of
-        spaces only is empty, and refused as an empty one is, rather than saved."""
-        if not isinstance(v, dict):
-            return v
-        out = dict(v)
-        for key in ("name", "description"):
-            if isinstance(out.get(key), str):
-                out[key] = out[key].strip()
-        if isinstance(out.get("keywords"), list):
-            out["keywords"] = [k.strip() if isinstance(k, str) else k for k in out["keywords"]]
-        if isinstance(out.get("creator"), list):
-            out["creator"] = [
-                {**c, "name": c["name"].strip()} if isinstance(c, dict) and isinstance(c.get("name"), str) else c
-                for c in out["creator"]
-            ]
-        return out
+        return strip_about_text(v)
 
     @field_validator("about")
     @classmethod
     def _v_about(cls, v: Any) -> Any:
-        """The gateway's own bounds on what a person types (the schema sets none): a name is at
-        most `MAX_ABOUT_NAME_LENGTH` characters, and the lists at most `MAX_ABOUT_LIST_ITEMS`."""
         if v is None:
             return v
-        if isinstance(v.name, str) and len(v.name) > MAX_ABOUT_NAME_LENGTH:
-            raise ValueError(f"about.name must be at most {MAX_ABOUT_NAME_LENGTH} characters")
-        for key in ("tags", "creator", "keywords", "relatedLink", "isBasedOn"):
-            items = getattr(v, key, None)
-            if items is not None and len(items) > MAX_ABOUT_LIST_ITEMS:
-                raise ValueError(f"about.{key} holds at most {MAX_ABOUT_LIST_ITEMS} items")
+        problem = about_bounds_problem(v)
+        if problem is not None:
+            raise ValueError(problem[1])
         return v
 
     @field_validator("parameters")

@@ -133,7 +133,7 @@ def compose(
     if parameters.temporal_range_end:
         changes[RUN_END] = parameters.temporal_range_end
     if parameters.variables:
-        changes[OUTPUT_VARS] = " ".join(parameters.variables)
+        changes[OUTPUT_VARS] = " ".join(dict.fromkeys(parameters.variables))  # a name once: the publish lists it once
 
     # a field given "" is not set: the base init's value (if any) stays WBM's default, nothing is unset
     custom = {
