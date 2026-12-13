@@ -72,6 +72,15 @@ describe("RunPanel: whether it can run", () => {
     expect(screen.getByText("Not ready to run")).toBeTruthy();
   });
 
+  it("warns, without blocking, when the dataset files could not be read", () => {
+    panel({ checks: { ...READY, filesChecked: false } });
+    expect(screen.getByText(/dataset files could not be read, so they were not checked/)).toBeTruthy();
+    expect(screen.getByText("Ready to run")).toBeTruthy();
+    cleanup();
+    panel();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
   it("says when the datasets could not be checked, which does not hold the run back", () => {
     panel({ checks: { status: "error" } });
     expect(screen.getByText("Ready to run")).toBeTruthy();

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Check, ChevronRight, Info, Loader2, Settings2 } from "lucide-react";
+import { Check, ChevronRight, Info, Loader2, Settings2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnswerSkeleton } from "@/components/workspace/draft-run-notes";
 import type { RunFigures } from "@/lib/workspace/run-figures";
@@ -148,6 +148,12 @@ export function RunPanel({
       </h2>
 
       <Readiness blockers={blockers} checks={checks} essentialsLeft={essentialsLeft} />
+      {checks.status === "ready" && !checks.filesChecked && (
+        <p role="status" className="flex items-start gap-2 text-[13.5px] leading-[1.5] text-warning">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          The dataset files could not be read, so they were not checked. The run may still fail on a missing file.
+        </p>
+      )}
 
       <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-[18px] border-0 p-0">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 border-t pt-4 text-[14.5px]">
