@@ -44,6 +44,20 @@ function Warning({ id, short, why }: { id?: string; short: string; why: string }
 const STEP_BUTTON =
   "inline-flex h-12 w-11 shrink-0 items-center justify-center bg-muted text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-4 focus-visible:ring-primary/12 disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none";
 
+/** The note for cores under what the estimate asks for: the server raises them, so it says what is asked instead. */
+function describeCoresRaised(cores: number | null, estimate: ComputeEstimate): { short: string; why: string } | null {
+  if (cores === null || !Number.isInteger(cores) || cores < 1 || cores >= estimate.cores) return null;
+  const word = cores === 1 ? "core" : "cores";
+  const needed = (estimate.memory_bytes / 1e9).toFixed(1);
+  return {
+    short: `${cores} ${word} would be too few: Anvil is asked for ${estimate.cores}.`,
+    why:
+      `This run needs about ${needed} GB. On Anvil's shared partition each core brings about ${sharedMemoryGb(1)} GB, ` +
+      `so ${cores} ${word} give only ${sharedMemoryGb(cores)} GB and ${estimate.cores} give ${sharedMemoryGb(estimate.cores)} GB. ` +
+      `The gateway raises the request to ${estimate.cores} cores so the simulation is not stopped for running out of memory.`,
+  };
+}
+
 /** The numbers the quick choices offer besides the recommendation. */
 const QUICK_CORES = [2, 4, 8];
 
@@ -122,17 +136,17 @@ export function ComputeSection({
   const id = useId();
   const errors = validateSlurmConfig(config);
   const coresError = errors.cores ?? serverErrors.cores;
-  const coresWarning = describeCoresBelowRecommendedShort(config, recommended);
+  // With an estimate the run is asked for the estimate's cores (the server raises fewer), so a figure under them is
+  // not "below the snapshot's recommendation" (that stands for the snapshot's own run) but a request that is raised.
+  const raised = estimate ? describeCoresRaised(config.cores, estimate) : null;
+  const coresWarning = estimate ? (raised?.short ?? null) : describeCoresBelowRecommendedShort(config, recommended);
   const coresWarningId = coresWarning ? `${id}-cores-warning` : undefined;
   const errorId = coresError ? `${id}-cores-error` : undefined;
   // What the run is asked for is the estimate's cores (memory with headroom, ADR 0048) when the checks have one, not the
   // snapshot's recommendation: that one stands for the snapshot's own run. When the draft's cores are below what the
   // estimate asks the server raises them, so the estimate's figure is the recommendation then too; at or above, the
   // draft's own cores are what is asked and the snapshot's figure stands.
-  const sized: Recommended | null =
-    estimate && (config.cores === null || estimate.cores > config.cores)
-      ? { walltime: recommended?.walltime ?? "", cores: estimate.cores }
-      : recommended;
+  const sized: Recommended | null = estimate ? { walltime: recommended?.walltime ?? "", cores: estimate.cores } : recommended;
   const current = config.cores ?? sized?.cores ?? null;
   const set = (cores: number | null) => onChange({ ...config, cores });
   const step = (by: number) => set(Math.min(MAX_CORES, Math.max(1, (Number.isInteger(current) ? (current as number) : 1) + by)));
@@ -152,7 +166,7 @@ export function ComputeSection({
             <Warning
               id={coresWarningId}
               short={coresWarning}
-              why={describeCoresBelowRecommended(config, recommended) as string}
+              why={(estimate ? raised?.why : describeCoresBelowRecommended(config, recommended)) as string}
             />
           )}
           <Label htmlFor={`${id}-cores`} className="text-[14px] leading-snug font-semibold text-foreground">
