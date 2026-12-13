@@ -29,6 +29,7 @@ the nodes with `current` and module `state` read from a snapshot's init values (
 from __future__ import annotations
 
 import functools
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -278,12 +279,17 @@ def code_versions() -> list[str]:
     return list(_doc()["code_versions"])
 
 
+_REVISION = re.compile(r"[1-9][0-9]*")
+
+
 def tree_version(version: str) -> str:
     """The WBM version of the parameter tree a published code version reads: a code version published
     again under a revision (`22.1.1-r1`, `openghm code publish --revision 1`) is the same WBM, so it
-    reads the tree of `22.1.1`. A version that is not `<known>-r<N>` is returned as it is."""
+    reads the tree of `22.1.1`. A version that is not `<known>-r<N>` is returned as it is; `N` is
+    what `openghm code publish --revision` writes (1 or more, ASCII digits, no leading zero), so
+    `-r0`, `-r01` and `-r٣` name no published code and are not a known version."""
     base, sep, rev = version.rpartition("-r")
-    if sep and rev.isdigit() and base in _doc()["code_versions"]:
+    if sep and _REVISION.fullmatch(rev) and base in _doc()["code_versions"]:
         return base
     return version
 

@@ -953,6 +953,16 @@ def test_a_revision_reads_the_parameter_tree_of_its_wbm_version():
     assert tree.tree_version("22.1.1-rc") == "22.1.1-rc"
 
 
+@pytest.mark.parametrize("version", ["26.10.0-r0", "26.10.0-r01", "26.10.0-r\u0663", "26.10.0-r\u00b2", "26.10.0-r 1", "26.10.0-r-1"])
+def test_a_revision_must_be_a_published_revision_number(api, version):
+    """`--revision` is 1 or more; `-r0`, `-r01` and non-ASCII digits name no published code, so they
+    are not the WBM's known version (`str.isdigit` took them all)."""
+    from app.wbm_init import tree
+    assert tree.tree_version(version) == version
+    for route in ("output-variables", "model-parameters"):
+        assert api.get(f"/api/v1/repository/wbm-code/{version}/{route}").status_code == 404
+
+
 def test_the_output_variables_of_a_revision_are_its_wbm_versions(api):
     """`22.1.1-r1` is the same WBM as `22.1.1`: the Output step was offered an empty list for it."""
     plain = [v["name"] for v in api.get("/api/v1/repository/wbm-code/22.1.1/output-variables").json()["variables"]]

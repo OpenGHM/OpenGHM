@@ -314,6 +314,9 @@ def test_a_series_is_the_toolkits_json(api, anvil):
     "/series?variable=runoff&resolution=daily&point=1,2&start=20000101",
     "/subset?variable=runoff&resolution=climatology",
     "/subset?resolution=daily",
+    "/map?variable=runoff&resolution=daily&start=%D9%A2%D9%A0%D9%A2%D9%A0",   # Arabic-Indic digits
+    "/series?variable=runoff&resolution=daily&point=%D9%A1,%D9%A2",
+    "/map?variable=runoff&resolution=daily&start=2000&bbox=%D9%A1,2,3,4",
 ])
 def test_a_malformed_query_is_refused_before_anything_runs(api, anvil, url):
     r = api.get(f"{SNAP}{url}")

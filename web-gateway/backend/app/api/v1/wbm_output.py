@@ -39,9 +39,10 @@ from app.services.wbm_output import OutputSource, WbmOutputError
 
 router = APIRouter(tags=["output"])
 
-_NUM = r"-?\d+(?:\.\d+)?"
+# `[0-9]`, not `\d`: the pattern engine's `\d` takes every script's digits (`٢٠٢٠`), which the toolkit would then read as numbers
+_NUM = r"-?[0-9]+(?:\.[0-9]+)?"
 VARIABLE = {"pattern": r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$", "max_length": 64}
-DATE = {"pattern": r"^\d{4}(?:-\d{2}(?:-\d{2})?)?$", "description": "YYYY, YYYY-MM or YYYY-MM-DD"}
+DATE = {"pattern": r"^[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?$", "description": "YYYY, YYYY-MM or YYYY-MM-DD"}
 BBOX = {"pattern": rf"^{_NUM}(?:,{_NUM}){{3}}$", "description": "W,S,E,N in degrees"}
 POINT = {"pattern": rf"^{_NUM},{_NUM}$", "description": "LON,LAT in degrees"}
 RAMP = {"pattern": r"^[A-Za-z]+$", "max_length": 32,
