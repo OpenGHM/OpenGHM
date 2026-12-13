@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, datetime, timezone
+from urllib.parse import urlsplit
 
 # ---- limits --------------------------------------------------------------
 
@@ -73,9 +74,13 @@ def _check_url_text(value: object) -> str:
 
 
 def _has_host(value: str) -> bool:
-    rest = value.split("://", 1)[1]
-    host = re.split(r"[/?#]", rest, maxsplit=1)[0].rsplit("@", 1)[-1]
-    return bool(host) and not host.startswith(":")
+    """Whether `scheme://...` parses with a host and a valid port (`http://[::1` and `http://:80` do not)."""
+    try:
+        parts = urlsplit(value)
+        parts.port  # noqa: B018 - raises ValueError for a port that is not 0-65535
+    except ValueError:
+        return False
+    return bool(parts.hostname)
 
 
 def check_link_url(value: object) -> str:
@@ -92,6 +97,26 @@ def check_link_url(value: object) -> str:
     if value.startswith("/") and not value.startswith("//"):
         return value
     raise ValueError("Use an http(s):// or mailto: address, or a path that starts with a single '/'.")
+
+
+def check_web_url(value: object) -> str:
+    """A link to another site: an absolute http(s):// address with a host. Not a path on this site,
+    not mailto:."""
+    value = _check_url_text(value)
+    if not value.lower().startswith(("http://", "https://")) or not _has_host(value):
+        raise ValueError("Use an absolute http:// or https:// address with a host.")
+    return value
+
+
+def check_web_or_mailto_url(value: object) -> str:
+    """A way to reach someone: an absolute http(s):// address with a host, or mailto:. Not a path on this site."""
+    value = _check_url_text(value)
+    if value.lower().startswith("mailto:") and len(value) > len("mailto:"):
+        return value
+    try:
+        return check_web_url(value)
+    except ValueError:
+        raise ValueError("Use an absolute http:// or https:// address, or a mailto: address.") from None
 
 
 def check_image_url(value: object) -> str:

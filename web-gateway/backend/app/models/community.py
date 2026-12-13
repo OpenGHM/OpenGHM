@@ -28,6 +28,10 @@ Slug = Annotated[str, AfterValidator(content.check_slug)]
 IsoDate = Annotated[str, AfterValidator(content.check_iso_date)]
 LinkUrl = Annotated[str, AfterValidator(content.check_link_url)]
 ImageUrl = Annotated[str, AfterValidator(content.check_image_url)]
+#: Another site: absolute http(s) with a host.
+WebUrl = Annotated[str, AfterValidator(content.check_web_url)]
+#: A way to sign up: another site, or a mailto: address.
+SignupUrl = Annotated[str, AfterValidator(content.check_web_or_mailto_url)]
 
 
 def _blank_to_none(value):
@@ -58,7 +62,7 @@ class WorkshopCover(BaseModel):
 class WorkshopLink(BaseModel):
     model_config = _written()
     label: SingleLine = Field(min_length=1, max_length=80)
-    url: LinkUrl
+    url: SignupUrl
 
 
 class WorkshopDetail(BaseModel):
@@ -356,7 +360,7 @@ class PublicationInput(BaseModel):
     venue: SingleLine = Field("", max_length=400)
     #: e.g. "DOI".
     link_label: SingleLine | None = Field(None, max_length=40)
-    link_url: LinkUrl | None = None
+    link_url: WebUrl | None = None
     #: None: "<authors> (<year>). <title>. <venue>."
     citation: MultiLine | None = Field(None, max_length=2000)
 

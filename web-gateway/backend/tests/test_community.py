@@ -1087,3 +1087,46 @@ def test_show_groups_false_is_saved(http):
     r = http.put(f"{ADMIN_URL}/settings", json={"show_groups": False}, headers=ADMIN)
     assert r.status_code == 200
     assert r.json()["show_groups"] is False
+
+
+BAD_ADDRESSES = [
+    "http://[::1", "http://", "http:///x", "https://:80/x", "http://host:99999/",
+    "ftp://example.org/x", "javascript:alert(1)", "//evil.example/x", "example.org",
+]
+
+
+@pytest.mark.parametrize("bad", BAD_ADDRESSES + ["/relative", "mailto:a@b.org"])
+def test_a_publication_link_must_be_an_absolute_web_address(http, bad):
+    assert http.post(
+        f"{ADMIN_URL}/publications", json=publication(link_label="DOI", link_url=bad), headers=ADMIN
+    ).status_code == 422
+
+
+@pytest.mark.parametrize("bad", BAD_ADDRESSES + ["/relative", f"/api/community/files/{FILE_ID}", "mailto:"])
+def test_a_signup_link_is_a_web_address_or_mailto(http, bad):
+    assert http.post(
+        f"{ADMIN_URL}/workshops", json=workshop(signup={"label": "Sign up", "url": bad}), headers=ADMIN
+    ).status_code == 422
+
+
+@pytest.mark.parametrize("bad", BAD_ADDRESSES)
+def test_a_material_link_with_a_malformed_address_is_refused(http, bad):
+    assert http.post(
+        f"{ADMIN_URL}/workshops",
+        json=workshop(materials=[{"name": "Slides", "url": bad}]),
+        headers=ADMIN,
+    ).status_code == 422
+
+
+def test_good_web_addresses_and_site_paths_for_materials_are_accepted(http):
+    create(http, "workshops", workshop(
+        signup={"label": "Sign up", "url": "https://example.org:8443/signup?x=1"},
+        materials=[
+            {"name": "Slides", "url": "http://[::1]:8000/slides.pdf"},
+            {"name": "Upload", "url": f"/api/community/files/{FILE_ID}"},
+            {"name": "Page", "url": "/community/tutorials/a"},
+        ],
+    ))
+    create(http, "workshops", workshop(
+        slug="by-mail", signup={"label": "Sign up", "url": "mailto:team@example.org"}))
+    create(http, "publications", publication(link_label="DOI", link_url="https://doi.org/10.1/x"))
