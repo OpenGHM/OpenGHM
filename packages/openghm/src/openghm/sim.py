@@ -654,7 +654,10 @@ def _inline_copy(code_root: str, workdir: str) -> Optional[DirCopy]:
 POLYGON_KEYS_DIR_NAME = "polygon_keys"
 #: The read-only code mounts a ``pol_key_dir`` may point into.
 _READONLY_CODE_PREFIXES = ("/wbm/model/", "/wbm/utilities/", "/wbm/lib_dir/")
-_POL_KEY_DIR_RE = re.compile(r"""^[ \t]*pol_key_dir\s*=>\s*(['"])(/[^'"]+)\1""", re.M)
+#: ``pol_key_dir => '/path'`` as Perl reads it: the key bare or quoted, either quote on the value, a
+#: ``,``/``{`` or a line start before it (so a one-line hash works). Comments are removed first.
+_POL_KEY_DIR_RE = re.compile(r"""(?:^|[{,\s])(['"]?)pol_key_dir\1\s*=>\s*(['"])(/[^'"]+)\2""")
+_PERL_COMMENT_RE = re.compile(r"#.*")
 
 
 def _polygon_keys_bind(code_root: str) -> Optional[str]:
@@ -670,10 +673,12 @@ def _polygon_keys_bind(code_root: str) -> Optional[str]:
             text = f.read()
     except OSError:
         return None
-    m = _POL_KEY_DIR_RE.search(text)
-    if not m:
+    # Perl keeps the last assignment of a key in a hash literal
+    matches = _POL_KEY_DIR_RE.findall(_PERL_COMMENT_RE.sub("", text))
+    if not matches:
         return None
-    path = posixpath.normpath(m.group(2))
+    # normpath keeps a leading "//" (POSIX); the container resolves it as "/"
+    path = posixpath.normpath("/" + matches[-1][2].lstrip("/"))
     return path if any((path + "/").startswith(p) and path + "/" != p for p in _READONLY_CODE_PREFIXES) else None
 
 
@@ -932,8 +937,8 @@ def _resolve_run(
     made (a gateway job), so it reads ``SLURM_CPUS_PER_TASK``.
     """
     sim_id = opts.simulation_id
-    if not sim_id or not _SIM_ID_RE.match(sim_id):
-        raise OpenghmError("--id is required and must match [A-Za-z0-9._-]+")
+    if not sim_id or not _SIM_ID_RE.match(sim_id) or sim_id in (".", ".."):
+        raise OpenghmError("--id is required and must match [A-Za-z0-9._-]+ (and not be . or ..)")
     if opts.spool not in SPOOL_MODES:
         raise OpenghmError(f"--spool must be one of {', '.join(SPOOL_MODES)} (got {opts.spool!r})")
 
