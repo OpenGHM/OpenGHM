@@ -170,7 +170,8 @@ async def disconnect_sso(current_user: TokenPayload = Depends(get_current_user))
 @router.get("", response_model=UserListResponse)
 async def list_users(
     user: TokenPayload = Depends(require_permission(Permission.USER_VIEW_ANY)),
-    page: int = Query(1, ge=1),
+    # Bounded: Mongo's skip is a 64-bit count, and a page past it was a 500.
+    page: int = Query(1, ge=1, le=10**6),
     page_size: int = Query(20, ge=1, le=100),
     role: Role | None = Query(None),
     q: str | None = Query(

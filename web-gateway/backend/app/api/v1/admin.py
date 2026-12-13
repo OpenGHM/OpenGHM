@@ -44,7 +44,8 @@ _ALL_JOB_STATUSES = [
 @router.get("/audit-log", response_model=AuditLogListResponse)
 async def list_audit_log(
     _user: TokenPayload = Depends(require_permission(Permission.USER_VIEW_ANY)),
-    page: int = Query(1, ge=1),
+    # Bounded: Mongo's skip is a 64-bit count, and a page past it was a 500.
+    page: int = Query(1, ge=1, le=10**6),
     page_size: int = Query(50, ge=1, le=200),
     category: AuditCategory | None = Query(
         None, description="Filter by event category; omit for all"

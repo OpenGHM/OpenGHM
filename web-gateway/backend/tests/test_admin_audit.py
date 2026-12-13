@@ -128,3 +128,10 @@ def test_labels_refuse_more_than_a_hundred_ids(api):
 def test_labels_are_for_staff_and_admins_only(api, db):
     assert api.get(LABELS, params={"ids": "alice"}, headers=token_for("alice")).status_code == 403
     assert api.get(LABELS, params={"ids": "alice"}, headers=token_for("root", Role.ADMIN)).status_code == 200
+
+
+def test_a_page_number_past_what_mongo_can_skip_is_refused_not_a_500(api):
+    # `skip` is a signed 64-bit count in Mongo: 10**19 pages was an unhandled 500.
+    for page in ("99999999999999999999", "9223372036854775807", "1000001"):
+        assert api.get(AUDIT, params={"page": page}, headers=STAFF).status_code == 422
+    assert api.get(AUDIT, params={"page": "1000000"}, headers=STAFF).status_code == 200
