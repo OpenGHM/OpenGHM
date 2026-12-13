@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, Lock, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +64,15 @@ const CONTROL_INPUT = "h-10 rounded-lg font-mono md:text-sm";
  *  `max` are the tree's; the unit sits inside the box, at its right end. */
 function NumberControl({ field, id, value, describedBy, invalid, onChange, placeholder }: FieldControlProps) {
   const unit = field.unit;
+  // What the person typed, while it still stands for `value`. The draft keeps no key for a number equal to the
+  // snapshot's, and shows the snapshot's text then: typing 0.5001 over 0.5 passes through 0.50, which would be put back
+  // as 0.5 (the next digit making 0.51). An emptied box on a field that shows WBM's default would fill itself again the
+  // same way. So the text typed stays while `value` is the same number (or the box is empty), and goes once the value is another.
+  const [typed, setTyped] = useState<string | null>(null);
+  useEffect(() => {
+    setTyped((t) => (t !== null && (t === value || sameNumberText(t, value)) ? t : null));
+  }, [value]);
+  const shown = typed !== null && (typed === "" || sameNumberText(typed, value)) ? typed : value;
   return (
     <div className="relative min-w-0 flex-1">
       <Input
@@ -74,7 +83,7 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange, place
         placeholder={field.edit_as === "number" ? "Constant" : placeholder}
         min={field.min ?? undefined}
         max={field.max ?? undefined}
-        value={value}
+        value={shown}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         style={unit ? { paddingRight: `calc(${unit.length}ch + 1.75rem)` } : undefined}
@@ -82,7 +91,11 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange, place
           CONTROL_INPUT,
           unit && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         )}
-        onChange={(e) => onChange(withLeadingZero(e.target.value))}
+        onChange={(e) => {
+          const text = withLeadingZero(e.target.value);
+          setTyped(text);
+          onChange(text);
+        }}
       />
       {unit && (
         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[14px] text-muted-foreground">
@@ -91,6 +104,14 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange, place
       )}
     </div>
   );
+}
+
+/** Whether two texts are the same finite number (`0.50` and `0.5`, `5e-1`): the text typed is kept while it is. */
+function sameNumberText(a: string, b: string): boolean {
+  if (a.trim() === "" || b.trim() === "") return false;
+  const x = Number(a);
+  const y = Number(b);
+  return Number.isFinite(x) && Number.isFinite(y) && x === y;
 }
 
 const SELECT =

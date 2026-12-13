@@ -44,15 +44,25 @@ export function scrollToStep(step: Anchor, { focus = true }: { focus?: boolean }
  * variables to list), focus goes to the step's heading instead.
  */
 export function focusDraftField(field: DraftField, step: Anchor): void {
-  const find = () => document.querySelector<HTMLElement>(`[${ATTRIBUTE}="${field}"]`);
+  // Several sections mark a control `custom` (Where, Climate, Land, Outputs): a problem with a parameter belongs
+  // to the section of its step, not to the first one on the page, so the control is looked for in that section.
+  const root = () => document.getElementById(sectionElementId(sectionOfStep(step))) ?? document;
+  const find = () => root().querySelector<HTMLElement>(`[${ATTRIBUTE}="${field}"]`);
   const focus = () => {
     const marked = find();
     const target = marked?.matches(FOCUSABLE) ? marked : (marked?.querySelector<HTMLElement>(FOCUSABLE) ?? null);
-    (target ?? document.getElementById(isSectionAnchor(step) ? sectionHeadingId(sectionOfStep(step)) : stepHeadingId(step)))?.focus();
+    const heading =
+      document.getElementById(isSectionAnchor(step) ? sectionHeadingId(sectionOfStep(step)) : stepHeadingId(step)) ??
+      document.getElementById(sectionHeadingId(sectionOfStep(step)));
+    (target ?? heading)?.focus();
   };
 
   if (!find()) {
-    const opener = document.querySelector<HTMLElement>(`[${REVEALS}~="${field}"]`);
+    // A drawer opener marked `custom` is one parameter's or process's own: it says nothing of which one this problem
+    // is about, so only the disclosure that holds the controls is pressed for that field.
+    const opener = Array.from(root().querySelectorAll<HTMLElement>(`[${REVEALS}~="${field}"]`)).find(
+      (el) => !(field === "custom" && el.getAttribute("aria-haspopup") === "dialog")
+    );
     if (opener?.getAttribute("aria-expanded") === "false") {
       opener.click();
       queueMicrotask(focus);

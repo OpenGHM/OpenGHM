@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { FIELD_CONTROLS, ParamFieldRow } from "@/components/workspace/model-parameters/registry";
-import { allFields, type CustomParams, type FieldType, type ParamField } from "@/lib/workspace/model-parameters";
+import { useState } from "react";
+import { allFields, setFieldValue, type CustomParams, type FieldType, type ParamField } from "@/lib/workspace/model-parameters";
 import {
   STATE_COLUMNS,
   TABLE_OTHER,
@@ -76,6 +77,44 @@ describe("a number field", () => {
   it("shows the draft's value, not the snapshot's, when it has one", () => {
     row(field("wbmParam.alpha"), { "wbmParam.alpha": "9" });
     expect((screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement).value).toBe("9");
+  });
+});
+
+/** The page's own wiring: the draft's `custom_params` kept in state, written with `setFieldValue`. */
+function Typing({ f }: { f: ParamField }) {
+  const [custom, setCustom] = useState<CustomParams | null>(null);
+  return <ParamFieldRow field={f} custom={custom} onChange={(v) => setCustom((c) => setFieldValue(c, f, v))} onReset={() => setCustom(null)} />;
+}
+
+describe("typing into a number field whose snapshot value is a number", () => {
+  const type = (input: HTMLElement, text: string) => fireEvent.change(input, { target: { value: text } });
+
+  it("keeps trailing zeros typed on the way to another number (0.5001 over 0.5 is not 0.51)", () => {
+    render(<Typing f={{ ...field("wbmParam.alpha"), current: "0.5" }} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    for (const text of ["0", "0.5", "0.50", "0.500", "0.5001"]) {
+      type(input, text);
+      expect(input.value).toBe(text);
+    }
+  });
+
+  it("shows the next number typed once it is no longer the snapshot's", () => {
+    render(<Typing f={{ ...field("wbmParam.alpha"), current: "0.5" }} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    type(input, "0.50");
+    expect(input.value).toBe("0.50");
+    type(input, "0.6");
+    expect(input.value).toBe("0.6");
+  });
+
+  it("lets a constant of a dataset field be emptied and retyped without the default coming back", () => {
+    render(<Typing f={{ ...field("wbmParam.alpha"), edit_as: "number", type: "dataset", current: null, default: 0.5 }} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    expect(input.value).toBe("0.5");
+    type(input, "");
+    expect(input.value).toBe("");
+    type(input, "3");
+    expect(input.value).toBe("3");
   });
 });
 

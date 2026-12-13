@@ -70,4 +70,51 @@ describe("focusDraftField", () => {
     focusDraftField("spatial", "land");
     expect(document.activeElement?.id).toBe("draft-step-land-heading");
   });
+
+  describe("a field several sections mark", () => {
+    /** Where and Land mark a `custom` group; Processes only has drawer openers, as the page does. */
+    function Sections() {
+      return (
+        <>
+          <section id="draft-section-where">
+            <h2 id="draft-section-where-heading" tabIndex={-1}>
+              Where
+            </h2>
+            <div {...draftField("custom")}>
+              <button type="button">Change region</button>
+            </div>
+          </section>
+          <section id="draft-section-land">
+            <h2 id="draft-step-land-heading" tabIndex={-1}>
+              Land
+            </h2>
+            <div {...draftField("custom")}>
+              <button type="button">Change soil</button>
+            </div>
+          </section>
+          <section id="draft-section-processes">
+            <h2 id="draft-section-processes-heading" tabIndex={-1}>
+              Processes
+            </h2>
+            <button type="button" aria-haspopup="dialog" aria-expanded="false" {...revealsDraftField("custom")}>
+              Edit Glaciers
+            </button>
+          </section>
+        </>
+      );
+    }
+
+    it("looks for it in the section of the step, not the first one on the page", () => {
+      render(<Sections />);
+      focusDraftField("custom", "land");
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change soil" }));
+    });
+
+    it("goes to the heading of a section that marks none, and opens no drawer of its own", () => {
+      render(<Sections />);
+      focusDraftField("custom", "rivers_groundwater");
+      expect(document.activeElement?.id).toBe("draft-section-processes-heading");
+      expect(screen.getByRole("button", { name: "Edit Glaciers" }).getAttribute("aria-expanded")).toBe("false");
+    });
+  });
 });
