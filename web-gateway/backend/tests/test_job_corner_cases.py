@@ -74,6 +74,9 @@ def test_an_output_variable_missing_from_the_dictionary_refuses_the_compose_and_
         ({"name": "n" * (MAX_ABOUT_NAME_LENGTH + 1)}, "about.name"),
         ({"keywords": [f"k{i}" for i in range(MAX_ABOUT_LIST_ITEMS + 1)]}, "about.keywords"),
         ({"keywords": ["  "]}, "about.keywords.0"),
+        ({"name": "\u200b\u200b"}, "about.name"),
+        ({"name": "\u202eevil"}, "about.name"),
+        ({"keywords": ["a\u2066b"]}, "about.keywords.0"),
     ],
 )
 def test_an_about_past_the_limits_of_a_drafts_about_is_refused_on_a_publish_too(change, field):
@@ -104,6 +107,19 @@ def test_a_draft_cannot_save_a_related_link_that_is_not_a_web_address():
         SimulationUpdateRequest(about={"relatedLink": [link]})
     ok = SimulationUpdateRequest(about={"relatedLink": [{"relation": "documentation", "url": "https://example.org/"}]})
     assert ok.about is not None
+
+
+@pytest.mark.parametrize("name", ["\u200b\u200b", "\u202eevil", "a\u2067b"])
+def test_a_draft_cannot_save_a_name_that_is_invisible_or_reorders_text(name):
+    """BUG (fixed): the draft name is published, immutably, as the snapshot's title; zero-width characters pass `strip`
+    and a text-direction override reorders the title wherever it is shown (a user's name was already refused both)."""
+    from pydantic import ValidationError
+
+    from app.models.job import SimulationUpdateRequest
+
+    with pytest.raises(ValidationError, match="about.name"):
+        SimulationUpdateRequest(about={"name": name})
+    assert SimulationUpdateRequest(about={"name": "Wyoming \u200d test"}).about is not None
 
 
 def test_a_related_link_that_is_a_web_address_is_kept():

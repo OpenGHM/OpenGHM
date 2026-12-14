@@ -10,6 +10,7 @@ three").
 
 import math
 import re
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, StringConstra
 
 from app.models.generated.snapshot import OpenGHMCitationBlock
 from app.models.partial import _partial_model
+from app.models.text import BIDI_CONTROLS
 
 JobStatus = Literal[
     "DRAFT",
@@ -720,27 +722,37 @@ def _control_problem(value: Any, allowed: str = "") -> bool:
     )
 
 
+def _about_texts(v: Any):
+    """Every piece of an `about` a person types, as `(field, text, allowed controls)`."""
+    for key in ("name", "license"):
+        yield key, getattr(v, key, None), ""
+    yield "description", getattr(v, "description", None), "\t\n\r"
+    for i, word in enumerate(getattr(v, "keywords", None) or []):
+        yield f"keywords.{i}", word, ""
+    for i, creator in enumerate(getattr(v, "creator", None) or []):
+        for part in ("name", "email", "orcid"):
+            yield f"creator.{i}.{part}", getattr(creator, part, None), ""
+    for i, link in enumerate(getattr(v, "relatedLink", None) or []):
+        for part in ("relation", "roleName", "description", "url"):
+            yield f"relatedLink.{i}.{part}", getattr(link, part, None), "\t\n\r" if part == "description" else ""
+
+
 def about_text_problem(v: Any) -> tuple[str, str] | None:
     """`(field, message)` for the first piece of an `about`'s text that holds a control character: a line
     (name, license, a keyword, a creator's name, email or ORCID, a related link's words) may hold none, the
     description only tab, newline and carriage return (the rule of `app.models.text`). A name with a newline
-    in it would be published, immutably, into the catalogue and the citation. None when it is clean."""
-    for key in ("name", "license"):
-        if _control_problem(getattr(v, key, None)):
-            return key, f"about.{key} must not contain control characters"
-    if _control_problem(getattr(v, "description", None), "\t\n\r"):
-        return "description", "about.description must not contain control characters"
-    for i, word in enumerate(getattr(v, "keywords", None) or []):
-        if _control_problem(word):
-            return f"keywords.{i}", f"about.keywords.{i} must not contain control characters"
-    for i, creator in enumerate(getattr(v, "creator", None) or []):
-        for part in ("name", "email", "orcid"):
-            if _control_problem(getattr(creator, part, None)):
-                return f"creator.{i}.{part}", f"about.creator.{i}.{part} must not contain control characters"
-    for i, link in enumerate(getattr(v, "relatedLink", None) or []):
-        for part in ("relation", "roleName", "description", "url"):
-            if _control_problem(getattr(link, part, None), "\t\n\r" if part == "description" else ""):
-                return f"relatedLink.{i}.{part}", f"about.relatedLink.{i}.{part} must not contain control characters"
+    in it would be published, immutably, into the catalogue and the citation. The same goes for a
+    text-direction override (U+202A-202E, U+2066-2069: it reorders the text around it wherever the name is
+    shown) and for a name of nothing visible (zero-width characters pass `strip`). None when it is clean."""
+    for field, value, allowed in _about_texts(v):
+        if _control_problem(value, allowed):
+            return field, f"about.{field} must not contain control characters"
+        text = getattr(value, "root", value)
+        if isinstance(text, str) and any(c in BIDI_CONTROLS for c in text):
+            return field, f"about.{field} must not contain text-direction override characters"
+    name = getattr(v, "name", None)
+    if isinstance(name, str) and name and all(unicodedata.category(c)[0] in "ZC" for c in name):
+        return "name", "about.name must contain a visible character"
     return None
 
 

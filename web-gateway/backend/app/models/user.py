@@ -6,7 +6,7 @@ from datetime import datetime
 import unicodedata
 
 from app.core.roles import RoleField
-from app.models.text import SingleLine
+from app.models.text import BIDI_CONTROLS, SingleLine
 
 # An address as a request carries it. EmailStr lowercases only the domain, but
 # users.email is the account's unique key and looked up by equality, so
@@ -214,10 +214,6 @@ class CompleteSsoSignupRequest(BaseModel):
     name: str
 
 
-# The explicit bidirectional overrides, embeddings and isolates (U+202A-202E, U+2066-2069). One in a
-# name reorders the text around it in every list that shows it (an admin's user list, the audit
-# log); nobody types one by accident. The zero-width joiners emoji and Persian need are not in it.
-_BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
 def _encodable(value: str) -> str:
@@ -228,7 +224,7 @@ def _encodable(value: str) -> str:
         raise PydanticCustomError("invalid_text", "must be valid text")
     if any(ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 for c in value):
         raise PydanticCustomError("invalid_text", "must not contain control characters")
-    if any(c in _BIDI_CONTROLS for c in value):
+    if any(c in BIDI_CONTROLS for c in value):
         raise PydanticCustomError("invalid_text", "must not contain text-direction override characters")
     return value
 

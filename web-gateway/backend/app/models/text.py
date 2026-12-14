@@ -15,6 +15,11 @@ from pydantic_core import PydanticCustomError
 
 _MULTILINE_OK = "\t\n\r"
 
+# The explicit bidirectional overrides, embeddings and isolates (U+202A-202E, U+2066-2069). One in a
+# name reorders the text around it in every list that shows it; nobody types one by accident. The
+# zero-width joiners emoji and Persian need are not in it.
+BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
 
 def _check(value: str, allowed: str) -> str:
     try:
