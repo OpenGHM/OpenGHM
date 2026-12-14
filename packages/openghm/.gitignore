@@ -11,3 +11,6 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# A library: uv run writes a lock file here, and none is kept
+uv.lock
