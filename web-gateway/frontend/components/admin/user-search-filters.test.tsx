@@ -69,3 +69,21 @@ describe("the user search", () => {
     expect(replace).toHaveBeenCalledWith("/admin/users?role=staff");
   });
 });
+
+describe("the awaiting-approval filter", () => {
+  it("turns on, keeping the other filters and going to page 1", () => {
+    search.value = "page=3&role=user";
+    render(<UserSearchFilters role="user" />);
+    fireEvent.click(screen.getByRole("button", { name: "Awaiting approval" }));
+    expect(replace).toHaveBeenCalledWith("/admin/users?role=user&awaiting_approval=true");
+  });
+
+  it("turns off again, and shows as pressed while on", () => {
+    search.value = "awaiting_approval=true";
+    render(<UserSearchFilters awaitingApproval />);
+    const pill = screen.getByRole("button", { name: "Awaiting approval" });
+    expect(pill.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(pill);
+    expect(replace).toHaveBeenCalledWith("/admin/users?");
+  });
+});

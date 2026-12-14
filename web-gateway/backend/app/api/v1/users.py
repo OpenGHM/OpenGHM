@@ -179,6 +179,11 @@ async def list_users(
         description="Case-insensitive substring match on email or name",
     ),
     is_active: bool | None = Query(None),
+    awaiting_approval: bool = Query(
+        False,
+        description="Only role `user` accounts an administrator has not yet permitted to "
+        "run simulations (ADR 0024: `can_run_simulations` is not true)",
+    ),
 ):
     """Admin/staff user directory. Read-only for staff — only USER_MANAGE
     (admin) can reach the PATCH endpoint below."""
@@ -186,6 +191,15 @@ async def list_users(
     query: dict = {}
     if role is not None:
         query["role"] = role.value
+    if awaiting_approval:
+        # Only a `user` depends on the flag: admin and staff are always
+        # permitted and a guest never is, so asking for another role as well
+        # matches no one. A missing flag (legacy document) counts as not
+        # permitted, as `require_submitter` reads it.
+        if role not in (None, Role.USER):
+            return UserListResponse(items=[], total_count=0, page=page, total_pages=1)
+        query["role"] = Role.USER.value
+        query["can_run_simulations"] = {"$ne": True}
     if q:
         # re.escape is mandatory — an unescaped regex metacharacter turns a
         # search term into either a wrong-result query or, with something

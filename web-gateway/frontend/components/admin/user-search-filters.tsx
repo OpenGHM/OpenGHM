@@ -24,10 +24,12 @@ export function UserSearchFilters({
   initialQuery,
   role,
   status,
+  awaitingApproval = false,
 }: {
   initialQuery?: string;
   role?: string;
   status?: string;
+  awaitingApproval?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -62,7 +64,7 @@ export function UserSearchFilters({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run on query change; pushParams reads fresh searchParams each call, and the address only changes the query through this box.
   }, [query]);
 
-  const hasFilters = Boolean(initialQuery || role || status);
+  const hasFilters = Boolean(initialQuery || role || status || awaitingApproval);
 
   return (
     <div className="space-y-3">
@@ -98,6 +100,12 @@ export function UserSearchFilters({
             onClick={() => pushParams({ is_active: tab.value })}
           />
         ))}
+        <span className="mx-1 hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
+        <FilterPill
+          label="Awaiting approval"
+          isActive={awaitingApproval}
+          onClick={() => pushParams({ awaiting_approval: awaitingApproval ? undefined : "true" })}
+        />
         {hasFilters && (
           <Link
             href="/admin/users"

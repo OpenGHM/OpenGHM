@@ -171,3 +171,36 @@ def test_the_user_list_survives_one_stored_email_that_is_not_an_address(auth_cli
     assert r.status_code == 200
     assert {u["id"]: u["email"] for u in r.json()["items"]}["broken"] == "not an address"
     assert r.json()["total_count"] == 3
+
+
+def test_the_user_list_can_show_only_those_awaiting_approval(auth_client, db):
+    _admin(db)
+    db.users.docs["new"] = make_user("new")  # no flag at all, like a legacy document
+    db.users.docs["off"] = make_user("off", can_run_simulations=False)
+    db.users.docs["on"] = make_user("on", can_run_simulations=True)
+    db.users.docs["staff"] = make_user("staff", Role.STAFF)
+    db.users.docs["guest"] = make_user("guest", Role.GUEST)
+
+    r = auth_client.get("/api/v1/users", params={"awaiting_approval": "true"}, headers=ADMIN)
+
+    assert r.status_code == 200
+    assert {u["id"] for u in r.json()["items"]} == {"new", "off"}
+    assert r.json()["total_count"] == 2
+    # Without the filter every account is listed.
+    assert auth_client.get("/api/v1/users", headers=ADMIN).json()["total_count"] == 6
+
+
+def test_awaiting_approval_matches_no_other_role(auth_client, db):
+    _admin(db)
+    db.users.docs["new"] = make_user("new")
+    for role in ("admin", "staff", "guest"):
+        r = auth_client.get(
+            "/api/v1/users", params={"awaiting_approval": "true", "role": role}, headers=ADMIN
+        )
+        assert r.status_code == 200
+        assert r.json()["items"] == []
+        assert r.json()["total_pages"] == 1
+    r = auth_client.get(
+        "/api/v1/users", params={"awaiting_approval": "true", "role": "user"}, headers=ADMIN
+    )
+    assert [u["id"] for u in r.json()["items"]] == ["new"]

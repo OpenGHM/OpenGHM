@@ -15,6 +15,18 @@ import { TimeStamp } from "@/components/common/time-stamp";
 import type { AdminUser } from "@/lib/admin/types";
 import { DeleteUserControl, EditProfileControl, RoleControl, StatusControl } from "@/components/admin/user-admin-controls";
 
+/** Who may run a simulation (ADR 0024): admin and staff always, a guest never,
+ *  a `user` only once an administrator has switched `can_run_simulations` on. */
+function RunPermissionBadge({ user }: { user: AdminUser }) {
+  if (user.role === "guest") return <span className="text-muted-foreground">Never</span>;
+  const allowed = user.role === "admin" || user.role === "staff" || user.can_run_simulations;
+  return allowed ? (
+    <Badge variant="secondary">Allowed</Badge>
+  ) : (
+    <Badge variant="outline">Awaiting approval</Badge>
+  );
+}
+
 function AdminUserRow({
   user,
   isSelf,
@@ -57,6 +69,9 @@ function AdminUserRow({
           disabled={disabled}
           className="rounded-full border px-2.5 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 max-sm:min-h-10 max-sm:px-3"
         />
+      </StackedCell>
+      <StackedCell label="Can run">
+        <RunPermissionBadge user={user} />
       </StackedCell>
       <StackedCell label="Verified">
         <Badge variant={user.email_verified ? "secondary" : "outline"}>
@@ -104,6 +119,7 @@ export function UsersTable({
           <TableHead>Organization</TableHead>
           <TableHead>Role</TableHead>
           <TableHead>Status</TableHead>
+          <TableHead>Can run</TableHead>
           <TableHead>Verified</TableHead>
           <TableHead>Joined</TableHead>
           {canManage && <TableHead>Actions</TableHead>}

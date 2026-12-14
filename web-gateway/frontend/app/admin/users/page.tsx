@@ -28,6 +28,7 @@ export default async function AdminUsersPage({
   const page = parsePageNumber(firstParam(params.page));
   const roleParam = firstParam(params.role);
   const isActiveParam = firstParam(params.is_active);
+  const awaitingParam = firstParam(params.awaiting_approval);
   const role =
     roleParam === "admin" || roleParam === "staff" || roleParam === "user" || roleParam === "guest"
       ? roleParam
@@ -35,9 +36,10 @@ export default async function AdminUsersPage({
   const q = firstParam(params.q)?.replace(/\0/g, "").trim().slice(0, 100) || undefined;
   const isActive =
     isActiveParam === "true" ? true : isActiveParam === "false" ? false : undefined;
+  const awaitingApproval = awaitingParam === "true";
 
   const usersResult = await loadOrSignIn(pathWithQuery("/admin/users", params), () =>
-    fetchUsers(page, role, { q, is_active: isActive })
+    fetchUsers(page, role, { q, is_active: isActive, awaiting_approval: awaitingApproval })
   );
   const users = usersResult ?? EMPTY_USERS;
 
@@ -50,7 +52,12 @@ export default async function AdminUsersPage({
           : "Read-only view — role and status changes require admin."
       }
     >
-      <UserSearchFilters initialQuery={q} role={role} status={isActiveParam} />
+      <UserSearchFilters
+        initialQuery={q}
+        role={role}
+        status={isActiveParam}
+        awaitingApproval={awaitingApproval}
+      />
 
       <Card>
         <CardHeader>
@@ -70,7 +77,12 @@ export default async function AdminUsersPage({
                 page={page}
                 totalPages={users.total_pages}
                 basePath="/admin/users"
-                params={{ role, q, is_active: isActiveParam }}
+                params={{
+                  role,
+                  q,
+                  is_active: isActiveParam,
+                  awaiting_approval: awaitingApproval ? "true" : undefined,
+                }}
               />
             </>
           )}

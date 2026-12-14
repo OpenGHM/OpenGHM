@@ -30,7 +30,7 @@ import type {
 export async function fetchUsers(
   page: number = 1,
   role?: UserRole,
-  filters?: { q?: string; is_active?: boolean }
+  filters?: { q?: string; is_active?: boolean; awaiting_approval?: boolean }
 ): Promise<UserListResponse> {
   const client = await getApiClient();
   const res = await client.get<UserListResponse>("/api/v1/users", {
@@ -40,6 +40,7 @@ export async function fetchUsers(
       ...(role ? { role } : {}),
       ...(filters?.q ? { q: filters.q } : {}),
       ...(filters?.is_active !== undefined ? { is_active: filters.is_active } : {}),
+      ...(filters?.awaiting_approval ? { awaiting_approval: true } : {}),
     },
   });
   return res.data;
