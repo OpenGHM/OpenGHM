@@ -239,12 +239,13 @@ a key of the section of its own group. A backend test holds the step list and
 
 A step is drawn by `ModelParametersSection` given the group's key: a white card for each group of the step (its label and help,
 its parameters, datasets and processes) in the tree's order. The page has one search for all of them (Cmd/Ctrl+K,
-[ADR 0056](../decisions/0056-the-init-file-tab-the-page-search-and-the-run-dialogs.md)) and one **Show advanced** switch, under the
-list of sections; a section has no search or filter of its own, and, once the draft changes something in it, a **Reset all** (after
+[ADR 0056](../decisions/0056-the-init-file-tab-the-page-search-and-the-run-dialogs.md)); a section has no search or filter of its own, and, once the draft changes something in it, a **Reset all** (after
 a confirmation; it takes back the section's keys and leaves the other sections'). Groups below a card are headings inside
-it, not disclosures. A node is advanced when its `tier` or an ancestor's is; advanced nodes are hidden until Show
-advanced is on, except where they hold a change, a fork or a message
-(`web-gateway/frontend/lib/workspace/param-filter.ts`). `locked` and `inert` fields, and the keys a draft field owns,
+it, not disclosures. A node is advanced when its `tier` or an ancestor's is; advanced nodes are hidden until the page's
+`showAdvanced` is on, except where they hold a change, a fork or a message
+(`web-gateway/frontend/lib/workspace/param-filter.ts`). The page has no switch for it: `SettingsNav` can draw one, but
+`draft-settings-page.tsx` does not pass it, so the state starts off and the search (or a Fix link) to an advanced key turns it on.
+The only **Show advanced** switch is the one inside a process's settings drawer, below. `locked` and `inert` fields, and the keys a draft field owns,
 are not in the response at all. The run period's dates, the output variables and post-processing are the wizard's own
 controls, not tree fields; the dates are the **Run period** row of When (the step's `slots`), the others come
 first on Outputs.
