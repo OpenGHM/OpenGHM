@@ -397,3 +397,25 @@ describe("the session update from the profile page", () => {
     expect((await jwt({ name: "Old" }, undefined)).name).toBe("Old");
   });
 });
+
+describe("refreshing the access token", () => {
+  const jwt = (token: Record<string, unknown>) =>
+    authConfig.callbacks!.jwt!({ token } as never) as Promise<Record<string, unknown>>;
+
+  it("takes the account's role from the refresh, so a role an administrator changed shows without signing in again", async () => {
+    answer(200, {
+      access_token: "a2",
+      refresh_token: "r2",
+      expires_in: 3600,
+      user: { id: "u", email: "e", name: "n", role: "user" },
+    });
+    const out = await jwt({ role: "staff", accessToken: "a", refreshToken: "r", accessTokenExpires: 1 });
+    expect(out).toMatchObject({ role: "user", accessToken: "a2", refreshToken: "r2" });
+  });
+
+  it("keeps the role it had when a refresh answer names none", async () => {
+    answer(200, { access_token: "a2", refresh_token: "r2", expires_in: 3600 });
+    const out = await jwt({ role: "staff", accessToken: "a", refreshToken: "r", accessTokenExpires: 1 });
+    expect(out.role).toBe("staff");
+  });
+});

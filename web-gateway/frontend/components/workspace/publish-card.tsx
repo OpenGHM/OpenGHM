@@ -8,6 +8,7 @@ import { TimeStamp } from "@/components/common/time-stamp";
 import { ActionError } from "@/components/workspace/action-error";
 import { CopyButton } from "@/components/workspace/copy-button";
 import { useLiveJobContext } from "@/components/workspace/live-job-provider";
+import { useJobAccess } from "@/components/workspace/job-access";
 import { PublishSheet } from "@/components/workspace/publish-sheet";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { publishDraft } from "@/lib/jobs/actions";
@@ -86,6 +87,7 @@ export function PublishCard({
   preview?: boolean;
 }) {
   const { jobId, status, view, applyPublish, refresh, gone, lastError, retryInSeconds } = useLiveJobContext();
+  const { publisher } = useJobAccess();
   // The sheet is open for the attempt it was opened at: a publish record that
   // moves on under it (a submit that failed after claiming the draft, another
   // tab) closes it, because the backend would no longer compose from what it holds.
@@ -102,7 +104,8 @@ export function PublishCard({
   const failure = view.failure ?? job.failure;
   const files = view.files ?? job.files;
   const offered = canPublish({ status, failure, files, publish });
-  if (status !== "COMPLETED" || gone || (!offered && !publish)) return null;
+  // Publishing is for the job's owner or an administrator: staff, who may open it, are refused (job:publish:any).
+  if (!publisher || status !== "COMPLETED" || gone || (!offered && !publish)) return null;
   // What the form starts from: the words a failed publish was composed from, else the draft's own.
   const stored: PartialAbout | null = aboutFromRecord(publish) ?? job.about;
   // The form's start adds what the base snapshot says (creators, license,

@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { currentRole } from "@/lib/auth-guard";
 import { AdminPage } from "@/components/admin/admin-page";
 import { InlineError } from "@/components/admin/admin-states";
 
@@ -9,8 +9,8 @@ import { InlineError } from "@/components/admin/admin-states";
  * is neither admin nor staff.
  */
 export default async function CommunityAdminLayout({ children }: { children: React.ReactNode }) {
-  const session = await auth();
-  if (session?.user.role !== "admin" && session?.user.role !== "staff") {
+  const role = await currentRole();
+  if (role !== "admin" && role !== "staff") {
     return (
       <AdminPage title="Community" description="The Community page and everything on it.">
         <InlineError title="Only admins and staff can edit Community content.">

@@ -152,6 +152,10 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
     const data = (await res.json()) as BackendAuthResponse;
     return {
       ...token,
+      // The account's role now, not the one it signed in with: an administrator
+      // who changed it is otherwise not seen until the refresh token expires
+      // (30 days), and the console keeps offering what the backend refuses.
+      role: data.user?.role ?? token.role,
       accessToken: data.access_token,
       refreshToken: data.refresh_token,
       accessTokenExpires: Date.now() + data.expires_in * 1000 - REFRESH_SKEW_MS,

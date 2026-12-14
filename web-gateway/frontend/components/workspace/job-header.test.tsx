@@ -25,6 +25,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { JobHeader } from "@/components/workspace/job-header";
+import { JobAccessProvider, type JobAccess } from "@/components/workspace/job-access";
 import { LiveJobProvider } from "@/components/workspace/live-job-provider";
 import { fakeDraft, previewDraftJob } from "@/lib/workspace/fixtures";
 
@@ -48,9 +49,15 @@ afterEach(() => {
   document.body.style.pointerEvents = "";
 });
 
-function renderHeader(key: string, { preview = true }: { preview?: boolean } = {}) {
+function renderHeader(
+  key: string,
+  { preview = true, access }: { preview?: boolean; access?: JobAccess } = {}
+) {
   const job = previewDraftJob(key);
+  const Access = ({ children }: { children: React.ReactNode }) =>
+    access ? <JobAccessProvider access={access}>{children}</JobAccessProvider> : <>{children}</>;
   return render(
+    <Access>
     <LiveJobProvider
       jobId={job.id}
       initialStatus={job.status}
@@ -63,6 +70,7 @@ function renderHeader(key: string, { preview = true }: { preview?: boolean } = {
     >
       <JobHeader job={job} preview={preview} />
     </LiveJobProvider>
+    </Access>
   );
 }
 
@@ -339,5 +347,14 @@ describe("the actions on a phone", () => {
     await waitFor(() => expect(screen.queryByText("Delete this snapshot draft?")).toBeNull());
     expect(document.body.style.pointerEvents).not.toBe("none");
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+});
+
+describe("the header for someone who does not own the job (staff or an administrator)", () => {
+  it("offers neither Duplicate nor Delete, which the backend refuses with a 404, but still the link to start a new snapshot", () => {
+    renderHeader("completed", { access: { owner: false, publisher: false } });
+    expect(button("Duplicate")).toBeNull();
+    expect(button("Delete snapshot draft")).toBeNull();
+    expect(startLink("New from this model snapshot")).not.toBeNull();
   });
 });

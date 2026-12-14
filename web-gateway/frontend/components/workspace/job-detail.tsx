@@ -3,6 +3,7 @@ import { PageBody } from "@/components/layout/page-hero";
 import { AsideLayout } from "@/components/workspace/aside-layout";
 import { JobStatusSummary } from "@/components/workspace/job-status-summary";
 import { RunOutput } from "@/components/workspace/run-output";
+import { JobAccessProvider, type JobAccess } from "@/components/workspace/job-access";
 import { PublishCard } from "@/components/workspace/publish-card";
 import { RunDetailsCard } from "@/components/workspace/run-details-card";
 import { LogViewer } from "@/components/workspace/log-viewer";
@@ -36,6 +37,7 @@ export function JobDetail({
   baseAbout = null,
   coverage = null,
   preview = false,
+  access,
   previewLogs,
   previewLive = null,
   readOnly = false,
@@ -54,6 +56,8 @@ export function JobDetail({
   /** The base snapshot's temporal coverage, which the Run details card draws
    *  the run period against; null when the snapshot could not be read. */
   coverage?: { start: string; end: string } | null;
+  /** What the viewer may do to this job; everything when absent (the design preview). */
+  access?: JobAccess;
   /** Fixture data: nothing is polled and the dialogs send nothing. */
   preview?: boolean;
   /** The logs to show instead of fetching them. Preview only. */
@@ -66,6 +70,7 @@ export function JobDetail({
   // One poll loop for the whole page: the header, the summary and the logs all
   // read the same answer.
   return (
+    <JobAccessProvider access={access ?? { owner: true, publisher: true }}>
     <LiveJobProvider
       jobId={job.id}
       initialStatus={job.status}
@@ -110,5 +115,6 @@ export function JobDetail({
         </AsideLayout>
       </PageBody>
     </LiveJobProvider>
+    </JobAccessProvider>
   );
 }

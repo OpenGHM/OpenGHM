@@ -3,6 +3,7 @@ import { forbidden, redirect } from "next/navigation";
 import { AdminRoleProvider } from "@/components/admin/admin-nav";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { signInPath } from "@/lib/auth-redirect";
+import { currentRole } from "@/lib/auth-guard";
 
 export default async function AdminLayout({
   children,
@@ -17,13 +18,16 @@ export default async function AdminLayout({
   // This only exists so a user/guest doesn't land on a page that would just
   // show them a wall of 403s: forbidden() answers 403 with app/forbidden.tsx,
   // which names no admin page.
-  if (session.user.role !== "admin" && session.user.role !== "staff") forbidden();
+  // The role the backend has now: the session's is the one from the last token
+  // refresh, so a demoted account would keep a console that answers 403 throughout.
+  const role = (await currentRole()) ?? session.user.role;
+  if (role !== "admin" && role !== "staff") forbidden();
 
   // The frame (sidebar, phone top bar) lives here, so it stays mounted while
   // the pages inside it change and a loading.tsx only has to cover the page.
   // The console has no site header and no marketing footer.
   return (
-    <AdminRoleProvider role={session.user.role} name={session.user.name} email={session.user.email}>
+    <AdminRoleProvider role={role} name={session.user.name} email={session.user.email}>
       <AdminShell>{children}</AdminShell>
     </AdminRoleProvider>
   );

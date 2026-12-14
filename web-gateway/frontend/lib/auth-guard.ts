@@ -1,6 +1,9 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
+import { fetchMe } from "@/lib/account/actions";
 import { auth } from "@/lib/auth";
+import type { UserRole } from "@/lib/auth.types";
 import { signInPath } from "@/lib/auth-redirect";
 
 /** Sends the visitor to sign in, and back to `pathWithQuery` afterwards. */
@@ -59,3 +62,19 @@ export async function workspaceSession(): Promise<WorkspaceAccess> {
 export function isUnauthorizedError(error: unknown): boolean {
   return (error as { response?: { status?: number } })?.response?.status === 401;
 }
+
+/**
+ * The signed-in account's role as the backend has it now, once per request.
+ * The session carries the role the account had when the token was last
+ * issued; an administrator who changes a role is not seen there for up to an
+ * hour, and a demoted staff member would keep an admin console whose every
+ * call the backend answers 403. The admin pages decide what to show from this.
+ * Falls back to the session's role when the backend cannot be asked (the
+ * backend still authorises every call); null when nobody is signed in.
+ */
+export const currentRole = cache(async (): Promise<UserRole | null> => {
+  const session = await auth();
+  if (!session) return null;
+  const me = await fetchMe();
+  return me?.role ?? session.user.role;
+});

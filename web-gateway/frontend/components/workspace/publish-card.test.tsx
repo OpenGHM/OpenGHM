@@ -17,6 +17,7 @@ vi.mock("next/navigation", () => ({
 import { LiveJobProvider } from "@/components/workspace/live-job-provider";
 import { PublishCard } from "@/components/workspace/publish-card";
 import { pollJobStatus, publishDraft } from "@/lib/jobs/actions";
+import { JobAccessProvider } from "@/components/workspace/job-access";
 import { fakePublish, previewDraftJob } from "@/lib/workspace/fixtures";
 import { PUBLISH_FAILURE_COPY, PUBLISH_RETRY_COPY } from "@/lib/workspace/failure-copy";
 import { PUBLISH_FAILED_CAUSES } from "@/lib/workspace/preview";
@@ -398,5 +399,21 @@ describe("a failed publish", () => {
     expect(screen.queryByRole("button", { name: /Try again|Edit and publish again|Publish as snapshot/ })).toBeNull();
     expect(screen.getByText(PUBLISH_RETRY_COPY.none)).toBeTruthy();
     expect(screen.getByText("job-1")).toBeTruthy();
+  });
+});
+
+describe("who is offered Publish (job:publish:any)", () => {
+  it("offers it to a publisher: the owner, or an administrator", () => {
+    render(
+      <JobAccessProvider access={{ owner: false, publisher: true }}>{card(job("completed"))}</JobAccessProvider>
+    );
+    expect(screen.queryByRole("button", { name: /Publish as snapshot/ })).not.toBeNull();
+  });
+
+  it("shows nothing to a staff member looking at another person's completed job", () => {
+    const { container } = render(
+      <JobAccessProvider access={{ owner: false, publisher: false }}>{card(job("completed"))}</JobAccessProvider>
+    );
+    expect(container.firstChild).toBeNull();
   });
 });

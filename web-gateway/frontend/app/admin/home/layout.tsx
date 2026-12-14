@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { currentRole } from "@/lib/auth-guard";
 import { AdminPage } from "@/components/admin/admin-page";
 import { InlineError } from "@/components/admin/admin-states";
 
@@ -10,8 +10,8 @@ import { InlineError } from "@/components/admin/admin-states";
  * is neither admin nor staff.
  */
 export default async function HomeAdminLayout({ children }: { children: React.ReactNode }) {
-  const session = await auth();
-  if (session?.user.role !== "admin" && session?.user.role !== "staff") {
+  const role = await currentRole();
+  if (role !== "admin" && role !== "staff") {
     return (
       <AdminPage title="Home" description="What the home page shows.">
         <InlineError title="Only admins and staff can edit the home page.">

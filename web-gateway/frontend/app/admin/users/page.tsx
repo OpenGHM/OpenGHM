@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { auth } from "@/lib/auth";
+import { currentRole } from "@/lib/auth-guard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AdminPage } from "@/components/admin/admin-page";
 import { InlineError } from "@/components/admin/admin-states";
@@ -22,7 +23,7 @@ export default async function AdminUsersPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth();
-  const isAdmin = session?.user.role === "admin";
+  const isAdmin = (await currentRole()) === "admin";
 
   const params = await searchParams;
   const page = parsePageNumber(firstParam(params.page));

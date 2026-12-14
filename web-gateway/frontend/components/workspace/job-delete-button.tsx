@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useJobAccess } from "@/components/workspace/job-access";
 import { DeleteDraftDialog } from "@/components/workspace/delete-draft-dialog";
 import type { FilesState } from "@/lib/jobs/types";
 
@@ -50,6 +51,9 @@ export function JobDeleteButton({
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const { owner } = useJobAccess();
+  // Only the owner may delete a job (the backend answers anyone else 404).
+  if (!owner) return null;
 
   return (
     <>

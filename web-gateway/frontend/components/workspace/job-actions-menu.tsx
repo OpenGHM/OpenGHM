@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DeleteDraftDialog } from "@/components/workspace/delete-draft-dialog";
 import { errorMessage } from "@/components/workspace/duplicate-draft-button";
+import { useJobAccess } from "@/components/workspace/job-access";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { useCreateDraft } from "@/lib/jobs/use-create-draft";
 import type { FilesState } from "@/lib/jobs/types";
@@ -68,6 +69,7 @@ export function JobActionsMenu({
   const { pending, error, duplicateFrom } = useCreateDraft();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const { owner } = useJobAccess();
 
   // `error` is a new object for every failure, so a second identical one toasts again.
   useEffect(() => {
@@ -90,7 +92,7 @@ export function JobActionsMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
-          {offersDuplicate && (
+          {offersDuplicate && owner && (
             <DropdownMenuItem
               disabled={pending}
               onSelect={() => void duplicateFrom(jobId)}
@@ -106,7 +108,8 @@ export function JobActionsMenu({
               {newFrom.label}
             </Link>
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
+          {owner && <DropdownMenuSeparator />}
+          {owner && (
           <DropdownMenuItem
             variant="destructive"
             onSelect={() => {
@@ -118,6 +121,7 @@ export function JobActionsMenu({
             <Trash2 />
             Delete snapshot draft
           </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

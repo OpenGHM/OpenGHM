@@ -44,3 +44,29 @@ describe("requireSession", () => {
     );
   });
 });
+
+describe("currentRole", () => {
+  it("reads the role the backend has, not the one the session was issued with", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/auth", () => ({ auth: async () => ({ user: { id: "u1", role: "staff" } }) }));
+    vi.doMock("@/lib/account/actions", () => ({ fetchMe: async () => ({ role: "user" }) }));
+    const { currentRole } = await import("@/lib/auth-guard");
+    expect(await currentRole()).toBe("user");
+  });
+
+  it("falls back to the session's role when the backend cannot be asked", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/auth", () => ({ auth: async () => ({ user: { id: "u1", role: "staff" } }) }));
+    vi.doMock("@/lib/account/actions", () => ({ fetchMe: async () => null }));
+    const { currentRole } = await import("@/lib/auth-guard");
+    expect(await currentRole()).toBe("staff");
+  });
+
+  it("is null when nobody is signed in", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/auth", () => ({ auth: async () => null }));
+    vi.doMock("@/lib/account/actions", () => ({ fetchMe: async () => null }));
+    const { currentRole } = await import("@/lib/auth-guard");
+    expect(await currentRole()).toBeNull();
+  });
+});

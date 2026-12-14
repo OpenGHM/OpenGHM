@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { auth } from "@/lib/auth";
+import { currentRole } from "@/lib/auth-guard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AdminPage } from "@/components/admin/admin-page";
@@ -66,8 +66,7 @@ export default async function AdminSystemPage() {
   // The backend answers only an admin (Permission.SYSTEM_VIEW); a staff member
   // who types the address would otherwise read "Couldn't load", as if it broke.
   // Defence in depth, like the Community and Home layouts: not the real gate.
-  const session = await auth();
-  if (session?.user.role !== "admin") {
+  if ((await currentRole()) !== "admin") {
     return (
       <AdminPage title="System" description={SYSTEM_DESCRIPTION}>
         <InlineError title="This page is for administrators.">

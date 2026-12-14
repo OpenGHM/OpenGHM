@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
+import { currentRole } from "@/lib/auth-guard";
 import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AdminPage } from "@/components/admin/admin-page";
@@ -29,7 +30,7 @@ export default async function AdminUserDetailPage({
 }) {
   const { id } = await params;
   const session = await auth();
-  const isAdmin = session?.user.role === "admin";
+  const isAdmin = (await currentRole()) === "admin";
 
   const user = await fetchUserDetail(id);
   if (user === null) notFound();

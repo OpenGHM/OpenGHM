@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Loader2, RotateCcw, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
+import { useJobAccess } from "@/components/workspace/job-access";
 import { useCreateDraft } from "@/lib/jobs/use-create-draft";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +54,7 @@ export function DuplicateDraftButton({
   className?: string;
 }) {
   const { pending, error, duplicateFrom } = useCreateDraft();
+  const { owner } = useJobAccess();
   const noteId = useId();
 
   const message = error === null ? null : errorMessage(error);
@@ -60,6 +62,9 @@ export function DuplicateDraftButton({
   useEffect(() => {
     if (error) toast.error(errorMessage(error));
   }, [error]);
+
+  // Only the owner may copy a job (the backend answers anyone else 404).
+  if (!owner) return null;
 
   return (
     <div className="flex max-w-full shrink-0 flex-col items-stretch gap-1.5 sm:items-end">
