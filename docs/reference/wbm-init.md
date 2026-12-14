@@ -43,7 +43,7 @@ Each published model input holds one category ([s3-layout.md](s3-layout.md#publi
 
 | Model input | What it holds, against what its datasets declare |
 |---|---|
-| Climate | daily precipitation and air temperature, 1980-2024 (16,437 files each, the v1 and v2 `.init` sets both included). `/wbm/data/climate/precip` and `/wbm/data/climate/airTemp` declare 2000-2015, `data_init/climate` precipitation 1980-2018 and air temperature 1980-2019; `/wbm/data/climate/evwater/merra2_evwater_dc.init` is here, `merra_evwater_d.init` is not |
+| Climate | daily precipitation and air temperature, 1980-2024 (16,437 files each, the v1 and v2 `.init` sets both included). `/wbm/data/climate/precip` and `/wbm/data/climate/airTemp` declare 2000-2015, `data_init/climate` both 1980-2024 (corrected in place 2026-12-14; UNH's release says 1980-2018 and 1980-2019); `/wbm/data/climate/evwater/merra2_evwater_dc.init` is here, `merra_evwater_d.init` is not |
 | Soil | `soil/root_depth.init` and the 5 and 30 arc-minute AWC files |
 | Glaciers | monthly and yearly files for 1980 and 2000-2009 only; the datasets declare 1980-2012 |
 | Digital river network | five networks, `.asc` or `.tif`; `Merrimack_stn210_Subset` has the `.tif` only |
@@ -547,7 +547,7 @@ needs none.
 
 #### Climate forcing
 
-- `MT_Precip.Primary`: Opens in the data .init editor; e.g. merra2_prectotcorr_d.init. Units must start mm/m (monthly) or mm/d, mm/h (W:559-565); at least monthly resolution. In the Climate input two different files carry this Code_Name (climate/precip/ declares 2000-2015, data_init/climate/ declares 1980-2018; the input holds files for 1980-2024)
+- `MT_Precip.Primary`: Opens in the data .init editor; e.g. merra2_prectotcorr_d.init. Units must start mm/m (monthly) or mm/d, mm/h (W:559-565); at least monthly resolution. In the Climate input two different files carry this Code_Name (climate/precip/ declares 2000-2015, data_init/climate/ declares 1980-2024; the input holds files for 1980-2024)
 - `precipFraction`: Rule: must be empty (omitted) when precipitation is daily: a non-empty value is fatal (W:555-556); Units must start 'frac'
 - `MT_airT.Primary`: exists-tested (W:570): omitted in the min_max form, never ''
 - `PET`: PET function. Penman-Monteith and FAO-56 need wind, humidity, cloud fraction, albedo (measured: v2_pm 'MT_cloudFr input is required', SLURM 21521320); Penman-Monteith also needs MT_LAI and canopyHt (W:625-627)

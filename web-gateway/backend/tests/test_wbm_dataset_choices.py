@@ -211,7 +211,7 @@ def test_v2_precipitation_is_offered_both_precipitation_descriptors_and_no_air_t
     assert first["subcategory"] == "Precipitation" and first["code"] == "merra2_prectotcorr_d"
     assert first["time_series"] == "daily" and first["unit"] == "mm/day"
     assert first["temporal_coverage"] == {"start": "2000-01-01", "end": "2015-12-31"}
-    assert found[1]["temporal_coverage"] == {"start": "1980-01-01", "end": "2018-12-31"}
+    assert found[1]["temporal_coverage"] == {"start": "1980-01-01", "end": "2024-12-31"}
     # a dataset has no box of its own: it is placed by the extent its model input declares
     assert first["spatial_coverage"] == {"north": 85.0, "south": -60.0, "east": 180.0, "west": -180.0}
     assert set(first) == {

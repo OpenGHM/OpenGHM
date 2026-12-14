@@ -47,7 +47,7 @@
     },
     "temporalCoverage": {
       "start": "1980-01-01",
-      "end": "2019-12-31"
+      "end": "2024-12-31"
     }
   },
   "datasets": [
@@ -102,7 +102,7 @@
       "timeSeries": "daily",
       "temporalCoverage": {
         "start": "1980-01-01",
-        "end": "2018-12-31"
+        "end": "2024-12-31"
       },
       "project": "MERRA2",
       "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",
@@ -118,7 +118,7 @@
       "timeSeries": "daily",
       "temporalCoverage": {
         "start": "1980-01-01",
-        "end": "2019-12-31"
+        "end": "2024-12-31"
       },
       "project": "MERRA2",
       "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",

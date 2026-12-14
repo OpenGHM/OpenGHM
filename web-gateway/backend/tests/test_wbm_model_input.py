@@ -289,7 +289,7 @@ def test_the_model_inputs_datasets_are_its_metadata(bucket):
     precip = found[3]
     assert precip["code"] == "merra2_prectotcorr_d"
     assert precip["init"] == "data_init/climate/merra2_prectotcorr_d.init"
-    assert precip["temporalCoverage"] == {"start": "1980-01-01", "end": "2018-12-31"}
+    assert precip["temporalCoverage"] == {"start": "1980-01-01", "end": "2024-12-31"}
     assert run(mi.metadata(MODEL_INPUT))["id"] == MODEL_INPUT
 
 

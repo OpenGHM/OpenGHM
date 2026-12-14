@@ -452,7 +452,7 @@ switch-on keys, its `model_input` (id, name, category), `subcategory`, `temporal
 and the switch-on rules for files and the 23.9.0 / 26.10.0 repair apply. A save takes a candidate that is not disabled (with its
 repair fork when it needs one) and refuses any other value at the field; a candidate of an unlinked input adds that
 input to the draft's list ([gateway.md](gateway.md), the draft's model inputs). The checks judge coverage with the
-chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2018/2019 descriptors.
+chosen dataset: the v2 tutorial runs to 2016 only with both climate fields on the 1980-2024 descriptors.
 
 **Each dataset is chosen once, on its own row in the step of the process that reads it** (there is no Data step).
 On Where, Climate and Land surface and soil a dataset is a row (`setting-dataset-row.tsx`): the dataset's plain
@@ -848,8 +848,8 @@ will be.
 - **Dataset file coverage** (`dataset_file_coverage`) is judged from the files that exist in the
   linked model inputs, never from the dates a data `.init` or a model input's metadata declares: the
   published model inputs differ from what they declare (the Glaciers input declares 1980-2012 and
-  holds 1980 and 2000-2009), and the Climate input holds more than it declares (1980-2024 against
-  1980-2018 or 1980-2019). It looks at every dataset and file field of the tree whose modules are on and whose
+  holds 1980 and 2000-2009), and the Climate input holds more than its v1/v2 descriptors declare (1980-2024 against
+  2000-2015). It looks at every dataset and file field of the tree whose modules are on and whose
   value names a file, at the data inits inside the block file of a module (`Reservoirs`), and at
   the data inits in the cells of the crop parameter tables (`Irrigation.CropParFile` and its
   patch). The dates are those the run reads: each spin-up loop's period when `Spinup.Loops` is

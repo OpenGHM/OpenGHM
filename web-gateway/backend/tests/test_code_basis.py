@@ -503,7 +503,7 @@ def test_an_incomplete_draft_is_refused_with_the_checks_findings_and_stays_a_dra
 
 def test_the_submits_findings_are_the_checks_endpoint_findings(api, db, ready, bucket, sent):
     params = complete_params(rootingDepth=ROOT_PLAIN)
-    params["temporal_range_end"] = "2019-12-31"
+    params["temporal_range_end"] = "2025-12-31"
     assert patch(api, ready["id"], parameters=params).status_code == 200
     refused = submit(api, ready["id"]).json()["detail"]["errors"]
     asked = checks(api, params, ids=[NETWORK_IN, CLIMATE, SOIL]).json()["errors"]
@@ -908,10 +908,10 @@ def test_a_complete_draft_has_no_error_of_the_checklist(api, bucket, catalogue):
 
 def test_a_period_outside_the_forcings_coverage_is_an_error_at_its_date(api, bucket, catalogue):
     params = complete_params()
-    params["temporal_range_end"] = "2019-12-31"
+    params["temporal_range_end"] = "2025-12-31"
     body = checks(api, params, ids=[NETWORK_IN, CLIMATE, SOIL]).json()
     (error,) = [e for e in body["errors"] if e["rule"] == "run_period_outside_forcing"]
-    assert error["paths"] == ["MT_Code_Name.Run_End"] and "1980-01-01 to 2018-12-31" in error["message"]
+    assert error["paths"] == ["MT_Code_Name.Run_End"] and "1980-01-01 to 2024-12-31" in error["message"]
 
 
 def test_a_start_that_is_not_the_first_of_an_output_file_is_an_error(api, bucket, catalogue):

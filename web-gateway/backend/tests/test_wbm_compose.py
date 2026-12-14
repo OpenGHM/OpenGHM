@@ -27,8 +27,8 @@ CLIMATE = MODEL_INPUTS["7571ae79"]
 SOIL = MODEL_INPUTS["d2f5a290"]
 NETWORK_IN = MODEL_INPUTS["4f39c9fa"]
 NETWORK = "/wbm/data/network/hyd_5m_CONUS_mississippi_patched.asc"
-PRECIP = "/wbm/data_init/climate/merra2_prectotcorr_d.init"  # 1980-01-01 to 2018-12-31
-AIR = "/wbm/data_init/climate/merra2_t2m_d.init"  # 1980-01-01 to 2019-12-31
+PRECIP = "/wbm/data_init/climate/merra2_prectotcorr_d.init"  # 1980-01-01 to 2024-12-31
+AIR = "/wbm/data_init/climate/merra2_t2m_d.init"  # 1980-01-01 to 2024-12-31
 PRECIP_2000 = "/wbm/data/climate/precip/merra2_prectotcorr_d.init"  # 2000-01-01 to 2015-12-31
 AWC = "/wbm/data_init/soil/harmonized_AWC_5min.init"
 ROOT = "/wbm/data_init/soil/Effective_Rooting_Depth_mod.init"
@@ -42,7 +42,7 @@ def params(**kw) -> JobParameters:
 
 
 def complete(**custom) -> JobParameters:
-    """A draft with every required input and a period inside the 1980-2018 forcing."""
+    """A draft with every required input and a period inside the 1980-2024 forcing."""
     return JobParameters(
         temporal_range_start="2001-01-01",
         temporal_range_end="2005-12-31",
@@ -318,19 +318,19 @@ def test_a_missing_period_names_the_missing_dates():
 
 
 def test_a_run_outside_the_common_coverage_of_the_chosen_forcing_is_reported_at_the_date():
-    # precipitation 1980-2018, temperature 1980-2019: the common coverage ends with the precipitation
+    # precipitation and temperature both 1980-2024: a run past either end is reported at that date
     parameters = complete()
-    parameters.temporal_range_start, parameters.temporal_range_end = "1979-01-01", "2019-06-30"
+    parameters.temporal_range_start, parameters.temporal_range_end = "1979-01-01", "2025-06-30"
     found = problems_of(parameters)
     assert [(p.rule, p.paths) for p in found] == [
         ("run_period_outside_forcing", ("MT_Code_Name.Run_Start",)),
         ("run_period_outside_forcing", ("MT_Code_Name.Run_End",)),
     ]
-    assert "1980-01-01 to 2018-12-31" in found[0].message and "MERRA2 Total Surface Precipitation" in found[0].message
+    assert "1980-01-01 to 2024-12-31" in found[0].message and "MERRA2 Total Surface Precipitation" in found[0].message
 
 
 def test_the_coverage_is_the_common_one_of_the_datasets_actually_chosen():
-    # the 2000-2015 descriptor of the precipitation: the common coverage with the 1980-2019 temperature is its own
+    # the 2000-2015 descriptor of the precipitation: the common coverage with the 1980-2024 temperature is its own
     parameters = complete(**{"MT_Precip.Primary": PRECIP_2000})
     parameters.temporal_range_start, parameters.temporal_range_end = "2001-01-01", "2016-12-31"
     found = problems_of(parameters, choices=_choices_of(PRECIP_2000, AIR))
