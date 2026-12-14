@@ -257,6 +257,18 @@ describe("the spin-up following the run start", () => {
     expect(withSpinupFollowingStart(withSpinupFollowingStart(null, spinTree(), "2000-01-01", "2005-01-01"), spinTree(), "2005-01-01", "2000-01-01")).toBeNull();
   });
 
+  it("gets the snapshot's spin-up length back after a start near the coverage's end cut it short", () => {
+    const tree = spinTree("2000-01-01", "2004-12-31", "2");
+    const coverage = { start: "1980-01-01", end: "2024-12-31" };
+    const cut = withSpinupFollowingStart(null, tree, "2000-01-01", "2022-01-01", coverage);
+    expect(cut).toEqual({ "Spinup.Start": "2022-01-01", "Spinup.End": "2024-12-31" });
+    expect(withSpinupFollowingStart(cut, tree, "2022-01-01", "2000-01-01", coverage)).toBeNull();
+    expect(withSpinupFollowingStart(cut, tree, "2022-01-01", "1980-01-01", coverage)).toEqual({
+      "Spinup.Start": "1980-01-01",
+      "Spinup.End": "1984-12-31",
+    });
+  });
+
   it("leaves a spin-up the person detached from the start, or turned off", () => {
     const own = { "Spinup.Start": "1990-01-01", "Spinup.End": "1999-12-31" };
     expect(withSpinupFollowingStart(own, spinTree(), "2000-01-01", "2005-01-01")).toEqual(own);

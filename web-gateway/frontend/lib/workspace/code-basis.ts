@@ -337,6 +337,22 @@ export function withSpinupFollowingStart(
     const delta = monthIndex(after) - monthIndex(before);
     start = firstOfMonth(monthIndex(oldStart) + delta);
     end = lastOfMonth(monthIndex(oldEnd) + delta);
+    // A spin-up that the coverage cut short is not the length the snapshot has. When the draft's is exactly what
+    // moving the snapshot's own spin-up to `before` gives (cut at the coverage), it is derived, not the person's:
+    // move the snapshot's, so moving back (or on to a start with room) gets its length again instead of the cut one.
+    const snapStart = slotField(tree, SPINUP_START)?.current ?? null;
+    const snapEnd = slotField(tree, SPINUP_END)?.current ?? null;
+    if (snapStart && snapEnd && isRealDate(snapStart) && isRealDate(snapEnd) && has(SPINUP_END) && snapEnd >= snapStart) {
+      const shift = (months: number, date: string) => monthIndex(date) + months;
+      const derivedEnd = (to: string) => {
+        const e = lastOfMonth(shift(monthIndex(to) - monthIndex(snapStart), snapEnd));
+        return coverage && isRealDate(coverage.end) && coverage.end >= to && e > coverage.end ? coverage.end : e;
+      };
+      if (oldEnd === derivedEnd(before) && oldStart.slice(0, 7) === before.slice(0, 7)) {
+        end = derivedEnd(after);
+        if (coverage && isRealDate(coverage.end) && coverage.end >= start && end > coverage.end) end = coverage.end;
+      }
+    }
   }
   if (coverage && isRealDate(coverage.end) && coverage.end >= start && end > coverage.end) end = coverage.end;
   let next = custom;
