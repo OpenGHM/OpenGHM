@@ -112,3 +112,54 @@ def test_verify_password_treats_a_lone_surrogate_as_a_wrong_password():
     from app.core.security import hash_password, verify_password
 
     assert verify_password("abc\ud800defgh", hash_password("abcdefgh")) is False
+
+
+# ---- the administrators are told ------------------------------------------------
+
+
+@pytest.fixture
+def sent(monkeypatch) -> list[tuple[str, object]]:
+    out: list[tuple[str, object]] = []
+
+    async def capture(to, email):
+        out.append((to, email))
+
+    monkeypatch.setattr(auth_router, "send_email", capture)
+    return out
+
+
+def _register(client, **over):
+    body = {
+        "email": "ada@example.org",
+        "name": "Ada Lovelace",
+        "password": "correct-horse-battery-1",
+        "organization": "Analytical Engines",
+        "recaptcha_token": "t",
+    }
+    return client.post("/api/v1/auth/register", json={**body, **over})
+
+
+def test_registering_tells_the_administrators(auth_client, db, sent, monkeypatch):
+    monkeypatch.setattr(auth_router.settings, "ADMIN_NOTIFY_EMAIL", "admin@openghm.org")
+    monkeypatch.setattr(auth_router.settings, "FRONTEND_URL", "https://dev.openghm.org")
+    assert _register(auth_client).status_code == 201
+    [(to, email)] = sent
+    user_id = next(iter(db.users.docs))
+    assert to == "admin@openghm.org"
+    assert "ada@example.org" in email.subject
+    assert "Ada Lovelace" in email.text and "Analytical Engines" in email.text
+    assert f"https://dev.openghm.org/admin/users/{user_id}" in email.text
+
+
+def test_nobody_is_told_when_the_notice_is_switched_off(auth_client, sent, monkeypatch):
+    monkeypatch.setattr(auth_router.settings, "ADMIN_NOTIFY_EMAIL", "")
+    assert _register(auth_client).status_code == 201
+    assert sent == []
+
+
+def test_a_refused_registration_tells_nobody(auth_client, db, sent, monkeypatch):
+    monkeypatch.setattr(auth_router.settings, "ADMIN_NOTIFY_EMAIL", "admin@openghm.org")
+    assert _register(auth_client).status_code == 201
+    sent.clear()
+    assert _register(auth_client).status_code != 201  # the address is taken
+    assert sent == []

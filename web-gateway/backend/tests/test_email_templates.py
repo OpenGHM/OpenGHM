@@ -10,6 +10,7 @@ import pytest
 from app.services import email as email_service
 from app.services.email_templates import (
     link_confirmation_email,
+    new_registration_email,
     password_reset_email,
     verification_email,
 )
@@ -99,3 +100,18 @@ def test_the_reset_email_of_an_account_without_a_password_says_set():
 def test_the_reset_email_of_an_account_with_a_password_still_says_reset():
     message = password_reset_email("Ada", LINK)
     assert message.subject == "Reset your OpenGHM password"
+
+
+def test_the_registration_notice_names_the_person_and_escapes_what_they_typed():
+    message = new_registration_email(
+        name="<b>Ada</b>",
+        email="ada@example.org",
+        organization=None,
+        method="a password",
+        email_verified=False,
+        link=LINK,
+    )
+    assert message.subject == "New OpenGHM registration to approve: ada@example.org"
+    assert "<b>Ada</b>" not in message.html and "&lt;b&gt;Ada&lt;/b&gt;" in message.html
+    assert "not given" in message.text and "not verified yet" in message.text
+    assert LINK in message.text

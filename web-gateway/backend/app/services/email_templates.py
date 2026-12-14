@@ -136,6 +136,36 @@ def verification_email(name: str, link: str) -> Email:
     )
 
 
+def new_registration_email(
+    *,
+    name: str,
+    email: str,
+    organization: str | None,
+    method: str,
+    email_verified: bool,
+    link: str,
+) -> Email:
+    """To the administrators, not to the person who registered. `method` names
+    how they signed up, e.g. "a password" or "CILogon"."""
+    return _render(
+        subject=f"New OpenGHM registration to approve: {email}",
+        preheader=f"{name} registered and cannot run simulations until you permit it.",
+        heading="A new account is waiting for approval",
+        name="admin",
+        paragraphs=[
+            f"{name} ({email}) registered with {method}.",
+            f"Organization: {organization or 'not given'}. "
+            f"Email address: {'verified' if email_verified else 'not verified yet'}.",
+            "They can sign in and prepare snapshot drafts, but cannot run a "
+            "simulation until an administrator turns on \"Can run simulations\" "
+            "on their page.",
+        ],
+        action=_Action("Review this account", link),
+        expiry="Approving spends the shared compute allocation, so check who this is first.",
+        closing="You get this because ADMIN_NOTIFY_EMAIL is set on the gateway.",
+    )
+
+
 def link_confirmation_email(name: str, method: str, link: str) -> Email:
     """`method` names the new sign-in method, e.g. "a password sign-in"."""
     return _render(

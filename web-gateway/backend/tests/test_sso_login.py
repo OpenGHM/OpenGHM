@@ -254,6 +254,42 @@ class TestNoMatchingAccount:
         assert user["email"] == user["sso_email"] == "ada.lovelace@purdue.edu"
 
 
+class TestAdministratorsAreTold:
+    @pytest.fixture
+    def sent(self, monkeypatch):
+        from app.api.v1 import auth as auth_router
+
+        out = []
+
+        async def capture(to, email):
+            out.append((to, email))
+
+        monkeypatch.setattr(auth_router, "send_email", capture)
+        monkeypatch.setattr(auth_router.settings, "ADMIN_NOTIFY_EMAIL", "admin@openghm.org")
+        return out
+
+    def test_a_new_cilogon_account_is_announced_once(self, auth_client, db, sent):
+        sign_in(auth_client)
+        sign_in(auth_client)  # the second sign-in is a returning user
+        [(to, email)] = sent
+        assert to == "admin@openghm.org"
+        assert "ada@purdue.edu" in email.subject and "CILogon" in email.text
+
+    def test_a_returning_or_linked_account_is_not_announced(self, auth_client, db, sent):
+        add_user(db, "u1", email="ada@purdue.edu")
+        sign_in(auth_client)  # linked to the existing account by its address
+        assert sent == []
+
+    def test_completing_a_signup_without_an_address_is_announced(self, auth_client, db, sent):
+        token = sign_in(auth_client, email=None).json()["completion_token"]
+        auth_client.post(
+            "/api/v1/auth/complete-sso-signup",
+            json={"completion_token": token, "email": "typed@example.org", "name": "Ada"},
+        )
+        recipients = [(to, e.subject) for to, e in sent if "registration" in e.subject]
+        assert recipients == [("admin@openghm.org", "New OpenGHM registration to approve: typed@example.org")]
+
+
 class TestNoEmailFromCilogon:
     def test_asks_for_the_missing_fields_as_before(self, auth_client, db):
         response = sign_in(auth_client, email=None)

@@ -41,6 +41,7 @@ from app.models.user import (
 from app.services.email import send_email
 from app.services.email_templates import (
     link_confirmation_email,
+    new_registration_email,
     password_reset_email,
     verification_email,
 )
@@ -79,6 +80,31 @@ async def _send_verification_email(db, user_id: str, email: str, name: str) -> N
     )
     link = f"{settings.FRONTEND_URL}/auth/verify-email?token={raw_token}"
     await send_email(email, verification_email(name, link))
+
+
+def _sso_method(provider: str) -> str:
+    return "CILogon" if provider == "cilogon" else provider
+
+
+async def _notify_admins_of_registration(doc: dict, method: str) -> None:
+    """Tell the administrators a new account exists, so one of them can permit it
+    to run simulations (ADR 0024). Best-effort, like the verification email:
+    send_email() never raises, so a mail outage cannot fail a registration."""
+    to = settings.ADMIN_NOTIFY_EMAIL.strip()
+    if not to:
+        return
+    link = f"{settings.FRONTEND_URL.rstrip('/')}/admin/users/{doc['_id']}"
+    await send_email(
+        to,
+        new_registration_email(
+            name=display_name(doc.get("name"), doc.get("email")),
+            email=doc["email"],
+            organization=doc.get("organization"),
+            method=method,
+            email_verified=bool(doc.get("email_verified")),
+            link=link,
+        ),
+    )
 
 
 async def _send_link_confirmation_email(
@@ -327,6 +353,7 @@ async def register(body: RegisterRequest):
     # non-blocking anyway (see /auth/verify-email): an unverified account
     # can still log in and use the app.
     await _send_verification_email(db, user_id, body.email, body.name)
+    await _notify_admins_of_registration(doc, "a password")
 
     return RegisteredResponse(email=body.email)
 
@@ -910,6 +937,7 @@ async def sso_login(
                 actor_email=body.email,
                 detail={"provider": body.provider},
             )
+            await _notify_admins_of_registration(doc, _sso_method(body.provider))
 
     # Backfill organization regardless of which branch above resolved
     # `user` — including the common case of a *returning* SSO user found
@@ -1037,6 +1065,7 @@ async def complete_sso_signup(body: CompleteSsoSignupRequest):
         detail={"provider": pending["provider"]},
     )
     await _send_verification_email(db, user_id, body.email, body.name)
+    await _notify_admins_of_registration(doc, _sso_method(pending["provider"]))
     await log_event(
         "login_succeeded",
         actor_id=user_id,
