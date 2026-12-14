@@ -113,7 +113,6 @@ export default async function JobDetailPage({
       <JobDetail
         job={job}
         viewerEmail={viewerEmail}
-        readOnly={job.user_id !== access.session.user.id}
         recommended={recommended}
         postProcessing={runsClimatology(job.parameters.post_processing, base?.postProcessing)}
         baseAbout={base?.about ?? null}

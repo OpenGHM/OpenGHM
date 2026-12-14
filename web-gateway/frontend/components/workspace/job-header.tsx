@@ -11,7 +11,8 @@ import { DuplicateDraftButton } from "@/components/workspace/duplicate-draft-but
 import { draftBreadcrumb } from "@/components/workspace/page-header";
 import { JobActionsMenu } from "@/components/workspace/job-actions-menu";
 import { JobDeleteButton } from "@/components/workspace/job-delete-button";
-import { useLiveJobContext, useReadOnlyJob } from "@/components/workspace/live-job-provider";
+import { useJobAccess } from "@/components/workspace/job-access";
+import { useLiveJobContext } from "@/components/workspace/live-job-provider";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { displayName } from "@/lib/jobs/display-name";
 import { displayStatus, type DisplayStatus } from "@/lib/jobs/display-status";
@@ -65,7 +66,7 @@ function StatusAnnouncer({ status }: { status: DisplayStatus }) {
  */
 export function JobHeader({ job, preview = false }: { job: Job; preview?: boolean }) {
   const { status, view } = useLiveJobContext();
-  const readOnly = useReadOnlyJob();
+  const readOnly = !useJobAccess().owner;
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteExpired, setDeleteExpired] = useState(false);
 

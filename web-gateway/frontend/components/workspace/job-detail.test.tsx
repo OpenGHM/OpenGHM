@@ -144,7 +144,7 @@ describe("someone else's job (read-only)", () => {
   function renderReadOnly(key: string) {
     const job = previewDraftJob(key);
     return render(
-      <JobDetail job={job} viewerEmail={null} readOnly preview previewLogs={fakeLogs(job.status)} previewLive={fakeLive(job)} />
+      <JobDetail job={job} viewerEmail={null} access={{ owner: false, publisher: false }} preview previewLogs={fakeLogs(job.status)} previewLive={fakeLive(job)} />
     );
   }
 
