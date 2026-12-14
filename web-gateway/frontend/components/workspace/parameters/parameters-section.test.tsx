@@ -297,6 +297,17 @@ describe("the Model parameters section: the default chip", () => {
     expect(within(rowOf("Melt factor")).getByLabelText("WBM default").textContent).toBe("default");
     expect(within(rowOf("Soil moisture")).queryByLabelText("WBM default")).toBeNull();
   });
+
+  it("does not call a value a code-basis draft sets WBM's default", () => {
+    const unset = tree();
+    const alpha = allModules(unset.groups)
+      .flatMap((m) => m.children)
+      .find((c) => c.kind === "field" && c.path === "Glaciers.melt_factor") as ParamField;
+    alpha.current = null;
+    section({ custom_params: { "Glaciers.melt_factor": "4" } }, { datasetId: "code:wbm:26.10.0", state: { status: "ready", tree: unset } });
+    expect(within(rowOf("Melt factor")).getByText("4")).toBeTruthy();
+    expect(within(rowOf("Melt factor")).queryByLabelText("WBM default")).toBeNull();
+  });
 });
 
 describe("the Model parameters section: More parameters", () => {

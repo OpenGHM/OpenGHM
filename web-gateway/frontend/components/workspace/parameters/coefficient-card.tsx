@@ -63,7 +63,9 @@ export function CoefficientCard({
 }) {
   const [open, setOpen] = useState(false);
   const helpProps = useSectionHelp(help);
-  const changed = isChanged(field.path, custom) && !fromCode;
+  // A draft that starts from code has no snapshot value to be "was" of, but a value it sets is not WBM's default.
+  const set = isChanged(field.path, custom);
+  const changed = set && !fromCode;
   const message = errors[field.path];
   const range = field.calibration;
   const at = range ? position(numeric, range) : null;
@@ -101,7 +103,7 @@ export function CoefficientCard({
         <span className="grid grid-cols-[minmax(0,1fr)_120px] items-center gap-3">
           <span className="flex min-w-0 items-center gap-1.5">
             <code className="truncate font-mono text-[13px] text-muted-foreground">{field.path}</code>
-            {((!changed && field.current === null) || isRemoved(field, custom)) && (
+            {((!set && field.current === null) || isRemoved(field, custom)) && (
               <span
                 aria-label="WBM default"
                 className="inline-flex shrink-0 items-center rounded-full bg-muted px-1.5 text-[12px] leading-5 font-medium text-muted-foreground"
