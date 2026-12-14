@@ -84,6 +84,15 @@ def test_fetch_exit_2_is_a_fetch_failure_with_the_toolkits_message():
     assert v.failure.excerpt == "openghm: snapshot id 'x' is not valid"
 
 
+def test_fetch_failed_of_a_code_basis_run_says_code_not_snapshot():
+    err = stderr("openghm: cannot read wbm-code/manifest.json: certificate has expired")
+    rec = record(phase="fetch", steps={"fetch": {"exit_code": 2}}, staged=False, snapshot_id="", code="wbm/26.10.0-r1")
+    v = verdict("FAILED", outcome=rec, err=err)
+    assert v.failure.cause == "fetch_failed"
+    assert v.failure.message.startswith("The WBM code could not be downloaded")
+    assert "snapshot" not in v.failure.message
+
+
 def test_run_refused_before_staging_carries_the_toolkits_reason():
     err = stderr("openghm: the snapshot has no wbm section.")
     rec = record(phase="run", steps={"fetch": {"exit_code": 0}, "run": {"exit_code": 2}},

@@ -329,7 +329,9 @@ def _from_record(
         code = fetch["exit_code"]
         if code in _SETUP_EXIT_CODES:
             return _fail("gateway_setup", excerpt=excerpt, code=code)
-        return _fail("fetch_failed", excerpt=_fetch_excerpt(excerpt), code=code)
+        # A run that starts from a WBM code version names its code and no snapshot (ADR 0050).
+        what = "code" if record.get("code") and not record.get("snapshot_id") else None
+        return _fail("fetch_failed", excerpt=_fetch_excerpt(excerpt), detail=what, code=code)
     if run is not None and run.get("exit_code") not in (None, 0):
         code = run["exit_code"]
         if code == _RUN_STATE_INCOMPLETE:
@@ -551,6 +553,11 @@ def _message(
                 "succeeded. Check the logs before using its output."
             )
         return "The simulation ended without reporting a result. Its logs may show why."
+    if cause == "fetch_failed" and detail == "code":
+        return (
+            "The WBM code could not be downloaded to Anvil, so the simulation never "
+            "started. Try again; if it keeps failing, the code's files may be unavailable."
+        )
     return _MESSAGE[cause]
 
 

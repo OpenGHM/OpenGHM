@@ -39,8 +39,8 @@ export interface FailureCopy {
  */
 export const FAILURE_COPY: Record<FailureCause, FailureCopy> = {
   fetch_failed: {
-    title: "The model snapshot couldn't be downloaded",
-    body: "The simulation could not fetch the model snapshot's files onto Anvil, so WBM never started.",
+    title: "The model files couldn't be downloaded",
+    body: "The simulation could not fetch the model's files (the snapshot, or the WBM code a new snapshot starts from) onto Anvil, so WBM never started.",
     nextStep: "resubmit",
     tone: "danger",
   },
