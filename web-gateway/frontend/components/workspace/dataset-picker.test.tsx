@@ -258,6 +258,18 @@ describe("DatasetPicker: a copy of the dataset for the run (Edit dataset)", () =
     expect(handlers.onChoose).toHaveBeenCalledWith(PRECIP_A, { edited: true, fork: COPY }, false);
   });
 
+  it("keeps Apply off while a value of the copy is one the backend would refuse, and on again once it is fixed", () => {
+    const handlers = picker({ field: forkable() });
+    const apply = () => screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("button", { name: "Edit dataset a_precip.init" }));
+    fireEvent.change(screen.getByLabelText("Var_Scale"), { target: { value: "abc" } });
+    expect(apply().disabled).toBe(true);
+    fireEvent.click(apply());
+    expect(handlers.onChoose).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Var_Scale"), { target: { value: "2" } });
+    expect(apply().disabled).toBe(false);
+  });
+
   it("shows the draft's own copy, and sends its removal when the person takes it out", () => {
     const handlers = picker({ field: forkable(), fork: COPY, changed: true });
     expect((screen.getByLabelText("Var_Scale") as HTMLInputElement).value).toBe("2");

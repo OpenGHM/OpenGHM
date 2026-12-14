@@ -29,7 +29,7 @@ import {
   type DatasetRef,
   type GridPeer,
 } from "@/lib/workspace/dataset-coverage";
-import type { DatasetFork } from "@/lib/workspace/dataset-forks";
+import { forksHaveProblems, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
 import {
   coverageYears,
@@ -224,7 +224,7 @@ function PickerBody({
             }, from every model input in the repository.`
       }
       applyLabel={isRegion ? "Use this region" : isFileField(field) ? "Use this file" : "Use this dataset"}
-      canApply={dirty && ready}
+      canApply={dirty && ready && !forksHaveProblems(shownFork ? [shownFork] : null)}
       onApply={() => onChoose(chosen, forkEdit, reset)}
       onClose={onClose}
     >
