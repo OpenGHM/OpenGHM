@@ -146,3 +146,28 @@ describe("corner cases: sizes at a unit's edge", () => {
     expect(describeCount(12_345_678_901)).toBe("12,345,678,901");
   });
 });
+
+describe("cancelledFilesSentence", () => {
+  const now = new Date("2026-12-15T12:00:00Z");
+  const base = { files: "present" as const, files_expire_at: null, retention_hold: false };
+
+  it("says nothing once the files are gone", () => {
+    expect(cancelledFilesSentence({ ...base, files: "purged" }, now)).toBeNull();
+    expect(cancelledFilesSentence({ ...base, files: "expired" }, now)).toBeNull();
+  });
+
+  it("names a hold", () => {
+    expect(cancelledFilesSentence({ ...base, retention_hold: true }, now)).toMatch(/administrator is keeping/);
+  });
+
+  it("gives a deletion date still ahead", () => {
+    const s = cancelledFilesSentence({ ...base, files_expire_at: "2026-12-20T12:00:00Z" }, now);
+    expect(s).toMatch(/are deleted on .* \(in 5 days\)/);
+  });
+
+  it("does not promise the files of a run past its deletion date", () => {
+    const s = cancelledFilesSentence({ ...base, files_expire_at: "2026-10-01T12:00:00Z" }, now);
+    expect(s).toMatch(/were due to be deleted on .*may already be gone/);
+    expect(s).not.toMatch(/30-day/);
+  });
+});
