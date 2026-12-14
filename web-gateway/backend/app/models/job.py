@@ -188,6 +188,14 @@ class DatasetFork(BaseModel):
     #: original (its `Code_Name` and a non-ASCII byte).
     set: dict[str, str] = Field(default_factory=dict)
 
+    @field_validator("set")
+    @classmethod
+    def _v_units_trimmed(cls, v: dict[str, str]) -> dict[str, str]:
+        # `Units` is text a person types: the spaces round it are not part of the unit, and the same
+        # unit with and without them must be one edit (one copy name, one comparison with the original).
+        units = v.get("Units")
+        return {**v, "Units": units.strip()} if isinstance(units, str) else v
+
 
 class JobParameters(BaseModel):
     """User-configured run parameters."""

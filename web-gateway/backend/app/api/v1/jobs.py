@@ -1129,6 +1129,8 @@ async def _settle(
             pass  # a model input that cannot be read refuses nothing here; the toolkit checks again
         else:
             errors = await wbm_forks.check_originals(source, forks)
+            if not errors:
+                forks = await wbm_forks.drop_no_ops(source, forks)
     if any(model_parameters.UNREADABLE_PHRASE in message for message in errors.values()):
         # the bucket failed, not the draft: a person can only try again, so it is no validation error
         raise _error(

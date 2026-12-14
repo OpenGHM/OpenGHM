@@ -202,3 +202,47 @@ async def check_originals(
             if not init.get("Code_Name"):
                 errors.setdefault(fork.path, f"{fork.original} has no Code_Name, so it is not a dataset.")
     return errors
+
+
+def _same_number(given: str, original: str, default: float) -> bool:
+    """Whether the typed number is the one the original already holds; an absent or empty value in the
+    original is WBM's default (`Var_Scale` 1, `Var_Offset` 0), and a `Var_Scale` of 0 reads as 1."""
+    kept = float(original) if original.strip() and _NUMBER_RE.match(original.strip()) else default
+    return float(given) == kept
+
+
+def _changes_nothing(fork: DatasetFork, init: model_input.InitFile) -> bool:
+    """Whether the copy would equal the original: every value set is the original's own (numbers
+    compared as numbers, `Units` after trimming) and the original needs no repair (its `Code_Name` is
+    its name and it is ASCII, the one reason a fork with an empty `set` is wanted, ADR 0039)."""
+    if init.get("Code_Name") != init.name or not init.is_ascii:
+        return False
+    for key, value in fork.set.items():
+        if key == "Units":
+            same = value.strip() == init.get("Units").strip()
+        elif key == "Var_Scale":
+            same = _same_number(value, init.get(key), 1.0)
+        elif key == "Var_Offset":
+            same = _same_number(value, init.get(key), 0.0)
+        else:
+            return False  # not a key validate lets through
+        if not same:
+            return False
+    return True
+
+
+async def drop_no_ops(source: model_input.Source, forks: Sequence[DatasetFork]) -> list[DatasetFork]:
+    """The forks that change something: one whose copy would equal its original (the same values, or
+    no values and nothing to repair) is a pointless file and a new run variant, so it is dropped, as
+    if the field had no fork. An original that cannot be read keeps its fork: the toolkit checks it
+    when the run stages the copy. Assumes `validate` and `check_originals` passed."""
+    kept: list[DatasetFork] = []
+    for fork in forks:
+        try:
+            init = await model_input.read_container_init(source, fork.original)
+        except model_input.ModelInputError:
+            kept.append(fork)
+            continue
+        if not _changes_nothing(fork, init):
+            kept.append(fork)
+    return kept

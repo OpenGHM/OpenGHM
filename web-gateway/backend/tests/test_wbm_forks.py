@@ -439,3 +439,76 @@ def test_the_tree_says_which_fields_can_be_forked(api, snapshots):
     assert nodes["Irrigation.CropAreaFrac"]["forkable"] is True  # off in v2, but the draft can switch the module on (its crop table is chosen)
     assert nodes["Reservoirs.File"]["forkable"] is False  # a file, in a module that cannot be switched on
     assert nodes["Glaciers.glArea"]["forkable"] is True  # off in v2, but the draft can switch the module on
+
+
+# ---- a fork that changes nothing is dropped ------------------------------------------------------
+
+
+def _original(init_path=PRECIP_INIT):
+    snapshot_id, doc, _ = snapshot_of("v2")
+    source = run(model_input.source_of(snapshot_id, doc))
+    return source, run(model_input.read_container_init(source, init_path))
+
+
+def _spelled_differently(text: str) -> str:
+    """The same number written another way: `86400` as `86400.0`, `1e-05` as `0.00001`."""
+    return repr(float(text)) if "." not in text else str(int(float(text))) if float(text).is_integer() else f"{float(text)!r}"
+
+
+def test_values_equal_to_the_originals_are_a_fork_that_is_dropped(bucket):
+    source, init = _original()
+    scale, offset, units = init.get("Var_Scale"), init.get("Var_Offset"), init.get("Units")
+    same = {"Var_Scale": _spelled_differently(scale or "1"), "Units": f"  {units}  " if units else "x"}
+    if not units:
+        del same["Units"]
+    if offset:
+        same["Var_Offset"] = _spelled_differently(offset)
+    assert run(forks.drop_no_ops(source, [fork(same)])) == []
+
+
+def test_an_absent_offset_is_zero_and_an_empty_set_of_an_intact_original_is_nothing(bucket):
+    source, init = _original()
+    assert not init.has("Var_Offset") or float(init.get("Var_Offset") or 0) == 0
+    assert run(forks.drop_no_ops(source, [fork({"Var_Offset": "0"})])) == []
+    assert run(forks.drop_no_ops(source, [fork()])) == []
+
+
+def test_one_value_that_differs_keeps_the_fork(bucket):
+    source, init = _original()
+    other = str(float(init.get("Var_Scale") or 1) * 2)
+    kept = run(forks.drop_no_ops(source, [fork({"Var_Scale": other})]))
+    assert [f.set for f in kept] == [{"Var_Scale": other}]
+    kept = run(forks.drop_no_ops(source, [fork({"Units": init.get("Units") + " per day"})]))
+    assert len(kept) == 1
+
+
+def test_an_empty_fork_of_an_original_that_needs_repair_is_kept(bucket):
+    """ADR 0039: a fork with an empty `set` repairs a descriptor WBM 23.9.0 refuses."""
+    snapshot_id, doc, _ = snapshot_of("v2")
+    source = run(model_input.source_of(snapshot_id, doc))
+    init = run(model_input.read_container_init(source, IRR))
+    assert init.get("Code_Name") != init.name or not init.is_ascii
+    assert run(forks.drop_no_ops(source, [fork(path="Irrigation.CropParFile", original=IRR)])) != []
+
+
+def test_an_original_that_cannot_be_read_keeps_its_fork(bucket):
+    source, _ = _original()
+    gone = fork({"Var_Scale": "1"}, original="/wbm/data/climate/precip/nowhere.init")
+    assert run(forks.drop_no_ops(source, [gone])) == [gone]
+
+
+def test_units_are_trimmed_when_a_fork_is_made():
+    assert fork({"Units": "  mm/day \t"}).set == {"Units": "mm/day"}
+    assert forks.copy_path(PRECIP_INIT, fork({"Units": " mm "}).set) == forks.copy_path(PRECIP_INIT, {"Units": "mm"})
+
+
+def test_a_save_drops_a_no_change_fork_and_keeps_a_real_one(client, db, snapshots):
+    make_draft(db, snapshots, "v2")
+    _, init = _original()
+    same = {"Var_Scale": init.get("Var_Scale") or "1"}
+    response = patch(client, db, wire(fork(same)))
+    assert response.status_code == 200, response.text
+    assert db.jobs.docs["job-1"]["parameters"]["forks"] == []
+    other = str(float(same["Var_Scale"]) * 2)
+    assert patch(client, db, wire(fork({"Var_Scale": other}))).status_code == 200
+    assert db.jobs.docs["job-1"]["parameters"]["forks"] == wire(fork({"Var_Scale": other}))
