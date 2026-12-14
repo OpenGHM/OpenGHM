@@ -200,6 +200,8 @@ async def list_users(
             return UserListResponse(items=[], total_count=0, page=page, total_pages=1)
         query["role"] = Role.USER.value
         query["can_run_simulations"] = {"$ne": True}
+        # A deactivated account cannot sign in, so it awaits nobody's decision.
+        query["is_active"] = {"$ne": False}
     if q:
         # re.escape is mandatory — an unescaped regex metacharacter turns a
         # search term into either a wrong-result query or, with something
@@ -213,6 +215,10 @@ async def list_users(
         # Legacy docs may have no is_active key at all (defaults True) — use
         # the same {"$ne": False} convention as the last-admin count below
         # so "active users" doesn't silently exclude every such document.
+        # A deactivated account is never "awaiting approval" (set above), so
+        # asking for one as well matches no one.
+        if awaiting_approval and not is_active:
+            return UserListResponse(items=[], total_count=0, page=page, total_pages=1)
         query["is_active"] = {"$ne": False} if is_active else False
 
     total_count = await db.users.count_documents(query)
@@ -426,6 +432,19 @@ async def admin_update_user(
             # unverified; "Mark verified" or a resent link settles it. The old
             # address's link no longer applies.
             updates["email_verified"] = False
+    # ADR 0024: a guest is never permitted to run. Granting it to one would let
+    # a later promotion to user run at once, with no decision; and a role
+    # change to guest drops a grant the account held.
+    new_role = updates.get("role", target["role"])
+    new_role = new_role.value if isinstance(new_role, Role) else new_role
+    if new_role == Role.GUEST.value:
+        if updates.get("can_run_simulations") is True:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A guest cannot be permitted to run simulations; change the role first.",
+            )
+        if "role" in updates and target.get("can_run_simulations"):
+            updates["can_run_simulations"] = False
     if not updates:
         return _to_user_response(target)
 

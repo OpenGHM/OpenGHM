@@ -163,3 +163,11 @@ def test_a_refused_registration_tells_nobody(auth_client, db, sent, monkeypatch)
     sent.clear()
     assert _register(auth_client).status_code != 201  # the address is taken
     assert sent == []
+
+
+def test_a_comma_separated_notice_address_list_mails_each_address(auth_client, sent, monkeypatch):
+    monkeypatch.setattr(
+        auth_router.settings, "ADMIN_NOTIFY_EMAIL", " a@openghm.org, ,b@openghm.org ,"
+    )
+    assert _register(auth_client).status_code == 201
+    assert [to for to, _ in sent if to.endswith("@openghm.org")] == ["a@openghm.org", "b@openghm.org"]

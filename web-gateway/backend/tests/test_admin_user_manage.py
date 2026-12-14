@@ -204,3 +204,37 @@ def test_awaiting_approval_matches_no_other_role(auth_client, db):
         "/api/v1/users", params={"awaiting_approval": "true", "role": "user"}, headers=ADMIN
     )
     assert [u["id"] for u in r.json()["items"]] == ["new"]
+
+
+def test_a_deactivated_account_is_not_awaiting_approval(auth_client, db):
+    _admin(db)
+    db.users.docs["new"] = make_user("new")
+    db.users.docs["gone"] = make_user("gone", is_active=False)
+    r = auth_client.get("/api/v1/users", params={"awaiting_approval": "true"}, headers=ADMIN)
+    assert [u["id"] for u in r.json()["items"]] == ["new"]
+    r = auth_client.get(
+        "/api/v1/users", params={"awaiting_approval": "true", "is_active": "false"}, headers=ADMIN
+    )
+    assert r.json()["items"] == []
+
+
+def test_a_guest_cannot_be_permitted_to_run_and_losing_user_drops_the_grant(auth_client, db):
+    _admin(db)
+    db.users.docs["g"] = make_user("g", Role.GUEST)
+    r = auth_client.patch("/api/v1/users/g", json={"can_run_simulations": True}, headers=ADMIN)
+    assert r.status_code == 400
+    r = auth_client.patch(
+        "/api/v1/users/g", json={"role": "guest", "can_run_simulations": True}, headers=ADMIN
+    )
+    assert r.status_code == 400
+    assert not db.users.docs["g"].get("can_run_simulations")
+    # Promoting and permitting in one request is fine.
+    r = auth_client.patch(
+        "/api/v1/users/g", json={"role": "user", "can_run_simulations": True}, headers=ADMIN
+    )
+    assert r.status_code == 200 and r.json()["can_run_simulations"] is True
+    # Demoting to guest clears the grant, so a later promotion needs a new decision.
+    r = auth_client.patch("/api/v1/users/g", json={"role": "guest"}, headers=ADMIN)
+    assert r.status_code == 200 and r.json()["can_run_simulations"] is False
+    r = auth_client.patch("/api/v1/users/g", json={"role": "user"}, headers=ADMIN)
+    assert r.json()["can_run_simulations"] is False

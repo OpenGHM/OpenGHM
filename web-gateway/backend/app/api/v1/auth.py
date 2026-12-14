@@ -90,21 +90,22 @@ async def _notify_admins_of_registration(doc: dict, method: str) -> None:
     """Tell the administrators a new account exists, so one of them can permit it
     to run simulations (ADR 0024). Best-effort, like the verification email:
     send_email() never raises, so a mail outage cannot fail a registration."""
-    to = settings.ADMIN_NOTIFY_EMAIL.strip()
-    if not to:
+    recipients = [a.strip() for a in settings.ADMIN_NOTIFY_EMAIL.split(",") if a.strip()]
+    if not recipients:
         return
     link = f"{settings.FRONTEND_URL.rstrip('/')}/admin/users/{doc['_id']}"
-    await send_email(
-        to,
-        new_registration_email(
-            name=display_name(doc.get("name"), doc.get("email")),
-            email=doc["email"],
-            organization=doc.get("organization"),
-            method=method,
-            email_verified=bool(doc.get("email_verified")),
-            link=link,
-        ),
+    message = new_registration_email(
+        name=display_name(doc.get("name"), doc.get("email")),
+        email=doc["email"],
+        organization=doc.get("organization"),
+        method=method,
+        email_verified=bool(doc.get("email_verified")),
+        link=link,
     )
+    # One mail per address: the provider takes one recipient string, and one
+    # bad address must not stop the others being told.
+    for to in recipients:
+        await send_email(to, message)
 
 
 async def _send_link_confirmation_email(

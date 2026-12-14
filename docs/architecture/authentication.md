@@ -66,7 +66,7 @@ not trust the token. They read the user's document at call time, through
     `409 storage_quota_exceeded`, decided in the submit route, not here. Admin and staff are exempt.
 - **A new account tells the administrators.** Each registration (password, CILogon,
   or a completed CILogon sign-up) mails `ADMIN_NOTIFY_EMAIL` (default
-  `admin@openghm.org`; empty turns it off) a link to the user's admin page, where the
+  `admin@openghm.org`; a comma-separated list mails each address; empty turns it off) a link to the user's admin page, where the
   "Can run simulations" switch is. It is best-effort: a mail failure never fails the
   registration.
 - **A mock identity** (`security.py`'s `MOCK_USERS`) never submits, in any
