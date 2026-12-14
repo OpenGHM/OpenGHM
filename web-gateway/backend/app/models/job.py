@@ -691,6 +691,12 @@ def about_bounds_problem(v: Any) -> tuple[str, str] | None:
         items = getattr(v, key, None)
         if items is not None and len(items) > MAX_ABOUT_LIST_ITEMS:
             return key, f"about.{key} holds at most {MAX_ABOUT_LIST_ITEMS} items"
+    # The spec marks `tags` as `uniqueItems` and the generated model does not enforce it.
+    tags = getattr(v, "tags", None)
+    if tags is not None:
+        seen = [getattr(t, "value", t) for t in tags]
+        if len(set(seen)) != len(seen):
+            return "tags", "about.tags must not repeat a tag"
     # A related link is shown to every visitor of the snapshot as a link to follow. The schema's
     # `uri` accepts any scheme (`javascript:`, `data:`), so the gateway keeps to the web.
     for index, link in enumerate(getattr(v, "relatedLink", None) or []):

@@ -54,3 +54,19 @@ def test_a_drafts_about_refuses_control_characters_too(about):
     with pytest.raises(ValidationError):
         SimulationUpdateRequest(about=about)
     assert PartialAbout  # the model the request's `about` is built from
+
+
+def test_a_publish_refuses_a_repeated_tag():
+    with pytest.raises(publish.ComposeError) as exc:
+        publish.validate_about({**BASE, "tags": ["test", "tutorial", "test"]})
+    assert exc.value.errors[0]["field"] == "about.tags"
+
+
+def test_a_drafts_about_refuses_a_repeated_tag_and_keeps_distinct_ones():
+    from pydantic import ValidationError
+
+    from app.models.job import SimulationUpdateRequest
+
+    with pytest.raises(ValidationError):
+        SimulationUpdateRequest(about={"tags": ["test", "test"]})
+    assert SimulationUpdateRequest(about={"tags": ["test", "tutorial"]}).about is not None
