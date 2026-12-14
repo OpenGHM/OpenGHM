@@ -360,8 +360,13 @@ export function buildDraftPatch(
   if (want.name !== have.name || want.description !== have.description) {
     const about: AboutUpdate = { name: want.name, description: want.description };
     const refusal = refusedGroup(refusals, "about", about);
-    if (refusal) withhold(refusal.fields, refusal.message);
-    else patch.about = about;
+    if (refusal) {
+      // `about` is refused as one group, but only a field that differs from the saved copy is unsaved: an
+      // untouched description is not "not saved" because the name beside it was refused.
+      const differs = { name: want.name !== have.name, description: want.description !== have.description };
+      const unsaved = refusal.fields.filter((f) => differs[f as "name" | "description"] ?? true);
+      withhold(unsaved.length > 0 ? unsaved : refusal.fields, refusal.message);
+    } else patch.about = about;
   }
 
   return {

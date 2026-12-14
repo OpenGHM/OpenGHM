@@ -34,7 +34,7 @@ vi.mock("@/lib/workspace/use-published-answer", () => ({
 }));
 // Nor are the rules of the parameter tree checked (draft-wizard-checks.test.tsx covers them).
 vi.mock("@/lib/workspace/use-draft-checks", () => ({
-  useDraftChecks: () => ({ status: "none" }),
+  useDraftChecks: () => ({ status: "ready", errors: [], warnings: [], filesChecked: true }),
 }));
 vi.mock("@/lib/repository/actions", () => ({
   fetchModelInputById: vi.fn(() => new Promise(() => {})),

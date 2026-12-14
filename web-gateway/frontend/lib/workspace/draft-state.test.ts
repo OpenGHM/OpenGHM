@@ -400,6 +400,20 @@ describe("buildDraftPatch: cores", () => {
   });
 });
 
+describe("buildDraftPatch: a refused name", () => {
+  const job = draft({ about: { name: "Run A", description: "why" } });
+  const local = edited(job, { name: "bad\u202Ename" });
+  const sent = buildDraftPatch(local, job, FOUND).patch!;
+
+  it("withholds only the field that changed, though about is refused as one group", () => {
+    const refusals = refuseGroups({}, sent, { message: "Not allowed.", code: "invalid_about" });
+    const out = buildDraftPatch(local, job, FOUND, refusals);
+    expect(out.withheld).toEqual(["name"]);
+    expect(Object.keys(out.errors)).toEqual(["name"]);
+    expect(submitProblems(local, FOUND, null, { withheld: out.withheld, saving: false }).map((p) => p.field)).toEqual(["name"]);
+  });
+});
+
 describe("buildDraftPatch: a group the server refused", () => {
   const job = draft({ slurm_config: { cores: 8 } });
   const local = edited(job, { slurm: { cores: 16 }, name: "Run B" });
@@ -425,14 +439,14 @@ describe("buildDraftPatch: a group the server refused", () => {
     const refusals = refuseGroups({}, sent, { message: "No." });
     const out = buildDraftPatch(local, job, FOUND, refusals);
     expect(out.patch).toBeNull();
-    expect(out.withheld).toEqual(["cores", "name", "description"]);
+    expect(out.withheld).toEqual(["cores", "name"]);
   });
 
   it("invalid_about refuses the about group only", () => {
     const refusals = refuseGroups({}, sent, { message: "Bad about.", code: "invalid_about" });
     const out = buildDraftPatch(local, job, FOUND, refusals);
     expect(out.patch).toEqual({ slurm_config: { cores: 16 } });
-    expect(out.withheld).toEqual(["name", "description"]);
+    expect(out.withheld).toEqual(["name"]);
   });
 });
 

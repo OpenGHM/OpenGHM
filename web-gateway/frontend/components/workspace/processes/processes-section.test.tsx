@@ -225,6 +225,14 @@ describe("the Processes section: the rows", () => {
 });
 
 describe("the Processes section: switching off", () => {
+  it("says only a process the snapshot had on stays struck through", () => {
+    section(fakeModelParameters());
+    expect(
+      screen.getByText(/One the snapshot had on stays here, struck through/),
+    ).toBeTruthy();
+    expect(screen.getByText(/just leaves the list/)).toBeTruthy();
+  });
+
   it("writes the process's own key empty, leaves a struck-through row with Undo, and Undo takes the key out", () => {
     const { last } = section(fakeModelParameters());
     fireEvent.click(

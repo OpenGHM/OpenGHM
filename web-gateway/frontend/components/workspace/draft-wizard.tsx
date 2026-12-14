@@ -643,7 +643,7 @@ function WizardBody({
     }
     if (!result.ok) return false;
     if (result.withheld.length > 0) {
-      toast.error(`Saved, but these settings weren't: ${result.withheld.map((f) => FIELD_LABELS[f]).join(", ")}.`);
+      toast.error(`These settings weren't saved: ${result.withheld.map((f) => FIELD_LABELS[f]).join(", ")}.`);
       return false;
     }
     toast.success("Snapshot draft saved");

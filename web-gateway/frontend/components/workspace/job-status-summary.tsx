@@ -47,7 +47,7 @@ import {
   walltimeUsed,
   type WalltimeTone,
 } from "@/lib/workspace/run-progress";
-import { filesGone } from "@/lib/jobs/storage";
+import { cancelledFilesSentence } from "@/lib/jobs/storage";
 import { waitingSince } from "@/lib/workspace/job-runs";
 import { shortDuration, secondsBetween } from "@/lib/workspace/timeline";
 import { formatAge, formatDuration, formatLocalDateTime, formatUtcDateTime } from "@/lib/workspace/time";
@@ -564,8 +564,11 @@ export function JobStatusSummary({
           {merged.failure?.excerpt && <ExcerptBlock excerpt={merged.failure.excerpt} />}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="min-w-0 text-sm text-muted-foreground">
-              {!filesGone(view.files ?? job.files) &&
-                "Any files it wrote stay on Anvil until you delete this snapshot draft or Anvil's 30-day purge removes them."}
+              {cancelledFilesSentence({
+                files: view.files ?? job.files,
+                files_expire_at: view.files_expire_at ?? job.files_expire_at,
+                retention_hold: view.retention_hold || job.retention_hold,
+              })}
             </p>
             {!readOnly && <DuplicateDraftButton jobId={job.id} variant="outline" />}
           </div>

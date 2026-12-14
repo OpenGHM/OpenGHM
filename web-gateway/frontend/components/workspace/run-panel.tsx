@@ -62,7 +62,7 @@ function Readiness({
       </div>
     );
   }
-  if (checks.status === "loading") {
+  if (checks.status === "loading" || checks.status === "none") {
     return (
       <div role="status" className="flex items-start gap-3">
         <span className={`${DISC} border-input text-muted-foreground`} aria-hidden="true">

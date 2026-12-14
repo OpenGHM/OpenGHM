@@ -76,6 +76,27 @@ export function retentionSentence(
   return `Files are deleted on ${dateOf(run.files_expire_at)} (${when}). Download or publish what you want to keep.`;
 }
 
+/**
+ * What a cancelled run's page says about the files it wrote, or null when they are gone (the page says that
+ * elsewhere). A run past its deletion date no longer promises they stay: the gateway's sweep removes them
+ * (ADR 0058) and Anvil's own 30-day purge may already have.
+ */
+export function cancelledFilesSentence(
+  run: RetentionFacts & { files: FilesState | null },
+  now: Date = new Date()
+): string | null {
+  if (filesGone(run.files)) return null;
+  if (run.retention_hold) return "An administrator is keeping any files it wrote.";
+  if (run.files_expire_at) {
+    const days = daysUntil(run.files_expire_at, now);
+    if (days === 0) {
+      return `Any files it wrote were due to be deleted on ${dateOf(run.files_expire_at)}, so they may already be gone.`;
+    }
+    return `Any files it wrote are deleted on ${dateOf(run.files_expire_at)} (in ${days} ${days === 1 ? "day" : "days"}), or sooner if you delete this snapshot draft.`;
+  }
+  return "Any files it wrote stay on Anvil until you delete this snapshot draft or they are removed after the retention period.";
+}
+
 /** `312 GB, 1,100 files`, or null when the run's size is not known. */
 export function describeRunSize(bytes: number | null | undefined, files: number | null | undefined): string | null {
   if (bytes == null || files == null) return null;

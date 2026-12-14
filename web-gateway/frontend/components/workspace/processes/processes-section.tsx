@@ -218,8 +218,10 @@ export function ProcessesSection({
           </button>
         </div>
         <p className="px-1 text-[13.5px] leading-normal text-muted-foreground">
-          The trash button turns a process off. Its tile stays here, struck
-          through, until you save the draft; Undo brings it back as it was. A
+          The trash button turns a process off. One the snapshot had on stays
+          here, struck through, until you save the draft; Undo brings it back
+          as it was. One you added in this draft, or that the draft starts
+          without, just leaves the list. A
           process marked From an output has its trash greyed out: it is on
           because of that output, so you turn it off by removing the output in
           Outputs.

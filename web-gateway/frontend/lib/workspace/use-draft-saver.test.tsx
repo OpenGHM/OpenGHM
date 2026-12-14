@@ -514,7 +514,7 @@ describe("what the server answers", () => {
       await save(result);
       await wait(10_000);
       expect(update).toHaveBeenCalledTimes(1);
-      expect(result.current.withheld).toEqual(["cores", "name", "description"]);
+      expect(result.current.withheld).toEqual(["cores", "name"]);
     });
 
     it("a 403 is refused too and not retried", async () => {
