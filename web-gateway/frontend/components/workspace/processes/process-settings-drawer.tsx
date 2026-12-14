@@ -8,7 +8,7 @@ import {
   advancedTotal,
   type ProcessFieldsContext,
 } from "@/components/workspace/processes/process-fields";
-import type { DatasetFork } from "@/lib/workspace/dataset-forks";
+import { forksHaveProblems, withTrimmedUnits, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
   allFields,
   changedNumberProblems,
@@ -74,11 +74,15 @@ export function ProcessSettingsDrawer({
       help="rivers"
       className="sm:max-w-[720px]"
       returnTo={returnTo}
-      canApply={dirty && Object.keys(changedNumberProblems(allFields(nodes), staged.custom)).length === 0}
+      canApply={
+        dirty &&
+        Object.keys(changedNumberProblems(allFields(nodes), staged.custom)).length === 0 &&
+        !forksHaveProblems(staged.forks)
+      }
       onApply={() =>
         onApply(
           staged.custom,
-          staged.forks === null ? null : [...(staged.forks ?? [])],
+          staged.forks === null ? null : (withTrimmedUnits(staged.forks) ?? []),
         )
       }
       onClose={onClose}

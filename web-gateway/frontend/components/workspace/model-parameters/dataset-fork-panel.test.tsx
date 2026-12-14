@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ActionResult } from "@/lib/jobs/types";
-import type { DatasetInit } from "@/lib/workspace/dataset-forks";
+import { useState } from "react";
+import type { DatasetFork, DatasetInit } from "@/lib/workspace/dataset-forks";
 
 vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn() }));
 
@@ -255,6 +256,81 @@ describe("the multiplier of Var_Scale", () => {
     fireEvent.change(multiplier(), { target: { value: "1e" } });
     expect(multiplier().value).toBe("1e");
     expect(multiplier().getAttribute("aria-invalid")).toBe("true");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("a copy that says what the original already says", () => {
+  const open = async () => {
+    const view = panel();
+    fireEvent.click(screen.getByRole("button", { name: /Edit dataset/ }));
+    const group = screen.getByRole("group", { name: "Edit dataset merra2_prectotcorr_d.init" });
+    await waitFor(() => expect(within(group).getByText("86400")).toBeTruthy());
+    return { ...view, group };
+  };
+
+  it("is no change when the values are the original's, compared as numbers and trimmed", async () => {
+    const { onChange, group } = await open();
+    fireEvent.change(within(group).getByLabelText("Var_Scale"), { target: { value: "86400.0" } });
+    fireEvent.change(within(group).getByLabelText("Var_Offset"), { target: { value: "0.0" } });
+    fireEvent.change(within(group).getByLabelText("Units"), { target: { value: " mm/day " } });
+    expect(onChange).not.toHaveBeenCalled();
+    // what was typed stays in the box
+    expect((within(group).getByLabelText("Var_Scale") as HTMLInputElement).value).toBe("86400.0");
+  });
+
+  it("does not empty the box on the way to another number (864000 over 86400)", async () => {
+    const onChange = vi.fn();
+    function Held() {
+      const [fork, setFork] = useState<DatasetFork | null>(null);
+      return (
+        <DatasetForkPanel
+          datasetId="snap-1"
+          path="MT_Precip.Primary"
+          original={FORK_PRECIP_INIT}
+          fork={fork}
+          onChange={(next) => {
+            onChange(next);
+            setFork(next);
+          }}
+        />
+      );
+    }
+    render(<Held />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit dataset/ }));
+    const group = screen.getByRole("group", { name: "Edit dataset merra2_prectotcorr_d.init" });
+    await waitFor(() => expect(within(group).getByText("86400")).toBeTruthy());
+    const scale = within(group).getByLabelText("Var_Scale") as HTMLInputElement;
+    fireEvent.change(scale, { target: { value: "86400" } });
+    expect(scale.value).toBe("86400");
+    fireEvent.change(scale, { target: { value: "864000" } });
+    expect(scale.value).toBe("864000");
+    expect(onChange).toHaveBeenLastCalledWith({ path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "864000" } });
+  });
+
+  it("treats an offset of 0 as the original's when the original sets none", async () => {
+    fetchMock.mockResolvedValue(ok({ ...INIT, Var_Offset: "" }));
+    const { onChange, group } = await open();
+    fireEvent.change(within(group).getByLabelText("Var_Offset"), { target: { value: "0" } });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("Units and the multiplier of a copy", () => {
+  it("trims the Units when the box is left", async () => {
+    const { onChange } = panel({ fork: { path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Units: "mm " } } });
+    const units = screen.getByLabelText("Units");
+    await waitFor(() => expect(screen.getByText("86400")).toBeTruthy());
+    fireEvent.blur(units);
+    expect(onChange).toHaveBeenLastCalledWith({ path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Units: "mm" } });
+  });
+
+  it("says text in the multiplier is not a number, and does not make it a Var_Scale of 0", async () => {
+    const { onChange } = panel({ fork: { path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "95040" } } });
+    await waitFor(() => expect(screen.getByText("86400")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(/Multiply the original Var_Scale by/), { target: { value: "abc" } });
+    expect(screen.getAllByText("Use a number like 1.1 or 2e-3.").length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(/Multiply the original/).getAttribute("aria-invalid")).toBe("true");
     expect(onChange).not.toHaveBeenCalled();
   });
 });

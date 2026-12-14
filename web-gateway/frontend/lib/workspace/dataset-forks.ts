@@ -172,3 +172,44 @@ export function factorFromScale(original: string, scale: string): string {
   const ratio = Number(text) / base;
   return Number.isFinite(ratio) ? clean(ratio) : "";
 }
+
+const readNumber = (text: string): number | null => {
+  const t = text.trim();
+  if (!WBM_NUMBER.test(t)) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Whether a value of the copy says what the original already has: the same number (`86400` and `86400.0`; an
+ *  `Var_Offset` of `0` where the original sets none, WBM's offset being 0) or the same units after trimming. Such a
+ *  value is not a change. */
+export function equalsOriginal(key: ForkKey, value: string, original: string): boolean {
+  const text = value.trim();
+  const from = original.trim();
+  if (key === "Units") return text === from;
+  const number = readNumber(text);
+  if (number === null) return false;
+  if (from === "") return key === "Var_Offset" && number === 0;
+  return number === readNumber(from);
+}
+
+/** The values of a copy without those that equal the original's (`original` null: not known yet, nothing is dropped). */
+export function withoutUnchanged(
+  set: Readonly<Record<string, string>>,
+  original: Readonly<Partial<Record<ForkKey, string>>> | null
+): Record<string, string> {
+  if (original === null) return { ...set };
+  return Object.fromEntries(
+    Object.entries(set).filter(([key, value]) => !(FORK_KEYS as readonly string[]).includes(key) || !equalsOriginal(key as ForkKey, value, original[key as ForkKey] ?? ""))
+  );
+}
+
+/** Whether a value of any copy is one the backend would refuse (`forkValueProblem`): what keeps Apply off. */
+export const forksHaveProblems = (forks: readonly DatasetFork[] | null | undefined): boolean =>
+  (forks ?? []).some((f) => FORK_KEYS.some((key) => key in f.set && forkValueProblem(key, f.set[key]) !== null));
+
+/** The forks with their `Units` trimmed: the text is trimmed when it is saved, not as it is typed. */
+export function withTrimmedUnits(forks: readonly DatasetFork[] | null | undefined): DatasetFork[] | null {
+  if (!forks) return null;
+  return forks.map((f) => ("Units" in f.set ? { ...f, set: { ...f.set, Units: f.set.Units.trim() } } : f));
+}

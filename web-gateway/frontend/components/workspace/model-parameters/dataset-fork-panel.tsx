@@ -11,6 +11,7 @@ import {
   factorFromScale,
   fileName,
   forkValueProblem,
+  withoutUnchanged,
   scaleFromFactor,
   type DatasetFork,
   type DatasetInit,
@@ -78,6 +79,9 @@ export function DatasetForkPanel({
   // What was typed in the multiplier, and the Var_Scale it left: the text stays as typed (`1.`, `1.10`)
   // while that Var_Scale stands; once Var_Scale changes some other way, the multiplier is read from it.
   const [typed, setTyped] = useState<{ text: string; scale: string } | null>(null);
+  // What was typed in each box while it still stands for what the copy holds there: a value equal to the original's is
+  // not held (it is no change), and the box must not empty itself under the person typing 864000 over 86400.
+  const [texts, setTexts] = useState<Partial<Record<ForkKey, { text: string; stored: string }>>>({});
   const open = opened || fork !== null || error !== null;
   const state = useDatasetInit(datasetId, original, open);
   const set = fork?.set ?? {};
@@ -107,12 +111,15 @@ export function DatasetForkPanel({
     init === null ? "…" : init[key] === "" ? "not set" : init[key];
   const init = state.status === "ready" ? state.init : null;
 
-  /** Set one value of the copy; an empty one is not set. */
+  /** Set one value of the copy; an empty one, or one equal to the original's, is not set. Returns what the copy sets. */
   const write = (key: ForkKey, text: string) => {
     const next = { ...set };
-    if (text === "") delete next[key];
+    if (text.trim() === "") delete next[key];
     else next[key] = text;
-    keep(next);
+    const kept = withoutUnchanged(next, init);
+    setTexts((now) => ({ ...now, [key]: { text, stored: kept[key] ?? "" } }));
+    if (JSON.stringify(kept) !== JSON.stringify(set) || (fork === null && (Object.keys(kept).length > 0 || repair))) keep(kept);
+    return kept;
   };
 
   // The multiplier is offered when the original's Var_Scale is a number to multiply.
@@ -124,11 +131,12 @@ export function DatasetForkPanel({
   const factorBad = factor.trim() !== "" && product === null;
   const factorId = `${id}-factor`;
 
+  // Text that is no number leaves Var_Scale as it was, and is flagged under the box.
   const multiply = (text: string) => {
     const made = scaleFromFactor(originalScale, text);
     const nextScale = text.trim() === "" ? "" : (made ?? scale);
-    setTyped({ text, scale: nextScale });
-    if (nextScale !== scale) write("Var_Scale", nextScale);
+    const kept = nextScale !== scale ? write("Var_Scale", nextScale) : set;
+    setTyped({ text, scale: kept.Var_Scale ?? "" });
   };
 
   return (
@@ -182,7 +190,8 @@ export function DatasetForkPanel({
       )}
       <div className="space-y-3.5">
         {FORK_KEYS.map((key) => {
-          const value = set[key] ?? "";
+          const held = texts[key];
+          const value = held !== undefined && held.stored === (set[key] ?? "") ? held.text : (set[key] ?? "");
           const problem = forkValueProblem(key, value);
           const boxId = `${id}-${key}`;
           return (
@@ -206,6 +215,7 @@ export function DatasetForkPanel({
                     aria-describedby={`${boxId}-hint`}
                     className="h-10 min-w-40 flex-1 rounded-lg font-mono md:text-sm"
                     onChange={(e) => write(key, e.target.value)}
+                    onBlur={key === "Units" && value !== value.trim() ? () => write(key, value.trim()) : undefined}
                   />
                   <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[13px] leading-none text-muted-foreground sm:w-36">
                     Original
@@ -231,6 +241,7 @@ export function DatasetForkPanel({
                       onChange={(e) => multiply(e.target.value)}
                     />
                     {product !== null && <span className="font-mono text-[13px] text-muted-foreground">= {product}</span>}
+                    {factorBad && <span className="text-[13px] text-destructive">Use a number like 1.1 or 2e-3.</span>}
                   </div>
                 )}
                 <p id={`${boxId}-hint`} className={problem ? "text-[13px] text-destructive" : "text-[13px] text-muted-foreground"}>

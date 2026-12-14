@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalForks,
   describeSet,
+  equalsOriginal,
+  forksHaveProblems,
+  withTrimmedUnits,
+  withoutUnchanged,
   factorFromScale,
   fileName,
   forkAt,
@@ -118,5 +122,25 @@ describe("forksIfChanged", () => {
     expect(forksIfChanged(null, [fork])).toEqual([fork]);
     expect(forksIfChanged([fork], null)).toBeNull();
     expect(forksIfChanged([fork], [{ ...fork, set: { Var_Scale: "3" } }])).toEqual([{ ...fork, set: { Var_Scale: "3" } }]);
+  });
+});
+
+describe("what a copy says that the original already says", () => {
+  it("compares numbers by value, an absent offset as 0, and units trimmed", () => {
+    expect(equalsOriginal("Var_Scale", "86400.0", "86400")).toBe(true);
+    expect(equalsOriginal("Var_Scale", "86401", "86400")).toBe(false);
+    expect(equalsOriginal("Var_Scale", "abc", "86400")).toBe(false);
+    expect(equalsOriginal("Var_Offset", "0", "")).toBe(true);
+    expect(equalsOriginal("Var_Scale", "0", "")).toBe(false);
+    expect(equalsOriginal("Units", " mm/day ", "mm/day")).toBe(true);
+    expect(withoutUnchanged({ Var_Scale: "86400.0", Units: "mm" }, { Var_Scale: "86400", Units: "mm/day" })).toEqual({ Units: "mm" });
+    expect(withoutUnchanged({ Var_Scale: "86400.0" }, null)).toEqual({ Var_Scale: "86400.0" });
+  });
+
+  it("trims the Units of the forks it saves, and knows a fork that has a refused value", () => {
+    const fork = { path: "a", original: "/wbm/data/a.init", set: { Units: " mm " } };
+    expect(withTrimmedUnits([fork])).toEqual([{ ...fork, set: { Units: "mm" } }]);
+    expect(forksHaveProblems([{ ...fork, set: { Var_Scale: "abc" } }])).toBe(true);
+    expect(forksHaveProblems([fork])).toBe(false);
   });
 });
