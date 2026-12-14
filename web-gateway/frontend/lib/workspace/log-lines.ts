@@ -2,7 +2,8 @@
  * A log as lines (ADR 0027). The server sends byte ranges, so a chunk can end
  * in the middle of a line: the unfinished tail is kept apart and shown as the
  * last line until the next chunk completes it. Carriage returns are collapsed
- * the way a terminal shows them, and the number of lines kept is capped.
+ * and terminal escape codes (ANSI colours, cursor moves) left out, the way a
+ * terminal shows them, and the number of lines kept is capped.
  */
 
 /** The most lines held; older ones are dropped and counted. */
@@ -19,12 +20,23 @@ export interface LogText {
 
 export const EMPTY_LOG_TEXT: LogText = { lines: [], partial: "", dropped: 0 };
 
-/** What a terminal would show for one line: the text after its last `\r`.
+/** ANSI escape sequences: CSI (`ESC [ … final`, colours and cursor moves), OSC (`ESC ] … BEL or ESC \\`,
+ *  a window title or a link) and the two-character ones (`ESC` and one more). */
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
+
+/** A line without its terminal escape codes: a program that colours its output leaves `ESC[31m` in the
+ *  file, which a terminal turns into colour and a web page would print as text. Only what is drawn and
+ *  copied loses them; the file on Anvil keeps every byte. */
+export function stripAnsi(line: string): string {
+  return line.includes("\x1b") ? line.replace(ANSI, "") : line;
+}
+
+/** What a terminal would show for one line: the text after its last `\r`, without escape codes.
  *  A single trailing `\r` (a `\r\n` ending) is not an overwrite. */
 export function collapseCr(line: string): string {
   const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
   const i = trimmed.lastIndexOf("\r");
-  return i === -1 ? trimmed : trimmed.slice(i + 1);
+  return stripAnsi(i === -1 ? trimmed : trimmed.slice(i + 1));
 }
 
 /** Add a chunk's text. Never mutates `text`. */

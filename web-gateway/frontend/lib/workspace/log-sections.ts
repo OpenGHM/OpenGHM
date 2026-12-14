@@ -1,13 +1,13 @@
 /**
  * The rows of the Logs box, as data. The three Anvil files carry no shared
  * timestamps, so they cannot be interleaved: they are laid end to end in the
- * order they happen. A line is shown exactly as it was written; colour is the
- * only thing added to it, and a long run of file-counter lines is folded on
+ * order they happen. A line is shown as it was written, less its terminal
+ * escape codes (`stripAnsi`); colour is the only thing added to it, and a long run of file-counter lines is folded on
  * screen (`foldProgress`) but never in the text Copy takes. All of it is pure
  * and tested.
  */
 import type { LogStream } from "@/lib/jobs/types";
-import { displayLines, type LogText } from "@/lib/workspace/log-lines";
+import { displayLines, stripAnsi, type LogText } from "@/lib/workspace/log-lines";
 import { lineSeverity, type LineSeverity } from "@/lib/workspace/log-severity";
 
 /** Where the backend's failure excerpt turns from stderr to WBM's log: it
@@ -56,7 +56,7 @@ export function lineRows(text: LogText): LineRow[] {
  * dates"), so the words cannot find it; the card already knows which line it is.
  */
 export function failureReasonLines(excerpt: string | null | undefined): Set<string> {
-  const stderrPart = (excerpt ?? "").split(EXCERPT_LOG_SEPARATOR)[0];
+  const stderrPart = stripAnsi(excerpt ?? "").split(EXCERPT_LOG_SEPARATOR)[0];
   const block: string[] = [];
   for (const line of stderrPart.split("\n").reverse()) {
     if (line.trim()) block.push(line.trim());

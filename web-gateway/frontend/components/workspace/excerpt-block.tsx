@@ -3,20 +3,22 @@
 import { useId, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { CopyButton } from "@/components/workspace/copy-button";
-import { isShortExcerpt } from "@/lib/workspace/log-lines";
+import { isShortExcerpt, stripAnsi } from "@/lib/workspace/log-lines";
 
 /**
  * A log excerpt: open when it is short (`isShortExcerpt`), else collapsed
  * behind "Show log excerpt". Monospace, scrolling inside a fixed height so a
- * long one does not push the page, with a Copy button either way.
+ * long one does not push the page, with a Copy button either way. Terminal
+ * escape codes are left out, as in the Logs box (`stripAnsi`).
  */
 export function ExcerptBlock({
-  excerpt,
+  excerpt: raw,
   label = "Log excerpt",
 }: {
   excerpt: string;
   label?: string;
 }) {
+  const excerpt = stripAnsi(raw);
   const [open, setOpen] = useState(() => isShortExcerpt(excerpt));
   const regionId = useId();
 

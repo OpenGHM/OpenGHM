@@ -9,6 +9,7 @@ import {
   SHORT_EXCERPT_LINES,
   isEmptyText,
   isShortExcerpt,
+  stripAnsi,
 } from "@/lib/workspace/log-lines";
 
 describe("collapseCr", () => {
@@ -111,5 +112,19 @@ describe("isShortExcerpt", () => {
   it("does not count trailing newlines as lines or characters", () => {
     expect(isShortExcerpt(lines(SHORT_EXCERPT_LINES) + "\n\n")).toBe(true);
     expect(isShortExcerpt("x".repeat(SHORT_EXCERPT_CHARS) + "\n")).toBe(true);
+  });
+});
+
+describe("terminal escape codes", () => {
+  it("are left out of a line, colours, cursor moves and titles alike", () => {
+    expect(stripAnsi("\x1b[31mERROR\x1b[0m: no file")).toBe("ERROR: no file");
+    expect(stripAnsi("\x1b[1;33;40mwarn\x1b[m \x1b[2K\x1b[1Gdone")).toBe("warn done");
+    expect(stripAnsi("\x1b]0;title\x07text")).toBe("text");
+    expect(stripAnsi("plain [31m text")).toBe("plain [31m text");
+  });
+
+  it("are left out of the lines the box draws, the unfinished one too", () => {
+    const text = appendText(EMPTY_LOG_TEXT, "\x1b[32mok\x1b[0m\n50%\r\x1b[32m100%\x1b[0m\n\x1b[33mtail");
+    expect(displayLines(text)).toEqual(["ok", "100%", "tail"]);
   });
 });
