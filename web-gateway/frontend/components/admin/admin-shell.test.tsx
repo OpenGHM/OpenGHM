@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const { usePathname, signOut, revokeSession } = vi.hoisted(() => ({
   usePathname: vi.fn(),
@@ -175,5 +175,26 @@ describe("the admin shell", () => {
       </AdminRoleProvider>
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("the phone's sheet when the window is widened", () => {
+  it("closes once the desktop sidebar takes over", async () => {
+    let listener: ((e: { matches: boolean }) => void) | undefined;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_: string, l: (e: { matches: boolean }) => void) => (listener = l),
+      removeEventListener: () => {},
+    }));
+    try {
+      renderShell();
+      fireEvent.click(screen.getByRole("button", { name: "Open admin menu" }));
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      act(() => listener?.({ matches: true }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

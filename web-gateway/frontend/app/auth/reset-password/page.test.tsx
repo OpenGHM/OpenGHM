@@ -54,6 +54,15 @@ describe("/auth/reset-password", () => {
     );
   });
 
+  it("announces a refusal as an alert", async () => {
+    await submit(422, {
+      detail: [{ loc: ["body", "new_password"], msg: "must be at least 8 characters" }],
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("must be at least 8 characters")
+    );
+  });
+
   it("blames the link for any other refusal", async () => {
     await submit(400, { detail: "Invalid or expired reset token" });
     await waitFor(() => expect(screen.getByText(/invalid or has expired/)).toBeTruthy());

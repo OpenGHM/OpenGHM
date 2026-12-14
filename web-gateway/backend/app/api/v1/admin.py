@@ -31,6 +31,7 @@ from app.models.admin import (
 )
 from app.models.user import AuditLogEntry, AuditLogListResponse, TokenPayload
 from app.services import anvil_scratch
+from app.services.community_content import SITE_TIME_ZONE
 from app.services.system_info import get_system_info
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -56,10 +57,10 @@ async def list_audit_log(
         description="Only events this user (or `system`) did",
     ),
     date_from: date | None = Query(
-        None, description="Only events on or after this day (UTC)"
+        None, description="Only events on or after this day (site time zone, America/Indiana/Indianapolis)"
     ),
     date_to: date | None = Query(
-        None, description="Only events on or before this day (UTC)"
+        None, description="Only events on or before this day (site time zone, America/Indiana/Indianapolis)"
     ),
 ):
     db = get_db()
@@ -70,13 +71,13 @@ async def list_audit_log(
     if date_from is not None or date_to is not None:
         window: dict = {}
         if date_from is not None:
-            window["$gte"] = datetime.combine(date_from, time.min, tzinfo=timezone.utc)
+            window["$gte"] = datetime.combine(date_from, time.min, tzinfo=SITE_TIME_ZONE).astimezone(timezone.utc)
         if date_to is not None and date_to < date.max:
             # Up to the end of the day: strictly before the next midnight.
             # (9999-12-31 has no next day: it is simply no upper bound.)
             window["$lt"] = datetime.combine(
-                date_to + timedelta(days=1), time.min, tzinfo=timezone.utc
-            )
+                date_to + timedelta(days=1), time.min, tzinfo=SITE_TIME_ZONE
+            ).astimezone(timezone.utc)
         if window:
             query["created_at"] = window
     if category is not None:

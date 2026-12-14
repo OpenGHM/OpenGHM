@@ -77,6 +77,11 @@ describe("the audit log's people", () => {
     expect(link.getAttribute("href")).toBe("/admin/audit?category=auth&actor_id=u1&date_from=2026-10-01");
   });
 
+  it("says which time zone the date filter's days are in", () => {
+    render(<AuditLogTable entries={[entry()]} people={people} />);
+    expect(screen.getByText(/Days are in site time \(Indianapolis, America\/Indiana\/Indianapolis\)/)).toBeTruthy();
+  });
+
   it("has no such link where the filters are hidden", () => {
     render(<AuditLogTable entries={[entry()]} people={people} showFilters={false} />);
     expect(screen.queryByRole("link", { name: /Show only events by/ })).toBeNull();

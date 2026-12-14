@@ -65,11 +65,12 @@ def test_the_actor_filter_keeps_only_that_users_events(api, db):
     assert _ids(api.get(AUDIT, headers=STAFF)) == ["s1", "a2", "b1", "a1"]
 
 
-def test_the_day_range_includes_both_ends_in_utc(api, db):
-    _event(db, "before", "alice", datetime(2026, 10, 1, 23, 59, 59, tzinfo=timezone.utc))
-    _event(db, "first", "alice", _at(2, 0))
-    _event(db, "last", "alice", datetime(2026, 10, 3, 23, 59, 59, tzinfo=timezone.utc))
-    _event(db, "after", "alice", _at(4, 0))
+def test_the_day_range_includes_both_ends_in_the_site_time_zone(api, db):
+    # October 2026 is EDT in Indianapolis (UTC-4): a day runs 04:00 UTC to 04:00 UTC.
+    _event(db, "before", "alice", datetime(2026, 10, 2, 3, 59, 59, tzinfo=timezone.utc))
+    _event(db, "first", "alice", datetime(2026, 10, 2, 4, 0, 0, tzinfo=timezone.utc))
+    _event(db, "last", "alice", datetime(2026, 10, 4, 3, 59, 59, tzinfo=timezone.utc))
+    _event(db, "after", "alice", datetime(2026, 10, 4, 4, 0, 0, tzinfo=timezone.utc))
 
     both = api.get(AUDIT, params={"date_from": "2026-10-02", "date_to": "2026-10-03"}, headers=STAFF)
     assert _ids(both) == ["last", "first"]

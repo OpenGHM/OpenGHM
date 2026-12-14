@@ -2064,8 +2064,9 @@ assume. None of them is here:
 
 `web-gateway/backend/app/core/audit.py` appends to `audit_events`; admins and
 staff read it at `GET /admin/audit-log`, newest first, optionally narrowed by
-`category`, `actor_id` (a user id, or `system`) and a UTC day range
-(`date_from`, `date_to`, both inclusive); the console's audit page and a user's
+`category`, `actor_id` (a user id, or `system`) and a day range in the site's time
+zone, `America/Indiana/Indianapolis` (`date_from`, `date_to`, both inclusive; the
+console says so beside the date fields); the console's audit page and a user's
 Recent activity card use them. `GET /admin/user-labels?ids=…` (`user:view:any`,
 at most 100 ids) answers name and email for the users among a batch of ids, so
 the admin simulation list and audit log show people rather than ids with one

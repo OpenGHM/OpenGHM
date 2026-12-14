@@ -15,16 +15,20 @@ import { TimeStamp } from "@/components/common/time-stamp";
 import type { AdminUser } from "@/lib/admin/types";
 import { DeleteUserControl, EditProfileControl, RoleControl, StatusControl } from "@/components/admin/user-admin-controls";
 
+/** Organization and Joined are the lowest-priority columns: at tablet widths (sm up to lg, where the
+ *  sidebar leaves less room) they hide so Actions stays on screen instead of past a sideways scroll.
+ *  Both stay on the user's page and in the phone's card. */
+const MID_HIDDEN = "sm:max-lg:hidden";
+
 /** Who may run a simulation (ADR 0024): admin and staff always, a guest never,
  *  a `user` only once an administrator has switched `can_run_simulations` on. */
 function RunPermissionBadge({ user }: { user: AdminUser }) {
   if (user.role === "guest") return <span className="text-muted-foreground">Never</span>;
   const allowed = user.role === "admin" || user.role === "staff" || user.can_run_simulations;
-  return allowed ? (
-    <Badge variant="secondary">Allowed</Badge>
-  ) : (
-    <Badge variant="outline">Awaiting approval</Badge>
-  );
+  if (!allowed) return <Badge variant="outline">Awaiting approval</Badge>;
+  // Permitted, yet a submit still answers email_not_verified until the address is verified.
+  if (!user.email_verified) return <Badge variant="outline">Email not verified</Badge>;
+  return <Badge variant="secondary">Allowed</Badge>;
 }
 
 function AdminUserRow({
@@ -54,7 +58,7 @@ function AdminUserRow({
       <StackedCell className="[overflow-wrap:anywhere] max-sm:-mt-2 max-sm:pb-2 max-sm:text-sm max-sm:text-muted-foreground">
         {user.email}
       </StackedCell>
-      <StackedCell label="Organization">{user.organization ?? "—"}</StackedCell>
+      <StackedCell label="Organization" className={MID_HIDDEN}>{user.organization ?? "—"}</StackedCell>
       <StackedCell label="Role">
         <RoleControl
           user={user}
@@ -78,7 +82,7 @@ function AdminUserRow({
           {user.email_verified ? "Verified" : "Unverified"}
         </Badge>
       </StackedCell>
-      <StackedCell label="Joined" className="text-xs text-muted-foreground">
+      <StackedCell label="Joined" className={`text-xs text-muted-foreground ${MID_HIDDEN}`}>
         {user.created_at ? <TimeStamp value={user.created_at} format="date" /> : "—"}
       </StackedCell>
       {canManage && (
@@ -116,12 +120,12 @@ export function UsersTable({
         <TableRow>
           <TableHead>Name</TableHead>
           <TableHead>Email</TableHead>
-          <TableHead>Organization</TableHead>
+          <TableHead className={MID_HIDDEN}>Organization</TableHead>
           <TableHead>Role</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Can run</TableHead>
           <TableHead>Verified</TableHead>
-          <TableHead>Joined</TableHead>
+          <TableHead className={MID_HIDDEN}>Joined</TableHead>
           {canManage && <TableHead>Actions</TableHead>}
         </TableRow>
       </StackedHeader>

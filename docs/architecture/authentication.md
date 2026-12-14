@@ -64,6 +64,8 @@ not trust the token. They read the user's document at call time, through
   - a run that fits the user's run storage limit (1 TB and 10,000 files unless an admin set
     another on the user's page, [ADR 0058](../decisions/0058-a-user-has-a-run-storage-quota-and-a-run-has-a-retention-period.md)):
     `409 storage_quota_exceeded`, decided in the submit route, not here. Admin and staff are exempt.
+- **A guest never holds the grant.** `PATCH /users/{id}` refuses `can_run_simulations: true` for a guest
+  (400) and clears the flag when the role becomes guest, so a later promotion to user needs a new decision.
 - **A new account tells the administrators.** Each registration (password, CILogon,
   or a completed CILogon sign-up) mails `ADMIN_NOTIFY_EMAIL` (default
   `admin@openghm.org`; a comma-separated list mails each address; empty turns it off) a link to the user's admin page, where the

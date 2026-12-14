@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { TimeStamp } from "@/components/common/time-stamp";
 import { auditHref } from "@/lib/admin/audit-href";
 import { detailView } from "@/lib/admin/audit-detail";
+import { SITE_TIME_ZONE } from "@/lib/community/admin-forms";
 import type { AuditCategory, AuditFilters, AuditLogEntry, UserLabels } from "@/lib/admin/types";
 
 function ActionBadge({ action }: { action: string }) {
@@ -86,6 +87,9 @@ function AuditFilterBar({
         <Button type="submit" variant="outline" className="max-sm:h-10">
           Apply dates
         </Button>
+        <p className="basis-full text-xs text-muted-foreground">
+          Days are in site time (Indianapolis, {SITE_TIME_ZONE}); the times listed are shown in your browser&apos;s time zone.
+        </p>
         {hasDays && (
           <Link
             href={auditHref(basePath, { ...filters, date_from: undefined, date_to: undefined })}

@@ -75,7 +75,8 @@ const NOTICE_TONES = {
   error: "border-destructive/25 bg-destructive/10 text-foreground",
 } as const;
 
-/** A short result message inside the card: a confirmation, or what to do next. */
+/** A short result message inside the card: a confirmation, or what to do next.
+ *  An error one is an alert, so a screen reader announces it when it appears. */
 export function AuthNotice({
   tone,
   children,
@@ -86,7 +87,10 @@ export function AuthNotice({
   className?: string;
 }) {
   return (
-    <p className={cn("rounded-xl border px-3.5 py-3 text-sm leading-[1.55]", NOTICE_TONES[tone], className)}>
+    <p
+      role={tone === "error" ? "alert" : undefined}
+      className={cn("rounded-xl border px-3.5 py-3 text-sm leading-[1.55]", NOTICE_TONES[tone], className)}
+    >
       {children}
     </p>
   );

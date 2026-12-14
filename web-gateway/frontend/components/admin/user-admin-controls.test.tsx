@@ -433,6 +433,17 @@ describe("the run storage limit", () => {
     expect((screen.getByRole("button", { name: /run storage limit/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("clears the last error once a field is edited", async () => {
+    updateUser.mockResolvedValue({ ok: false, message: "The limit was refused." });
+    render(<StorageLimitControl user={user} disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /run storage limit/ }));
+    fireEvent.change(await screen.findByLabelText("Storage limit (GB)"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save limit" }));
+    expect(await screen.findByText("The limit was refused.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("File limit"), { target: { value: "7" } });
+    expect(screen.queryByText("The limit was refused.")).toBeNull();
+  });
+
   it("words the usage against the limit in force", () => {
     expect(describeUserStorage({ used_bytes: 312e9, used_files: 1100, quota_bytes: 1e12, quota_files: 10000, exempt: false })).toBe(
       "312 GB of 1 TB used (1,100 of 10,000 files)"

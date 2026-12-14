@@ -553,7 +553,10 @@ export function StorageLimitControl({
                 inputMode="decimal"
                 value={gb}
                 placeholder="Default"
-                onChange={(e) => setGb(e.target.value)}
+                onChange={(e) => {
+                  setGb(e.target.value);
+                  setError(null);
+                }}
               />
               <p className="text-xs text-muted-foreground">Decimal gigabytes: 1000 GB is 1 TB.</p>
             </div>
@@ -564,7 +567,10 @@ export function StorageLimitControl({
                 inputMode="numeric"
                 value={files}
                 placeholder="Default"
-                onChange={(e) => setFiles(e.target.value)}
+                onChange={(e) => {
+                  setFiles(e.target.value);
+                  setError(null);
+                }}
               />
             </div>
             {!valid && (
