@@ -401,9 +401,13 @@ export interface NewsForm {
   body: RichTextDoc | null;
 }
 
-/** Today in UTC, as the backend takes a post's date; a new post starts on it. */
+/** The site's time zone, Purdue's: the backend reads "today" in it for a post's date and a workshop's status. */
+export const SITE_TIME_ZONE = "America/Indiana/Indianapolis";
+
+/** Today in the site's time zone, as the backend takes a post's date; a new post starts on it. */
 export function todayIso(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  // en-CA writes a date as YYYY-MM-DD
+  return new Intl.DateTimeFormat("en-CA", { timeZone: SITE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 export function emptyNewsForm(today: string = todayIso()): NewsForm {

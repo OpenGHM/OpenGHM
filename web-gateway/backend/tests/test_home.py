@@ -42,7 +42,7 @@ def mongo(monkeypatch) -> FakeDB:
         monkeypatch.setattr(module, "get_db", lambda: fake)
     # home.py reads the database through the feed service and the community helpers.
     monkeypatch.setattr(home_router, "get_db", lambda: fake)
-    monkeypatch.setattr(community_content, "utc_today", lambda: TODAY)
+    monkeypatch.setattr(community_content, "site_today", lambda: TODAY)
     # A developer's local .env turns the X-Mock-Role bypass on; these run as production.
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(settings, "ALLOW_MOCK_AUTH", False)

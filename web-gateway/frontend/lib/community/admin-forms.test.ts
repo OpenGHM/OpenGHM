@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  todayIso,
   emptyPublicationForm,
   emptyTutorialForm,
   emptyWorkshopForm,
@@ -226,5 +227,13 @@ describe("settings form", () => {
 
   it("trims what it sends", () => {
     expect(settingsToInput({ ...f, hero_title: "  Learn  " }).hero_title).toBe("Learn");
+  });
+});
+
+describe("todayIso", () => {
+  it("is today in Purdue's time zone, not in UTC", () => {
+    // 02:00 UTC on 15 December is the evening of the 14th in Indiana
+    expect(todayIso(new Date("2026-12-15T02:00:00Z"))).toBe("2026-12-14");
+    expect(todayIso(new Date("2026-07-01T12:00:00Z"))).toBe("2026-07-01");
   });
 });

@@ -143,7 +143,7 @@ class Workshop(_Meta):
     details: list[WorkshopDetail] = []
     materials: list[WorkshopMaterial] = []
     body: dict | None = None
-    #: Derived, not stored: "past" once the last day is before today (UTC).
+    #: Derived, not stored: "past" once the last day is before today in the site's time zone (`SITE_TIME_ZONE`).
     status: Literal["upcoming", "past"]
 
 
@@ -259,7 +259,7 @@ NewsLinkUrl = Annotated[str, AfterValidator(_news_link)]
 
 
 def _today() -> str:
-    return content.utc_today().isoformat()
+    return content.site_today().isoformat()
 
 
 class NewsCover(BaseModel):
@@ -277,7 +277,7 @@ class NewsInput(BaseModel):
     tag: NewsTag = "other"
     summary: MultiLine = Field("", max_length=400)
     cover: NewsCover | None = None
-    #: The post's own date, shown on the card; defaults to today (UTC).
+    #: The post's own date, shown on the card; defaults to today in the site's time zone.
     date: IsoDate = Field(default_factory=_today)
     #: The text of the card's link, when it has one.
     link_label: SingleLine | None = Field(DEFAULT_NEWS_LINK_LABEL, max_length=80)

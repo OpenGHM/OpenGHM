@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 # ---- limits --------------------------------------------------------------
 
@@ -136,9 +137,14 @@ def check_image_url(value: object) -> str:
 # ---- workshop status -------------------------------------------------------
 
 
-def utc_today() -> date:
-    """Today's date in UTC; a test replaces it to pin the day."""
-    return datetime.now(timezone.utc).date()
+#: The site's own time zone, Purdue's. A workshop or a post carries a date with no time or zone, so
+#: "today" is read here: in UTC a workshop held in Indiana would turn past at 7 pm on its last day.
+SITE_TIME_ZONE = ZoneInfo("America/Indiana/Indianapolis")
+
+
+def site_today() -> date:
+    """Today's date in the site's time zone (`SITE_TIME_ZONE`); a test replaces it to pin the day."""
+    return datetime.now(SITE_TIME_ZONE).date()
 
 
 def workshop_status(start: str | None, end: str | None, today: date | None = None) -> str:
@@ -148,7 +154,7 @@ def workshop_status(start: str | None, end: str | None, today: date | None = Non
     last = end or start
     if not last:
         return "upcoming"
-    today = today or utc_today()
+    today = today or site_today()
     return "past" if date.fromisoformat(last) < today else "upcoming"
 
 

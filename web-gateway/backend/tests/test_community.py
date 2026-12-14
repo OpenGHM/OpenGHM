@@ -37,7 +37,7 @@ def mongo(monkeypatch) -> FakeDB:
         monkeypatch.setattr(module, "get_db", lambda: fake)
     fake.bucket = FakeBucket()
     monkeypatch.setattr(community_files, "get_bucket", lambda: fake.bucket)
-    monkeypatch.setattr(community_content, "utc_today", lambda: TODAY)
+    monkeypatch.setattr(community_content, "site_today", lambda: TODAY)
     # A developer's local .env turns the X-Mock-Role bypass on; these run as production.
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(settings, "ALLOW_MOCK_AUTH", False)
@@ -1139,3 +1139,20 @@ def test_good_web_addresses_and_site_paths_for_materials_are_accepted(http):
     create(http, "workshops", workshop(
         slug="by-mail", signup={"label": "Sign up", "url": "mailto:team@example.org"}))
     create(http, "publications", publication(link_label="DOI", link_url="https://doi.org/10.1/x"))
+
+
+def test_today_is_read_in_purdues_time_zone(monkeypatch):
+    # 02:00 UTC on 15 December is still the evening of the 14th in Indiana: a workshop
+    # whose last day is the 14th is not past yet.
+    import datetime as dt
+
+    class Fixed(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return dt.datetime(2026, 12, 15, 2, 0, tzinfo=dt.timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(community_content, "datetime", Fixed)
+    assert str(community_content.SITE_TIME_ZONE) == "America/Indiana/Indianapolis"
+    assert community_content.site_today() == dt.date(2026, 12, 14)
+    assert community_content.workshop_status("2026-12-14", None) == "upcoming"
+    assert community_content.workshop_status("2026-12-13", None) == "past"
