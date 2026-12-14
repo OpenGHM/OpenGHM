@@ -8,6 +8,7 @@ import { DraftWizard } from "@/components/workspace/draft-wizard";
 import { ForeignDraft } from "@/components/workspace/foreign-draft";
 import { JobDetail } from "@/components/workspace/job-detail";
 import { fetchMe } from "@/lib/account/actions";
+import { needsViewerEmail } from "@/lib/workspace/cancelled-by";
 import { displayName } from "@/lib/jobs/display-name";
 import { getJob } from "@/lib/jobs/detail-data";
 import { basisOf, isCodeBasis } from "@/lib/jobs/basis";
@@ -90,8 +91,9 @@ export default async function JobDetailPage({
     );
   }
 
-  // "You cancelled this" needs to know who is looking.
-  const viewerEmail = job.status === "CANCELLED" ? ((await fetchMe())?.email ?? null) : null;
+  // "You cancelled this" needs to know who is looking, also on a page opened
+  // while the job is queued or running that is later cancelled live.
+  const viewerEmail = needsViewerEmail(job.status) ? ((await fetchMe())?.email ?? null) : null;
 
   // The base snapshot, read once for two things: what the job asked for when it
   // chose no cores of its own, and for the walltime it asked for (the

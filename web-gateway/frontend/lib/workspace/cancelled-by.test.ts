@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cancelledBy } from "@/lib/workspace/cancelled-by";
+import { cancelledBy, needsViewerEmail } from "@/lib/workspace/cancelled-by";
 import type { FailureCause } from "@/lib/jobs/types";
 
 const failure = (cause: FailureCause) => ({ cause, phase: null, message: "", excerpt: null });
@@ -44,5 +44,17 @@ describe("cancelledBy", () => {
     expect(
       cancelledBy({ failure: null, cancel_requested_at: null, cancel_requested_by_email: null }, "me@purdue.edu")
     ).toBe("Cancelled");
+  });
+});
+
+describe("needsViewerEmail", () => {
+  it("reads the viewer for every job that can still become cancelled", () => {
+    for (const status of ["PENDING", "SUBMITTED", "RUNNING", "COMPLETING", "CANCELLED"] as const) {
+      expect(needsViewerEmail(status)).toBe(true);
+    }
+  });
+  it("skips a job that has ended another way", () => {
+    expect(needsViewerEmail("COMPLETED")).toBe(false);
+    expect(needsViewerEmail("FAILED")).toBe(false);
   });
 });

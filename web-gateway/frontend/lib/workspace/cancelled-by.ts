@@ -1,4 +1,14 @@
-import type { Job } from "@/lib/jobs/types";
+import type { Job, JobStatus } from "@/lib/jobs/types";
+
+/** Whether the page needs to know who is looking. "You cancelled this" is the
+ *  wording once the job is cancelled, and a page opened while the job is still
+ *  queued or running becomes that page when the live status turns CANCELLED,
+ *  without a reload: reading the viewer only for a job already cancelled made
+ *  that moment say "Cancelled by <your own email>". A completed or failed job
+ *  never becomes cancelled. */
+export function needsViewerEmail(status: JobStatus): boolean {
+  return status !== "COMPLETED" && status !== "FAILED";
+}
 
 /** Who stopped it, as the start of a sentence. Without a recorded verdict or
  *  cancel request (an old job) nothing says who, so nothing is claimed. */
