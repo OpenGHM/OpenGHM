@@ -198,7 +198,7 @@ export function runOverLimitFor(
   return {
     seconds,
     message:
-      `This simulation is estimated to take about ${describeHours(seconds)} ` +
+      `This simulation is estimated to take about ${describeDuration(seconds)} ` +
       `(${what}), over the ${weeks}-week limit for one simulation.${advice}`,
   };
 }

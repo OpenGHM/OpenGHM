@@ -1266,7 +1266,7 @@ def _refuse_run_over_limit(
     raise _error(
         status.HTTP_422_UNPROCESSABLE_ENTITY,
         "run_over_limit",
-        f"This simulation is estimated to take about {job_script.describe_hours(over)} "
+        f"This simulation is estimated to take about {job_script.describe_days(over)} "
         f"({what}), over the {MAX_RUN_SECONDS // (7 * 24 * 3600)}-week limit for one simulation.{advice}",
         estimated_seconds=over,
         limit_seconds=MAX_RUN_SECONDS,
@@ -1637,7 +1637,7 @@ async def _prepare_code_run(job: JobDB, basis: CodeBasis, *, test: bool = False)
         raise _error(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "run_over_limit",
-            f"This simulation is estimated to take about {job_script.describe_hours(found.time_seconds)} "
+            f"This simulation is estimated to take about {job_script.describe_days(found.time_seconds)} "
             "(estimated for this draft's period and network from its cells, not from a measured run), "
             f"over the {MAX_RUN_SECONDS // (7 * 24 * 3600)}-week limit for one simulation.",
             estimated_seconds=found.time_seconds,

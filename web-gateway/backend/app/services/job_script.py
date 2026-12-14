@@ -961,6 +961,17 @@ def run_over_limit(snapshot: dict, post_processing: bool = False) -> int | None:
     return seconds if seconds is not None and seconds > MAX_RUN_SECONDS else None
 
 
+def describe_days(seconds: int) -> str:
+    """"15 d", "14 d 14 h", "4 h 30 min": a long duration in days and hours, the way
+    the Review step shows an estimate. Mirrored by `describeDuration` in the
+    frontend's lib/jobs/compute.ts (for a day or more)."""
+    d, rest = divmod(seconds, 86400)
+    if not d:
+        return describe_hours(seconds)
+    h = rest // 3600
+    return f"{d} d {h} h" if h else f"{d} d"
+
+
 def describe_hours(seconds: int) -> str:
     """"111 h 30 min", "4 h", "22 min 30 s": a duration for a person, in hours
     however long it is, the way the limit is written. Mirrored by

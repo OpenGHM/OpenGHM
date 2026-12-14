@@ -736,7 +736,7 @@ describe("submitProblems", () => {
       expect(problem).toMatchObject({ step: "review" });
       expect(problem.field).toBeUndefined();
       expect(problem.message).toBe(
-        "This simulation is estimated to take about 336 h (the reference run), over the 2-week limit for one simulation."
+        "This simulation is estimated to take about 14 d (the reference run), over the 2-week limit for one simulation."
       );
     });
 
@@ -745,7 +745,7 @@ describe("submitProblems", () => {
       expect(problems(edited(ok, { params: { post_processing: "standard" } }), ctx)).toEqual([]);
       const [problem] = problems(edited(ok, { params: { post_processing: "climatology" } }), ctx);
       expect(problem.message).toBe(
-        "This simulation is estimated to take about 350 h (the reference run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
+        "This simulation is estimated to take about 14 d 14 h (the reference run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
       );
     });
 
@@ -755,7 +755,7 @@ describe("submitProblems", () => {
       const long = withWalltime("1:00:00");
       const [problem] = submitProblems(fromJob(ok), long, null, quiet, estimate(480));
       expect(problem.message).toBe(
-        "This simulation is estimated to take about 480 h (estimated for this draft's period from the snapshot's measured run), over the 2-week limit for one simulation."
+        "This simulation is estimated to take about 20 d (estimated for this draft's period from the snapshot's measured run), over the 2-week limit for one simulation."
       );
       expect(submitProblems(fromJob(ok), withWalltime("450:00:00"), null, quiet, estimate(100))).toEqual([]);
     });

@@ -682,7 +682,7 @@ def test_the_estimate_of_a_climatology_run_includes_its_post_processing_for_the_
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert detail["code"] == "run_over_limit"
-    assert "about 350 h (the reference run and its post-processing)" in detail["message"]
+    assert "about 14 d 14 h (the reference run and its post-processing)" in detail["message"]
     assert detail["message"].endswith("over the 2-week limit for one simulation. Turn post-processing off to run it.")
     assert sent == []
     db.jobs.docs["job-1"]["parameters"]["post_processing"] = "standard"

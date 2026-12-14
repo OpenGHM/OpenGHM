@@ -327,7 +327,7 @@ describe("DraftSubmitCard: long refusals", () => {
 describe("DraftSubmitCard: a run over the limit for one simulation", () => {
   it("shows the backend's sentence for run_over_limit as it is", async () => {
     const message =
-      "This simulation is estimated to take about 450 h (the reference run), over the 2-week limit for one simulation.";
+      "This simulation is estimated to take about 18 d 18 h (the reference run), over the 2-week limit for one simulation.";
     submit.mockResolvedValueOnce({ ok: false, reason: "error", message, code: "run_over_limit" });
     card();
     await openDialog();

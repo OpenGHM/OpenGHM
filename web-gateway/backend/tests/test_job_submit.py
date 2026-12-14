@@ -378,7 +378,7 @@ def test_a_run_estimated_over_two_weeks_is_refused_and_stays_a_draft(client, db,
     detail = response.json()["detail"]
     assert detail["code"] == "run_over_limit"
     assert detail["message"] == (
-        "This simulation is estimated to take about 336 h "
+        "This simulation is estimated to take about 14 d "
         "(the reference run), over the 2-week limit for one simulation."
     )
     assert detail["estimated_seconds"] == 336 * 3600 + 1 and detail["limit_seconds"] == MAX_RUN_SECONDS
@@ -410,7 +410,7 @@ def test_a_long_draft_of_a_measured_snapshot_is_refused_by_its_estimate(client, 
     detail = response.json()["detail"]
     assert detail["code"] == "run_over_limit"
     assert detail["message"] == (
-        "This simulation is estimated to take about 500 h (estimated for this draft's period "
+        "This simulation is estimated to take about 20 d 20 h (estimated for this draft's period "
         "from the snapshot's measured run), over the 2-week limit for one simulation."
     )
     assert detail["estimated_seconds"] == 500 * 3600 and detail["limit_seconds"] == MAX_RUN_SECONDS
@@ -437,7 +437,7 @@ def test_the_estimate_is_not_capped_at_one_jobs_limit(client, db, draft, sent):
     _recommend(db, "450:00:00")
     response = client.post(SUBMIT, headers=HEADERS)
     assert response.status_code == 422
-    assert "about 450 h" in response.json()["detail"]["message"]
+    assert "about 18 d 18 h" in response.json()["detail"]["message"]
     assert sent == []
 
 

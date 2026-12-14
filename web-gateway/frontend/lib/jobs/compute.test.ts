@@ -156,18 +156,18 @@ describe("the estimated run time and its limit", () => {
   it("says how long it is estimated to take, and the limit, as the backend does", () => {
     const rec = snapshot("450:00:00");
     expect(runOverLimitFor(rec, false)!.message).toBe(
-      "This simulation is estimated to take about 450 h (the reference run), over the 2-week limit for one simulation."
+      "This simulation is estimated to take about 18 d 18 h (the reference run), over the 2-week limit for one simulation."
     );
   });
 
   it("names the post-processing, and offers to turn it off only when the run alone would fit", () => {
     const fits = snapshot("320:00:00", "30:00:00");
     expect(runOverLimitFor(fits, true)!.message).toBe(
-      "This simulation is estimated to take about 350 h (the reference run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
+      "This simulation is estimated to take about 14 d 14 h (the reference run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
     );
     const never = snapshot("360:00:00", "30:00:00");
     expect(runOverLimitFor(never, true)!.message).toBe(
-      "This simulation is estimated to take about 390 h (the reference run and its post-processing), over the 2-week limit for one simulation."
+      "This simulation is estimated to take about 16 d 6 h (the reference run and its post-processing), over the 2-week limit for one simulation."
     );
   });
 });
@@ -191,7 +191,7 @@ describe("the limit held against the draft's estimate", () => {
     expect(runOverLimitFor({ cores: 4, walltime: "1:00:00" }, false, estimate(480))).toEqual({
       seconds: 480 * 3600,
       message:
-        "This simulation is estimated to take about 480 h (estimated for this draft's period from the snapshot's measured run), over the 2-week limit for one simulation.",
+        "This simulation is estimated to take about 20 d (estimated for this draft's period from the snapshot's measured run), over the 2-week limit for one simulation.",
     });
   });
 
@@ -207,7 +207,7 @@ describe("the limit held against the draft's estimate", () => {
 
   it("offers to turn post-processing off only when the estimate without it fits", () => {
     expect(runOverLimitFor(rec, true, estimate(350))!.message).toBe(
-      "This simulation is estimated to take about 350 h (estimated for this draft's period from the snapshot's measured run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
+      "This simulation is estimated to take about 14 d 14 h (estimated for this draft's period from the snapshot's measured run and its post-processing), over the 2-week limit for one simulation. Turn post-processing off to run it."
     );
     expect(runOverLimitFor(rec, true, estimate(370))!.message).not.toContain("Turn post-processing off");
   });
