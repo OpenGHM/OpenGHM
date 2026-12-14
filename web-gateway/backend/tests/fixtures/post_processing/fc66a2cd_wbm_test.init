@@ -16,11 +16,11 @@ End	=> '2000-12-31',
        },
 Output_vars	=> 'runoff discharge streamAge',
 MT_Precip	=>  {
-          Primary	=> '/wbm/data/climate/precip/merra2_prectotcorr_d.init'
+          Primary	=> '/wbm/data_init/climate/merra2_prectotcorr_d.init'
         },
 precipFraction	=> '',
 MT_airT		=>  {
-          Primary	=> '/wbm/data/climate/airTemp/merra2_t2m_d.init'
+          Primary	=> '/wbm/data_init/climate/merra2_t2m_d.init'
         },
 Network		=> '/wbm/data/network/hyd_5m_CONUS_mississippi_patched.asc',
 Projection	=> 'epsg:4326',

@@ -848,8 +848,8 @@ will be.
 - **Dataset file coverage** (`dataset_file_coverage`) is judged from the files that exist in the
   linked model inputs, never from the dates a data `.init` or a model input's metadata declares: the
   published model inputs differ from what they declare (the Glaciers input declares 1980-2012 and
-  holds 1980 and 2000-2009), and the Climate input holds more than its v1/v2 descriptors declare (1980-2024 against
-  2000-2015). It looks at every dataset and file field of the tree whose modules are on and whose
+  holds 1980 and 2000-2009; the Climate input's v1/v2 descriptors declared 2000-2015 while the input holds 1980-2024; they were deleted
+  2026-12-15 and the `data_init/climate` ones, declaring 1980-2024, are the only ones). It looks at every dataset and file field of the tree whose modules are on and whose
   value names a file, at the data inits inside the block file of a module (`Reservoirs`), and at
   the data inits in the cells of the crop parameter tables (`Irrigation.CropParFile` and its
   patch). The dates are those the run reads: each spin-up loop's period when `Spinup.Loops` is

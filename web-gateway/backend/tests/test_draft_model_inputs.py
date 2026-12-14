@@ -45,8 +45,8 @@ GLACIERS = MODEL_INPUTS["5ec96e37"]
 CLIMATE2 = "c2" * 32
 BASE_IDS = [CLIMATE, SOIL, NETWORK]
 
-PRECIP_2000 = "/wbm/data/climate/precip/merra2_prectotcorr_d.init"
-TEMP_2000 = "/wbm/data/climate/airTemp/merra2_t2m_d.init"
+PRECIP_BASE = "/wbm/data_init/climate/merra2_prectotcorr_d.init"
+TEMP_BASE = "/wbm/data_init/climate/merra2_t2m_d.init"
 ERA5_PRECIP = "/wbm/data_init/climate/era5_precip_d.init"
 ERA5_TEMP = "/wbm/data_init/climate/era5_t2m_d.init"
 
@@ -262,7 +262,7 @@ def test_a_replacement_without_the_air_temperature_repoints_the_precipitation_an
 
 def test_a_replacement_repoints_a_fork_of_the_field_with_it_and_keeps_what_it_sets(client, db, snapshots, world):
     make_draft(db, snapshots, "v2")
-    fork = {"path": "MT_Precip.Primary", "original": PRECIP_2000, "set": {"Var_Scale": "1100"}}
+    fork = {"path": "MT_Precip.Primary", "original": PRECIP_BASE, "set": {"Var_Scale": "1100"}}
     stored = db.jobs.docs["job-1"]["parameters"]
     assert patch(client, parameters={**stored, "forks": [fork]}).status_code == 200
     response = patch(client, model_input_ids=[CLIMATE2, SOIL, NETWORK])
@@ -272,8 +272,8 @@ def test_a_replacement_repoints_a_fork_of_the_field_with_it_and_keeps_what_it_se
 
 def test_a_field_that_a_choice_of_the_old_input_set_is_repointed_too(client, db, snapshots, world):
     make_draft(db, snapshots, "v2")
-    # the person chose the 1980 descriptor of Climate; replacing Climate has two precipitation datasets
-    # there and one in ERA5, so it is the old side that decides nothing: the field follows its subcategory
+    # the person chose the Climate descriptor (the snapshot's own, so nothing is stored for it); replacing
+    # Climate, the field follows its subcategory to the one precipitation dataset of ERA5
     assert save(client, db, {"MT_Precip.Primary": "/wbm/data_init/climate/merra2_prectotcorr_d.init"}).status_code == 200
     response = patch(client, model_input_ids=[CLIMATE2, SOIL, NETWORK])
     assert response.status_code == 200
@@ -295,8 +295,12 @@ def test_a_field_with_two_datasets_of_its_subcategory_in_the_new_input_is_left_f
 def test_a_swap_back_to_the_base_input_repoints_the_fields_home_when_one_dataset_matches(client, db, snapshots, world):
     make_draft(db, snapshots, "v2")
     assert patch(client, model_input_ids=[CLIMATE2, SOIL, NETWORK]).status_code == 200
-    # the recorded Climate input holds each forcing twice (a 2000-2015 and a 1980-2018 descriptor), so no single
-    # dataset matches ERA5's: the fields keep reading it, and the input stays, read by them
+    # the recorded Climate input holds each forcing once; give it a second descriptor of each (the catalogue
+    # entry only, under `climate/`) so no single dataset matches ERA5's: the fields keep reading it, and the
+    # input stays, read by them
+    doc = db.model_inputs.docs[CLIMATE]["document"]
+    for entry in [d for d in doc["datasets"] if d["init"].startswith("data_init/climate/merra2_")]:
+        doc["datasets"].append({**entry, "init": entry["init"].replace("data_init/climate/", "climate/")})
     ambiguous = patch(client, model_input_ids=None)
     assert ambiguous.status_code == 200, ambiguous.text
     assert ambiguous.json()["model_input_ids"] == [*BASE_IDS, CLIMATE2]
@@ -304,16 +308,13 @@ def test_a_swap_back_to_the_base_input_repoints_the_fields_home_when_one_dataset
     # with one descriptor of each, the way back is unique
     swapped = patch(client, model_input_ids=[CLIMATE2, SOIL, NETWORK])
     assert swapped.json()["model_input_ids"] == [CLIMATE2, SOIL, NETWORK]
-    doc = db.model_inputs.docs[CLIMATE]["document"]
     doc["datasets"] = [d for d in doc["datasets"] if d["init"].startswith("data_init/")]
     response = patch(client, model_input_ids=None)
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["model_input_ids"] is None and body["effective_model_input_ids"] == BASE_IDS
-    assert body["parameters"]["custom_params"] == {
-        "MT_Precip.Primary": "/wbm/data_init/climate/merra2_prectotcorr_d.init",
-        "MT_airT.Primary": "/wbm/data_init/climate/merra2_t2m_d.init",
-    }
+    # the fields are home again, on the datasets the snapshot's own init names: nothing is a change
+    assert body["parameters"]["custom_params"] == {}
 
 
 def test_the_list_may_be_swapped_at_creation(client, db, snapshots, world):
@@ -646,7 +647,7 @@ def test_a_forked_chosen_precipitation_names_the_copy_and_takes_the_forks_unit(w
 
 
 def test_a_fork_without_a_unit_keeps_the_datasets_unit_and_a_fork_of_the_bases_own_dataset_is_derived_too(world, db):
-    fork = {"path": "MT_Precip.Primary", "original": PRECIP_2000, "set": {"Var_Scale": "86000"}}
+    fork = {"path": "MT_Precip.Primary", "original": PRECIP_BASE, "set": {"Var_Scale": "86000"}}
     doc = composed(db, {"forks": [fork]})
     precipitation = roles(doc)["precipitation"]
     assert precipitation["dataset"].startswith("merra2_prectotcorr_d__")

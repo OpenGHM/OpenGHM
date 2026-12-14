@@ -162,14 +162,14 @@ def test_the_container_path_of_a_model_input_object_is_the_one_inits_write():
 
 
 def test_a_data_init_is_read_and_parsed(bucket):
-    init = run(mi.read_container_init(SOURCE, "/wbm/data/climate/precip/merra2_prectotcorr_d.init"))
+    init = run(mi.read_container_init(SOURCE, "/wbm/data_init/climate/merra2_prectotcorr_d.init"))
     assert init.name == "merra2_prectotcorr_d"
     assert init.get("Time_Series") == "daily"
-    assert (init.get("Start_Date"), init.get("End_Date")) == ("2000-01-01", "2015-12-31")
+    assert (init.get("Start_Date"), init.get("End_Date")) == ("1980-01-01", "2024-12-31")
     assert init.get("File_Path").startswith("/wbm/data/climate/precip/_YEAR_/")
     assert init.is_ascii
     assert init.get("Nope") == ""
-    assert init.location.path == "climate/precip/merra2_prectotcorr_d.init"
+    assert init.location.path == "data_init/climate/merra2_prectotcorr_d.init"
 
 
 def test_a_file_with_a_non_ascii_byte_says_so(bucket):
@@ -181,7 +181,7 @@ def test_a_file_with_a_non_ascii_byte_says_so(bucket):
 
 def test_what_was_read_is_kept_for_the_life_of_the_process(bucket):
     for _ in range(3):
-        run(mi.read_container_init(SOURCE, "/wbm/data/climate/precip/merra2_prectotcorr_d.init"))
+        run(mi.read_container_init(SOURCE, "/wbm/data_init/climate/merra2_prectotcorr_d.init"))
     assert sum(1 for kind, _, _ in bucket.calls if kind == "get") == 1
 
 
@@ -206,7 +206,7 @@ def test_a_binary_file_is_not_an_init(bucket):
 
 def test_a_bucket_that_does_not_answer_is_unavailable_and_asked_again_only_after_a_minute(bucket, monkeypatch):
     bucket.fail = OSError("connection refused")
-    path = "/wbm/data/climate/precip/merra2_prectotcorr_d.init"
+    path = "/wbm/data_init/climate/merra2_prectotcorr_d.init"
     with pytest.raises(mi.Unavailable):
         run(mi.read_container_init(SOURCE, path))
     bucket.fail = None
@@ -223,7 +223,7 @@ def test_a_bucket_that_does_not_answer_is_unavailable_and_asked_again_only_after
 
 def test_the_precipitation_folder_of_the_climate_model_input_holds_a_day_file_for_each_day_of_1980_to_2024(bucket):
     root = run(mi.container_names(SOURCE, "/wbm/data/climate/precip/"))
-    assert root.files == {"merra2_prectotcorr_d.init"}
+    assert root.files == frozenset()  # the dataset's descriptor is under data_init/climate/, the folder holds only the years
     assert root.folders == {str(y) for y in range(1980, 2025)}
     years = run(mi.gather(mi.container_names(SOURCE, f"/wbm/data/climate/precip/{y}/") for y in sorted(root.folders)))
     assert sum(len(y.files) for y in years) == 16437
@@ -285,8 +285,8 @@ def test_the_snapshots_own_wbm_init_is_listed_and_read(bucket):
 
 def test_the_model_inputs_datasets_are_its_metadata(bucket):
     found = run(mi.datasets(MODEL_INPUT))
-    assert len(found) == 5
-    precip = found[3]
+    assert len(found) == 3
+    precip = found[1]
     assert precip["code"] == "merra2_prectotcorr_d"
     assert precip["init"] == "data_init/climate/merra2_prectotcorr_d.init"
     assert precip["temporalCoverage"] == {"start": "1980-01-01", "end": "2024-12-31"}

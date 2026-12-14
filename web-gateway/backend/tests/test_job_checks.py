@@ -159,9 +159,9 @@ def test_warnings_and_errors_are_told_apart(api, db, snapshots):
 
 
 def test_the_checks_are_of_the_parameters_sent_with_their_custom_parameters(api, db, snapshots):
-    body = ask(api, db, snapshots, "v2", custom_params={"Spinup.Start": "1999-01-01"}).json()
+    body = ask(api, db, snapshots, "v2", custom_params={"Spinup.Start": "1979-01-01"}).json()
     (error,) = body["errors"]
-    assert "has no data for 1999-01-01" in error["message"] and "Spinup.Start" in error["paths"]
+    assert "has no data for 1979-01-01" in error["message"] and "Spinup.Start" in error["paths"]
     # nothing was saved: the stored draft is as it was
     assert db.jobs.docs["job-1"]["parameters"].get("custom_params") is None
 
@@ -247,12 +247,12 @@ def test_a_run_past_the_files_is_refused_with_one_entry_per_failed_error_rule(cl
 
 
 def test_a_refused_submit_leaves_the_draft_a_draft_and_keeps_why(client, db, snapshots, sent):
-    make_draft(db, snapshots, "v2", custom_params={"Spinup.Start": "1999-01-01"})
+    make_draft(db, snapshots, "v2", custom_params={"Spinup.Start": "1979-01-01"})
     assert client.post(SUBMIT, headers=HEADERS).status_code == 422
     stored = db.jobs.docs["job-1"]
     assert stored["status"] == "DRAFT" and stored.get("sim_id") is None
     assert stored["last_submit_error"]["code"] == "cross_rules_failed"
-    assert "no data for 1999-01-01" in stored["last_submit_error"]["message"]
+    assert "no data for 1979-01-01" in stored["last_submit_error"]["message"]
 
 
 def test_a_warning_does_not_refuse_a_submit(client, api, db, snapshots, sent):

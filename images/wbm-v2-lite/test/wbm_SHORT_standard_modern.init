@@ -20,9 +20,9 @@ Output_vars	    =>  'runoff
 		    	 evapotrans
 		    	 soilMoist
 		    	 grdWater',
-MT_Precip	    => { Primary => '/wbm/data/climate/precip/merra2_prectotcorr_d.init'},
+MT_Precip	    => { Primary => '/wbm/data_init/climate/merra2_prectotcorr_d.init'},
 precipFraction	    => '',
-MT_airT	            => { Primary => '/wbm/data/climate/airTemp/merra2_t2m_d.init'},
+MT_airT	            => { Primary => '/wbm/data_init/climate/merra2_t2m_d.init'},
 Network	            => '/wbm/data/network/Merrimack_stn210_Subset.asc',
 Projection	    => 'epsg:4326',
 Routing	            => 'LRR',

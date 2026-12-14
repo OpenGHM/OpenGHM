@@ -52,44 +52,12 @@
   },
   "datasets": [
     {
-      "code": "merra2_t2m_d",
-      "init": "climate/airTemp/merra2_t2m_d.init",
-      "category": "Climate",
-      "subcategory": "Mean daily air temperature",
-      "name": "MERRA2 Temperature at 2m, Daily",
-      "unit": "C",
-      "timeSeries": "daily",
-      "temporalCoverage": {
-        "start": "2000-01-01",
-        "end": "2015-12-31"
-      },
-      "project": "MERRA2",
-      "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",
-      "citation": "The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2), Ronald Gelaro, et al., 2017, J. Clim., doi: 10.1175/JCLI-D-16-0758.1"
-    },
-    {
       "code": "merra2_evwater_dc",
       "init": "climate/evwater/merra2_evwater_dc.init",
       "category": "Climate",
       "name": "MERRA evaporation water surface fraction, Daily",
       "unit": "mm/day",
       "timeSeries": "daily_clim",
-      "citation": "The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2), Ronald Gelaro, et al., 2017, J. Clim., doi: 10.1175/JCLI-D-16-0758.1"
-    },
-    {
-      "code": "merra2_prectotcorr_d",
-      "init": "climate/precip/merra2_prectotcorr_d.init",
-      "category": "Climate",
-      "subcategory": "Precipitation",
-      "name": "MERRA2 Total Surface Precipitation, bias corrected, Daily",
-      "unit": "mm/day",
-      "timeSeries": "daily",
-      "temporalCoverage": {
-        "start": "2000-01-01",
-        "end": "2015-12-31"
-      },
-      "project": "MERRA2",
-      "metadataLink": "https://gmao.gsfc.nasa.gov/reanalysis/MERRA-2/",
       "citation": "The Modern-Era Retrospective Analysis for Research and Applications, Version 2 (MERRA-2), Ronald Gelaro, et al., 2017, J. Clim., doi: 10.1175/JCLI-D-16-0758.1"
     },
     {

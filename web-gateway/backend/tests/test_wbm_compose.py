@@ -8,6 +8,7 @@ with `"base": "empty"` must pass `check_changes` and build the init the gateway 
 
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
@@ -29,12 +30,24 @@ NETWORK_IN = MODEL_INPUTS["4f39c9fa"]
 NETWORK = "/wbm/data/network/hyd_5m_CONUS_mississippi_patched.asc"
 PRECIP = "/wbm/data_init/climate/merra2_prectotcorr_d.init"  # 1980-01-01 to 2024-12-31
 AIR = "/wbm/data_init/climate/merra2_t2m_d.init"  # 1980-01-01 to 2024-12-31
-PRECIP_2000 = "/wbm/data/climate/precip/merra2_prectotcorr_d.init"  # 2000-01-01 to 2015-12-31
+#: a precipitation descriptor the recorded Climate input does not hold (its 2000-2015 copy was deleted
+#: 2026-12-15): added to the catalogue below so the common coverage of the chosen datasets is still tried
+PRECIP_SHORT = "/wbm/data_init/climate/short_precip_d.init"  # 2000-01-01 to 2015-12-31
 AWC = "/wbm/data_init/soil/harmonized_AWC_5min.init"
 ROOT = "/wbm/data_init/soil/Effective_Rooting_Depth_mod.init"
 
 #: the recorded model inputs, as `model_parameters.read_catalogue` gives them
 CATALOGUE = tuple((m["id"], m) for m in (published(p) for p in ("7571ae79", "d2f5a290", "4f39c9fa")))
+
+
+def _catalogue_with_short_precip():
+    climate = copy.deepcopy(published("7571ae79"))
+    precip = next(d for d in climate["datasets"] if d["init"].endswith("merra2_prectotcorr_d.init"))
+    climate["datasets"].append(
+        {**precip, "code": "short_precip_d", "init": "data_init/climate/short_precip_d.init",
+         "temporalCoverage": {"start": "2000-01-01", "end": "2015-12-31"}}
+    )
+    return ((climate["id"], climate), *CATALOGUE[1:])
 
 
 def params(**kw) -> JobParameters:
@@ -193,7 +206,7 @@ def _choices_of(*paths: str):
 
     known = {
         PRECIP: candidate(PRECIP, "Precipitation", "mm/d"),
-        PRECIP_2000: candidate(PRECIP_2000, "Precipitation", "mm/d"),
+        PRECIP_SHORT: candidate(PRECIP_SHORT, "Precipitation", "mm/d"),
         AIR: candidate(AIR, "Mean daily air temperature", "C"),
     }
     return Choices((), tuple(known[p] for p in paths), ())
@@ -331,9 +344,9 @@ def test_a_run_outside_the_common_coverage_of_the_chosen_forcing_is_reported_at_
 
 def test_the_coverage_is_the_common_one_of_the_datasets_actually_chosen():
     # the 2000-2015 descriptor of the precipitation: the common coverage with the 1980-2024 temperature is its own
-    parameters = complete(**{"MT_Precip.Primary": PRECIP_2000})
+    parameters = complete(**{"MT_Precip.Primary": PRECIP_SHORT})
     parameters.temporal_range_start, parameters.temporal_range_end = "2001-01-01", "2016-12-31"
-    found = problems_of(parameters, choices=_choices_of(PRECIP_2000, AIR))
+    found = problems_of(parameters, catalogue=_catalogue_with_short_precip(), choices=_choices_of(PRECIP_SHORT, AIR))
     assert [(p.rule, p.paths) for p in found] == [("run_period_outside_forcing", ("MT_Code_Name.Run_End",))]
     assert "2000-01-01 to 2015-12-31" in found[0].message
     assert problems_of(complete(), choices=_choices_of(PRECIP, AIR)) == []

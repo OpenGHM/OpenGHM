@@ -37,9 +37,9 @@ from test_wbm_switch_on import v2_links_every_input  # noqa: F401  (autouse: Gla
 from s3_fake import MODEL_INPUTS
 
 PRECIP = "MT_Precip.Primary"
-PRECIP_INIT = "/wbm/data/climate/precip/merra2_prectotcorr_d.init"
+PRECIP_INIT = "/wbm/data_init/climate/merra2_prectotcorr_d.init"
 AIR_T = "MT_airT.Primary"
-AIR_T_INIT = "/wbm/data/climate/airTemp/merra2_t2m_d.init"
+AIR_T_INIT = "/wbm/data_init/climate/merra2_t2m_d.init"
 IRR = "/wbm/data_init/irrigation/irrEfficiency.init"
 AREA = "/wbm/data_init/glaciers/global_rgi6_glaciers_area_1km.init"
 MELT = "/wbm/data_init/glaciers/glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m.init"
@@ -307,7 +307,7 @@ def test_a_save_refuses_a_key_a_malformed_number_and_a_constant_each_at_its_fiel
 
 def test_a_save_refuses_an_original_that_the_model_input_does_not_have(client, db, snapshots, bucket):
     make_draft(db, snapshots, "v2")
-    del bucket.objects[f"model-inputs/{MODEL_INPUTS['7571ae79']}/climate/precip/merra2_prectotcorr_d.init"]
+    del bucket.objects[f"model-inputs/{MODEL_INPUTS['7571ae79']}/data_init/climate/merra2_prectotcorr_d.init"]
     model_input.reset()
     response = patch(client, db, wire(fork({"Var_Scale": "2"})))
     assert response.status_code == 422
@@ -402,7 +402,7 @@ def test_the_original_values_are_served_for_the_panel(api, snapshots):
     assert response.json() == {
         "path": PRECIP_INIT, "name": "merra2_prectotcorr_d.init", "Code_Name": "merra2_prectotcorr_d",
         "Units": "mm/day", "Var_Scale": "86400", "Var_Offset": "0", "Time_Series": "daily",
-        "Start_Date": "2000-01-01", "End_Date": "2015-12-31",
+        "Start_Date": "1980-01-01", "End_Date": "2024-12-31",
     }
 
 

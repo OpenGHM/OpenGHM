@@ -273,8 +273,8 @@ Each `MT_*` key in the `.init` points at an **MT record** — itself a `.init`
 file, in the tree of the linked model inputs (mounted at `/wbm/data`):
 
 ```perl
-MT_Precip => { Primary => '/wbm/data/climate/precip/merra2_prectotcorr_d.init' },
-MT_airT   => { Primary => '/wbm/data/climate/airTemp/merra2_t2m_d.init' },
+MT_Precip => { Primary => '/wbm/data_init/climate/merra2_prectotcorr_d.init' },
+MT_airT   => { Primary => '/wbm/data_init/climate/merra2_t2m_d.init' },
 ```
 
 `dataset` is the record's own `Code_Name` field — read from inside that file,
@@ -681,9 +681,9 @@ snapshot's `MT_*` keys point at; see
 | `citation` | `citation`, else `Comment` holding a DOI | always — kept as the free string it already is |
 
 **`code` is read from inside the file, never assumed from its filename.** Four of
-the 41 published records declare a `Code_Name` that differs from their file's basename,
-and four `Code_Name`s are each declared by two files (`global_rgi6_glaciers_area_1km`,
-`root_depth`, `merra2_prectotcorr_d`, `merra2_t2m_d`; [wbm-init.md](wbm-init.md) section 8), which is why a dataset is identified by its
+the 39 published records declare a `Code_Name` that differs from their file's basename,
+and two `Code_Name`s are each declared by two files (`global_rgi6_glaciers_area_1km`,
+`root_depth`; [wbm-init.md](wbm-init.md) section 8), which is why a dataset is identified by its
 `init` path.
 
 `unit` and `temporalCoverage` are **omitted, not transcribed as empty or fake**,

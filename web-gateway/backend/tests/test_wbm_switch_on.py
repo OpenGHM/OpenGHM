@@ -104,7 +104,7 @@ def walk(nodes):
 def test_the_v2_model_inputs_datasets_are_candidates_and_23_9_0_refuses_the_ones_it_cannot_read(bucket):
     _, _, loaded = loaded_with_choices(bucket, "v2")
     found = {c.path: c for c in loaded.choices.candidates}
-    assert len(found) == 40  # the `datasets[]` of the six inputs the snapshot links here: 5 + 19 + 5 + 4 + 2 + 5
+    assert len(found) == 38  # the `datasets[]` of the six inputs the snapshot links here: 3 + 19 + 5 + 4 + 2 + 5
     melt = found[MELT]
     assert (melt.code, melt.time_series, melt.unit, melt.reason) == (
         "glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m", "monthly", "m3/sec", None,

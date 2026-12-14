@@ -39,9 +39,8 @@ from test_wbm_cross_rules import defaults, snapshot_of
 CLIMATE, SOIL, GLACIERS = MODEL_INPUTS["7571ae79"], MODEL_INPUTS["d2f5a290"], MODEL_INPUTS["5ec96e37"]
 CROPS = MODEL_INPUTS["fbf1305f"]
 
-#: the two descriptors of one precipitation dataset in the Climate input: 2000-2015 (climate/precip) and
-#: 1980-2018 (data_init/climate)
-PRECIP_2000 = "/wbm/data/climate/precip/merra2_prectotcorr_d.init"
+#: the descriptor of the precipitation dataset in the Climate input (1980-2024; its 2000-2015 twin under
+#: climate/precip was deleted 2026-12-15)
 PRECIP_1980 = "/wbm/data_init/climate/merra2_prectotcorr_d.init"
 TEMPERATURE = "/wbm/data_init/climate/merra2_t2m_d.init"
 AWC_30MIN = "/wbm/data_init/soil/harmonized_AWC_30min.init"
@@ -198,20 +197,19 @@ def test_the_loader_accepts_a_mark_on_a_file_field_and_refuses_a_pair_on_any_oth
 # ---- the candidates ---------------------------------------------------------------------------
 
 
-def test_v2_precipitation_is_offered_both_precipitation_descriptors_and_no_air_temperature(api, snapshots, catalogue):
+def test_v2_precipitation_is_offered_its_one_precipitation_descriptor_and_no_air_temperature(api, snapshots, catalogue):
     field = served(api, snapshots, "v2")["MT_Precip.Primary"]
     assert field["editable"] is True
     found = field["candidates"]
-    assert [c["value"] for c in found] == [PRECIP_2000, PRECIP_1980]
-    assert [c["current"] for c in found] == [True, False]
+    assert [c["value"] for c in found] == [PRECIP_1980]
+    assert [c["current"] for c in found] == [True]
     assert all(c["linked"] is True and c["disabled"] is None and c["repair"] is None for c in found)
     assert not any("t2m" in c["value"] for c in found)
     first = found[0]
     assert first["model_input"] == {"id": CLIMATE, "name": "WBM Ancillary Data: Climate", "category": "Climate"}
     assert first["subcategory"] == "Precipitation" and first["code"] == "merra2_prectotcorr_d"
     assert first["time_series"] == "daily" and first["unit"] == "mm/day"
-    assert first["temporal_coverage"] == {"start": "2000-01-01", "end": "2015-12-31"}
-    assert found[1]["temporal_coverage"] == {"start": "1980-01-01", "end": "2024-12-31"}
+    assert first["temporal_coverage"] == {"start": "1980-01-01", "end": "2024-12-31"}
     # a dataset has no box of its own: it is placed by the extent its model input declares
     assert first["spatial_coverage"] == {"north": 85.0, "south": -60.0, "east": 180.0, "west": -180.0}
     assert set(first) == {
@@ -222,8 +220,8 @@ def test_v2_precipitation_is_offered_both_precipitation_descriptors_and_no_air_t
 
 def test_the_mean_air_temperature_field_is_offered_the_temperature_and_no_precipitation(api, snapshots, catalogue):
     found = served(api, snapshots, "v2")["MT_airT.Primary"]["candidates"]
-    assert [c["value"] for c in found] == ["/wbm/data/climate/airTemp/merra2_t2m_d.init", TEMPERATURE]
-    assert [c["current"] for c in found] == [True, False]
+    assert [c["value"] for c in found] == [TEMPERATURE]
+    assert [c["current"] for c in found] == [True]
 
 
 def test_wyomings_available_water_capacity_is_offered_the_three_datasets_of_the_soil_input(api, snapshots, catalogue):
@@ -261,14 +259,14 @@ def test_a_dataset_of_an_input_the_snapshot_does_not_link_is_offered_with_linked
     assert [c["linked"] for c in rendered] == [False, False] and rendered[0]["model_input"]["id"] == SOIL
     # nothing of the linked inputs is lost: Climate is linked and offered for the precipitation as before
     precip = tree.field_choices(loaded.resolved.fields["MT_Precip.Primary"], loaded.values, loaded.choices)
-    assert [c.path for c in precip] == [PRECIP_2000, PRECIP_1980] and all(c.linked for c in precip)
+    assert [c.path for c in precip] == [PRECIP_1980] and all(c.linked for c in precip)
 
 
 def test_a_linked_input_the_catalogue_does_not_hold_is_still_offered(bucket):
     snapshot_id, doc, loaded = snapshot_of("v2")
     loaded = run(model_parameters.with_choices(doc, snapshot_id, loaded, ()))
     found = tree.field_choices(loaded.resolved.fields["MT_Precip.Primary"], loaded.values, loaded.choices)
-    assert [c.path for c in found] == [PRECIP_2000, PRECIP_1980]
+    assert [c.path for c in found] == [PRECIP_1980]
     assert found[0].input_name == "WBM Ancillary Data: Climate"  # from the input's own metadata.json
 
 
@@ -444,12 +442,12 @@ def patch(client, db, custom, **parameters):
 
 
 def test_a_draft_saves_a_linked_candidate_and_refuses_a_value_that_is_no_candidate_at_the_field(client, db, snapshots, catalogue):
-    make_draft(db, snapshots, "v2")
-    response = patch(client, db, {"MT_Precip.Primary": PRECIP_1980})
+    make_draft(db, snapshots, "wyoming")
+    response = patch(client, db, {"soilAWCapacity": AWC_5MIN_MER})
     assert response.status_code == 200, response.text
-    assert response.json()["parameters"]["custom_params"] == {"MT_Precip.Primary": PRECIP_1980}
+    assert response.json()["parameters"]["custom_params"] == {"soilAWCapacity": AWC_5MIN_MER}
     # the same value as the snapshot's own is not a change
-    assert patch(client, db, {"MT_Precip.Primary": PRECIP_2000}).json()["parameters"]["custom_params"] == {}
+    assert patch(client, db, {"soilAWCapacity": AWC_5MIN}).json()["parameters"]["custom_params"] == {}
     response = patch(client, db, {"MT_Precip.Primary": "/wbm/data/climate/x.init"})
     assert response.status_code == 422
     assert list(response.json()["detail"]["errors"]) == ["MT_Precip.Primary"]
@@ -459,18 +457,18 @@ def test_a_draft_saves_a_linked_candidate_and_refuses_a_value_that_is_no_candida
 
 
 def test_a_fork_of_a_chosen_dataset_takes_the_chosen_dataset_as_its_original(bucket):
-    _, _, v2 = loaded_with_catalogue("v2")
-    custom = {"MT_Precip.Primary": PRECIP_1980}
-    fork = DatasetFork(path="MT_Precip.Primary", original=PRECIP_1980, set={"Var_Scale": "1.1"})
-    assert forks.validate([fork], custom, v2.resolved, v2.values) == {}
-    assert check(v2, custom, [fork]) == {}
+    _, _, wyoming = loaded_with_catalogue("wyoming")
+    custom = {"soilAWCapacity": AWC_5MIN_MER}
+    fork = DatasetFork(path="soilAWCapacity", original=AWC_5MIN_MER, set={"Var_Scale": "1.1"})
+    assert forks.validate([fork], custom, wyoming.resolved, wyoming.values) == {}
+    assert check(wyoming, custom, [fork]) == {}
     # the field's own value in the init is no longer what it reads once a dataset is chosen for it
-    stale = DatasetFork(path="MT_Precip.Primary", original=PRECIP_2000, set={"Var_Scale": "1.1"})
-    assert forks.validate([stale], custom, v2.resolved, v2.values) == {
-        "MT_Precip.Primary": f"The original must be the dataset this field reads: {PRECIP_1980}."
+    stale = DatasetFork(path="soilAWCapacity", original=AWC_5MIN, set={"Var_Scale": "1.1"})
+    assert forks.validate([stale], custom, wyoming.resolved, wyoming.values) == {
+        "soilAWCapacity": f"The original must be the dataset this field reads: {AWC_5MIN_MER}."
     }
     # without a choice it is the init's value, as before
-    assert forks.validate([stale], {}, v2.resolved, v2.values) == {}
+    assert forks.validate([stale], {}, wyoming.resolved, wyoming.values) == {}
 
 
 # ---- the checks before a submit judge the chosen dataset --------------------------------------
@@ -494,29 +492,28 @@ def test_wyoming_with_another_root_depth_or_water_capacity_passes_the_checks(buc
     assert both.errors == [] and both.files_checked is True
 
 
-def test_v2_precipitation_on_the_1980_descriptor_covers_a_run_to_2016_and_the_default_descriptor_does_not(bucket):
-    end = {"temporal_range_end": "2016-12-31"}
-    default = checks_of("v2", {}, **end)
-    assert {e.rule for e in default.errors} == {"dataset_file_coverage", "run_period_outside_forcing"}
-    (error,) = [e for e in default.errors if e.rule == "dataset_file_coverage"]
-    assert "MT_Precip.Primary" in error.paths and "merra2_prectotcorr_d" in error.message and "2016" in error.message
-    # the air temperature reads a 2000-2015 descriptor too, so a run to 2016 needs both changed
-    assert {p for e in default.errors for p in e.paths} >= {"MT_Precip.Primary"}
-    only_precip = checks_of("v2", {"MT_Precip.Primary": PRECIP_1980}, **end)
-    (still,) = [e for e in only_precip.errors if e.rule == "dataset_file_coverage"]
-    assert "MT_airT.Primary" in still.paths and "MT_Precip.Primary" not in still.paths
-    chosen = checks_of("v2", {"MT_Precip.Primary": PRECIP_1980, "MT_airT.Primary": TEMPERATURE}, **end)
+def test_v2_forcing_covers_a_run_to_2024_and_a_run_past_it_is_refused_at_both_datasets(bucket):
+    # both datasets the run reads declare and hold 1980-2024 (the 2000-2015 copies were deleted 2026-12-15)
+    assert checks_of("v2", {}, temporal_range_end="2016-12-31").errors == []
+    past = checks_of("v2", {}, temporal_range_end="2025-12-31")
+    assert {e.rule for e in past.errors} == {"dataset_file_coverage", "run_period_outside_forcing"}
+    (error,) = [e for e in past.errors if e.rule == "dataset_file_coverage"]
+    assert {"MT_Precip.Primary", "MT_airT.Primary"} <= set(error.paths)
+    assert "merra2_prectotcorr_d" in error.message and "2025" in error.message
+    chosen = checks_of("v2", {"MT_Precip.Primary": PRECIP_1980, "MT_airT.Primary": TEMPERATURE}, temporal_range_end="2016-12-31")
     assert chosen.errors == [] and chosen.files_checked is True
 
 
 def test_the_run_the_rules_judge_reads_the_chosen_dataset(bucket):
-    snapshot_id, doc, loaded = loaded_with_catalogue("v2")
-    parameters = defaults(doc, custom_params={"MT_Precip.Primary": PRECIP_1980})
+    snapshot_id, doc, loaded = loaded_with_catalogue("wyoming")
+    parameters = defaults(doc, custom_params={"soilAWCapacity": AWC_5MIN_MER})
     run_ = cross_rules.effective_run(doc, loaded, parameters)
-    assert run_.values["MT_Precip"]["Primary"] == PRECIP_1980 and "MT_Precip.Primary" in run_.changed
+    assert "soilAWCapacity" in run_.changed
+    assert AWC_5MIN_MER in str(run_.values) and AWC_5MIN not in str(run_.values)
     # a value the save would refuse is not applied
-    bad = defaults(doc, custom_params={"MT_Precip.Primary": "/wbm/data_init/x.init"})
-    assert cross_rules.effective_run(doc, loaded, bad).values["MT_Precip"]["Primary"] == PRECIP_2000
+    bad = defaults(doc, custom_params={"soilAWCapacity": "/wbm/data_init/x.init"})
+    unchanged = cross_rules.effective_run(doc, loaded, bad)
+    assert AWC_5MIN in str(unchanged.values) and "soilAWCapacity" not in unchanged.changed
 
 
 def test_the_checks_route_judges_a_chosen_dataset_with_the_catalogue(api, db, snapshots, catalogue):
@@ -526,7 +523,7 @@ def test_the_checks_route_judges_a_chosen_dataset_with_the_catalogue(api, db, sn
     ).json()
     body.pop("storage")  # the caller's run storage (ADR 0058), checked in test_run_storage
     assert body == {"errors": [], "warnings": [], "files_checked": True, "compute": None}
-    body = ask(api, db, snapshots, "v2", temporal_range_end="2016-12-31").json()
+    body = ask(api, db, snapshots, "v2", temporal_range_end="2025-12-31").json()
     assert [e["rule"] for e in body["errors"]] == ["dataset_file_coverage", "run_period_outside_forcing"]
     assert body["errors"][1]["paths"] == ["MT_Code_Name.Run_End"]
 

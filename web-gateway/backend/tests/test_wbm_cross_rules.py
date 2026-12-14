@@ -383,13 +383,13 @@ def test_muskingum_on_22_warns_when_a_module_replaces_it_and_always_notes():
 def test_the_air_temperature_end_stands_in_for_a_missing_run_end(bucket):
     values = copy.deepcopy(v2_values())
     del values["MT_Code_Name"]["Run_End"]
-    air_t = run(mi.read_container_init(mi.Source("s", (MODEL_INPUT_V2,)), "/wbm/data/climate/airTemp/merra2_t2m_d.init"))
-    ctx = make_ctx(values, inits={"/wbm/data/climate/airTemp/merra2_t2m_d.init": air_t})
-    assert cr._airt_end(ctx) == "2015-12-31"
+    air_t = run(mi.read_container_init(mi.Source("s", (MODEL_INPUT_V2,)), "/wbm/data_init/climate/merra2_t2m_d.init"))
+    ctx = make_ctx(values, inits={"/wbm/data_init/climate/merra2_t2m_d.init": air_t})
+    assert cr._airt_end(ctx) == "2024-12-31"
     assert issues("run_start_before_end", ctx) == []
-    values["Spinup"]["Start"] = "2016-01-01"
+    values["Spinup"]["Start"] = "2025-01-01"
     ctx = make_ctx(values, inits=ctx.inits)
-    assert "starts on 2016-01-01 but ends on 2015-12-31" in say("run_start_before_end", ctx)
+    assert "starts on 2025-01-01 but ends on 2024-12-31" in say("run_start_before_end", ctx)
 
 
 def init_file(**keys) -> mi.InitFile:
@@ -526,11 +526,11 @@ def test_each_published_run_passes_every_rule_at_its_defaults(bucket, name):
 
 
 def test_the_v2_run_is_judged_on_the_files_not_on_the_dates_its_init_declares(bucket):
-    # `merra2_prectotcorr_d.init` declares 2000-01-01 to 2015-12-31; the Climate input holds the files of 1980 to 2024
+    # `merra2_prectotcorr_d.init` declares 1980-01-01 to 2024-12-31, which the files of the Climate input match
     snapshot_id, doc, loaded = snapshot_of("v2")
     source = run(mi.source_of(snapshot_id, doc))
     ctx = run(cr.gather_files(source, cr.effective_run(doc, loaded, defaults(doc))))
-    assert ctx.inits["/wbm/data/climate/precip/merra2_prectotcorr_d.init"].get("End_Date") == "2015-12-31"
+    assert ctx.inits["/wbm/data_init/climate/merra2_prectotcorr_d.init"].get("End_Date") == "2024-12-31"
     assert ctx.problems == {}
     fields = {t.field for t in cr.dataset_targets(ctx)}
     assert fields == {"Network", "MT_Precip.Primary", "MT_airT.Primary", "soilAWCapacity", "rootingDepth", "openWaterEvap"}
@@ -549,19 +549,19 @@ def test_a_run_ending_after_the_last_precipitation_file_is_refused_with_the_data
 
 
 def test_a_spinup_starting_before_the_data_is_refused_at_the_spinup_start(bucket):
-    found = failed(check("v2", custom_params={"Spinup.Start": "1999-01-01"}))["dataset_file_coverage"]
+    found = failed(check("v2", custom_params={"Spinup.Start": "1979-01-01"}))["dataset_file_coverage"]
     assert (
-        "The dataset merra2_prectotcorr_d read by MT_Precip.Primary has no data for 1999-01-01: "
-        "its Start_Date and End_Date run from 2000-01-01 to 2015-12-31." in found.message
+        "The dataset merra2_prectotcorr_d read by MT_Precip.Primary has no data for 1979-01-01: "
+        "its Start_Date and End_Date run from 1980-01-01 to 2024-12-31." in found.message
     )
     assert "Spinup.Start" in found.paths and "MT_Precip.Primary" in found.paths
-    # only the dates are said: no file of 1999 is looked for, since no date of the dataset is 1999
+    # only the dates are said: no file of 1979 is looked for, since no date of the dataset is 1979
     assert "no file" not in found.message
 
 
 def test_a_run_that_starts_before_the_data_is_refused_at_the_run_start(bucket):
-    found = failed(check("v2", temporal_range_start="1999-06-01", custom_params={"Spinup.Loops": "0"}))["dataset_file_coverage"]
-    assert "has no data for 1999-06-01" in found.message
+    found = failed(check("v2", temporal_range_start="1979-06-01", custom_params={"Spinup.Loops": "0"}))["dataset_file_coverage"]
+    assert "has no data for 1979-06-01" in found.message
     assert "MT_Code_Name.Run_Start" in found.paths
 
 
@@ -1123,8 +1123,8 @@ def forcing_catalogue(start: str = "2000-01-01", end: str = "2015-12-31") -> lis
     """The two forcing datasets of the v2 snapshot as a catalogue declares them."""
     coverage = {"start": start, "end": end}
     return [(MODEL_INPUT_V2, {"datasets": [
-        {"name": "merra2_prectotcorr_d", "init": "climate/precip/merra2_prectotcorr_d.init", "temporalCoverage": coverage},
-        {"name": "merra2_t2m_d", "init": "climate/airTemp/merra2_t2m_d.init", "temporalCoverage": coverage},
+        {"name": "merra2_prectotcorr_d", "init": "data_init/climate/merra2_prectotcorr_d.init", "temporalCoverage": coverage},
+        {"name": "merra2_t2m_d", "init": "data_init/climate/merra2_t2m_d.init", "temporalCoverage": coverage},
     ]})]
 
 
