@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Hero } from "@/components/landing/hero";
 import { ChallengeSection } from "@/components/landing/challenge-section";
 import { FeaturesSection } from "@/components/landing/features-section";
@@ -6,6 +7,8 @@ import { UseCasesSection } from "@/components/landing/use-cases-section";
 import { CtaSection } from "@/components/landing/cta-section";
 import { Footer } from "@/components/landing/footer";
 import { PageBody } from "@/components/layout/page-hero";
+
+export const metadata: Metadata = { title: "Home | OpenGHM" };
 
 export default function HomePage() {
   return (

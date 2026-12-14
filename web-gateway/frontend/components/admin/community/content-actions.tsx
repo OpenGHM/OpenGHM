@@ -138,7 +138,7 @@ export function DeleteItemsDialog({
   const isFile = noun === "files";
 
   const description = isFile
-    ? `${many ? "The files are" : "The file is"} gone for good. If a workshop, tutorial or page uses ${many ? "one of them" : "it"}, that page shows a broken image or link until you change it.`
+    ? `${many ? "The files are" : "The file is"} gone for good. ${many ? "One that" : "A file that"} a workshop, tutorial, news post or publication still uses cannot be deleted: remove it from that item first.`
     : `${many ? "They are" : "It is"} removed from ${noun === "news" ? "the site and the home page" : "the Community page"} and cannot be restored.`;
 
   return (

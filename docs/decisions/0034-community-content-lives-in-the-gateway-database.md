@@ -96,9 +96,10 @@ rich text is whitelisted ProseMirror JSON that is rendered without raw HTML.**
 - The database grows with the files, to at most 25 MiB each. If the uploads
   ever outgrow that, moving the bucket to Anvil S3 means giving the backend a
   credential, which is a decision of its own.
-- A file deleted while a page still shows it leaves a broken image; the admin
-  page lists the files so one can be found before it is removed. Nothing checks
-  references.
+- A file an item still uses (cover, link or body, drafts included) cannot be
+  deleted: the delete answers `409 file_in_use` naming the items, so a page
+  never shows a broken image. (Amended 2026-12-15; the first version checked
+  nothing.)
 - Files are served by the backend through the frontend's proxy route, so a view
   costs the backend a read; the immutable, year-long `Cache-Control` keeps that
   to the first.

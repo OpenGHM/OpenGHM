@@ -3,7 +3,7 @@
 `SingleLine` is for a title, a name, a label: no control character at all (NUL, tab, newline, DEL and
 the C1 range are all refused). `MultiLine` is for a field that is a paragraph or a code snippet by
 design: the same, except tab, newline and carriage return. Neither strips or trims; a model that wants
-that sets `str_strip_whitespace` itself. A lone surrogate is refused too, since Mongo cannot store it.
+that sets `str_strip_whitespace` itself. Both also refuse the text-direction overrides in `BIDI_CONTROLS` (LRM and RLM, and ordinary right-to-left letters, stay). A lone surrogate is refused too, since Mongo cannot store it.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ def _check(value: str, allowed: str) -> str:
     for c in value:
         if c not in allowed and (ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0):
             raise PydanticCustomError("invalid_text", "must not contain control characters")
+        if c in BIDI_CONTROLS:
+            raise PydanticCustomError("invalid_text", "must not contain text-direction override characters")
     return value
 
 

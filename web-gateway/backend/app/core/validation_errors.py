@@ -32,6 +32,21 @@ def _sendable(error: dict) -> dict:
     return error
 
 
+def _say_characters(error: dict) -> dict:
+    """A text field's length limit says "items" when the field is a `SingleLine` or `MultiLine`: the check
+    runs after that type's validator, as pydantic's generic length check, whose words are for lists. The
+    input of such an error is text, so say characters, as pydantic does for a plain `str`."""
+    if error.get("type") not in ("too_long", "too_short") or not isinstance(error.get("input"), str):
+        return error
+    ctx = error.get("ctx") or {}
+    limit = ctx.get("max_length" if error["type"] == "too_long" else "min_length")
+    if limit is None:
+        return error
+    if error["type"] == "too_long":
+        return {**error, "type": "string_too_long", "msg": f"String should have at most {limit} characters"}
+    return {**error, "type": "string_too_short", "msg": f"String should have at least {limit} characters"}
+
+
 async def request_validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    errors = [_sendable(e) for e in exc.errors()[:MAX_ERRORS]]
+    errors = [_sendable(_say_characters(e)) for e in exc.errors()[:MAX_ERRORS]]
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})

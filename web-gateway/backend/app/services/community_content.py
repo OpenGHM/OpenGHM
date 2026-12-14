@@ -88,14 +88,22 @@ def _has_host(value: str) -> bool:
     return bool(parts.hostname)
 
 
+def _check_host(value: str) -> None:
+    """An http(s) address needs a host and carries no `user:password@`: credentials in a link are shown to
+    every reader and sent on every click."""
+    if not _has_host(value):
+        raise ValueError("The address has no host.")
+    if "@" in urlsplit(value).netloc:
+        raise ValueError("An address cannot contain a user name or password.")
+
+
 def check_link_url(value: object) -> str:
     """A link a reader may follow: http(s)://, mailto:, or a path on this site
     that starts with `/` (never `//`, which is another host)."""
     value = _check_url_text(value)
     low = value.lower()
     if low.startswith(("http://", "https://")):
-        if not _has_host(value):
-            raise ValueError("The address has no host.")
+        _check_host(value)
         return value
     if low.startswith("mailto:") and len(value) > len("mailto:"):
         return value
@@ -110,6 +118,7 @@ def check_web_url(value: object) -> str:
     value = _check_url_text(value)
     if not value.lower().startswith(("http://", "https://")) or not _has_host(value):
         raise ValueError("Use an absolute http:// or https:// address with a host.")
+    _check_host(value)
     return value
 
 
@@ -120,7 +129,9 @@ def check_web_or_mailto_url(value: object) -> str:
         return value
     try:
         return check_web_url(value)
-    except ValueError:
+    except ValueError as exc:
+        if "user name" in str(exc):
+            raise
         raise ValueError("Use an absolute http:// or https:// address, or a mailto: address.") from None
 
 
@@ -128,8 +139,7 @@ def check_image_url(value: object) -> str:
     """An image: https://, or a file uploaded to the Community page."""
     value = _check_url_text(value)
     if value.lower().startswith("https://"):
-        if not _has_host(value):
-            raise ValueError("The address has no host.")
+        _check_host(value)
         return value
     if _FILE_URL_RE.fullmatch(value):
         return value

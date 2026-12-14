@@ -12,6 +12,7 @@ from datetime import date
 
 import pytest
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 from gridfs_fake import FakeBucket
@@ -20,6 +21,7 @@ from route_helpers import FakeDB, token_for
 from app.api.v1 import community as community_router
 from app.core import audit, authz
 from app.core.config import settings
+from app.core.validation_errors import request_validation_handler
 from app.core.roles import Role
 from app.services import community_content, community_files
 
@@ -47,6 +49,7 @@ def mongo(monkeypatch) -> FakeDB:
 @pytest.fixture
 def http(mongo) -> TestClient:
     app = FastAPI()
+    app.add_exception_handler(RequestValidationError, request_validation_handler)
     app.include_router(community_router.router, prefix="/api/v1")
     app.include_router(community_router.admin_router, prefix="/api/v1")
     return TestClient(app)
@@ -1172,3 +1175,89 @@ def test_today_is_read_in_purdues_time_zone(monkeypatch):
     assert community_content.site_today() == dt.date(2026, 12, 14)
     assert community_content.workshop_status("2026-12-14", None) == "upcoming"
     assert community_content.workshop_status("2026-12-13", None) == "past"
+
+
+# ---- round-5 leftovers --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("char", ["\u202e", "\u202a", "\u2066", "\u2069"])
+def test_a_text_direction_override_is_refused_in_every_written_field(http, mongo, char):
+    posts = [
+        ("news", {"state": "published", "slug": "n", "title": f"News{char}"}),
+        ("news", {"state": "published", "slug": "n", "title": "N", "summary": f"a{char}b"}),
+        ("workshops", workshop(location=f"Room{char}")),
+        ("tutorials", tutorial(snippet=f"x{char}")),
+        ("publications", publication(citation=f"Cite{char}")),
+        ("publications", publication(authors=f"Doe{char}")),
+        ("workshops", workshop(body=doc(paragraph(f"text{char}")))),
+    ]
+    for kind, body in posts:
+        assert http.post(f"{ADMIN_URL}/{kind}", json=body, headers=ADMIN).status_code == 422, (kind, body)
+
+
+def test_right_to_left_letters_and_direction_marks_are_ordinary_text(http):
+    for title in ("\u0645\u0631\u062d\u0628\u0627", "left\u200eright\u200f"):
+        create(http, "publications", publication(title=title))
+
+
+@pytest.mark.parametrize("url", ["https://user:pw@example.org/x", "http://user@example.org", "https://@example.org"])
+def test_a_web_address_with_credentials_is_refused(http, url):
+    r = http.post(f"{ADMIN_URL}/publications", json=publication(link_label="DOI", link_url=url), headers=ADMIN)
+    assert r.status_code == 422 and "user name or password" in r.text
+    assert http.post(
+        f"{ADMIN_URL}/workshops", json=workshop(signup={"label": "Go", "url": url}), headers=ADMIN
+    ).status_code == 422
+    assert http.post(
+        f"{ADMIN_URL}/workshops", json=workshop(materials=[{"name": "m", "url": url}]), headers=ADMIN
+    ).status_code == 422
+    assert http.post(
+        f"{ADMIN_URL}/workshops", json=workshop(cover={"url": url.replace("http:", "https:")}), headers=ADMIN
+    ).status_code == 422
+    link = {"type": "text", "text": "x", "marks": [{"type": "link", "attrs": {"href": url}}]}
+    body = doc({"type": "paragraph", "content": [link]})
+    assert http.post(f"{ADMIN_URL}/workshops", json=workshop(body=body), headers=ADMIN).status_code == 422
+
+
+def test_an_address_with_an_at_sign_in_the_path_is_fine(http):
+    create(http, "publications", publication(link_label="DOI", link_url="https://example.org/a@b?u=x@y"))
+
+
+def test_a_too_long_citation_says_characters_not_items(http):
+    r = http.post(f"{ADMIN_URL}/publications", json=publication(citation="x" * 2001), headers=ADMIN)
+    assert r.status_code == 422
+    msg = r.json()["detail"][0]["msg"]
+    assert "2000 characters" in msg and "items" not in msg
+    r = http.post(f"{ADMIN_URL}/publications", json=publication(title="x" * 401), headers=ADMIN)
+    assert "400 characters" in r.json()["detail"][0]["msg"]
+
+
+def _use_file(http, kind, body, file_id):
+    assert http.post(f"{ADMIN_URL}/{kind}", json=body, headers=ADMIN).status_code == 201
+
+
+def test_a_file_a_post_or_workshop_still_uses_is_not_deleted(http, mongo):
+    cover = upload(http, "cover.png", PNG).json()
+    inbody = upload(http, "in-body.png", PNG).json()
+    free = upload(http, "free.png", PNG).json()
+    _use_file(http, "workshops", workshop("w", title="My workshop", cover={"url": cover["url"]}), cover["id"])
+    image = {"type": "image", "attrs": {"src": inbody["url"]}}
+    news = {"state": "draft", "slug": "n", "title": "My post", "body": doc(image)}
+    _use_file(http, "news", news, inbody["id"])
+
+    r = http.delete(f"{ADMIN_URL}/files/{cover['id']}", headers=ADMIN)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "file_in_use"
+    assert 'cover.png" is used by workshop "My workshop"' in r.json()["detail"]["message"]
+    r = http.delete(f"{ADMIN_URL}/files/{inbody['id']}", headers=ADMIN)
+    assert r.status_code == 409 and 'news post "My post"' in r.json()["detail"]["message"]
+    assert http.get(f"{PUBLIC}/files/{cover['id']}").status_code == 200
+
+    # A bulk request with one used file deletes none of them.
+    r = http.post(f"{ADMIN_URL}/files/bulk-delete", json={"ids": [free["id"], cover["id"]]}, headers=ADMIN)
+    assert r.status_code == 409 and "cover.png" in r.json()["detail"]["message"]
+    assert http.get(f"{PUBLIC}/files/{free['id']}").status_code == 200
+
+    assert http.delete(f"{ADMIN_URL}/files/{free['id']}", headers=ADMIN).status_code == 204
+    # Once the item lets go of it, the file can go.
+    ws = next(iter(mongo.community_workshops.docs.values()))
+    assert http.put(f"{ADMIN_URL}/workshops/{ws['_id']}", json=workshop("w", cover=None), headers=ADMIN).status_code == 200
+    assert http.delete(f"{ADMIN_URL}/files/{cover['id']}", headers=ADMIN).status_code == 204

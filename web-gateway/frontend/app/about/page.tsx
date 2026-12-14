@@ -9,7 +9,7 @@ import { CONTACT_EMAIL } from "@/lib/contact";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
-  title: "About Us | OpenGHM Gateway",
+  title: "About Us | OpenGHM",
   description:
     "Learn about the OpenGHM team, mission, and partners advancing open hydrologic science.",
 };

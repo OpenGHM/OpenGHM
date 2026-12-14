@@ -18,7 +18,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OpenGHM Gateway",
+  // A page sets its own "<page> | OpenGHM"; this is the fallback for one that does not.
+  title: "OpenGHM",
   description: "FAIR Cyberinfrastructure for Global Hydrologic Modeling",
 };
 

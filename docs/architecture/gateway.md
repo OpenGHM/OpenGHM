@@ -892,7 +892,10 @@ The lists act on several rows at once: `POST /{workshops|tutorials|publications|
 with `{"action": "delete" | "publish" | "draft", "ids": [...]}` and
 `POST /files/bulk-delete` with `{"ids": [...]}`, 1 to 200 unique ids each.
 They answer `{"done": [...], "missing": [...]}`: an id with no item is
-reported, not an error, and the rest are still done. `publish` and `draft`
+reported, not an error, and the rest are still done. A file that a workshop,
+tutorial, news post or publication still uses (cover, link or body, drafts
+included) is not deleted: `DELETE /files/{id}` and `files/bulk-delete` answer `409 file_in_use`, the message
+naming the items, and a bulk request deletes nothing then. `publish` and `draft`
 change only `state`, `updated_at` and `updated_by` (the console calls the states Visible
 and Hidden).
 Every write is an audit event in the `content` category, `community.<kind>.create`,

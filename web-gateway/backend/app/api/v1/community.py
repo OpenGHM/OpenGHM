@@ -607,12 +607,58 @@ async def list_files(_user: TokenPayload = Depends(_content_manager)):
     return await community_files.list_files()
 
 
+_FILE_USERS = ((WORKSHOPS, "workshop"), (TUTORIALS, "tutorial"), (NEWS, "news post"), (PUBLICATIONS, "publication"))
+
+
+def _mentions(value: Any, needle: str) -> bool:
+    """Whether `needle` is in any string of a stored document, however deep (a cover, a link, a body)."""
+    if isinstance(value, str):
+        return needle in value
+    if isinstance(value, dict):
+        return any(_mentions(v, needle) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_mentions(v, needle) for v in value)
+    return False
+
+
+async def _file_uses(file_ids: list[str]) -> dict[str, list[str]]:
+    """For each id that some item still uses (as a cover, a link or in a body, drafts included): where, as
+    `workshop "Title"`. Deleting such a file would leave a dangling address in the item."""
+    db = get_db()
+    needles = {file_id: community_content.FILE_URL_PREFIX + file_id for file_id in file_ids}
+    uses: dict[str, list[str]] = {}
+    for collection, noun in _FILE_USERS:
+        async for doc in db[collection].find({}):
+            for file_id, needle in needles.items():
+                if _mentions(doc, needle):
+                    uses.setdefault(file_id, []).append(f'{noun} "{doc.get("title") or doc["_id"]}"')
+    return uses
+
+
+def _file_in_use(uses: dict[str, list[str]], names: dict[str, str]) -> HTTPException:
+    """409 naming each file and the items that use it; nothing was deleted."""
+    parts = []
+    for file_id, where in uses.items():
+        shown = ", ".join(where[:5]) + (f" and {len(where) - 5} more" if len(where) > 5 else "")
+        parts.append(f'"{names.get(file_id, file_id)}" is used by {shown}')
+    many = len(uses) > 1
+    message = (
+        "; ".join(parts)
+        + f". Remove {'them' if many else 'it'} from {'those items' if many else 'the item'} first, "
+        "or the page would show a broken file. Nothing was deleted."
+    )
+    return _error(409, "file_in_use", message)
+
+
 @admin_router.delete("/files/{file_id}", status_code=204)
 async def delete_file(file_id: str, user: TokenPayload = Depends(_content_manager)):
     stored = await community_files.open_file(file_id)
     if stored is None:
         raise _not_found("file")
     info = community_files.describe(stored)
+    uses = await _file_uses([file_id])
+    if uses:
+        raise _file_in_use(uses, {file_id: info["filename"]})
     await community_files.delete_file(file_id)
     await _audit(user, "community.file.delete", file_id, filename=info["filename"])
     return Response(status_code=204)
@@ -621,16 +667,21 @@ async def delete_file(file_id: str, user: TokenPayload = Depends(_content_manage
 @admin_router.post("/files/bulk-delete", response_model=BulkResult)
 async def bulk_delete_files(body: BulkDeleteRequest, user: TokenPayload = Depends(_content_manager)):
     """Delete each listed file, audited as `community.file.delete`; an id with
-    no file is reported in `missing`."""
+    no file is reported in `missing`. If an item still uses any of the files the answer is 409 and none is
+    deleted."""
+    found: dict[str, dict] = {}
+    for file_id in body.ids:
+        stored = await community_files.open_file(file_id)
+        if stored is not None:
+            found[file_id] = community_files.describe(stored)
+    uses = await _file_uses(list(found))
+    if uses:
+        raise _file_in_use(uses, {i: found[i]["filename"] for i in uses})
     done: list[str] = []
     missing: list[str] = []
     for file_id in body.ids:
-        stored = await community_files.open_file(file_id)
-        if stored is None:
-            missing.append(file_id)
-            continue
-        info = community_files.describe(stored)
-        if not await community_files.delete_file(file_id):
+        info = found.get(file_id)
+        if info is None or not await community_files.delete_file(file_id):
             missing.append(file_id)
             continue
         await _audit(user, "community.file.delete", file_id, filename=info["filename"])

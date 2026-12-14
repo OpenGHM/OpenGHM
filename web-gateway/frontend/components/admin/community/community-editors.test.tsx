@@ -624,7 +624,7 @@ describe("the media library", () => {
     render(<FilesLibrary files={files} />);
     fireEvent.click(screen.getByRole("button", { name: "Delete slides.pdf" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText(/broken image or link/)).toBeTruthy();
+    expect(within(dialog).getByText(/still uses cannot be deleted/)).toBeTruthy();
     expect(within(dialog).getByText("“slides.pdf”")).toBeTruthy();
     expect(actions.bulkDeleteFiles).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete file" }));
@@ -656,7 +656,7 @@ describe("the media library", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Delete 2 files?")).toBeTruthy();
-    expect(within(dialog).getByText(/broken image or link/)).toBeTruthy();
+    expect(within(dialog).getByText(/still uses cannot be deleted/)).toBeTruthy();
     expect(within(dialog).getByText("“photo.jpg” and “slides.pdf”")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete 2 files" }));
     await waitFor(() => expect(actions.bulkDeleteFiles).toHaveBeenCalledWith(files.map((f) => f.id)));
