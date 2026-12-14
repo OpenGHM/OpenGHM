@@ -235,6 +235,49 @@ const EDITABLE_TYPES: ReadonlySet<FieldType> = new Set(["number", "int", "enum",
  *  `-0.5`. Anything else is returned as it came. */
 export const withLeadingZero = (text: string): string => text.replace(/^([-+]?)\.(?=[0-9])/, "$10.");
 
+/** What a number box hands over for text the browser cannot read as a number (`5e`, `1e400`: `value` is `""` and
+ *  `validity.badInput` is set). It is not a number, so `numberProblem` refuses it, and it is not `""`, which means
+ *  "remove the key from the init". */
+export const UNREADABLE_NUMBER = "?";
+
+const NUMBER_TEXT = /^[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?$/;
+const INT_TEXT = /^[-+]?[0-9]+$/;
+const shortNumber = (x: number): string => String(Number(x.toPrecision(6)));
+
+/**
+ * What is wrong with a number typed for a field, in the backend's words (`wbm_init/validate.py`), or null: text that
+ * is not a number (or not a whole one for an int), one too large to hold, one outside the field's `min` and `max`.
+ * Empty text is not a problem (it removes the key). Only a field typed as a number or an int is checked.
+ */
+export function numberProblem(field: ParamField, text: string | null | undefined): string | null {
+  if (text == null || field.edit_as != null || (field.type !== "number" && field.type !== "int")) return null;
+  const t = text.trim();
+  if (t === "") return null;
+  const whole = field.type === "int";
+  if (!(whole ? INT_TEXT : NUMBER_TEXT).test(t)) return whole ? "Use a whole number." : "Use a number like 0.5 or 2e-3.";
+  const n = Number(t);
+  if (!Number.isFinite(n)) return "The number is too large.";
+  const { min, max } = field;
+  if (min != null && max != null && !(min <= n && n <= max)) return `Must be between ${shortNumber(min)} and ${shortNumber(max)}.`;
+  if (min != null && n < min) return `Must be at least ${shortNumber(min)}.`;
+  if (max != null && n > max) return `Must be at most ${shortNumber(max)}.`;
+  return null;
+}
+
+/** The `numberProblem`s of the numbers a draft has changed among `fields`, by path: what keeps a drawer's Apply off. */
+export function changedNumberProblems(
+  fields: readonly ParamField[],
+  custom: CustomParams | null | undefined
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    if (!isChanged(f.path, custom)) continue;
+    const message = numberProblem(f, custom![f.path]);
+    if (message) out[f.path] = message;
+  }
+  return out;
+}
+
 /** Whether a field is given a dataset from the model input (a module being switched on). */
 export const hasCandidates = (field: ParamField): boolean => field.candidates != null && field.candidates.length > 0;
 

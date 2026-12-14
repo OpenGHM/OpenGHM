@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { drawerParameters } from "@/lib/workspace/parameter-list";
 import { describeShowIf, showIfHolds } from "@/lib/workspace/show-if";
-import { isEditableField, resetPath, setFieldValue, valueType, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
+import { UNREADABLE_NUMBER, changedNumberProblems, isEditableField, resetPath, setFieldValue, valueType, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 
 /** The id of the "All parameters" button, which the drawer gives focus back to. */
 export const ALL_PARAMETERS_ID = "all-parameters";
@@ -120,10 +120,10 @@ function Control({ field, id, value, invalid, onChange }: { field: ParamField; i
           step={type === "int" ? 1 : "any"}
           min={field.min ?? undefined}
           max={field.max ?? undefined}
-          value={value}
+          value={value === UNREADABLE_NUMBER ? "" : value}
           aria-invalid={invalid || undefined}
           className="h-9 w-[110px] rounded-lg [appearance:textfield] text-right font-mono md:text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value === "" && e.target.validity.badInput ? UNREADABLE_NUMBER : e.target.value)}
         />
         {field.unit && <span className="text-[13px] text-muted-foreground">{field.unit}</span>}
       </span>
@@ -224,6 +224,10 @@ export function AllParametersDrawer({
     return () => window.clearTimeout(timer);
   }, [target]);
   const dirty = JSON.stringify(staged ?? null) !== JSON.stringify(custom ?? null);
+  const numberProblems = changedNumberProblems(
+    classified.filter((c) => c.applies && c.changeable).map((c) => c.p.field),
+    staged
+  );
   return (
     <SettingDrawer
       eyebrow="Model parameters"
@@ -232,7 +236,7 @@ export function AllParametersDrawer({
       description={`${count} settings that have no row of their own. Each runs with WBM's default unless you change it.`}
       returnTo={ALL_PARAMETERS_ID}
       className="sm:max-w-[600px]"
-      canApply={dirty}
+      canApply={dirty && Object.keys(numberProblems).length === 0}
       onApply={() => onApply(staged, forks === null ? null : [...forks])}
       onClose={onClose}
     >
@@ -249,7 +253,7 @@ export function AllParametersDrawer({
                     item={item}
                     value={shownValue(field, staged)}
                     changed={staged != null && field.path in staged}
-                    error={errors[field.path]}
+                    error={errors[field.path] ?? numberProblems[field.path]}
                     onChange={(value) => setStaged((now) => setFieldValue(now, field, value))}
                     onReset={() => setStaged((now) => resetPath(now, field.path))}
                   />

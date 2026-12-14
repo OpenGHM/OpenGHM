@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   allFields,
+  numberProblem,
+  UNREADABLE_NUMBER,
   allModules,
   calibrationBar,
   changedBelow,
@@ -508,5 +510,22 @@ describe("withLeadingZero", () => {
 
   it("leaves everything else as typed", () => {
     for (const text of ["", "5", "5.", "0.5", "-1", "1e3", "abc", "."]) expect(withLeadingZero(text)).toBe(text);
+  });
+});
+
+describe("numberProblem", () => {
+  const f = (over: Partial<ParamField>): ParamField => ({ ...(allFields(fakeModelParameters().groups).find((x) => x.path === "wbmParam.alpha")!), ...over });
+
+  it("says what the backend says, and nothing of an empty box or a value in range", () => {
+    expect(numberProblem(f({ min: 0, max: 1 }), "")).toBeNull();
+    expect(numberProblem(f({ min: 0, max: 1 }), "0.5")).toBeNull();
+    expect(numberProblem(f({ min: 0, max: 1 }), "1.5")).toBe("Must be between 0 and 1.");
+    expect(numberProblem(f({ min: 0, max: null }), "-1")).toBe("Must be at least 0.");
+    expect(numberProblem(f({ min: null, max: 3 }), "4")).toBe("Must be at most 3.");
+    expect(numberProblem(f({}), "abc")).toBe("Use a number like 0.5 or 2e-3.");
+    expect(numberProblem(f({}), UNREADABLE_NUMBER)).toBe("Use a number like 0.5 or 2e-3.");
+    expect(numberProblem(f({}), "1e400")).toBe("The number is too large.");
+    expect(numberProblem(f({ type: "int" }), "1.5")).toBe("Use a whole number.");
+    expect(numberProblem(f({ type: "int" }), "-2")).toBeNull();
   });
 });

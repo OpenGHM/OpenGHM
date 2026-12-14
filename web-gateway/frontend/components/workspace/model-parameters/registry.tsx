@@ -18,6 +18,8 @@ import {
   columnChoice,
   hasCandidates,
   withLeadingZero,
+  numberProblem,
+  UNREADABLE_NUMBER,
   isColumnField,
   isChanged,
   isConstantForDataset,
@@ -74,7 +76,7 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange, place
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
     setSeen(value);
-    if (typed !== null && typed !== value && !sameNumberText(typed, value)) setTyped(null);
+    if (typed !== null && typed !== value && value !== UNREADABLE_NUMBER && !sameNumberText(typed, value)) setTyped(null);
   }
   const shown = typed !== null && (typed === "" || sameNumberText(typed, value)) ? typed : value;
   return (
@@ -96,8 +98,11 @@ function NumberControl({ field, id, value, describedBy, invalid, onChange, place
           unit && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         )}
         onChange={(e) => {
-          const text = withLeadingZero(e.target.value);
-          setTyped(text);
+          // Text the browser cannot read as a number (`5e`, `1e400`) comes as "" too, and is not "empty": it is an
+          // error, and the box keeps what was typed.
+          const unreadable = e.target.value === "" && e.target.validity.badInput;
+          const text = unreadable ? UNREADABLE_NUMBER : withLeadingZero(e.target.value);
+          setTyped(unreadable ? "" : text);
           onChange(text);
         }}
       />
@@ -611,7 +616,7 @@ export function ParamFieldRow({
   custom,
   fork = null,
   datasetId,
-  error,
+  error: backendError,
   warning,
   advanced = false,
   highlight,
@@ -676,6 +681,8 @@ export function ParamFieldRow({
   const forkable = field.forkable === true && datasetId !== undefined && onForkChange !== undefined && isDataInit(own);
   // A dataset only a copy can use (WBM 23.9.0 refuses the file itself) is chosen with its copy.
   const repair = field.candidates?.find((c) => c.value === own)?.repair ?? null;
+  // What the backend would say of a number the draft changed, said at once, beside the box.
+  const error = backendError ?? (valueChanged && editable && !pickable ? numberProblem(field, own) : null);
   const hasRange = field.min !== null || field.max !== null;
   const numeric = editable && !pickable && (valueType(field) === "number" || field.type === "int");
   const calibration = numeric ? field.calibration : null;

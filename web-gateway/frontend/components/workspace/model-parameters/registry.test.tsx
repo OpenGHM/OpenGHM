@@ -118,6 +118,55 @@ describe("typing into a number field whose snapshot value is a number", () => {
   });
 });
 
+describe("a number the draft has typed that the backend would refuse", () => {
+  const type = (input: HTMLElement, text: string) => fireEvent.change(input, { target: { value: text } });
+  const unreadable = (input: HTMLInputElement) => {
+    Object.defineProperty(input, "validity", { value: { badInput: true }, configurable: true });
+    type(input, "");
+  };
+  const alpha = { ...field("wbmParam.alpha"), current: "0.5", min: 0, max: 1 } as ParamField;
+
+  it("says a number above the maximum or below the minimum is outside, in the backend's words", () => {
+    render(<Typing f={alpha} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    type(input, "2");
+    expect(screen.getByText("Must be between 0 and 1.")).toBeTruthy();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    type(input, "0.7");
+    expect(screen.queryByText("Must be between 0 and 1.")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("says a fraction in an int field needs a whole number", () => {
+    render(<Typing f={field("Spinup.Loops")} />);
+    type(screen.getByLabelText("Spin-up loops"), "1.5");
+    expect(screen.getByText("Use a whole number.")).toBeTruthy();
+  });
+
+  it("says text the browser cannot read is not a number, and not a removal", () => {
+    render(<Typing f={alpha} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    unreadable(input);
+    expect(screen.getByText("Use a number like 0.5 or 2e-3.")).toBeTruthy();
+    expect(screen.queryByText(/Removed from the init/)).toBeNull();
+    expect(input.value).toBe("");
+  });
+
+  it("ends an exponent typed one character at a time on 5e-3 without a removal", () => {
+    render(<Typing f={{ ...alpha, min: null, max: null }} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    type(input, "5");
+    unreadable(input); // 5e
+    expect(screen.queryByText(/Removed from the init/)).toBeNull();
+    unreadable(input); // 5e-
+    Object.defineProperty(input, "validity", { value: { badInput: false }, configurable: true });
+    type(input, "5e-3");
+    expect(input.value).toBe("5e-3");
+    expect(screen.queryByText(/Removed from the init/)).toBeNull();
+    expect(screen.queryByText("Use a number like 0.5 or 2e-3.")).toBeNull();
+  });
+});
+
 describe("an int field", () => {
   it("steps by 1", () => {
     row(field("Spinup.Loops"));

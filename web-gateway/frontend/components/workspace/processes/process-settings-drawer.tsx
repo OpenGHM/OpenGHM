@@ -9,11 +9,13 @@ import {
   type ProcessFieldsContext,
 } from "@/components/workspace/processes/process-fields";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
-import type {
-  CustomParams,
-  ParamField,
-  ParamModule,
-  ParamNode,
+import {
+  allFields,
+  changedNumberProblems,
+  type CustomParams,
+  type ParamField,
+  type ParamModule,
+  type ParamNode,
 } from "@/lib/workspace/model-parameters";
 
 /**
@@ -72,7 +74,7 @@ export function ProcessSettingsDrawer({
       help="rivers"
       className="sm:max-w-[720px]"
       returnTo={returnTo}
-      canApply={dirty}
+      canApply={dirty && Object.keys(changedNumberProblems(allFields(nodes), staged.custom)).length === 0}
       onApply={() =>
         onApply(
           staged.custom,

@@ -11,7 +11,7 @@ import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { describeShowIf } from "@/lib/workspace/show-if";
 import { fieldsProblem } from "@/lib/workspace/setting-rows";
 import { forcingCoverage } from "@/lib/workspace/code-basis";
-import { effectiveValue, isChanged, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
+import { changedNumberProblems, effectiveValue, isChanged, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 
 /**
  * Several scalar fields of one part of the draft (the spin-up: loops, start, end) as a row (ADR 0054): its title, a
@@ -149,6 +149,7 @@ export function FieldsDrawer({
   };
   const dirty = JSON.stringify(staged ?? null) !== JSON.stringify(custom ?? null);
   // What a field's own check refuses, said beside it; Apply waits until none is left.
+  const numbers = changedNumberProblems(fields, staged);
   const problems = Object.fromEntries(
     fields.flatMap((f) => {
       const message = fieldsProblem(f.path, effectiveValue(f, staged));
@@ -161,7 +162,7 @@ export function FieldsDrawer({
       help={help}
       title={title}
       returnTo={id}
-      canApply={dirty && Object.keys(problems).length === 0}
+      canApply={dirty && Object.keys(problems).length === 0 && Object.keys(numbers).length === 0}
       onApply={() => onApply(staged)}
       onClose={onClose}
     >
@@ -172,7 +173,7 @@ export function FieldsDrawer({
             field={field}
             custom={staged}
             datasetId={datasetId}
-            error={problems[field.path] ?? errors[field.path]}
+            error={problems[field.path] ?? errors[field.path] ?? numbers[field.path]}
             showKeys={false}
             dateRange={rangeOf(field.path)}
             when={field.show_if ? describeShowIf(field.show_if, scope) : null}
