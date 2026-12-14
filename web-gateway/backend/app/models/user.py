@@ -33,6 +33,8 @@ def _long_enough(value: str) -> str:
             "must be at least {min_length} characters",
             {"min_length": MIN_PASSWORD_LENGTH},
         )
+    if not value.strip():
+        raise PydanticCustomError("password_blank", "must not be only whitespace")
     try:
         size = len(value.encode("utf-8"))
     except UnicodeEncodeError:  # a lone surrogate: bcrypt could not take it

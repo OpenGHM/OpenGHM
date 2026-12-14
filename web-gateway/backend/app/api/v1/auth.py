@@ -616,6 +616,12 @@ async def change_password(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect"
         )
 
+    if body.new_password == body.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The new password must be different from the current one",
+        )
+
     await db.users.update_one(
         {"_id": user["_id"]},
         {

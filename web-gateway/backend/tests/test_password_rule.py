@@ -120,3 +120,57 @@ def test_profile_name_refuses_overrides_and_invisible_only(name):
 @pytest.mark.parametrize("name", ["مرحبا", "👩‍💻", "می‌خواهم", "李雷"])
 def test_profile_name_keeps_rtl_joiners_and_emoji(name):
     assert UserUpdateRequest(name=name).name == name
+
+
+# ---- a new password is not the current one, and not only whitespace -----------------------------
+
+
+def test_a_change_to_the_current_password_is_refused_and_says_why(auth_client, db):
+    add_user(db)
+    response = auth_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": CURRENT, "new_password": CURRENT},
+        headers=token_for("u1"),
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "The new password must be different from the current one"
+
+
+def test_a_wrong_current_password_is_still_reported_first(auth_client, db):
+    add_user(db)
+    response = auth_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "not-the-one-1", "new_password": "not-the-one-1"},
+        headers=token_for("u1"),
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("blank", [" " * 8, "\t" * 9, "   \n " * 3])
+def test_a_password_of_only_whitespace_is_refused_everywhere(auth_client, db, blank):
+    add_user(db)
+    for response, field in (
+        (register(auth_client, blank), "password"),
+        (
+            auth_client.post(
+                "/api/v1/auth/reset-password", json={"token": "t", "new_password": blank}
+            ),
+            "new_password",
+        ),
+        (
+            auth_client.post(
+                "/api/v1/auth/change-password",
+                json={"current_password": CURRENT, "new_password": blank},
+                headers=token_for("u1"),
+            ),
+            "new_password",
+        ),
+    ):
+        assert response.status_code == 422, response.text
+        (error,) = response.json()["detail"]
+        assert error["loc"][-1] == field
+        assert error["msg"] == "must not be only whitespace"
+
+
+def test_a_password_with_spaces_among_other_characters_is_allowed(auth_client):
+    assert register(auth_client, "  pass word  ").status_code == 201
