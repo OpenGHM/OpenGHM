@@ -260,7 +260,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+    # The interactive docs and the schema are for development; a production
+    # server does not publish its API surface.
+    openapi_url=(
+        None
+        if settings.ENVIRONMENT == "production"
+        else f"{settings.API_V1_PREFIX}/openapi.json"
+    ),
+    docs_url=None if settings.ENVIRONMENT == "production" else "/docs",
+    redoc_url=None if settings.ENVIRONMENT == "production" else "/redoc",
     lifespan=lifespan,
 )
 
