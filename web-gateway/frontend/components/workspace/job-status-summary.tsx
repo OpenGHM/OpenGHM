@@ -23,7 +23,7 @@ import { DuplicateDraftButton } from "@/components/workspace/duplicate-draft-but
 import { ExcerptBlock } from "@/components/workspace/excerpt-block";
 import { FailedDetails } from "@/components/workspace/failed-details";
 import { JobHistory } from "@/components/workspace/job-history";
-import { useLiveJobContext } from "@/components/workspace/live-job-provider";
+import { useLiveJobContext, useReadOnlyJob } from "@/components/workspace/live-job-provider";
 import { RunStageTrack } from "@/components/workspace/run-stage-track";
 import { RunMetadata } from "@/components/workspace/run-metadata";
 import { RunDay, RunTimeline } from "@/components/workspace/run-timeline";
@@ -442,6 +442,7 @@ export function JobStatusSummary({
 }) {
   const { jobId, status, view, apply, refresh, sessionExpired, gone, statusReason, completedAt } =
     useLiveJobContext();
+  const readOnly = useReadOnlyJob();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelPending, setCancelPending] = useState(false);
   const [cancelExpired, setCancelExpired] = useState(false);
@@ -565,7 +566,7 @@ export function JobStatusSummary({
               {!filesGone(view.files ?? job.files) &&
                 "Any files it wrote stay on Anvil until you delete this snapshot draft or Anvil's 30-day purge removes them."}
             </p>
-            <DuplicateDraftButton jobId={job.id} variant="outline" />
+            {!readOnly && <DuplicateDraftButton jobId={job.id} variant="outline" />}
           </div>
         </div>
       )}

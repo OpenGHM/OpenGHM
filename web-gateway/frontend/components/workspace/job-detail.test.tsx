@@ -139,3 +139,33 @@ describe("the detail page", () => {
     expect(screen.queryByRole("button", { name: "Delete snapshot draft" })).toBeNull();
   });
 });
+
+describe("someone else's job (read-only)", () => {
+  function renderReadOnly(key: string) {
+    const job = previewDraftJob(key);
+    return render(
+      <JobDetail job={job} viewerEmail={null} readOnly preview previewLogs={fakeLogs(job.status)} previewLive={fakeLive(job)} />
+    );
+  }
+
+  it.each(["completed", "failed:wbm_error", "cancelled:other"])(
+    "%s offers no copy and no delete, which only the owner may do",
+    (key) => {
+      renderReadOnly(key);
+      expect(screen.queryByRole("button", { name: /^Duplicate$/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Try again with these settings/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Delete snapshot draft/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /More actions/ })).toBeNull();
+    }
+  );
+
+  it("keeps the way to a fresh start", () => {
+    renderReadOnly("completed");
+    expect(screen.getAllByRole("link", { name: /^New from/ }).length).toBeGreaterThan(0);
+  });
+
+  it("still offers them to the owner", () => {
+    renderDetail("failed:wbm_error");
+    expect(screen.getByRole("button", { name: /Try again with these settings/ })).toBeTruthy();
+  });
+});

@@ -11,7 +11,7 @@ import { DuplicateDraftButton } from "@/components/workspace/duplicate-draft-but
 import { draftBreadcrumb } from "@/components/workspace/page-header";
 import { JobActionsMenu } from "@/components/workspace/job-actions-menu";
 import { JobDeleteButton } from "@/components/workspace/job-delete-button";
-import { useLiveJobContext } from "@/components/workspace/live-job-provider";
+import { useLiveJobContext, useReadOnlyJob } from "@/components/workspace/live-job-provider";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { displayName } from "@/lib/jobs/display-name";
 import { displayStatus, type DisplayStatus } from "@/lib/jobs/display-status";
@@ -65,12 +65,13 @@ function StatusAnnouncer({ status }: { status: DisplayStatus }) {
  */
 export function JobHeader({ job, preview = false }: { job: Job; preview?: boolean }) {
   const { status, view } = useLiveJobContext();
+  const readOnly = useReadOnlyJob();
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteExpired, setDeleteExpired] = useState(false);
 
   const shown = displayStatus({ status, cancel_requested_at: view.cancel_requested_at });
   const ended = isTerminalStatus(status);
-  const offersDuplicate = ended && !summaryOffersCopy(status, view.failure ?? job.failure);
+  const offersDuplicate = ended && !readOnly && !summaryOffersCopy(status, view.failure ?? job.failure);
   const newFrom = newFromBasis(basisOf(job));
   const name = displayName(job);
   const clearDeleteFailure = () => {
@@ -95,7 +96,18 @@ export function JobHeader({ job, preview = false }: { job: Job; preview?: boolea
       }
       subtitle={basisTitleOf(job)}
     >
-      {ended && (
+      {ended && readOnly && (
+        // Someone else's job: copy and delete are its owner's, so only the link to a fresh start is left.
+        <div className="xl:absolute xl:right-7 xl:bottom-0">
+          <Button asChild variant="on-dark" className="min-h-10 shrink-0 gap-2 rounded-xl px-4 text-[14.5px] font-semibold">
+            <Link href={newFrom.href}>
+              <FlaskConical aria-hidden="true" />
+              {newFrom.label}
+            </Link>
+          </Button>
+        </div>
+      )}
+      {ended && !readOnly && (
         <div className="xl:absolute xl:right-7 xl:bottom-0">
           <div className="hidden flex-wrap items-center gap-2 sm:flex">
             {offersDuplicate && (

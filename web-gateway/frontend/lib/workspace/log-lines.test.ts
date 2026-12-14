@@ -21,6 +21,12 @@ describe("collapseCr", () => {
     expect(collapseCr("done\r")).toBe("done");
     expect(collapseCr("a\rb\r")).toBe("b");
   });
+  it("keeps the line when a pty doubled the carriage return (CR CR LF)", () => {
+    expect(collapseCr("done\r\r")).toBe("done");
+    expect(collapseCr("10%\r50%\r\r")).toBe("50%");
+    expect(collapseCr("\r\r")).toBe("");
+    expect(appendText(EMPTY_LOG_TEXT, "one\r\r\ntwo\r\r\n").lines).toEqual(["one", "two"]);
+  });
 });
 
 describe("appendText", () => {

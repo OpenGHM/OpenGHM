@@ -1,6 +1,7 @@
 import { ExcerptBlock } from "@/components/workspace/excerpt-block";
 import { RunMetadata } from "@/components/workspace/run-metadata";
 import { DuplicateDraftButton } from "@/components/workspace/duplicate-draft-button";
+import { useReadOnlyJob } from "@/components/workspace/live-job-provider";
 import type { Job } from "@/lib/jobs/types";
 import { NEXT_STEP_COPY, offersNewDraft, type FailureCopy } from "@/lib/workspace/failure-copy";
 
@@ -13,7 +14,9 @@ import { NEXT_STEP_COPY, offersNewDraft, type FailureCopy } from "@/lib/workspac
  */
 export function FailedDetails({ job, copy }: { job: Job; copy: FailureCopy }) {
   const failure = job.failure;
-  const offers = offersNewDraft(copy.nextStep);
+  const readOnly = useReadOnlyJob();
+  // Only the owner may copy a job: for anyone else the copy is refused.
+  const offers = offersNewDraft(copy.nextStep) && !readOnly;
   return (
     <div className="mt-4 space-y-4">
       <RunMetadata job={job} phase={failure?.phase} />

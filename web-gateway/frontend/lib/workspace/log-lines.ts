@@ -32,9 +32,10 @@ export function stripAnsi(line: string): string {
 }
 
 /** What a terminal would show for one line: the text after its last `\r`, without escape codes.
- *  A single trailing `\r` (a `\r\n` ending) is not an overwrite. */
+ *  Trailing `\r`s (a `\r\n` ending, or `\r\r\n` from a program that writes CRLF into a pty) are
+ *  not an overwrite: the cursor only moves back, and the text stays on screen. */
 export function collapseCr(line: string): string {
-  const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
+  const trimmed = line.replace(/\r+$/, "");
   const i = trimmed.lastIndexOf("\r");
   return stripAnsi(i === -1 ? trimmed : trimmed.slice(i + 1));
 }

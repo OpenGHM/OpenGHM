@@ -38,6 +38,7 @@ export function JobDetail({
   preview = false,
   previewLogs,
   previewLive = null,
+  readOnly = false,
 }: {
   job: Job;
   /** The signed-in user's email, for "you cancelled this". */
@@ -59,6 +60,8 @@ export function JobDetail({
   previewLogs?: Partial<Record<LogStream, string>>;
   /** What SLURM would have said. Preview only. */
   previewLive?: JobLive | null;
+  /** Someone else's job (an administrator or staff member reading it): no copy or delete. */
+  readOnly?: boolean;
 }) {
   // One poll loop for the whole page: the header, the summary and the logs all
   // read the same answer.
@@ -90,6 +93,7 @@ export function JobDetail({
         live: previewLive,
       }}
       preview={preview}
+      readOnly={readOnly}
     >
       <JobHeader job={job} preview={preview} />
       <PageBody className="flex-1">
