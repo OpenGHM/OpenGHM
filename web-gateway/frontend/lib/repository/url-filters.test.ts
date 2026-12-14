@@ -102,6 +102,20 @@ describe("catalogue filters in the URL", () => {
   });
 });
 
+describe("the years in the URL", () => {
+  it("drops a pasted range that ends before it starts, as the API would answer 422 for it", () => {
+    const parsed = parseCatalogueFilters(new URLSearchParams("year_start=2010&year_end=2000"));
+    expect([parsed.yearStart, parsed.yearEnd]).toEqual([null, null]);
+  });
+
+  it("keeps an equal or single-ended range", () => {
+    const same = parseCatalogueFilters(new URLSearchParams("year_start=2000&year_end=2000"));
+    expect([same.yearStart, same.yearEnd]).toEqual([2000, 2000]);
+    const open = parseCatalogueFilters(new URLSearchParams("year_start=2010"));
+    expect([open.yearStart, open.yearEnd]).toEqual([2010, null]);
+  });
+});
+
 describe("the region box in the URL", () => {
   it("writes and reads the four edges under the API's own parameter names", () => {
     const qs = catalogueFiltersToParams(FULL);

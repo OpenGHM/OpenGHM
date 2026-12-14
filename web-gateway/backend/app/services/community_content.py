@@ -19,6 +19,10 @@ from datetime import date, datetime
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from pydantic_core import PydanticCustomError
+
+from app.models.text import check_multi_line, check_single_line
+
 # ---- limits --------------------------------------------------------------
 
 RICH_TEXT_MAX_BYTES = 512 * 1024
@@ -181,13 +185,23 @@ _MARKS = ("bold", "italic", "underline", "strike", "code", "link")
 _ORDERED_TYPES = (None, "1", "a", "A", "i", "I")
 
 
+def _plain_text(value: str, what: str, *, multiline: bool) -> str:
+    """The text rules every other written field has: no control character (an ESC or NUL in a post
+    would reach the page and a reader's clipboard), tab, newline and carriage return only where the
+    text is a block of lines."""
+    try:
+        return (check_multi_line if multiline else check_single_line)(value)
+    except PydanticCustomError:
+        raise ValueError(f"{what} must be valid text without control characters.") from None
+
+
 def _text_attr(attrs: dict, key: str, limit: int) -> str | None:
     value = attrs.get(key)
     if value is None:
         return None
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError(f"'{key}' must be text of at most {limit} characters.")
-    return value
+    return _plain_text(value, f"'{key}'", multiline=False)
 
 
 def _node_attrs(kind: str, attrs: object) -> dict | None:
@@ -265,7 +279,7 @@ def _node(node: object, parent: str, depth: int) -> dict:
         text = node.get("text")
         if not isinstance(text, str) or not text:
             raise ValueError("A text node needs some text.")
-        out["text"] = text
+        out["text"] = _plain_text(text, "Text", multiline=True)
         marks = _marks(node.get("marks"))
         if marks:
             if parent == "codeBlock":

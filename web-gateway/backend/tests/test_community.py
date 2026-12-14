@@ -662,6 +662,11 @@ BAD_BODIES = {
         {"type": "text", "text": "x", "marks": [{"type": "bold"}]}]},
     "content in a rule": {"type": "horizontalRule", "content": [paragraph("x")]},
     "doc inside a doc": {"type": "doc", "content": []},
+    "NUL in text": paragraph("a\x00b"),
+    "ESC in text": paragraph("\x1b[31mred"),
+    "C1 control in text": paragraph("a\u0085b"),
+    "control in an image alt": image("https://example.org/a.png", alt="a\x07b"),
+    "control in an image title": image("https://example.org/a.png", title="a\x00b"),
     "node with no type": {"content": []},
     "node that is a string": "paragraph",
 }
@@ -676,6 +681,11 @@ def test_rich_text_that_is_not_allowed_is_422_and_nothing_is_stored(http, mongo,
         r = http.post(f"{ADMIN_URL}/{kind}", json=body, headers=ADMIN)
         assert r.status_code == 422, (kind, block)
     assert mongo.community_workshops.docs == {} and mongo.community_tutorials.docs == {}
+
+
+def test_lines_and_tabs_stay_allowed_in_a_code_block(http):
+    block = {"type": "codeBlock", "content": [{"type": "text", "text": "a = 1\n\tb = 2\r\n"}]}
+    assert http.post(f"{ADMIN_URL}/workshops", json=body_with(block), headers=ADMIN).status_code == 201
 
 
 def test_a_body_that_is_not_a_document_is_422(http):

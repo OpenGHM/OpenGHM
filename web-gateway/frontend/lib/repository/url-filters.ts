@@ -99,6 +99,12 @@ export function parseCatalogueFilters(params: URLSearchParams): CatalogueFilterS
     state.boxEast = box.east;
     state.boxWest = box.west;
   }
+  // A range that ends before it starts is 422 `invalid_year_range` for the whole page, which the
+  // page would show as "could not be loaded", so a link carrying one drops both years.
+  if (state.yearStart !== null && state.yearEnd !== null && state.yearStart > state.yearEnd) {
+    state.yearStart = null;
+    state.yearEnd = null;
+  }
   for (const key of CATALOGUE_FACET_KEYS) state[key] = allValues(params, key);
   // An unknown `type` would make the backend answer 422 for the whole page.
   state.type = state.type.filter((v) => (CATALOGUE_KINDS as readonly string[]).includes(v));
