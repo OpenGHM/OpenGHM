@@ -67,6 +67,20 @@ describe("changing a role", () => {
     expect(select.value).toBe("admin");
   });
 
+  it("does not bring a confirmed choice back when the role later changes back", async () => {
+    updateUser.mockResolvedValue({ ok: true });
+    const view = render(<RoleControl user={ada} disabled={false} ariaLabel="Role" />);
+    const select = screen.getByLabelText("Role") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "guest" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Change role" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    view.rerender(<RoleControl user={{ ...ada, role: "guest" }} disabled={false} ariaLabel="Role" />);
+    expect(select.value).toBe("guest");
+    // Another administrator sets the role back to user.
+    view.rerender(<RoleControl user={ada} disabled={false} ariaLabel="Role" />);
+    expect(select.value).toBe("user");
+  });
+
   it("puts the select back on the old role when the dialog is cancelled", async () => {
     const select = renderRole();
     fireEvent.change(select, { target: { value: "guest" } });
@@ -201,6 +215,34 @@ describe("the run-permission switch", () => {
     expect(toast.success).toHaveBeenCalledWith("Ada Lovelace can now run simulations.");
     // Until the refreshed page brings the new value, the switch keeps it.
     expect(sw.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("does not bring a spent grant back when the permission later reads off again (a role change to guest)", async () => {
+    updateUser.mockResolvedValue({ ok: true });
+    const view = render(
+      <>
+        <span id="run-label">Can run simulations</span>
+        <RunPermissionControl user={ada} checked={false} disabled={false} labelledBy="run-label" />
+      </>
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Can run simulations" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Allow running" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    // The refreshed page brings the grant ...
+    view.rerender(
+      <>
+        <span id="run-label">Can run simulations</span>
+        <RunPermissionControl user={ada} checked={true} disabled={false} labelledBy="run-label" />
+      </>
+    );
+    // ... and a later refresh reads the user as unable to run again (now a guest).
+    view.rerender(
+      <>
+        <span id="run-label">Can run simulations</span>
+        <RunPermissionControl user={ada} checked={false} disabled={true} labelledBy="run-label" />
+      </>
+    );
+    expect(screen.getByRole("switch", { name: "Can run simulations" }).getAttribute("aria-checked")).toBe("false");
   });
 
   it("says what revoking does to jobs already submitted", async () => {

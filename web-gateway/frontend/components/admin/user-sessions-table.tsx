@@ -58,6 +58,13 @@ export function UserSessionsTable({
   sessions: SessionEntry[];
 }) {
   const [items, setItems] = useState(sessions);
+  // The list is also the server's: when the page is refreshed (an account deactivated from the card beside
+  // this one signs every device out) the new list replaces what was kept here, or "Sessions (8)" stays on screen.
+  const [seen, setSeen] = useState(sessions);
+  if (seen !== sessions) {
+    setSeen(sessions);
+    setItems(sessions);
+  }
   const [expanded, setExpanded] = useState(false);
 
   // Most recently used first, so the collapsed list is the 5 that matter.

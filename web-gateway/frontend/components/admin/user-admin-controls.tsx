@@ -61,6 +61,9 @@ export function RoleControl({
 
   // Show the choice while the dialog is open, and until the refreshed page
   // brings the new role, so the dropdown does not flicker back.
+  // Once the page brings a role other than the one the choice started from, the choice is spent: it must
+  // not come back if the role later changes back to that one (another admin's edit, a refresh).
+  if (choice && choice.from !== user.role) setChoice(null);
   const shown = choice && choice.from === user.role ? choice.to : user.role;
 
   return (
@@ -197,6 +200,9 @@ export function RunPermissionControl({
 
   // Show the confirmed value until the refreshed page brings it, so the switch
   // does not flicker back. A dialog that is open or cancelled changes nothing.
+  // Once the page brings a value other than the one the change started from, the change is spent: it must
+  // not come back if the permission later reads as that value again (a role change to guest, another admin).
+  if (applied && checked !== applied.from) setApplied(null);
   const shown = applied && applied.from === checked ? applied.to : checked;
 
   return (

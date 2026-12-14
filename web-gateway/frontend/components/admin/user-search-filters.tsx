@@ -34,20 +34,39 @@ export function UserSearchFilters({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [query, setQuery] = useState(initialQuery ?? "");
-  const [, startTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The address as it will be once the change already asked for lands. The search box's timer was made
+  // by an earlier render, so reading `searchParams` there gives the address of that time: a filter
+  // clicked while the timer ran was lost when the timer fired.
+  const wantedRef = useRef(searchParams.toString());
+  useEffect(() => {
+    if (!isPending) wantedRef.current = searchParams.toString();
+  }, [searchParams, isPending]);
 
   function pushParams(next: Record<string, string | undefined>) {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(wantedRef.current);
     for (const [key, value] of Object.entries(next)) {
       if (value) params.set(key, value);
       else params.delete(key);
     }
     params.delete("page");
+    wantedRef.current = params.toString();
     startTransition(() => {
       router.replace(`/admin/users?${params.toString()}`);
     });
   }
+
+  // The search the address last got from this box. An address that then says something else (Clear
+  // filters, Back, a link) changed it from outside, and the box follows it; an address that says
+  // what the box already pushed must not overwrite what is being typed since.
+  const pushedQueryRef = useRef(initialQuery ?? "");
+  useEffect(() => {
+    const fromAddress = initialQuery ?? "";
+    if (fromAddress === pushedQueryRef.current) return;
+    pushedQueryRef.current = fromAddress;
+    setQuery(fromAddress);
+  }, [initialQuery]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -56,6 +75,7 @@ export function UserSearchFilters({
       // already says. Replacing the URL with itself would still drop `page`:
       // reloading page 3, or coming Back from a user, landed on page 1.
       if (query.trim() === (initialQuery ?? "")) return;
+      pushedQueryRef.current = query.trim();
       pushParams({ q: query.trim() || undefined });
     }, 300);
     return () => {

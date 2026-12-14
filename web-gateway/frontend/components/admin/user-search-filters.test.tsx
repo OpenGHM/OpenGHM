@@ -46,6 +46,43 @@ describe("the user search", () => {
     expect(replace).toHaveBeenCalledWith("/admin/users?role=user&q=lovelace");
   });
 
+  it("keeps a filter clicked while the search is still waiting for its pause", () => {
+    // The address follows each replace, as the real router's does.
+    replace.mockImplementation((url: string) => {
+      search.value = url.split("?")[1] ?? "";
+    });
+    render(<UserSearchFilters />);
+    fireEvent.change(screen.getByLabelText("Search users by name or email"), { target: { value: "bulk" } });
+    fireEvent.click(screen.getByRole("button", { name: "Awaiting approval" }));
+    expect(replace).toHaveBeenLastCalledWith("/admin/users?awaiting_approval=true");
+    settle();
+    expect(replace).toHaveBeenLastCalledWith("/admin/users?awaiting_approval=true&q=bulk");
+  });
+
+  it("empties the box when the address drops the search from outside (Clear filters, Back)", () => {
+    search.value = "q=ada";
+    const view = render(<UserSearchFilters initialQuery="ada" />);
+    const box = screen.getByLabelText("Search users by name or email") as HTMLInputElement;
+    expect(box.value).toBe("ada");
+    search.value = "";
+    view.rerender(<UserSearchFilters />);
+    expect(box.value).toBe("");
+    settle();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite what is being typed when the address catches up with an earlier search", () => {
+    const view = render(<UserSearchFilters />);
+    const box = screen.getByLabelText("Search users by name or email") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "ad" } });
+    settle();
+    expect(replace).toHaveBeenCalledWith("/admin/users?q=ad");
+    fireEvent.change(box, { target: { value: "ada" } });
+    search.value = "q=ad";
+    view.rerender(<UserSearchFilters initialQuery="ad" />);
+    expect(box.value).toBe("ada");
+  });
+
   it("clearing the box removes the search and goes to page 1", () => {
     search.value = "page=2&q=ada";
     render(<UserSearchFilters initialQuery="ada" />);
