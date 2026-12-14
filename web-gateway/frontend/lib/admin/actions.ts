@@ -2,6 +2,7 @@
 
 import { getApiClient } from "@/lib/api-client";
 import { describeFailure } from "@/lib/action-failure";
+import { refusalMessage } from "@/lib/account/refusal";
 import type { UserRole } from "@/lib/auth.types";
 import type { ActionResult, JobStatsResponse } from "@/lib/jobs/types";
 import type { SessionListResponse } from "@/lib/account/types";
@@ -113,15 +114,9 @@ export async function updateUser(
     const res = await client.patch<AdminUser>(`/api/v1/users/${userId}`, updates);
     return { ok: true, user: res.data };
   } catch (err) {
-    const detail = (err as { response?: { data?: { detail?: unknown } } })?.response
-      ?.data?.detail;
-    const message =
-      typeof detail === "string"
-        ? detail
-        : detail && typeof (detail as { message?: unknown }).message === "string"
-          ? (detail as { message: string }).message
-          : "Update failed.";
-    return { ok: false, message };
+    // A refusal the route raises is a string; a body that failed validation (a name with a control
+    // character, a limit too large to store) is a list, and was "Update failed." with no reason.
+    return { ok: false, message: refusalMessage(err, "Update failed.") };
   }
 }
 

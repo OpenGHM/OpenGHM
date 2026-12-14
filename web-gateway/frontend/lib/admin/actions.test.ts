@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { get, backend } = vi.hoisted(() => ({ get: vi.fn(), backend: { down: false } }));
+const { get, patch, backend } = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn(), backend: { down: false } }));
 // `down` fails with a plain function: a vi.fn that throws is itself reported as a failure of the test.
 vi.mock("@/lib/api-client", () => ({
   getApiClient: async () => ({
+    patch: (...args: unknown[]) => patch(...args),
     get: (...args: unknown[]) => {
       if (backend.down) return Promise.reject(new Error("down"));
       return get(...args);
@@ -11,7 +12,7 @@ vi.mock("@/lib/api-client", () => ({
   }),
 }));
 
-import { fetchAuditLog, fetchUserLabels } from "@/lib/admin/actions";
+import { fetchAuditLog, fetchUserLabels, updateUser } from "@/lib/admin/actions";
 
 beforeEach(() => {
   get.mockReset();
@@ -44,5 +45,24 @@ describe("fetchUserLabels", () => {
     expect(get).not.toHaveBeenCalled();
     backend.down = true;
     expect(await fetchUserLabels(["u1"])).toEqual({});
+  });
+});
+
+describe("updateUser", () => {
+  it("says what the backend refused, whether it sent a sentence or a validation list", async () => {
+    patch.mockRejectedValueOnce({ response: { data: { detail: "Another account already uses this email address." } } });
+    expect(await updateUser("u1", { email: "a@b.org" })).toEqual({
+      ok: false,
+      message: "Another account already uses this email address.",
+    });
+    patch.mockRejectedValueOnce({
+      response: { data: { detail: [{ loc: ["body", "name"], msg: "must not contain control characters" }] } },
+    });
+    expect(await updateUser("u1", { name: "Bad\u0007Name" })).toEqual({
+      ok: false,
+      message: "Name: must not contain control characters.",
+    });
+    patch.mockRejectedValueOnce(new Error("down"));
+    expect(await updateUser("u1", { name: "x" })).toEqual({ ok: false, message: "Update failed." });
   });
 });
