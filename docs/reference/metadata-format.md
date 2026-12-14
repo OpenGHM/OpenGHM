@@ -680,10 +680,10 @@ snapshot's `MT_*` keys point at; see
 | `metadataLink` | `MetadataLink` | present |
 | `citation` | `citation`, else `Comment` holding a DOI | always — kept as the free string it already is |
 
-**`code` is read from inside the file, never assumed from its filename.** Four of
-the 39 published records declare a `Code_Name` that differs from their file's basename,
-and two `Code_Name`s are each declared by two files (`global_rgi6_glaciers_area_1km`,
-`root_depth`; [wbm-init.md](wbm-init.md) section 8), which is why a dataset is identified by its
+**`code` is read from inside the file, never assumed from its filename.** Today each
+of the 44 published records declares a `Code_Name` equal to its file's basename and no two
+share one (checked 2026-12-15), but nothing in a model input guarantees either, and earlier
+publications broke both ([wbm-init.md](wbm-init.md) section 8), which is why a dataset is identified by its
 `init` path.
 
 `unit` and `temporalCoverage` are **omitted, not transcribed as empty or fake**,
