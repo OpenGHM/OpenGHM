@@ -29,9 +29,13 @@ function SidebarPanel({ onNavigate }: { onNavigate?: () => void }) {
   const isStaff = user?.role === "staff";
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-hero text-hero-foreground">
-      <div aria-hidden="true" className="hero-dots pointer-events-none absolute inset-x-0 top-0 h-56" />
-      <div aria-hidden="true" className="hero-glow pointer-events-none absolute -top-40 -left-32 size-96 rounded-full" />
+    // One scrolling column: on a short window the logo, the nav and the footer scroll together, so no
+    // scroll bar starts halfway down the sidebar; on a tall one the footer sits at the bottom.
+    <div className="relative flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-hero text-hero-foreground [scrollbar-color:rgb(255_255_255/0.2)_transparent] [scrollbar-width:thin]">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-96 overflow-hidden">
+        <div className="hero-dots absolute inset-x-0 top-0 h-56" />
+        <div className="hero-glow absolute -top-40 -left-32 size-96 rounded-full" />
+      </div>
 
       <div className="relative px-5 pt-5 pb-2">
         <Link
@@ -54,7 +58,7 @@ function SidebarPanel({ onNavigate }: { onNavigate?: () => void }) {
         </p>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-y-auto px-3 py-5">
+      <div className="relative flex-1 px-3 py-5">
         <AdminNav onNavigate={onNavigate} />
       </div>
 
@@ -107,7 +111,8 @@ function SidebarPanel({ onNavigate }: { onNavigate?: () => void }) {
 /**
  * The admin console's frame, which `app/admin/layout.tsx` puts around every
  * admin page so it stays mounted as the pages change. From `lg` the navy
- * sidebar is a fixed column and the page scrolls beside it. Below `lg` a slim
+ * sidebar is fixed to the window's height and the page scrolls beside it; a
+ * sidebar taller than the window scrolls as one column. Below `lg` a slim
  * navy top bar carries the logo, the current section and a menu button that
  * opens the same sidebar in a sheet from the left; the sheet closes when a link
  * is followed. The page content is a `<main>` that a skip link jumps to.
@@ -128,8 +133,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
 
+      {/* Fixed to the window rather than sticky: a sticky column starts below the development notice, so
+          until the page scrolled its foot (Back to site, Sign out) hung below the window. The grid keeps its
+          17rem track, which this column covers. */}
       <aside aria-label="Admin sidebar" className="hidden lg:block">
-        <div className="sticky top-0 h-dvh">
+        <div className="fixed inset-y-0 left-0 z-30 w-[17rem]">
           <SidebarPanel />
         </div>
       </aside>
