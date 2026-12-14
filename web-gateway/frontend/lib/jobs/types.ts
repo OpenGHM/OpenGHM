@@ -425,6 +425,8 @@ export interface InitPreview {
  *  cells and the days, with constants measured on module-free runs. `capped`: the walltime was cut to one job's limit, the run continues in a next job. */
 export interface ComputeEstimate {
   cores: number;
+  /** The cores the memory estimate needs on its own; `cores` is the larger of this and the draft's own figure. */
+  needed_cores?: number | null;
   walltime: string;
   walltime_seconds: number;
   estimated_seconds: number;

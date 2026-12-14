@@ -712,6 +712,7 @@ def _estimate_response(found: compute_estimate.ComputeEstimate | None) -> Comput
         return None
     fields = dict(
         cores=found.cores,
+        needed_cores=found.needed_cores,
         walltime=found.walltime,
         walltime_seconds=job_script.parse_slurm_time(found.walltime),
         estimated_seconds=found.time_seconds,

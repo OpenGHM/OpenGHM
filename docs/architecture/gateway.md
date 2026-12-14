@@ -1249,9 +1249,9 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   (the draft asks for `climatology`, or asks nothing and the snapshot's own init does:
   `job_script.runs_climatology`) adds `postProcessingWalltime` to `T`. The walltime is never
   the user's. `POST /repository/datasets/{id}/checks` returns the estimate as `compute`
-  (`cores`, `walltime`, `walltime_seconds`, `estimated_seconds`, `estimated_seconds_again`,
+  (`cores`, `needed_cores`, `walltime`, `walltime_seconds`, `estimated_seconds`, `estimated_seconds_again`,
   `memory_bytes`, `basis`, `simulated_days`, `reference_days`, `capped`, `reference`);
-  `estimated_seconds_again` is the same time from `measured.again` (what a run takes when the
+  `needed_cores` is what memory alone asks for (`cores` is the larger of it and the draft's own figure, so the wizard's "recommended" chip reads `needed_cores`); `estimated_seconds_again` is the same time from `measured.again` (what a run takes when the
   toolkit's cache holds the draft's spool variant), null when there is no such entry or it is not
   shorter; it informs the display, and asks SLURM for something only through a submit's own spool
   check (below); `basis` says whether it is

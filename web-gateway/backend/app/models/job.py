@@ -1193,6 +1193,8 @@ class ComputeEstimateResponse(BaseModel):
 
     #: Cores asked (`--cpus-per-task`).
     cores: int
+    #: The cores the memory estimate needs on its own: `cores` is the larger of this and the draft's own figure.
+    needed_cores: int | None = None
     #: Walltime asked, SLURM `--time` syntax, with 50% headroom and at most one job's limit.
     walltime: str
     walltime_seconds: int

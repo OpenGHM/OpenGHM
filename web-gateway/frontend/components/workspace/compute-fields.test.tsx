@@ -24,6 +24,12 @@ describe("ComputeSection with an estimate", () => {
     expect(screen.queryByText(/too few|below the recommended/)).toBeNull();
   });
 
+  it("does not call the typed cores recommended: the estimate's cores follow a larger figure, its needed cores do not", () => {
+    show(100, { cores: 100, needed_cores: 4, memory_bytes: 6.0e9 } as ComputeEstimate);
+    expect(screen.getByRole("button", { name: "4 · recommended" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "100 · recommended" })).toBeNull();
+  });
+
   it("keeps the estimate's cores as the recommended chip whatever is typed", () => {
     show(5, estimate);
     expect(screen.getByRole("button", { name: "4 · recommended" })).toBeTruthy();

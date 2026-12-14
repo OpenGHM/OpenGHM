@@ -209,6 +209,9 @@ def test_post_processing_time_is_added_when_the_run_post_processes():
 def test_the_drafts_own_cores_stand_when_larger_and_never_below_what_memory_needs():
     assert ce.estimate(snapshot(), shape(), draft_cores=8).cores == 8
     assert ce.estimate(snapshot(), shape(), draft_cores=1).cores == 2
+    # what memory needs is kept apart from what was asked, so the wizard's "recommended" does not follow what was typed
+    assert ce.estimate(snapshot(), shape(), draft_cores=8).needed_cores == 2
+    assert ce.estimate(snapshot(), shape(), draft_cores=1).needed_cores == 2
 
 
 def test_a_snapshot_without_a_measured_first_has_no_estimate():
@@ -402,7 +405,7 @@ def test_the_checks_carry_the_estimate_the_wizard_shows(api, db, snapshots):
 
     body = ask(api, db, snapshots, "wyoming", temporal_range_end="2000-01-31").json()["compute"]
     assert set(body) == {
-        "cores", "walltime", "walltime_seconds", "estimated_seconds", "estimated_seconds_again", "memory_bytes", "basis",
+        "cores", "needed_cores", "walltime", "walltime_seconds", "estimated_seconds", "estimated_seconds_again", "memory_bytes", "basis",
         "simulated_days", "reference_days", "capped", "reference",
     }
     assert body["basis"] == "measured" and body["reference"]["slurmJobId"] == "22370486.0"
@@ -468,6 +471,7 @@ def test_the_request_is_the_rule_of_adr_0048_over_the_cells_figures():
 
 def test_the_drafts_own_cores_are_kept_when_larger():
     assert ce.estimate_from_cells(ce.CodeShape(30, WYOMING_CELLS), draft_cores=16).cores == 16
+    assert ce.estimate_from_cells(ce.CodeShape(30, WYOMING_CELLS), draft_cores=16).needed_cores == ce.estimate_from_cells(ce.CodeShape(30, WYOMING_CELLS)).cores
     assert ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS), draft_cores=2).cores == 7
 
 

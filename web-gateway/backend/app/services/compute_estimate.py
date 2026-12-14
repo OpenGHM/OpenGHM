@@ -227,6 +227,9 @@ class ComputeEstimate:
     #: switches on (which added their cost).
     cells: int | None = None
     modules: tuple[str, ...] = ()
+    #: The cores the memory estimate needs, whatever the draft asked for: `cores` is the larger of this and the draft's own
+    #: figure, so this is what the wizard calls recommended.
+    needed_cores: int | None = None
     #: The `cells` basis only: what the memory estimate assumed where it could not know (a fallback used), as sentences
     #: for the person; empty when every term rested on a known figure.
     memory_notes: tuple[str, ...] = ()
@@ -365,6 +368,7 @@ def estimate(
     again = _again_seconds(snapshot, shape, days, extra_seconds, math.ceil(time))
     return ComputeEstimate(
         cores=cores,
+        needed_cores=needed,
         walltime=_request_time(wanted),
         time_seconds=math.ceil(time),
         memory_bytes=math.ceil(memory),
@@ -541,6 +545,7 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
     wanted = math.ceil(TIME_HEADROOM * time) + CELLS_FETCH_ALLOWANCE_SECONDS
     return ComputeEstimate(
         cores=max(needed, draft_cores or 0),
+        needed_cores=needed,
         walltime=job_script.format_slurm_time(min(wanted, MAX_WALLTIME_SECONDS)),
         time_seconds=math.ceil(time),
         memory_bytes=math.ceil(memory),

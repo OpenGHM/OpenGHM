@@ -146,7 +146,7 @@ export function ComputeSection({
   // snapshot's recommendation: that one stands for the snapshot's own run. When the draft's cores are below what the
   // estimate asks the server raises them, so the estimate's figure is the recommendation then too; at or above, the
   // draft's own cores are what is asked and the snapshot's figure stands.
-  const sized: Recommended | null = estimate ? { walltime: recommended?.walltime ?? "", cores: estimate.cores } : recommended;
+  const sized: Recommended | null = estimate ? { walltime: recommended?.walltime ?? "", cores: estimate.needed_cores ?? estimate.cores } : recommended;
   const current = config.cores ?? sized?.cores ?? null;
   const set = (cores: number | null) => onChange({ ...config, cores });
   const step = (by: number) => set(Math.min(MAX_CORES, Math.max(1, (Number.isInteger(current) ? (current as number) : 1) + by)));
