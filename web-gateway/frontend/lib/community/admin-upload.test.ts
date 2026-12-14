@@ -103,7 +103,7 @@ describe("uploadErrorMessage", () => {
   it("reads the plain-string and the object forms of a detail", () => {
     expect(uploadErrorMessage(500, { detail: "Disk full." })).toBe("Disk full.");
     expect(uploadErrorMessage(502, { code: "gateway_unreachable", message: "Try later." })).toBe("Try later.");
-    expect(uploadErrorMessage(403, null)).toBe("Only admins can upload files.");
+    expect(uploadErrorMessage(403, null)).toBe("Only admins and staff can upload files.");
     expect(uploadErrorMessage(0, null)).toMatch(/could not reach/);
     expect(uploadErrorMessage(400, null)).toBe("The file could not be uploaded.");
   });

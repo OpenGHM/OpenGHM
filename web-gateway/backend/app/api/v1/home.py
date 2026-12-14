@@ -2,8 +2,8 @@
 
 Two routers. `router` (`/home`) is anonymous: the feed the home page shows and
 the longer list behind "View all updates". `admin_router` (`/admin/home`) needs
-`content:manage` (admin only): the section's settings and pins, and the list of
-items an admin may pin. Every write is audit-logged in the `content` category.
+`content:manage` (admin and staff): the section's settings and pins, and the list of
+items that may be pinned. Every write is audit-logged in the `content` category.
 The news posts themselves are written in app.api.v1.community.
 """
 
@@ -130,7 +130,7 @@ async def get_candidates(
     kind: Literal["news", "workshop", "dataset"] | None = None,
     _user: TokenPayload = Depends(_content_manager),
 ):
-    """Recent items an admin may pin, newest first, from every source."""
+    """Recent items that may be pinned, newest first, from every source."""
     return await home_feed.candidates(await home_feed.load_settings(), q=q, kind=kind)
 
 

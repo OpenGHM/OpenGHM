@@ -33,7 +33,7 @@ interface NavItem {
 
 interface NavGroup {
   label: string;
-  /** A group staff must not see at all (the Community admin needs `content:manage`). */
+  /** A group staff must not see at all. */
   adminOnly?: boolean;
   items: NavItem[];
 }
@@ -51,7 +51,6 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Home",
-    adminOnly: true,
     items: [
       { href: "/admin/home/updates", label: "Latest updates", icon: Sparkles },
       { href: "/admin/home/news", label: "News", icon: Megaphone },
@@ -59,7 +58,6 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Community",
-    adminOnly: true,
     items: [
       { href: "/admin/community", label: "Overview", icon: Globe, exact: true },
       { href: "/admin/community/workshops", label: "Workshops", icon: CalendarDays },

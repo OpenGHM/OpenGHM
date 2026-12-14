@@ -84,7 +84,7 @@ rich text is whitelisted ProseMirror JSON that is rendered without raw HTML.**
   components; no `dangerouslySetInnerHTML`, no HTML string ever stored.
   Attributes the editor adds that we do not use are dropped, so what is stored is
   a function of the whitelist, not of the editor.
-- **Who.** A new permission, `content:manage`, held by the `admin` role only.
+- **Who.** A new permission, `content:manage`, held by the `admin` role, and by `staff` since 2026-12-14.
   Every admin write is an audit event in a new `content` category.
 
 ## Consequences

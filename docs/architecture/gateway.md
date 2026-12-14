@@ -719,8 +719,8 @@ output (`model_input_override`).
 
 `model_inputs` holds the same envelope shape for the other published
 artifact: a model input's own `metadata.json` under `document`, written by
-`POST /api/v1/repository/model-inputs`, which is **admin-only** — the same
-boundary as uploading the bytes themselves. Both write paths build
+`POST /api/v1/repository/model-inputs`, which **admin and staff** may call (`repository:manage`),
+the people who upload the bytes themselves. Both write paths build
 `document` with `exclude_none=True`, and that is not a detail: dumping the
 model without it materialises every declared-but-absent optional field as
 `null`, and an absent field and a `null` are different things to JSON
@@ -884,7 +884,7 @@ max-age=31536000, immutable`, `X-Content-Type-Options: nosniff`, `inline` for
 images and PDFs and `attachment` for the rest).
 
 **Admin**, under `/api/v1/admin/community`, all needing `content:manage`, which
-only the `admin` role holds: `GET`, `POST`, `GET|PUT|DELETE /{id}` for
+the `admin` and `staff` roles hold: `GET`, `POST`, `GET|PUT|DELETE /{id}` for
 `workshops`, `tutorials`, `publications` and `news`; `POST /tutorials/reorder`;
 `GET|PUT /settings`; and on `/files`, `POST` (multipart field `file`), `GET` (the
 media library's list) and `DELETE /{id}`. A slug already in use is `409 slug_taken`.

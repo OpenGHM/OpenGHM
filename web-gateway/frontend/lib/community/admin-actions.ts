@@ -23,7 +23,7 @@ import type {
 
 /**
  * The Community admin's reads and writes. Every route is gated server-side by
- * Permission.CONTENT_MANAGE (admin only, web-gateway/backend/app/api/v1/community.py);
+ * Permission.CONTENT_MANAGE (admin and staff, web-gateway/backend/app/api/v1/community.py);
  * these functions do not repeat that check, and a refusal comes back as data
  * (`session_expired`, `not_found`, or `error` with the backend's words and,
  * for a 422, a message per field). A write also drops the public pages' cache,

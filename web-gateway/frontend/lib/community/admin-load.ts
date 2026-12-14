@@ -14,6 +14,6 @@ export function settle<T>(result: ActionResult<T>, here: string): Loaded<T> {
   if (result.ok) return result;
   if (result.reason === "session_expired") redirectToSignIn(here);
   if (result.reason === "not_found") return { ok: false, status: 404, message: "That item no longer exists." };
-  if (result.status === 403) return { ok: false, status: 403, message: "Only admins can edit Community content." };
+  if (result.status === 403) return { ok: false, status: 403, message: "Only admins and staff can edit Community content." };
   return { ok: false, status: result.status, message: result.message };
 }

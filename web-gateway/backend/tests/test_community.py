@@ -224,10 +224,16 @@ def test_tutorials_list_in_their_manual_order(http):
 # ---- who may write ---------------------------------------------------------------
 
 
-def test_only_the_admin_role_holds_content_manage():
+def test_only_admin_and_staff_hold_content_manage():
     from app.core.roles import Permission, has_permission
 
-    assert [r for r in Role if has_permission(r, Permission.CONTENT_MANAGE)] == [Role.ADMIN]
+    assert [r for r in Role if has_permission(r, Permission.CONTENT_MANAGE)] == [Role.ADMIN, Role.STAFF]
+
+
+def test_staff_write_community_content(http, mongo):
+    staff = token_for("staff-1", Role.STAFF)
+    created = create(http, "workshops", workshop(), headers=staff)
+    assert http.delete(f"{ADMIN_URL}/workshops/{created['id']}", headers=staff).status_code == 204
 
 
 ADMIN_ROUTES = [
@@ -263,8 +269,8 @@ ADMIN_ROUTES = [
 
 
 @pytest.mark.parametrize(("method", "path", "body"), ADMIN_ROUTES)
-@pytest.mark.parametrize("role", [Role.GUEST, Role.USER, Role.STAFF])
-def test_everyone_but_an_admin_is_403_on_every_admin_route(http, mongo, method, path, body, role):
+@pytest.mark.parametrize("role", [Role.GUEST, Role.USER])
+def test_everyone_but_admin_and_staff_is_403_on_every_admin_route(http, mongo, method, path, body, role):
     r = http.request(method, ADMIN_URL + path, json=body, headers=token_for("someone", role))
     assert r.status_code == 403
     assert "content:manage" in r.json()["detail"]

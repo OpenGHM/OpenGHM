@@ -526,8 +526,8 @@ ADMIN_ROUTES = [
 
 
 @pytest.mark.parametrize(("method", "path", "body"), ADMIN_ROUTES)
-@pytest.mark.parametrize("role", [Role.GUEST, Role.USER, Role.STAFF])
-def test_everyone_but_an_admin_is_403_on_every_admin_route(http, mongo, method, path, body, role):
+@pytest.mark.parametrize("role", [Role.GUEST, Role.USER])
+def test_everyone_but_admin_and_staff_is_403_on_every_admin_route(http, mongo, method, path, body, role):
     r = http.request(method, path, json=body, headers=token_for("someone", role))
     assert r.status_code == 403
     assert "content:manage" in r.json()["detail"]

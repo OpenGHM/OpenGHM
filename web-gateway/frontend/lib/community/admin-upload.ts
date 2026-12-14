@@ -25,7 +25,7 @@ export function uploadErrorMessage(status: number, body: unknown): string {
   }
   if (status === 413) return `That file is over the ${formatFileSize(MAX_UPLOAD_BYTES)} limit. Host it elsewhere and link to it instead.`;
   if (status === 415) return message || "That type of file can't be uploaded.";
-  if (status === 403) return "Only admins can upload files.";
+  if (status === 403) return "Only admins and staff can upload files.";
   if (status === 0) return "The upload could not reach the gateway. Check your connection and try again.";
   if (status >= 500) return message || "The gateway hit a problem and could not store the file. Try again in a minute.";
   return message || "The file could not be uploaded.";

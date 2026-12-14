@@ -25,8 +25,8 @@ permissions are their own enum in `web-gateway/backend/app/core/roles.py`:
 ```
 guest  repository:view
 user   + job:submit, job:view:own, job:cancel:own, job:edit:own, job:delete:own
-staff  + job:view:any, job:cancel:any, user:view:any
-admin  + user:manage, repository:manage, system:view, system:manage, content:manage
+staff  + job:view:any, job:cancel:any, user:view:any, repository:manage, content:manage
+admin  + user:manage, job:publish:any, system:view, system:manage
 ```
 
 `ROLE_PERMISSIONS` is the whole policy, in one file, as frozensets. "Who can
@@ -35,8 +35,10 @@ org-chart rank baked into every call site. Staff can see and cancel any job but
 not edit or delete one: a snapshot draft is private work, and `job:view:any` does
 not imply a right to change it. `repository:manage` gates the two routes that
 register a catalogue document by hand (`POST /repository/datasets` and
-`/model-inputs`) and lets an admin publish another person's draft
-([gateway.md](gateway.md#publishing-a-second-job-under-an-id-minted-first)).
+`/model-inputs`). `job:publish:any` lets an admin, and not staff, publish another
+person's draft
+([gateway.md](gateway.md#publishing-a-second-job-under-an-id-minted-first)): that makes
+private work public.
 `system:view` gates the System page and the Anvil scratch read, `system:manage`
 clearing the spool cache. `content:manage` gates every write to the Community
 page and the home page's feed (`/admin/community`, `/admin/home`).
@@ -464,7 +466,7 @@ password hash and the CILogon fields (§3).
   it with an inactive document.
 - **The admin console.** `/admin` opens for staff and admin; any other role sees
   a page that says so. Staff get Overview, Users, Simulations and the Audit log,
-  read-only: a user's role and status controls and their device list are the
-  admin's. Admin also gets System (`system:view`), and Home and Community
-  (`content:manage`). The frontend hides what a role cannot use, and the backend
+  read-only (a user's role and status controls and their device list are the
+  admin's), and Home and Community (`content:manage`). Admin also gets System
+  (`system:view`). The frontend hides what a role cannot use, and the backend
   decides again on every call ([gateway.md §7](gateway.md#7-audit-log)).

@@ -13,7 +13,7 @@ import type {
 
 /**
  * The home page section's admin reads and writes. Every route is gated
- * server-side by Permission.CONTENT_MANAGE (admin only,
+ * server-side by Permission.CONTENT_MANAGE (admin and staff,
  * web-gateway/backend/app/api/v1/home.py); a refusal comes back as data like
  * the Community admin's. A write drops the cache of the home page and `/news`.
  */

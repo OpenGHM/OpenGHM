@@ -2625,9 +2625,10 @@ async def publish_simulation(
     user: TokenPayload = Depends(require_active_user),
 ):
     db = get_db()
-    # The owner, or an admin (REPO_MANAGE: the permission that writes the
-    # catalogue): everyone else gets the 404 a missing id gets.
-    doc = await _get_job_for(job_id, user, Permission.REPO_MANAGE)
+    # The owner, or an admin (JOB_PUBLISH_ANY: publishing makes a private draft
+    # public, so staff, who may write the catalogue, still may not): everyone
+    # else gets the 404 a missing id gets.
+    doc = await _get_job_for(job_id, user, Permission.JOB_PUBLISH_ANY)
     basis = draft_basis.basis_of(doc)
     reason = publish.publish_refusal(doc)
     if reason is not None:

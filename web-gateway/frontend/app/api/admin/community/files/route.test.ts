@@ -38,8 +38,8 @@ describe("the community upload route", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("answers 403 to an account that is not an admin, without calling the backend", async () => {
-    auth.mockResolvedValue({ user: { role: "staff" } });
+  it("answers 403 to an account that is neither admin nor staff, without calling the backend", async () => {
+    auth.mockResolvedValue({ user: { role: "user" } });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const res = await POST(upload());
@@ -72,6 +72,16 @@ describe("the community upload route", () => {
     expect(init.headers["Content-Type"]).toContain(`boundary=${BOUNDARY}`);
     expect(init.duplex).toBe("half");
     expect(init.body).toBeInstanceOf(ReadableStream);
+  });
+
+  it("lets staff through to the backend", async () => {
+    auth.mockResolvedValue({ user: { role: "staff" } });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response("{}", { status: 201, headers: { "content-type": "application/json" } })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await POST(upload())).status).toBe(201);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns the backend's refusal unchanged: status and body", async () => {

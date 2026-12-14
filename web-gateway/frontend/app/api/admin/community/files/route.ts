@@ -9,7 +9,7 @@ import { MAX_UPLOAD_BYTES } from "@/lib/community/admin-format";
  * decides what may be stored (413 over the limit, 415 for a type it does not
  * allow) and its answer, status and JSON, comes back unchanged. The route
  * refuses early only what it can see: no session (401), a signed-in account
- * that is not an admin (403), and a body that says it is over the limit (413).
+ * that is neither admin nor staff (403), and a body that says it is over the limit (413).
  */
 
 export const dynamic = "force-dynamic";
@@ -27,8 +27,8 @@ export async function POST(request: Request): Promise<Response> {
   if (!authenticated) {
     return json(401, "session_expired", "Your session has expired. Sign in again.");
   }
-  if (session?.user?.role !== "admin") {
-    return json(403, "permission_required", "Only admins can upload files.");
+  if (session?.user?.role !== "admin" && session?.user?.role !== "staff") {
+    return json(403, "permission_required", "Only admins and staff can upload files.");
   }
 
   const contentType = request.headers.get("content-type") ?? "";

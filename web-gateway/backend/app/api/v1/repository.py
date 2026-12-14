@@ -1104,7 +1104,7 @@ async def get_published_answer(
 )
 async def create_dataset(metadata: OpenGHMSnapshotMetadata) -> DatasetResponse:
     """Add a snapshot to the catalogue (this collection had no writer at all
-    before this endpoint). Admin-only, like ``create_model_input``
+    before this endpoint). Admin and staff only, like ``create_model_input``
     (``Permission.REPO_MANAGE``: 401 without a session, 403 for anyone else): it
     accepted any caller until 2026-10-07. A person's own snapshot reaches the
     catalogue another way, by the gateway, when the job that publishes it has
@@ -1137,8 +1137,8 @@ async def create_dataset(metadata: OpenGHMSnapshotMetadata) -> DatasetResponse:
 # Mirrors the `datasets` catalogue above: the document is the spec's shape
 # plus `_id` (mirroring the spec's own `id`), a repeat of the same id is a
 # 409 rather than an overwrite (rule 1), and the filter/sort/paginate steps
-# are pure functions so they test without Mongo. Registration is admin-only
-# (spec.md Decision 3) — the read routes stay open to anyone with
+# are pure functions so they test without Mongo. Registration is admin and staff
+# only (spec.md Decision 3) — the read routes stay open to anyone with
 # Permission.REPO_VIEW, same as the dataset ones (no explicit gate below,
 # same as `list_datasets` / `get_dataset`).
 
@@ -1277,7 +1277,7 @@ async def post_model_input_folder_archive(model_input_id: str, request: Request)
 )
 async def create_model_input(metadata: OpenGHMModelInputMetadata) -> ModelInputResponse:
     """Register a published model input (ADR 0015, spec.md Decision 3 —
-    admin-only, matching who actually uploads one to S3). The body is
+    admin and staff only, matching who actually uploads one to S3). The body is
     exactly one ``metadata.json`` document, stored under ``document`` in an
     envelope beside the gateway's own record of the registration
     (mission 2026-09-23-catalogue-envelope; see

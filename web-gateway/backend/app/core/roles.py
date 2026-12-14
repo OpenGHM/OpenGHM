@@ -37,6 +37,7 @@ class Permission(StrEnum):
     JOB_DELETE_OWN = "job:delete:own"
     JOB_VIEW_ANY = "job:view:any"
     JOB_CANCEL_ANY = "job:cancel:any"
+    JOB_PUBLISH_ANY = "job:publish:any"  # publish another person's snapshot draft
     # users
     USER_VIEW_ANY = "user:view:any"
     USER_MANAGE = "user:manage"  # create / change role / deactivate
@@ -62,6 +63,11 @@ _STAFF: frozenset[Permission] = _USER | {
     Permission.JOB_VIEW_ANY,
     Permission.JOB_CANCEL_ANY,
     Permission.USER_VIEW_ANY,
+    # Staff also write the catalogue and the site's content. Both gates are
+    # shared with admin; what stays admin-only is USER_MANAGE and the system
+    # permissions below.
+    Permission.REPO_MANAGE,
+    Permission.CONTENT_MANAGE,
     # Deliberately no JOB_EDIT_ANY / JOB_DELETE_ANY: a snapshot draft is private,
     # unpublished work, and JOB_VIEW_ANY (an operator's dashboard) does not
     # imply a right to mutate it — mirrors the abandoned snapshot-drafts
@@ -69,10 +75,11 @@ _STAFF: frozenset[Permission] = _USER | {
 }
 _ADMIN: frozenset[Permission] = _STAFF | {
     Permission.USER_MANAGE,
-    Permission.REPO_MANAGE,
+    # Publishing makes someone else's private draft public, which staff may not
+    # do even though they write the catalogue (REPO_MANAGE).
+    Permission.JOB_PUBLISH_ANY,
     Permission.SYSTEM_VIEW,
     Permission.SYSTEM_MANAGE,
-    Permission.CONTENT_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

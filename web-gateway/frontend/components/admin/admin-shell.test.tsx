@@ -64,12 +64,13 @@ describe("the sidebar nav", () => {
     );
   });
 
-  it("hides the admin-only items and the whole Community group from staff", () => {
+  it("shows staff the Home and Community groups, and hides System", () => {
     renderNav("staff");
     expect(screen.getByRole("group", { name: "Console" })).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Community" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Community" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Home" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Workshops" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "System" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Workshops" })).toBeNull();
     expect(screen.getByRole("link", { name: "Audit log" })).toBeTruthy();
   });
 
@@ -127,14 +128,14 @@ describe("the admin shell", () => {
     expect(sidebar.getByAltText("OpenGHM Logo").closest("a")?.getAttribute("href")).toBe("/");
     expect(sidebar.getByText("Ada Lovelace")).toBeTruthy();
     expect(sidebar.getByText("Admin")).toBeTruthy();
-    expect(sidebar.queryByText("Staff · read-only")).toBeNull();
+    expect(sidebar.queryByText("Staff")).toBeNull();
   });
 
-  it("shows staff the read-only badge and no Community group", () => {
+  it("labels staff in the sidebar, with the Community group", () => {
     renderShell("staff");
     const sidebar = within(screen.getByRole("complementary", { name: "Admin sidebar" }));
-    expect(sidebar.getByText("Staff · read-only")).toBeTruthy();
-    expect(sidebar.queryByRole("group", { name: "Community" })).toBeNull();
+    expect(sidebar.getByText("Staff")).toBeTruthy();
+    expect(sidebar.getByRole("group", { name: "Community" })).toBeTruthy();
   });
 
   it("signs out through the site's flow: the backend revoke, then the client session", async () => {

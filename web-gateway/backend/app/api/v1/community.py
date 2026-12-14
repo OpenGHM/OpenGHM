@@ -3,7 +3,7 @@
 
 Two routers in one module. `router` (`/community`) is anonymous: published
 content and uploaded files. `admin_router` (`/admin/community`)
-needs `content:manage` (admin only) and audit-logs every write under the
+needs `content:manage` (admin and staff) and audit-logs every write under the
 `content` category, with the item's id as the target.
 """
 

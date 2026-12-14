@@ -82,7 +82,7 @@ function SidebarPanel({ onNavigate }: { onNavigate?: () => void }) {
               </p>
               {isStaff ? (
                 <span className="mt-0.5 inline-flex rounded-full border border-white/15 bg-white/6 px-2 py-0.5 font-mono text-[11px] tracking-[0.06em] whitespace-nowrap text-hero-eyebrow uppercase">
-                  Staff · read-only
+                  Staff
                 </span>
               ) : (
                 <p className="text-xs text-hero-subtle">Admin</p>

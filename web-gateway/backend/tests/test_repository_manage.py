@@ -56,8 +56,8 @@ def test_an_invalid_token_is_401(http, mongo):
     assert r.status_code == 401 and mongo.datasets.docs == {}
 
 
-@pytest.mark.parametrize("role", [Role.GUEST, Role.USER, Role.STAFF])
-def test_everyone_but_an_admin_is_403_and_nothing_is_stored(http, mongo, role):
+@pytest.mark.parametrize("role", [Role.GUEST, Role.USER])
+def test_everyone_but_admin_and_staff_is_403_and_nothing_is_stored(http, mongo, role):
     r = http.post(URL, json=SNAPSHOT, headers=token_for("someone", role))
     assert r.status_code == 403
     assert "repository:manage" in r.json()["detail"]
@@ -72,6 +72,13 @@ def test_an_admin_registers_a_snapshot(http, mongo):
     assert envelope["document"]["id"] == SNAPSHOT["id"] and envelope["visibility"] == "public"
 
 
+def test_staff_register_a_snapshot_and_a_model_input(http, mongo):
+    staff = token_for("staff-1", Role.STAFF)
+    assert http.post(URL, json=SNAPSHOT, headers=staff).status_code == 201
+    assert SNAPSHOT["id"] in mongo.datasets.docs
+    assert http.post("/api/v1/repository/model-inputs", json=MODEL_INPUT, headers=staff).status_code == 201
+
+
 def test_a_second_registration_of_an_id_is_still_409(http, mongo):
     admin = token_for("admin-1", Role.ADMIN)
     assert http.post(URL, json=SNAPSHOT, headers=admin).status_code == 201
@@ -84,7 +91,7 @@ def test_the_gate_comes_before_the_body_is_read(http, mongo):
     assert http.post(URL, json={}, headers=token_for("u", Role.USER)).status_code == 403
 
 
-def test_registering_a_model_input_is_still_admin_only(http, mongo):
+def test_registering_a_model_input_needs_admin_or_staff(http, mongo):
     url = "/api/v1/repository/model-inputs"
     assert http.post(url, json=MODEL_INPUT).status_code == 401
     assert http.post(url, json=MODEL_INPUT, headers=token_for("u", Role.USER)).status_code == 403
