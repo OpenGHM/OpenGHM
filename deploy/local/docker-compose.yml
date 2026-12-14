@@ -41,10 +41,17 @@ services:
       # Override localhost URLs with Docker service names
       MONGODB_URL: "mongodb://root:rootpassword@mongodb:27017/openghm?authSource=admin"
       REDIS_URL: "redis://redis:6379/0"
+      # Nothing the container writes may land on the Mac: this tree is a
+      # Syncthing and Spotlight folder, so every write there costs fseventsd.
+      # Bytecode goes to the tmpfs below, not to __pycache__ beside the source.
+      PYTHONPYCACHEPREFIX: /tmp/pycache
     volumes:
-      # Mount source for hot reload in dev
-      - ../../web-gateway/backend:/app
-    command: ["bash", "-c", "pip install -r requirements.txt -q && uvicorn main:app --host 0.0.0.0 --port 8100 --reload"]
+      # Mount source for hot reload in dev; read-only, the app writes nothing here
+      - ../../web-gateway/backend:/app:ro
+    tmpfs:
+      - /tmp
+    # Reload watches only the source: not tests, caches or agent folders.
+    command: ["bash", "-c", "pip install -r requirements.txt -q && uvicorn main:app --host 0.0.0.0 --port 8100 --reload --reload-dir /app --reload-exclude 'tests/*' --reload-exclude '.claude/*' --reload-exclude '.*_cache/*'"]
     depends_on:
       mongodb:
         condition: service_healthy
