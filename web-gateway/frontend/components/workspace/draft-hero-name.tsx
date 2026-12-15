@@ -15,17 +15,22 @@ export function HeroName({
   shown,
   value,
   onChange,
+  error = null,
 }: {
   /** What the band calls the draft: the name, or the one generated for an unnamed draft. */
   shown: string;
   /** The name as it is typed (empty for an unnamed draft). */
   value: string;
   onChange: (name: string) => void;
+  /** What the server said about the name it did not take; shown under the title until the name changes. */
+  error?: string | null;
 }) {
   const [editing, setEditing] = useState(false);
   const before = useRef(value);
   const pencil = useRef<HTMLButtonElement>(null);
   const hintId = useId();
+  const errorId = useId();
+  const problem = error ? error.replace(/^Value error,\s*/, "") : null;
 
   const finish = () => {
     setEditing(false);
@@ -40,7 +45,8 @@ export function HeroName({
           autoFocus
           value={value}
           aria-label="Name of the snapshot draft"
-          aria-describedby={value.trim() ? undefined : hintId}
+          aria-describedby={[problem ? errorId : null, value.trim() ? null : hintId].filter(Boolean).join(" ") || undefined}
+          aria-invalid={problem ? true : undefined}
           placeholder="Name this snapshot draft"
           autoComplete="off"
           {...draftField("name")}
@@ -65,16 +71,19 @@ export function HeroName({
             {NAME_NUDGE}
           </span>
         )}
+        {problem && <NameProblem id={errorId} message={problem} />}
       </span>
     );
   }
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="block min-w-0">
+      <span className="flex min-w-0 items-center gap-2">
       <span title={shown} className="min-w-0 truncate">
         {shown}
       </span>
       <button
         ref={pencil}
+        {...draftField("name")}
         type="button"
         aria-label="Rename"
         title="Rename"
@@ -86,6 +95,17 @@ export function HeroName({
       >
         <Pencil className="size-4" aria-hidden="true" />
       </button>
+      </span>
+      {problem && <NameProblem id={errorId} message={problem} />}
+    </span>
+  );
+}
+
+/** The server's refusal of the name, in the band: the name is not saved, and this says why. */
+function NameProblem({ id, message }: { id: string; message: string }) {
+  return (
+    <span id={id} role="alert" className="mt-1 block text-sm font-normal tracking-normal text-hero-error">
+      {message}
     </span>
   );
 }

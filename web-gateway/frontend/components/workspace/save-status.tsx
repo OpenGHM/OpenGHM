@@ -164,7 +164,12 @@ function FailureText({
       );
     }
     case "session-expired":
-      return <span>Couldn&apos;t save: sign in again</span>;
+      return (
+        <>
+          <span>Couldn&apos;t save: sign in again</span>
+          <PillButton onClick={onRetry}>Retry</PillButton>
+        </>
+      );
     case "conflict":
     case "gone":
       return <span>Not saved</span>;

@@ -80,6 +80,9 @@ interface UseDraftSaver {
   resume: () => void;
   /** Save again after a failure or an expired session: what the Retry button does. */
   retry: () => void;
+  /** Let a save be tried again after `session-expired`, for a person who signed in in another tab; a save
+   *  that finds the session still expired halts again. Does nothing in any other state. Sends nothing. */
+  signedInAgain: () => void;
 }
 
 type Halt = "session-expired" | "conflict" | "gone";
@@ -300,6 +303,10 @@ function createSaver(initialSaved: Job, initialLatest: Latest) {
       host.commit({ halt: null, failure: null });
       void flush();
     },
+    /** The sign-in may have been renewed elsewhere: let the next `flush()` try again. */
+    signedInAgain() {
+      if (host.engine().halt === "session-expired") host.commit({ halt: null });
+    },
     suspend() {
       host.commit({ suspended: true });
     },
@@ -355,6 +362,7 @@ export function useDraftSaver({
   const suspend = useCallback(() => saver.suspend(), [saver]);
   const resume = useCallback(() => saver.resume(), [saver]);
   const retry = useCallback(() => saver.retry(), [saver]);
+  const signedInAgain = useCallback(() => saver.signedInAgain(), [saver]);
 
   const { patch, withheld, errors } = useMemo(
     () => buildDraftPatch(local, engine.saved, ctx, engine.refusals),
@@ -402,5 +410,5 @@ export function useDraftSaver({
 
   const customErrors = useMemo(() => customErrorsFor(engine.refusals, local), [engine.refusals, local]);
 
-  return { state, unsaved, saved: engine.saved, serverErrors: errors, customErrors, startRefusal, withheld, flush, suspend, resume, retry };
+  return { state, unsaved, saved: engine.saved, serverErrors: errors, customErrors, startRefusal, withheld, flush, suspend, resume, retry, signedInAgain };
 }

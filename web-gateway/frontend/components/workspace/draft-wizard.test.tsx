@@ -1257,6 +1257,23 @@ describe("when the draft cannot be saved", () => {
     expect(nameInput().value).toBe("Colorado");
   });
 
+  it("opens Sign in in a new tab, and Save draft tries again once the sign-in is renewed there", async () => {
+    updateDraft.mockResolvedValueOnce({ ok: false, reason: "session_expired" });
+    wizard({ step: "review" });
+    type("Colorado");
+    pressSave();
+    await screen.findByText("Your session has expired.");
+    const link = screen.getByRole("link", { name: "Sign in" });
+    expect(link.getAttribute("target")).toBe("_blank");
+    // Nothing was lost, and the button is not shut: it asks again.
+    expect(saveButtons()[0].disabled).toBe(false);
+    updateDraft.mockResolvedValue({ ok: true, data: { ...JOB, about: { name: "Colorado" }, updated_at: "2026-01-01T00:00:00Z" } });
+    pressSave();
+    await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText("Your session has expired.")).toBeNull());
+    expect(nameInput().value).toBe("Colorado");
+  });
+
   it("says it was submitted or changed elsewhere, and Reload asks the server for the page again", async () => {
     updateDraft.mockResolvedValue({ ok: false, reason: "error", message: "Only drafts can be edited", status: 409 });
     wizard({ step: "review" });

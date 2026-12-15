@@ -74,6 +74,13 @@ describe("SaveStatus: the words", () => {
     expect(container.textContent).toContain("Couldn't save: sign in again");
   });
 
+  it("session expired: Retry, for a sign-in renewed in another tab", () => {
+    const onRetry = vi.fn();
+    render(<SaveStatus state={{ kind: "session-expired" }} onRetry={onRetry} onGoToField={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it("conflict and gone: Not saved (the page's banner says why)", () => {
     const { container, rerender } = show({ kind: "conflict" });
     expect(container.textContent).toContain("Not saved");

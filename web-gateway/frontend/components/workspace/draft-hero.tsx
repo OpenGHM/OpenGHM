@@ -143,6 +143,8 @@ export function DraftHero({
   onRename,
   rawDescription,
   onDescriptionChange,
+  nameError = null,
+  descriptionError = null,
   onSearch,
 }: {
   name: string;
@@ -161,6 +163,9 @@ export function DraftHero({
   /** The description as typed; with `onDescriptionChange` it is edited in place under the title. */
   rawDescription?: string;
   onDescriptionChange?: (description: string) => void;
+  /** What the server said about the name and the description it did not take. */
+  nameError?: string | null;
+  descriptionError?: string | null;
   /** Open the page's search. */
   onSearch?: () => void;
 }) {
@@ -204,9 +209,9 @@ export function DraftHero({
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="flex min-w-0 flex-1 basis-[28rem] flex-col gap-2.5">
             <h1 className="max-w-[1040px] text-[clamp(26px,2.6vw,34px)] leading-[1.15] font-bold tracking-[-0.03em] text-white">
-              {onRename ? <HeroName shown={name} value={rawName ?? ""} onChange={onRename} /> : <span className="block truncate">{name}</span>}
+              {onRename ? <HeroName shown={name} value={rawName ?? ""} onChange={onRename} error={nameError} /> : <span className="block truncate">{name}</span>}
             </h1>
-            {onDescriptionChange && <HeroDescription value={rawDescription ?? ""} onChange={onDescriptionChange} />}
+            {onDescriptionChange && <HeroDescription value={rawDescription ?? ""} onChange={onDescriptionChange} error={descriptionError} />}
             <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-hero-foreground-muted">
               {!isNew && (
                 <span className="inline-flex shrink-0 rounded-full bg-white">

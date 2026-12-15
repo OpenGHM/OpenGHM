@@ -652,6 +652,7 @@ function WizardBody({
     // One at a time: a second press before the first has answered is the first.
     if (storing.current) return false;
     storing.current = true;
+    saver.signedInAgain();
     let result: FlushResult;
     try {
       result = await flush();
@@ -680,7 +681,8 @@ function WizardBody({
   // The stored draft's button is on only when a save has something to do or to
   // try again; otherwise it says why not.
   const savedKind = saver.state.kind;
-  const storedCanSave = savedKind === "unsaved" || savedKind === "failed";
+  // An expired sign-in can be renewed in another tab (the banner opens one), so Save is tried again, not shut.
+  const storedCanSave = savedKind === "unsaved" || savedKind === "failed" || savedKind === "session-expired";
   const saveDisabled = isNew ? departing || submitting : !storedCanSave || submitting;
   const saveReason = isNew ? undefined : whyNotSaveable(savedKind);
   const saveLabel = isNew ? "Save as draft" : "Save draft";
@@ -897,6 +899,8 @@ function WizardBody({
         onRename={(value) => setLocal((l) => ({ ...l, name: clampName(value) }))}
         rawDescription={local.description}
         onDescriptionChange={(value) => setLocal((l) => ({ ...l, description: value }))}
+        nameError={isNew ? null : (saver.serverErrors.name ?? null)}
+        descriptionError={isNew ? null : (saver.serverErrors.description ?? null)}
         onSearch={() => setSearchOpen(true)}
         banners={
           <>
@@ -953,7 +957,7 @@ function WizardBody({
       />
 
       <PageBody overlap={false} className="flex-1">
-        {state.kind === "session-expired" && <SessionExpiredBanner className="mb-5 shadow-card" />}
+        {state.kind === "session-expired" && <SessionExpiredBanner className="mb-5 shadow-card" newTab />}
         {(state.kind === "conflict" || submittedElsewhere) && (
           <div
             role="alert"

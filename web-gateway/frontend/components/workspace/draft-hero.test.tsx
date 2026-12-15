@@ -182,3 +182,46 @@ describe("DraftHero: renaming in the band", () => {
     expect(screen.getByText("Add a name so you can find this snapshot draft later.")).toBeTruthy();
   });
 });
+
+describe("DraftHero: a name or description the server refused", () => {
+  it("says why the name is not saved, without the validator's prefix, and ties it to the box", () => {
+    hero({
+      rawName: "a\tb",
+      onRename: vi.fn(),
+      nameError: "Value error, about.name must not contain control characters",
+    });
+    expect(screen.getByRole("alert").textContent).toBe("about.name must not contain control characters");
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const box = screen.getByRole("textbox");
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByRole("alert").id).toBe(box.getAttribute("aria-describedby")?.split(" ")[0]);
+  });
+
+  it("marks the pencil as the name's control, so that the Couldn't save link lands on it", () => {
+    hero({ rawName: "x", onRename: vi.fn(), nameError: "no" });
+    expect(screen.getByRole("button", { name: "Rename" }).getAttribute("data-draft-field")).toBe("name");
+  });
+
+  it("says why the description is not saved", () => {
+    hero({
+      rawDescription: "x",
+      onDescriptionChange: vi.fn(),
+      descriptionError: "Value error, about.description must not contain control characters",
+    });
+    expect(screen.getByRole("alert").textContent).toBe("about.description must not contain control characters");
+    expect(screen.getByRole("button", { name: "Edit description" }).getAttribute("data-draft-field")).toBe("description");
+  });
+
+  it("keeps a long description to six lines in the band, and the pencil opens all of it", () => {
+    const long = "z".repeat(100000);
+    hero({ rawDescription: long, onDescriptionChange: vi.fn() });
+    expect(screen.getByText(long).className).toContain("line-clamp-6");
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(long);
+  });
+
+  it("shows nothing when nothing was refused", () => {
+    hero({ rawName: "x", onRename: vi.fn(), rawDescription: "y", onDescriptionChange: vi.fn() });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
