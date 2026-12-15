@@ -108,7 +108,12 @@ known before the job starts. Shown and asked for:
 
 The two per-cell figures are the gateway's, stated with the runs they came from, and hold for
 the WBM 22.1.1 water-tracking configuration they were measured on. A snapshot with no `first`
-entry keeps today's request. The wizard shows the time and the cores, and says whether they were
+entry keeps today's request. The tracking outputs add no term: measured on 2026-12-15 on the
+Wyoming water-tracking snapshot (WBM 22.1.1, 4 cores, a one-year first run cut at its 24-minute
+walltime after 137 to 168 days, SLURM 22763237, 22764146, 22764939, 22765760, 22766489), water
+age added 0.03 GB, runoff-source tracking 0.075 GB and both 0.105 GB (+4%) to 2.65 GB at the same
+day, inside the 25% memory headroom; their time (8.1 to 9.5 s a day) lay inside the spread of the
+same untracked run on two nodes (7.5 and 9.8 s a day). The wizard shows the time and the cores, and says whether they were
 measured for this snapshot or scaled to another network. The wizard shows the time as a range, the *again* estimate (same rule on `measured.again`) up to the *first*
 one; the request stays the *first* one. Asking for the *again* cost when the cache holds the
 draft's variant is done by a submit that checks the cache itself
