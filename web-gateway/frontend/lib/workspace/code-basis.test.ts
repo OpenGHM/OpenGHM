@@ -222,6 +222,20 @@ describe("the default spin-up", () => {
   });
 });
 
+describe("the default spin-up of a code draft after the run's end cut it", () => {
+  it("still follows a later start", () => {
+    const cut = { ...defaultSpinup("2000-01-01"), "Spinup.End": "2000-01-31" };
+    expect(withSpinupFollowingStart(cut, null, "2000-01-01", "2005-01-01", null, true, "2000-01-31")).toEqual(
+      defaultSpinup("2005-01-01"),
+    );
+  });
+
+  it("keeps a spin-up the person shortened to some other end", () => {
+    const own = { ...defaultSpinup("2000-01-01"), "Spinup.End": "2000-06-30" };
+    expect(withSpinupFollowingStart(own, null, "2000-01-01", "2005-01-01", null, true, "2000-01-31")).toEqual(own);
+  });
+});
+
 describe("the spin-up following the run start", () => {
   const spinTree = (start = "2000-01-01", end = "2000-12-31", loops = "10"): ModelParameters => ({
     code_version: "23.9.0",

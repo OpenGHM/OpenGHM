@@ -348,8 +348,9 @@ export function withSpinupWithinRunEnd(
  *   so the draft shows no change. A spin-up that is not attached, or that is off (no loops), stays.
  * - The moved spin-up is kept inside the forcing `coverage` when it is given: it still starts in the run
  *   start's month, and its end is cut at the coverage's end.
- * - `runEnd` is the run's end before this change: a spin-up cut to it (`withSpinupWithinRunEnd`) is derived like one
- *   cut at the coverage, so a run period made shorter and then restored gets the snapshot's spin-up length again.
+ * - `runEnd` is the run's end before this change. A spin-up cut to it (`withSpinupWithinRunEnd`) is derived, not
+ *   the person's: a code draft's default cut short still follows the start, and a snapshot draft's is treated like
+ *   one cut at the coverage, so a run period made shorter and then restored gets the snapshot's length again.
  */
 export function withSpinupFollowingStart(
   custom: CustomParams | null,
@@ -368,7 +369,17 @@ export function withSpinupFollowingStart(
     const wanted = defaultSpinup(after)!;
     const old = defaultSpinup(before);
     const none = !has(LOOPS) && !has(SPINUP_START) && !has(SPINUP_END);
-    const untouched = old !== null && custom?.[SPINUP_START] === old[SPINUP_START] && custom?.[SPINUP_END] === old[SPINUP_END];
+    // The default also counts when the run's end cut it short (`withSpinupWithinRunEnd`): that is the run's doing,
+    // not a spin-up of the person's own, so a later start still moves it.
+    const cutEnd =
+      old !== null && runEnd !== null && isRealDate(runEnd) && isRealDate(old[SPINUP_END]) &&
+      monthIndex(old[SPINUP_END]) > monthIndex(runEnd) && monthIndex(old[SPINUP_START]) <= monthIndex(runEnd)
+        ? lastOfMonth(monthIndex(runEnd))
+        : null;
+    const untouched =
+      old !== null &&
+      custom?.[SPINUP_START] === old[SPINUP_START] &&
+      (custom?.[SPINUP_END] === old[SPINUP_END] || (cutEnd !== null && custom?.[SPINUP_END] === cutEnd));
     if (!none && !untouched) return custom;
     start = wanted[SPINUP_START];
     end = wanted[SPINUP_END];
