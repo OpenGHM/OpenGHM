@@ -529,6 +529,25 @@ does not exist as written is looked up inside the same model input by the longes
 path suffix; a tie is an error and a hit is a warning with the corrected path. Magic-Table
 IDs and the `DEFAULT` keyword are never offered: no model input has the files they need.
 
+### Physical bounds
+
+A field gets `min`, `max` or `range` in `param_tree.yaml` only when its meaning fixes it; the backend check and
+the frontend input both read it from the resolved tree, so each bound is stated once. The reasons below were
+checked against `images/wbm-tools-lite/wbm/model/wbm.pl` and `RIMS/WBM.pm`
+(`web-gateway/backend/tests/test_wbm_physical_bounds.py`). A bound is inclusive: the tree has no "greater than".
+
+| Key | Bound | Reason |
+|---|---|---|
+| `Routing.velocity` | at least 0 | A speed. WBM divides the reach length by it (`$flowCoeff = 1/(1 + $dL*3600/$flowSpeed/$dt)`), so 0 is allowed here but stops routing |
+| `rootingDepth` | at least 0 | A depth. WBM multiplies it by the available-water fraction and clips the product at 0 (`awCap`, "Must be positive"), so a negative value was silently the same as 0 |
+| `wbmParam.endorheicBuffer` | at least 0 | A distance in km; WBM takes it down to whole cells, at least one, so a negative value only hid an error |
+| `wbmParam.groundWatBETA` | at least 0 | A release rate: `baseFlow = storage * beta` is taken out of groundwater, so a negative value would add water from nothing. No upper bound: see below |
+| `DIN.luSub`, `DIN.luAgr` | 0 to 1 | Land-use fractions; WBM multiplies them by 100 to percent (`wbm.pl`, DIN block) |
+
+Left without a bound: the upper end of `wbmParam.groundWatBETA`. It is a per-day share of the storage, and a value
+above 1 per day removes more than the storage holds, but WBM has no clip there and the sub-daily step
+(`$subDf`) scales it; whether values above 1 are meaningful is for UNH.
+
 ### Data `.init` forks
 
 Built (mission `2026-10-24-data-init-forks`, [ADR 0039](../decisions/0039-a-draft-edits-a-data-init-as-its-own-copy.md)).

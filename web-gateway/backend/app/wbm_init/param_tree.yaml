@@ -408,7 +408,7 @@ tree:
                   doc: "Available water capacity, a data .init or raster. A constant aborts WBM." }
               - { key: field_capacity, wbm: FieldCap, subcategory: "Soil field capacity", label: "Field capacity", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp", rule: "FieldCap and WiltingPoint must not both be numbers" }
               - { key: wilting_point, wbm: WiltingPoint, subcategory: "Soil wilting point", label: "Wilting point", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp" }
-          - { key: rooting_depth, wbm: rootingDepth, subcategory: "Root depth", label: "Rooting depth", type: dataset, tier: basic, unit: mm, accepts: [init, number, raster], required: true,
+          - { key: rooting_depth, wbm: rootingDepth, subcategory: "Root depth", label: "Rooting depth", type: dataset, tier: basic, unit: mm, min: 0, accepts: [init, number, raster], required: true,
               doc: "Rooting depth. A constant works." }
           - group: soil_runoff
             label: "Soil moisture and runoff"
@@ -422,7 +422,7 @@ tree:
                   doc: "Share of the water draining from the soil that recharges shallow groundwater; the rest becomes surface runoff. Results are generally robust between 0.4 and 0.6." }
               - { key: hbv_beta, wbm: wbmParam.HBV_Beta, label: "HBV recharge factor", type: number, editable: true, default: {"26.10.0": 3, "23.9.0": 60, "22.1.1": 60}, show_if: "infiltration == HBV",
                   doc: "Direct infiltration recharge factor for HBV. The default is 60 on WBM 22.1.1 and 23.9.0, and 3 on 26.10.0." }
-              - { key: gw_beta, wbm: wbmParam.groundWatBETA, label: "Baseflow release coefficient", type: dataset, default: 0.0167, unit: "1/day", calibration: {range: [0.001, 0.1], source: "Grogan et al. 2022, Table 1"}, accepts: [init, number, raster],
+              - { key: gw_beta, wbm: wbmParam.groundWatBETA, label: "Baseflow release coefficient", type: dataset, default: 0.0167, unit: "1/day", min: 0, calibration: {range: [0.001, 0.1], source: "Grogan et al. 2022, Table 1"}, accepts: [init, number, raster],
                   doc: "Share of shallow groundwater released to the river as baseflow each day (baseflow = coefficient × storage). 0.0167 is a 60-day time scale." }
               - { key: rhrt2, wbm: wbmParam.RhRt2, label: "Runoff storage release coefficient", type: dataset, default: {"26.10.0": 0.2, "23.9.0": 0.2, "22.1.1": 0.56}, calibration: {range: [0.2, 1.0], source: "Grogan et al. 2022, Table 1"}, accepts: [init, number, raster],
                   doc: "Release coefficient of the surface runoff retention pool, which drains at RhRt2 × √(2 g storage): a larger value gives a quicker response. The default differs by version: 0.56 on WBM 22.1.1, 0.2 on 23.9.0 and 26.10.0. The same coefficient drives the irrigation pool." }
@@ -486,7 +486,7 @@ tree:
               doc: "Weighted stream reach length in LRR routing." }
           - { key: velocity_method, wbm: Routing.velMethod, label: "Stream velocity method", type: enum, tier: advanced, editable: true, default: Constant, options: [Constant, AASH],
               doc: "Stream velocity: constant, or at-a-site hydraulics." }
-          - { key: velocity, wbm: Routing.velocity, label: "Stream velocity", type: number, tier: advanced, editable: true, default: 2.18, unit: km/h, calibration: {range: [1, 3], source: "Grogan et al. 2022, Table 1"}, show_if: "velocity_method == Constant",
+          - { key: velocity, wbm: Routing.velocity, label: "Stream velocity", type: number, tier: advanced, editable: true, default: 2.18, unit: km/h, min: 0, calibration: {range: [1, 3], source: "Grogan et al. 2022, Table 1"}, show_if: "velocity_method == Constant",
               doc: "Stream velocity at 30 arc-minute resolution. WBM rescales it to the cell size of the network, so the velocity in use is higher on finer grids." }
           - { key: beta, wbm: Routing.beta, label: "Muskingum shape parameter", type: number, tier: advanced, editable: true, default: 2, show_if: "method == Muskingum",
               doc: "Shape parameter sigma of Muskingum routing." }
@@ -539,7 +539,7 @@ tree:
               doc: "Use endorheic flow direction (-1) in the network; disables the next four options." }
           - { key: exorheic_coast, wbm: wbmParam.exorheicCoast, label: "Coastal outlet segmentation", type: bool01, editable: true, default: 1, show_if: "endorheic_dir == 0",
               doc: "On: river mouths in a connected group of mouths (also diagonally) that reaches the edge of the network count as coastal (exorheic), never as endorheic. WBM reads it only when endorheic flow direction is off." }
-          - { key: endorheic_buffer, wbm: wbmParam.endorheicBuffer, label: "Endorheic exclusion buffer", type: number, editable: true, default: 0, unit: km, show_if: "endorheic_dir == 0",
+          - { key: endorheic_buffer, wbm: wbmParam.endorheicBuffer, label: "Endorheic exclusion buffer", type: number, editable: true, default: 0, unit: km, min: 0, show_if: "endorheic_dir == 0",
               doc: "A river mouth with cells outside the network, or ocean cells of the ocean mask, within this distance (a square window) counts as exorheic, not endorheic. WBM rounds the distance down to whole cells, at least one cell. WBM reads it only when endorheic flow direction is off." }
           - { key: ocean_mask, wbm: wbmParam.oceanMask_file, label: "Ocean mask", type: dataset, covers_part: true, accepts: [raster], show_if: "endorheic_dir == 0",
               doc: "GDAL raster only." }
@@ -950,9 +950,9 @@ tree:
             unlocks_outputs: [DIN_Conc_Cons, DIN_Conc_Dsch, DIN_Conc_Rnff, DIN_Denit, DIN_Land_Load, DIN_Load, DIN_WWTP_Input, DIN_WWTP_Load, DIN_WWTP_Removal]
             doc: "The block does nothing unless an output name starts with DIN, and with such an output the block is mandatory. The nine DIN outputs are accepted on both versions."
             children:
-              - { key: lu_sub, wbm: DIN.luSub, label: "Developed land fraction", type: dataset, accepts: [init, number, raster], required: true,
+              - { key: lu_sub, wbm: DIN.luSub, label: "Developed land fraction", type: dataset, range: [0, 1], accepts: [init, number, raster], required: true,
                   doc: "Land-use fraction, developed. Required." }
-              - { key: lu_agr, wbm: DIN.luAgr, label: "Agricultural land fraction", type: dataset, accepts: [init, number, raster], required: true,
+              - { key: lu_agr, wbm: DIN.luAgr, label: "Agricultural land fraction", type: dataset, range: [0, 1], accepts: [init, number, raster], required: true,
                   doc: "Land-use fraction, agriculture. Required." }
               - group: loading
                 label: "Loading parameters"
