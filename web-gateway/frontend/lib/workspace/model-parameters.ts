@@ -247,12 +247,16 @@ const shortNumber = (x: number): string => String(Number(x.toPrecision(6)));
 /**
  * What is wrong with a number typed for a field, in the backend's words (`wbm_init/validate.py`), or null: text that
  * is not a number (or not a whole one for an int), one too large to hold, one outside the field's `min` and `max`.
- * Empty text is not a problem (it removes the key). Only a field typed as a number or an int is checked.
+ * Empty text is not a problem (it removes the key). Only a field typed as a number or an int, or a dataset edited as a constant (`edit_as`), is checked.
  */
 export function numberProblem(field: ParamField, text: string | null | undefined): string | null {
-  if (text == null || field.edit_as != null || (field.type !== "number" && field.type !== "int")) return null;
+  const constant = field.edit_as === "number";
+  if (text == null || (!constant && field.type !== "number" && field.type !== "int")) return null;
   const t = text.trim();
   if (t === "") return null;
+  // A dataset edited as a constant also holds a dataset path once one is chosen: only text that is meant as a number
+  // (or that the browser could not read as one) is judged, with the bounds the backend applies to the constant.
+  if (constant && t !== UNREADABLE_NUMBER && !NUMBER_TEXT.test(t)) return null;
   const whole = field.type === "int";
   if (!(whole ? INT_TEXT : NUMBER_TEXT).test(t)) return whole ? "Use a whole number." : "Use a number like 0.5 or 2e-3.";
   const n = Number(t);

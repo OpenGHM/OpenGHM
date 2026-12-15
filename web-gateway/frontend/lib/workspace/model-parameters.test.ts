@@ -528,4 +528,15 @@ describe("numberProblem", () => {
     expect(numberProblem(f({ type: "int" }), "1.5")).toBe("Use a whole number.");
     expect(numberProblem(f({ type: "int" }), "-2")).toBeNull();
   });
+
+  it("judges a dataset edited as a constant by the bounds the backend applies to it, and leaves a dataset path alone", () => {
+    const constant = f({ type: "dataset", edit_as: "number", min: 0, max: 1 });
+    expect(numberProblem(constant, "1.5")).toBe("Must be between 0 and 1.");
+    expect(numberProblem(constant, "-1e-3")).toBe("Must be between 0 and 1.");
+    expect(numberProblem(constant, "0.5")).toBeNull();
+    expect(numberProblem(constant, "")).toBeNull();
+    expect(numberProblem(constant, UNREADABLE_NUMBER)).toBe("Use a number like 0.5 or 2e-3.");
+    expect(numberProblem(constant, "/wbm/data_init/soil/awc.init")).toBeNull();
+    expect(numberProblem(f({ type: "dataset", edit_as: "number" }), "-5")).toBeNull();
+  });
 });
