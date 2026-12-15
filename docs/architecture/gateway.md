@@ -418,6 +418,8 @@ take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that 
   (`forcingCoverage`), a button offers its whole years, and choosing the start writes the default spin-up, ten loops
   over the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
   Moving the run end back cuts a spin-up that would end after it to the run's last month (`withSpinupWithinRunEnd`).
+  A snapshot draft's spin-up cut that way is derived, not the person's: moving the run end later again, or restoring the
+  period in one step (`withSpinupFollowingStart` gets the run's earlier end), gives the snapshot's spin-up length back.
 - *Output* lists every name WBM accepts for that version, from `GET /repository/wbm-code/{version}/output-variables`
   (names only, from the generated `output_vars/<version>.txt`; `fetchCodeVariables` adds the words and unit of those a
   published snapshot on the version describes) and has no post-processing choice. *The Changes tab* lists every chosen dataset and the Run panel labels the

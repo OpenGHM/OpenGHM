@@ -258,6 +258,19 @@ describe("the spin-up following the run start", () => {
     expect(withSpinupFollowingStart(withSpinupFollowingStart(null, spinTree(), "2000-01-01", "2005-01-01"), spinTree(), "2005-01-01", "2000-01-01")).toBeNull();
   });
 
+  it("gets the snapshot's spin-up length back after the run was made shorter and then restored", () => {
+    const tree = spinTree("2000-01-01", "2004-12-31", "2");
+    // 2000-2009 -> 2003-2005: the spin-up moves to 2003 and the run's end cuts it to 2005-12-31
+    const short = withSpinupFollowingStart(null, tree, "2000-01-01", "2003-01-01", null, false, "2009-12-31");
+    expect(short).toEqual({ "Spinup.Start": "2003-01-01", "Spinup.End": "2007-12-31" });
+    const cut = withSpinupWithinRunEnd(short, tree, "2005-12-31", "2009-12-31");
+    expect(cut).toEqual({ "Spinup.Start": "2003-01-01", "Spinup.End": "2005-12-31" });
+    // and back to 2000-2009: the draft shows no change
+    const back = withSpinupFollowingStart(cut, tree, "2003-01-01", "2000-01-01", null, false, "2005-12-31");
+    expect(back).toBeNull();
+    expect(withSpinupWithinRunEnd(back, tree, "2009-12-31", "2005-12-31")).toBeNull();
+  });
+
   it("gets the snapshot's spin-up length back after a start near the coverage's end cut it short", () => {
     const tree = spinTree("2000-01-01", "2004-12-31", "2");
     const coverage = { start: "1980-01-01", end: "2024-12-31" };
@@ -345,5 +358,20 @@ describe("the spin-up kept inside the run's end", () => {
 
   it("drops the key when the cut value is the tree's own", () => {
     expect(withSpinupWithinRunEnd({ "Spinup.End": "2013-12-31" }, tree("2009-12-31"), "2009-12-31")).toBeNull();
+  });
+
+  it("gets the snapshot's spin-up end back when the run end moves later again", () => {
+    const t = tree("2004-12-31");
+    const cut = withSpinupWithinRunEnd(null, t, "2002-12-31", "2009-12-31");
+    expect(cut).toEqual({ "Spinup.End": "2002-12-31" });
+    expect(withSpinupWithinRunEnd(cut, t, "2009-12-31", "2002-12-31")).toBeNull();
+    // a run end that is still short of the snapshot's spin-up end gets the part that fits
+    expect(withSpinupWithinRunEnd(cut, t, "2003-12-31", "2002-12-31")).toEqual({ "Spinup.End": "2003-12-31" });
+  });
+
+  it("leaves a spin-up the person ended where the run ended", () => {
+    const t = tree("2004-12-31");
+    // not cut by the run: the end is not the previous run's last month
+    expect(withSpinupWithinRunEnd({ "Spinup.End": "2001-12-31" }, t, "2009-12-31", "2002-12-31")).toEqual({ "Spinup.End": "2001-12-31" });
   });
 });

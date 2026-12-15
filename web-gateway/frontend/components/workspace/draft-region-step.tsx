@@ -116,7 +116,15 @@ export function DraftRegionStep({
   // Moving the start moves the spin-up with it, unless the person set a spin-up of their own.
   const startChange = (value: string): Partial<JobParameters> => ({
     temporal_range_start: value,
-    custom_params: withSpinupFollowingStart(parameters.custom_params, tree, parameters.temporal_range_start, value, forcing, isCode),
+    custom_params: withSpinupFollowingStart(
+      parameters.custom_params,
+      tree,
+      parameters.temporal_range_start,
+      value,
+      forcing,
+      isCode,
+      parameters.temporal_range_end,
+    ),
   });
   const offered = forcing ? wholeYears(forcing) : null;
 
@@ -151,7 +159,8 @@ export function DraftRegionStep({
           const custom = withSpinupWithinRunEnd(
             "custom_params" in moved ? (moved.custom_params ?? null) : parameters.custom_params,
             tree,
-            nextEnd
+            nextEnd,
+            end
           );
           set({ ...moved, ...(custom !== parameters.custom_params || "custom_params" in moved ? { custom_params: custom } : {}), temporal_range_end: nextEnd });
         }

@@ -299,6 +299,7 @@ export function withSpinupWithinRunEnd(
   custom: CustomParams | null,
   tree: ModelParameters | null,
   runEnd: string,
+  before: string | null = null,
 ): CustomParams | null {
   if (!isRealDate(runEnd)) return custom;
   const has = (key: string) => custom !== null && Object.prototype.hasOwnProperty.call(custom, key);
@@ -306,6 +307,28 @@ export function withSpinupWithinRunEnd(
   const [start, end, loops] = [read(SPINUP_START), read(SPINUP_END), read(LOOPS)];
   if (!start || !end || !isRealDate(start) || !isRealDate(end)) return custom;
   if (loops !== null && !(Number(loops) > 0)) return custom;
+  const snapStart = slotField(tree, SPINUP_START)?.current ?? null;
+  const snapEnd = slotField(tree, SPINUP_END)?.current ?? null;
+  // A spin-up that an earlier-ending run period cut to that run's last month is derived, not the person's: when the
+  // run end moves later (`before` is the run end it moves from), it gets the snapshot's length back, as far as the
+  // new run end allows.
+  if (
+    before !== null &&
+    isRealDate(before) &&
+    has(SPINUP_END) &&
+    snapStart &&
+    snapEnd &&
+    isRealDate(snapStart) &&
+    isRealDate(snapEnd) &&
+    monthIndex(runEnd) > monthIndex(before) &&
+    end === lastOfMonth(monthIndex(before))
+  ) {
+    const wanted = monthIndex(snapEnd) + monthIndex(start) - monthIndex(snapStart);
+    if (wanted > monthIndex(end)) {
+      const value = lastOfMonth(Math.min(wanted, monthIndex(runEnd)));
+      return slotField(tree, SPINUP_END)?.current === value ? resetPath(custom, SPINUP_END) : { ...custom, [SPINUP_END]: value };
+    }
+  }
   if (monthIndex(end) <= monthIndex(runEnd) || monthIndex(start) > monthIndex(runEnd)) return custom;
   const value = lastOfMonth(monthIndex(runEnd));
   return slotField(tree, SPINUP_END)?.current === value ? resetPath(custom, SPINUP_END) : { ...custom, [SPINUP_END]: value };
@@ -325,6 +348,8 @@ export function withSpinupWithinRunEnd(
  *   so the draft shows no change. A spin-up that is not attached, or that is off (no loops), stays.
  * - The moved spin-up is kept inside the forcing `coverage` when it is given: it still starts in the run
  *   start's month, and its end is cut at the coverage's end.
+ * - `runEnd` is the run's end before this change: a spin-up cut to it (`withSpinupWithinRunEnd`) is derived like one
+ *   cut at the coverage, so a run period made shorter and then restored gets the snapshot's spin-up length again.
  */
 export function withSpinupFollowingStart(
   custom: CustomParams | null,
@@ -333,6 +358,7 @@ export function withSpinupFollowingStart(
   after: string,
   coverage: Coverage | null = null,
   fromCode = false,
+  runEnd: string | null = null,
 ): CustomParams | null {
   if (!isRealDate(after)) return custom;
   const has = (key: string) => custom !== null && Object.prototype.hasOwnProperty.call(custom, key);
@@ -371,7 +397,12 @@ export function withSpinupFollowingStart(
         const e = lastOfMonth(shift(monthIndex(to) - monthIndex(snapStart), snapEnd));
         return coverage && isRealDate(coverage.end) && coverage.end >= to && e > coverage.end ? coverage.end : e;
       };
-      if (oldEnd === derivedEnd(before) && oldStart.slice(0, 7) === before.slice(0, 7)) {
+      // the run's own end cuts it too (`withSpinupWithinRunEnd`): that cut is derived as well
+      const cutAtRunEnd = (e: string) =>
+        runEnd !== null && isRealDate(runEnd) && monthIndex(e) > monthIndex(runEnd) && monthIndex(runEnd) >= monthIndex(oldStart)
+          ? lastOfMonth(monthIndex(runEnd))
+          : e;
+      if (oldEnd === cutAtRunEnd(derivedEnd(before)) && oldStart.slice(0, 7) === before.slice(0, 7)) {
         end = derivedEnd(after);
         if (coverage && isRealDate(coverage.end) && coverage.end >= start && end > coverage.end) end = coverage.end;
       }
