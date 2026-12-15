@@ -455,6 +455,9 @@ def _check_dataset(
         return "Choose a dataset, or leave this one unset."
     takes_number = "number" in node.accepts
     if takes_number and _NUMBER_RE.match(value):
+        if node.kind == "module" and float(value) == 0:
+            # WBM reads a module's own key of 0 as the module being off, as for a module that is on (above)
+            return "0 would leave this module switched off: give it a number other than 0, or a dataset."
         return _check_number(node, value)
     by_label = tree.chosen_by_label(node)
     if node.fit != "unit" and not by_label:

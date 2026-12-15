@@ -595,6 +595,10 @@ def test_a_module_that_is_a_dataset_is_switched_on_by_a_dataset_of_its_unit_or_a
     assert check(v2, {"Impervious": fallow}) == {}
     assert check(v2, {"Impervious": AREA}) == {}
     assert check(v2, {"Impervious": "0.2"}) == {}  # a constant, which a number field takes
+    # 0 as a module's own value is how WBM reads it being off, so switching it on with 0 is refused, as for a module that is on
+    for zero in ("0", "0.0", "-0", "0e5"):
+        assert "would leave this module switched off" in check(v2, {"Impervious": zero})["Impervious"]
+    assert check(v2, {"Impervious": "-0.5"}) == {}
     assert "only be used as a copy" in check(v2, {"Impervious": mirca})["Impervious"]
     assert check(v2, {"Impervious": MELT})["Impervious"].endswith("is in m3/sec, and this field takes fraction.")
     assert check(v2, {"Impervious": "/wbm/data_init/nowhere.init"}) == {"Impervious": "This is not a dataset of the model inputs of the repository."}
