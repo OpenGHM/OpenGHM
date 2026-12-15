@@ -24,6 +24,7 @@ import {
 } from "@/lib/workspace/model-parameters";
 import { useOpenedProcesses } from "@/lib/workspace/use-opened-processes";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
+import { allFields } from "@/lib/workspace/model-parameters";
 
 // The Edit dataset panel reads the original dataset through a server action, which needs no network here.
 vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn() }));
@@ -610,6 +611,21 @@ describe("the Processes section: Add a process", () => {
       "DIN.scale": "2",
       "DIN.luSub": "0.3",
     });
+  });
+
+  it("keeps Add off while a constant it was given is one WBM would refuse, and says which", () => {
+    const tree = fakeSwitchOnTree();
+    for (const f of allFields(tree.groups)) if (f.path === "DIN.luSub") Object.assign(f, { min: 0, max: 1 });
+    section(tree);
+    open();
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Add Nitrogen tracking" }));
+    const card = within(drawer()).getByRole("group", { name: "Nitrogen tracking" });
+    const add = within(card).getByRole("button", { name: "Add nitrogen tracking" }) as HTMLButtonElement;
+    fireEvent.change(within(card).getByLabelText("Developed land fraction"), { target: { value: "1.5" } });
+    expect(add.disabled).toBe(true);
+    expect(within(card).getByRole("status").textContent).toBe("Developed land fraction: Must be between 0 and 1.");
+    fireEvent.change(within(card).getByLabelText("Developed land fraction"), { target: { value: "0.5" } });
+    expect(add.disabled).toBe(false);
   });
 
   it("fills in the dataset of a process that is one, where only one fits, and says so", () => {

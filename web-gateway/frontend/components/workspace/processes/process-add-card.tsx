@@ -9,6 +9,7 @@ import type { ProcessCtx } from "@/components/workspace/processes/process-contex
 import {
   displayValue,
   effectiveValue,
+  changedNumberProblems,
   hasCandidates,
   type CustomParams,
   type ParamField,
@@ -53,6 +54,9 @@ export function ProcessAddCard({
   const [forks, setForks] = useState<DatasetFork[] | null>(stage.forks);
   const fields = requiredChoices(ctx.tree, mod, custom, ctx.coefficients);
   const left = fields.filter((f) => !isFilled(f, custom));
+  // a number the draft typed that WBM would refuse (outside its bounds, or text the box could not read) is not added
+  const problems = changedNumberProblems(fields, custom);
+  const problem = fields.find((f) => problems[f.path] !== undefined);
   const also = alsoSet(ctx.tree, ctx.custom, custom, mod);
   const choose = left[0];
   return (
@@ -182,6 +186,14 @@ export function ProcessAddCard({
             Choose {sentenceCase(titleOf(choose, mod))} to add it.
           </p>
         )}
+        {!choose && problem && (
+          <p
+            role="status"
+            className="mr-auto min-w-0 text-[13px] text-destructive"
+          >
+            {titleOf(problem, mod)}: {problems[problem.path]}
+          </p>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -195,7 +207,7 @@ export function ProcessAddCard({
           type="button"
           size="sm"
           className="min-h-10 sm:min-h-8"
-          disabled={left.length > 0}
+          disabled={left.length > 0 || problem !== undefined}
           onClick={() => onAdd(custom, forks)}
         >
           Add {sentenceCase(mod.name)}
