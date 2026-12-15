@@ -113,7 +113,7 @@ known before the job starts. Shown and asked for:
 - **Memory.** The entry's `maxRss`; on another network plus 14.3 KB per cell of difference,
   and never below the snapshot's own.
 - **The request.** Cores enough for the memory with 25% headroom at 1896 MiB a core, never fewer
-  than one; walltime the time with 50% headroom, at most one job's 96 hours (a longer run
+  than one; walltime the time with 50% headroom, at most one job's 96 hours (80% since 2026-12-16: the same run steps up to about 1.6 times slower on a busy `shared` node, 7.5 to 9.8 s a day across five nodes, and the 41-day entry run took 6:45 against its 5:07) (a longer run
   continues, ADR 0037).
 
 The two per-cell figures are the gateway's, stated with the runs they came from, and hold for

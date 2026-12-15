@@ -90,7 +90,7 @@ function notKnownReason(fromCode: boolean): string {
 const RUN_LIMIT_WORDS = `${MAX_RUN_SECONDS / (7 * 24 * 3600)} weeks`;
 
 /** Said under the time limit when the cache could shorten it. */
-export const CACHED_LIMIT_NOTE = "If the inputs are cached when you submit, the limit is lower: the shorter estimate plus 50%.";
+export const CACHED_LIMIT_NOTE = "If the inputs are cached when you submit, the limit is lower: the shorter estimate plus 80%.";
 
 export function RunComputeTiles({
   local,
@@ -130,13 +130,19 @@ export function RunComputeTiles({
   // A run longer than one job's limit goes on in next jobs (ADR 0037), up to `MAX_RUN_SECONDS` in all: the tile's
   // figure is one job's, so the lines say the whole run's limit. ADR 0037 says the limit as a time, never as a number
   // of jobs, so the lines say neither how many jobs it takes.
-  // Submit asks the toolkit again whether the days are cached and, if so, asks for the shorter *again* time plus 50%
+  // Submit asks the toolkit again whether the days are cached and, if so, asks for the shorter *again* time plus 80%
   // (ADR 0049 section 4), so the figure here is the upper one: a cache hit at submit lowers it.
   const mayBeLowerIfCached =
     measured != null && measured.estimated_seconds_again != null && measured.estimated_seconds_again < measured.estimated_seconds;
   // A code basis (`cells`) asks for 15 minutes more (`CELLS_FETCH_ALLOWANCE_SECONDS`): its job fetches the code tree and
   // the inputs on a cold cache before WBM starts, and that is no part of the estimate.
-  const margin = measured?.basis === "cells" ? "the estimate plus 50% and 15 minutes to fetch the code and the inputs" : "the estimate plus 50%";
+  // A measured or cells estimate asks for 1.8 times it (`TIME_HEADROOM`, ADR 0048); a snapshot with no measurement keeps
+  // its recommendation plus 50% (`withHeadroom`).
+  const margin = !measured
+    ? "the estimate plus 50%"
+    : measured.basis === "cells"
+      ? "the estimate plus 80% and 15 minutes to fetch the code and the inputs"
+      : "the estimate plus 80%";
   const overLimit = runOverLimitFor(recommended, postProcessing, measured) !== null;
   const askedLines = [
     ...(capped

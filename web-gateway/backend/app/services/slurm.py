@@ -226,7 +226,7 @@ def resolve_compute(
     A snapshot with a `simulation.recommendedCompute.measured.first` entry is asked for from the
     estimate (`compute_estimate.estimate`, ADR 0048): the draft's days and network (`shape`;
     without it the snapshot's own) against what the entry measured, cores for the memory with
-    headroom (the draft's own when set and larger), and 1.5 times the time, at most one job's
+    headroom (the draft's own when set and larger), and `TIME_HEADROOM` (1.8) times the time, at most one job's
     limit, post-processing included when the run post-processes.
 
     Any other snapshot keeps the recommendation: the draft's cores, else the snapshot's

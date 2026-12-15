@@ -291,8 +291,8 @@ describe("DraftComputeStep: the checks", () => {
 describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 0048)", () => {
   const ESTIMATE: ComputeEstimate = {
     cores: 3,
-    walltime: "6:45:00",
-    walltime_seconds: 24300,
+    walltime: "8:06:00",
+    walltime_seconds: 29160,
     estimated_seconds: 16200,
     memory_bytes: 7_600_000_000,
     basis: "measured",
@@ -313,12 +313,12 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     compute({ checks: ready(ESTIMATE) });
     expect(tile("Estimated time").textContent).toContain("4 h 30 minMeasured for this model snapshot");
     expect(tile("Estimated time").textContent).not.toContain("recommendation");
-    expect(tile("Time limit").textContent).toContain("6 h 45 minHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.");
+    expect(tile("Time limit").textContent).toContain("8 h 6 minHow long SLURM lets the job run: the estimate plus 80%, set by the gateway.");
   });
 
-  it("says a code basis' limit has 15 minutes for fetching on top of the 50%", () => {
+  it("says a code basis' limit has 15 minutes for fetching on top of the 80%", () => {
     compute({ checks: ready({ ...ESTIMATE, basis: "cells" }) });
-    expect(tile("Time limit").textContent).toContain("the estimate plus 50% and 15 minutes to fetch the code and the inputs");
+    expect(tile("Time limit").textContent).toContain("the estimate plus 80% and 15 minutes to fetch the code and the inputs");
     cleanup();
     compute({ checks: ready({ ...ESTIMATE, basis: "cells", capped: true }) });
     expect(tile("Time limit").textContent).toContain("and 15 minutes to fetch the code and the inputs is longer");
@@ -342,7 +342,7 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     const text = tile("Estimated time").textContent ?? "";
     expect(text).toContain("2 h 30 min – 4 h 30 minMeasured for this model snapshot");
     expect(text).toContain("the shorter time is when the cache already holds this draft's inputs");
-    expect(tile("Time limit").textContent).toContain("6 h 45 min");
+    expect(tile("Time limit").textContent).toContain("8 h 6 min");
   });
 
   it("says the limit is lower when the inputs are cached at submit, only when a shorter time exists", () => {
@@ -401,7 +401,7 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
 
   it("says a run cut to one job's limit goes on in more than one job", () => {
     compute({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
-    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in next jobs, up to 2 weeks in all.");
+    expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 80% is longer.The run goes on in next jobs, up to 2 weeks in all.");
     cleanup();
     // ADR 0037: the limit is said as a time, never as a number of jobs
     compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 9 * 86400, walltime: "96:00:00", walltime_seconds: 345600 }) });

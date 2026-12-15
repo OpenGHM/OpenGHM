@@ -18,7 +18,7 @@ for each of the draft's `u` new dates (`_cold_seconds`).
 
 and a run that post-processes adds the snapshot's `postProcessingWalltime` to `T`. The request is
 `cores = max(1, ceil(1.25 * R / 1896 MiB))` (the draft's own cores when set and larger) and a
-walltime of `1.5 * T`, at most one job's limit; a run that needs longer continues in a next job
+walltime of `TIME_HEADROOM * T` (1.8), at most one job's limit; a run that needs longer continues in a next job
 (ADR 0037), which `slurm.build_continuation_spec` asks for from what the first submit stored.
 
 A draft that starts from a WBM code version has no snapshot and no measured run (ADR 0050 section 5):
@@ -58,7 +58,11 @@ BYTES_PER_CELL = 14.3e3
 #: Anvil's `shared` partition grants at most this much memory with each core.
 MEMORY_PER_CORE_BYTES = 1896 * 1024 * 1024
 MEMORY_HEADROOM = 1.25
-TIME_HEADROOM = 1.5
+#: The walltime asked is the estimate times this. The same run on the same `shared` nodes (identical hardware) steps
+#: up to about 1.6 times slower when its node is busy: a one-year first run of Wyoming went 7.5 to 9.8 s a day on five
+#: nodes on 2026-12-15, and the 41-day run measured 5:07 on 2026-11-23 took 6:45 on 2026-12-16 (SLURM 22767544.0).
+#: 1.5 left those on the busier nodes short of their walltime.
+TIME_HEADROOM = 1.8
 
 #: A code-basis run (ADR 0050 section 5), measured on Anvil on 2026-11-25 (toolkit 681cadb,
 #: `ops/anvil/param-tests/code-basis/`), one month, no module, cold spool. Global network (2.3 million
@@ -206,7 +210,7 @@ class DraftShape:
 @dataclass(frozen=True)
 class ComputeEstimate:
     cores: int
-    #: SLURM `--time` syntax (`7:41`), 1.5 times `time_seconds`, at most one job's limit.
+    #: SLURM `--time` syntax (`9:13`), `TIME_HEADROOM` times `time_seconds`, at most one job's limit.
     walltime: str
     #: What the run is estimated to take, without headroom (post-processing included).
     time_seconds: int
@@ -226,7 +230,7 @@ class ComputeEstimate:
     #: that found the cache holding the draft's days (`walltime_again`), never
     #: held against the run limit, and memory is not derived from it.
     time_seconds_again: int | None = None
-    #: `time_seconds_again` as a request, by the rule of `walltime`: 1.5 times it, at most one job's
+    #: `time_seconds_again` as a request, by the rule of `walltime`: `TIME_HEADROOM` times it, at most one job's
     #: limit. What a submit asks SLURM for when the spool cache holds the draft's days (ADR 0049
     #: section 4); cores are never derived from it.
     walltime_again: str | None = None
@@ -588,7 +592,7 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
     with the time raised by the module terms of `module_time` and the memory by those of `module_memory`. The request
     is the rule of
     `estimate`: cores for `MEMORY_HEADROOM` times the memory (the draft's own when set and larger),
-    1.5 times the time plus `CELLS_FETCH_ALLOWANCE_SECONDS` as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
+    `TIME_HEADROOM` times the time plus `CELLS_FETCH_ALLOWANCE_SECONDS` as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
     run of this draft or of a snapshot has been measured."""
     days, cells = shape.simulated_days, shape.cells
     if not days or days < 1 or not cells or cells < 1:

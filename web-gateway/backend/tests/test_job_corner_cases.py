@@ -190,7 +190,7 @@ def test_a_measurement_that_took_no_time_never_asks_slurm_for_a_zero_walltime():
     found = compute_estimate.estimate(_measured(elapsed="0:00"))
     assert found.time_seconds == 0 and found.walltime == "1:00"
     assert compute_estimate.estimate(_measured(elapsed="0:20")).walltime == "1:00"
-    assert compute_estimate.estimate(_measured(elapsed="2:00")).walltime == "3:00"      # 1.5 times, as ever
+    assert compute_estimate.estimate(_measured(elapsed="2:00")).walltime == "3:36"      # 1.8 times (216 s)
 
 
 # 7. a code-basis draft on a revision of WBM 26.10.0 ------------------------------------------------------------

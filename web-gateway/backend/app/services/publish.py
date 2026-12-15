@@ -24,6 +24,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import math
 import posixpath
 import re
 import secrets
@@ -214,18 +215,18 @@ def run_compute(base: Mapping[str, Any], entry: dict, first: bool, asked_walltim
     `entry` under `measured.first` or `measured.again`, and `cores` and `walltime` derived from it
     as a draft of the new snapshot would be asked for (`compute_estimate.request_for`): the cores
     for the run's peak memory with 25% headroom, and as `walltime` the run's own elapsed time (the
-    recommendation is what the run took; a job asks for 1.5 times it). The base's own `measured`
+    recommendation is what the run took; a job asks for `compute_estimate.TIME_HEADROOM` times it). The base's own `measured`
     is not kept: it measured another configuration.
 
     A run that linked its whole spool (`again`) took less than a first run of the new snapshot
-    will: its `walltime` is then at least what the job asked for without its 50% headroom
+    will: its `walltime` is then at least what the job asked for without its headroom
     (`asked_walltime`, the first-run estimate it was submitted with), so a draft of the new
     snapshot, which has no `first` entry to estimate from, does not under-ask."""
     cores, _ = compute_estimate.request_for(entry) or (entry["cores"], None)
     walltime = entry["elapsedWalltime"]
     if not first and asked_walltime:
         try:
-            unheaded = -(-job_script.parse_slurm_time(asked_walltime) * 2 // 3)
+            unheaded = math.ceil(job_script.parse_slurm_time(asked_walltime) / compute_estimate.TIME_HEADROOM)
             if unheaded > job_script.parse_slurm_time(walltime):
                 walltime = job_script.format_slurm_time(unheaded)
         except job_script.SubmitInputError:

@@ -418,7 +418,7 @@ export interface InitPreview {
 }
 
 /** `ComputeEstimateResponse` (app/models/job.py): the request of a draft and why. `walltime` is
- *  SLURM `--time` syntax with 50% headroom; `estimated_seconds` is the run without headroom.
+ *  SLURM `--time` syntax with 80% headroom; `estimated_seconds` is the run without headroom.
  *  `basis`: `measured` is the snapshot's own run scaled to the draft's days, `scaled_network` also
  *  scaled to another river network, `network_not_estimated` another network whose cost is not in
  *  the numbers, `cells` a run no one has measured (a code-basis draft): estimated from the network's

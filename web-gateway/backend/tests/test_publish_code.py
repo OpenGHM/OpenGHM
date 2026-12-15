@@ -140,7 +140,7 @@ def test_the_recommended_compute_is_the_runs_own_measurement():
 def test_a_run_that_linked_its_spool_is_measured_as_again():
     compute = compose(run=publish.RunFacts(31, "967112K", False))["simulation"]["recommendedCompute"]
     assert list(compute["measured"]) == ["again"]
-    assert compute["walltime"] == "10:29"          # the 15:43 it asked for, less its 50% headroom: not the 2:09 it took
+    assert compute["walltime"] == "8:44"           # the 15:43 (943 s) it asked for, less its 80% headroom (ceil 943 / 1.8 = 524 s): not the 2:09 it took
 
 
 def test_without_a_recorded_peak_memory_the_cores_and_time_it_ran_with_stand():

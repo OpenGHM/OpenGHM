@@ -49,9 +49,9 @@ def seconds(walltime: str) -> int:
 # ---- the estimate -----------------------------------------------------------------------------
 
 
-def test_one_month_of_wyoming_asks_for_one_and_a_half_times_its_measured_five_minutes():
+def test_one_month_of_wyoming_asks_for_one_point_eight_times_its_measured_five_minutes():
     found = ce.estimate(snapshot(), shape())
-    assert found.walltime == "7:41"  # 1.5 x 307 s = 460.5 s, up to a whole second
+    assert found.walltime == "9:13"  # 1.8 x 307 s = 552.6 s, up to a whole second
     assert (found.time_seconds, found.basis) == (307, "measured")
     # 2638092 KiB x 1.25 / 1896 MiB = 1.7 cores
     assert found.cores == 2 and found.memory_bytes == 2638092 * 1024
@@ -127,7 +127,7 @@ def test_the_again_time_is_the_shorter_time_with_the_spool_cached_and_asks_for_n
 
 def test_the_again_walltime_is_the_same_rule_as_the_first_and_none_without_an_again_time():
     found = ce.estimate(with_again(), shape())
-    assert found.walltime_again == ce.job_script.format_slurm_time(math.ceil(1.5 * 175)) == "4:23"
+    assert found.walltime_again == ce.job_script.format_slurm_time(math.ceil(1.8 * 175)) == "5:15"
     assert ce.estimate(snapshot(), shape()).walltime_again is None
     long = ce.estimate(with_again(), ce.DraftShape(simulated_days=41 * 2000))
     assert long.walltime_again is not None and job_script.parse_slurm_time(long.walltime_again) <= 96 * 3600
@@ -209,7 +209,7 @@ def test_a_draft_shorter_than_the_entry_is_not_scaled_down():
 
 def test_a_draft_longer_than_the_entry_scales_its_time_and_not_its_memory():
     found = ce.estimate(snapshot(), shape(days=410))
-    assert found.time_seconds == 3070 and found.walltime == job_script.format_slurm_time(4605)
+    assert found.time_seconds == 3070 and found.walltime == job_script.format_slurm_time(5526)
     assert found.cores == 2
 
 
@@ -227,7 +227,7 @@ def test_wyoming_on_the_global_network_adds_the_per_cell_difference():
     assert 3500 < found.time_seconds < 3800
     assert found.memory_bytes == pytest.approx(2638092 * 1024 + 14.3e3 * more, abs=1)
     assert found.cores == 22  # 34.7 GB x 1.25 / 1896 MiB = 21.8
-    assert seconds(found.walltime) == pytest.approx(1.5 * found.time_seconds, abs=1)
+    assert seconds(found.walltime) == pytest.approx(1.8 * found.time_seconds, abs=1)
 
 
 def test_a_network_smaller_than_the_snapshots_is_never_below_its_own_cost():
@@ -240,14 +240,14 @@ def test_a_network_smaller_than_the_snapshots_is_never_below_its_own_cost():
 def test_another_network_whose_cells_are_not_recorded_is_asked_for_as_measured_and_says_so():
     for unknown in (ce.DraftShape(41, None, 67480, False), ce.DraftShape(41, 2302331, None, False)):
         found = ce.estimate(snapshot(), unknown)
-        assert found.basis == "network_not_estimated" and found.walltime == "7:41"
+        assert found.basis == "network_not_estimated" and found.walltime == "9:13"
 
 
 def test_post_processing_time_is_added_when_the_run_post_processes():
     snap = snapshot(postProcessingWalltime="2:00")
-    assert ce.estimate(snap, shape(), False).walltime == "7:41"
+    assert ce.estimate(snap, shape(), False).walltime == "9:13"
     found = ce.estimate(snap, shape(), True)
-    assert found.time_seconds == 307 + 120 and found.walltime == job_script.format_slurm_time(641)  # ceil(1.5 x 427)
+    assert found.time_seconds == 307 + 120 and found.walltime == job_script.format_slurm_time(769)  # ceil(1.8 x 427)
 
 
 def test_the_drafts_own_cores_stand_when_larger_and_never_below_what_memory_needs():
@@ -286,9 +286,9 @@ def test_maxrss_of_a_sacct_row_is_the_largest_step_memory():
 
 
 def test_resolve_compute_asks_from_the_estimate_when_the_snapshot_measured_a_first_run():
-    assert slurm.resolve_compute(SlurmConfig(), snapshot(), False, shape()) == (2, "7:41")
+    assert slurm.resolve_compute(SlurmConfig(), snapshot(), False, shape()) == (2, "9:13")
     # without a shape: the snapshot's own run
-    assert slurm.resolve_compute(SlurmConfig(), snapshot()) == (2, "7:41")
+    assert slurm.resolve_compute(SlurmConfig(), snapshot()) == (2, "9:13")
     assert slurm.resolve_compute(SlurmConfig(cores=6), snapshot(), False, shape())[0] == 6
 
 
@@ -374,7 +374,7 @@ def test_the_snapshots_own_run_days_are_the_reference_days(wyoming):
 def test_a_one_month_wyoming_draft_asks_for_minutes(wyoming):
     _, doc, _ = wyoming
     found = shape_of(wyoming, **ONE_MONTH)
-    assert slurm.resolve_compute(SlurmConfig(), doc, False, found) == (2, "7:41")
+    assert slurm.resolve_compute(SlurmConfig(), doc, False, found) == (2, "9:13")
     assert found.same_network is True
 
 
@@ -421,10 +421,10 @@ def test_a_run_that_linked_its_spool_is_filed_under_again():
 def test_an_again_run_keeps_the_first_run_estimate_it_was_submitted_with():
     entry = {"period": {"start": "2000-01-01", "end": "2000-01-31"}, "simulatedDays": 41, "cores": 4,
              "elapsedWalltime": "2:55", "maxRss": "2130064K", "slurmJobId": "22370486.1"}
-    # asked 7:41 (1.5 x the first-run estimate 5:07): the recommendation is not below 5:07
-    assert publish.run_compute({}, entry, False, "7:41")["walltime"] == "5:08"
+    # asked 9:13 (1.8 x the first-run estimate 5:07): the recommendation is not below 5:07
+    assert publish.run_compute({}, entry, False, "9:13")["walltime"] == "5:08"
     # a first run, or a job whose asked walltime is not known, records its own elapsed time
-    assert publish.run_compute({}, entry, True, "7:41")["walltime"] == "2:55"
+    assert publish.run_compute({}, entry, True, "9:13")["walltime"] == "2:55"
     assert publish.run_compute({}, entry, False, None)["walltime"] == "2:55"
     # an again run longer than its estimate keeps its own time
     assert publish.run_compute({}, entry, False, "3:00")["walltime"] == "2:55"
@@ -514,9 +514,11 @@ def test_the_module_free_constants_reproduce_the_runs_they_were_measured_on():
 
 def test_the_request_is_the_rule_of_adr_0048_over_the_cells_figures():
     found = ce.estimate_from_cells(ce.CodeShape(30, GLOBAL_CELLS))
-    # cores for 1.25 x the memory at 1896 MiB each; 1.5 x the time as the walltime
+    # cores for 1.25 x the memory at 1896 MiB each; 1.8 x the time as the walltime
     assert found.cores == math.ceil(1.25 * found.memory_bytes / (1896 * MIB)) == 7
-    assert job_script.parse_slurm_time(found.walltime) == math.ceil(1.5 * found.time_seconds) + ce.CELLS_FETCH_ALLOWANCE_SECONDS
+    # the 1.8 applies to the time before it is rounded up to the whole second `time_seconds` shows
+    raw = ce.CELLS_FIXED_SECONDS + ce.CELLS_SECONDS_PER_CELL_DAY * GLOBAL_CELLS * 30
+    assert job_script.parse_slurm_time(found.walltime) == math.ceil(1.8 * raw) + ce.CELLS_FETCH_ALLOWANCE_SECONDS == 1555
     assert found.capped is False and found.over_memory is False
     assert found.simulated_days == found.reference_days == 30
     assert found.time_seconds_again is None and found.walltime_again is None

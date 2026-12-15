@@ -285,7 +285,7 @@ cross rules on the composed init; `compute` is the estimate described next.
 *Compute.* There is no measured run to scale, so the estimate is from cells (`compute_estimate.estimate_from_cells`,
 ADR 0050 section 5): `18 s + 5.0 us x cells x simulated days` for the time and `0.70 GB + 4.0 KB x cells` for the memory
 (module-free runs measured on Anvil: Global 2.3M cells and Wyoming 67,480 cells; the memory refitted on 2026-11-26 to the gateway runs' MaxRSS), cores for 1.25 times the memory at
-1896 MiB each (the draft's own when larger), and 1.5 times the time plus 15 minutes for the cold fetch as the walltime, at most one job's 96 h, with the run limit
+1896 MiB each (the draft's own when larger), and 1.8 times the time plus 15 minutes for the cold fetch as the walltime, at most one job's 96 h, with the run limit
 of two weeks and the largest memory one job can have held against the figures as for a snapshot. A measured module adds
 its own terms, fitted to WBM 26.10.0 runs on Global and Wyoming ([wbm-init.md](../reference/wbm-init.md) §9, Batch 8):
 Irrigation 90 s + 5.7 us per cell-day and 2.7 KB per cell, Glaciers 0.27 KB per cell, and `Runoff_mask` 56 ns and 68 B per
@@ -1258,7 +1258,7 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   K, M, G and T are powers of 1024), simulated days and network cells; `d` is the draft's
   simulated days (spin-up days × loops plus the run period, `cross_rules.simulated_days`) and
   `c` its network's `networks[].cells`. Cores are `max(1, ceil(1.25 × R / 1896 MiB))`, or the
-  draft's own `slurm_config.cores` when set and larger. Walltime is `1.5 × T`, rounded up to the
+  draft's own `slurm_config.cores` when set and larger. Walltime is `1.8 × T` (`TIME_HEADROOM`: a busy `shared` node runs the same job up to about 1.6 times slower, ADR 0048), rounded up to the
   second, **never more than 96:00:00** (`MAX_WALLTIME_SECONDS`); a run that post-processes
   (the draft asks for `climatology`, or asks nothing and the snapshot's own init does:
   `job_script.runs_climatology`) adds `postProcessingWalltime` to `T`. The walltime is never
@@ -1273,7 +1273,7 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   recorded);
 - a submit of a snapshot with a usable `measured.again` asks the toolkit once more, fresh (ADR 0049
   section 4: `spool_check.check(fresh=True)`, at most 20 s, soft), whether the cache holds the
-  draft's days; on `cached` it asks `1.5 × estimated_seconds_again` (`resolve_compute(again=True)`,
+  draft's days; on `cached` it asks `1.8 × estimated_seconds_again` (`resolve_compute(again=True)`,
   `ComputeEstimate.walltime_again`) instead of `walltime`, and records `compute_asked: "again"` on
   the job (`"first"` otherwise). Cores and memory stay the first estimate's, and the 2-week run
   limit is held against the first one;

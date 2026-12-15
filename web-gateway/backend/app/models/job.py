@@ -1207,7 +1207,7 @@ class ComputeEstimateResponse(BaseModel):
     cores: int
     #: The cores the memory estimate needs on its own: `cores` is the larger of this and the draft's own figure.
     needed_cores: int | None = None
-    #: Walltime asked, SLURM `--time` syntax, with 50% headroom and at most one job's limit.
+    #: Walltime asked, SLURM `--time` syntax, with 80% headroom (`compute_estimate.TIME_HEADROOM`) and at most one job's limit.
     walltime: str
     walltime_seconds: int
     #: The run's estimated time without headroom, post-processing included.

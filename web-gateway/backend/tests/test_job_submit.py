@@ -478,17 +478,17 @@ def _asked(sent, db, days: int = 100) -> tuple[str, str]:
     ).time_limit, re.search(r"--walltime (\S+)", script).group(1)
 
 
-def test_a_cached_draft_asks_one_and_a_half_times_the_again_time(client, db, draft, sent, monkeypatch, spool):
+def test_a_cached_draft_asks_one_point_eight_times_the_again_time(client, db, draft, sent, monkeypatch, spool):
     _measure(db, monkeypatch, days=100)
     _with_again(db)
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
-    # 1.5 x 4 h, not 1.5 x 10 h, for the first job; its spool lease and every continuation
-    # keep the full 15 h, as the cache may be pruned before the next job
-    assert _asked(sent, db) == ("6:00:00", "15:00:00")
+    # 1.8 x 4 h, not 1.8 x 10 h, for the first job; its spool lease and every continuation
+    # keep the full 18 h, as the cache may be pruned before the next job
+    assert _asked(sent, db) == ("7:12:00", "18:00:00")
     stored = db.jobs.docs["job-1"]
-    assert stored["compute_asked"] == "again" and stored["submit_script"]["walltime"] == "6:00:00"
-    assert stored["submit_script"]["continuation_walltime"] == "15:00:00"
-    assert slurm.build_continuation_spec(stored).time_limit == "15:00:00"
+    assert stored["compute_asked"] == "again" and stored["submit_script"]["walltime"] == "7:12:00"
+    assert stored["submit_script"]["continuation_walltime"] == "18:00:00"
+    assert slurm.build_continuation_spec(stored).time_limit == "18:00:00"
     assert spool["calls"] == [{"dataset_id": "ds-1", "fresh": True}]
     # cores are the first estimate's
     assert stored["submit_script"]["cores"] == compute_estimate.estimate(
@@ -505,7 +505,7 @@ def test_any_other_answer_keeps_the_first_time(client, db, draft, sent, monkeypa
     _with_again(db)
     spool["answer"] = answer
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
-    assert _asked(sent, db) == ("15:00:00", "15:00:00")
+    assert _asked(sent, db) == ("18:00:00", "18:00:00")
     assert db.jobs.docs["job-1"]["compute_asked"] == "first"
     assert len(spool["calls"]) == 1
 
@@ -513,7 +513,7 @@ def test_any_other_answer_keeps_the_first_time(client, db, draft, sent, monkeypa
 def test_no_again_figure_makes_no_check_at_all(client, db, draft, sent, monkeypatch, spool):
     _measure(db, monkeypatch, days=100)
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
-    assert _asked(sent, db) == ("15:00:00", "15:00:00")
+    assert _asked(sent, db) == ("18:00:00", "18:00:00")
     assert spool["calls"] == [] and db.jobs.docs["job-1"]["compute_asked"] == "first"
 
 
@@ -527,7 +527,7 @@ def test_the_run_limit_stays_held_against_the_first_estimate(client, db, draft, 
 
 
 def test_the_again_walltime_is_capped_at_one_jobs_limit(client, db, draft, sent, monkeypatch, spool):
-    _measure(db, monkeypatch, days=1000)  # first 100 h; again 7 h per 100 days is 70 h, 1.5 x = 105 h
+    _measure(db, monkeypatch, days=1000)  # first 100 h; again 7 h per 100 days is 70 h, 1.8 x = 126 h
     _with_again(db, "7:00:00")
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
     assert _asked(sent, db, 1000) == ("96:00:00", "96:00:00")
