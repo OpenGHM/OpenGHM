@@ -289,6 +289,29 @@ const lastOfMonth = (index: number) => {
 };
 
 /**
+ * The custom parameters after the run end moved to `runEnd`: a spin-up that ends after the run does is cut
+ * back to the run's last month (WBM ends it on that month's last day). WBM itself does not tie the spin-up to
+ * the run, but a spin-up reaching past the run's end is leftover data from a longer run, not a choice. A spin-up
+ * that is off (no loops), has no dates, or starts after the run ends is left alone (the Period checks name that).
+ * Back at the tree's own value the key is dropped, so the draft shows no change.
+ */
+export function withSpinupWithinRunEnd(
+  custom: CustomParams | null,
+  tree: ModelParameters | null,
+  runEnd: string,
+): CustomParams | null {
+  if (!isRealDate(runEnd)) return custom;
+  const has = (key: string) => custom !== null && Object.prototype.hasOwnProperty.call(custom, key);
+  const read = (key: string) => (has(key) ? custom![key] : (slotField(tree, key)?.current ?? null));
+  const [start, end, loops] = [read(SPINUP_START), read(SPINUP_END), read(LOOPS)];
+  if (!start || !end || !isRealDate(start) || !isRealDate(end)) return custom;
+  if (loops !== null && !(Number(loops) > 0)) return custom;
+  if (monthIndex(end) <= monthIndex(runEnd) || monthIndex(start) > monthIndex(runEnd)) return custom;
+  const value = lastOfMonth(monthIndex(runEnd));
+  return slotField(tree, SPINUP_END)?.current === value ? resetPath(custom, SPINUP_END) : { ...custom, [SPINUP_END]: value };
+}
+
+/**
  * The custom parameters after the run start moved from `before` to `after`, with the spin-up moving along
  * unless the person set one of their own. WBM repeats the spin-up period `Loops` times before the run and does
  * not tie it to the run; the convention here is that it covers the run's first year, so its state matches the

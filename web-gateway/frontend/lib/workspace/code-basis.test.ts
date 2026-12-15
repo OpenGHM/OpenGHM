@@ -18,6 +18,7 @@ import {
   withAirTemperatureForm,
   withSpinupDefault,
   withSpinupFollowingStart,
+  withSpinupWithinRunEnd,
   wholeYears,
 } from "@/lib/workspace/code-basis";
 import { checkProblems } from "@/lib/workspace/draft-checks";
@@ -309,5 +310,40 @@ describe("requiredProblemText", () => {
   it("keeps the checklist's words for a half-given minimum and maximum", () => {
     const words = "Air temperature given as a minimum and a maximum needs both: choose the maximum dataset too.";
     expect(requiredProblemText("MT_airT.airTmax", words, null)).toEqual({ label: "Maximum air temperature", message: words });
+  });
+});
+
+describe("the spin-up kept inside the run's end", () => {
+  const tree = (end: string, loops = "2"): ModelParameters => ({
+    code_version: "23.9.0",
+    groups: [
+      {
+        kind: "group",
+        key: "spinup",
+        label: "Spin-up",
+        doc: null,
+        tier: "basic",
+        children: [
+          fakeParamField("Spinup.Loops", { type: "int", current: loops }),
+          fakeParamField("Spinup.Start", { type: "date", current: "2000-01-01" }),
+          fakeParamField("Spinup.End", { type: "date", current: end }),
+        ],
+      },
+    ],
+  });
+
+  it("cuts a spin-up that ends after the run to the run's last month", () => {
+    expect(withSpinupWithinRunEnd(null, tree("2013-12-31"), "2009-12-31")).toEqual({ "Spinup.End": "2009-12-31" });
+    expect(withSpinupWithinRunEnd({ "Spinup.End": "2013-12-31" }, tree("2002-12-31"), "2009-06-15")).toEqual({ "Spinup.End": "2009-06-30" });
+  });
+
+  it("leaves a spin-up inside the run, one that is off, or one that starts after the run ends", () => {
+    expect(withSpinupWithinRunEnd(null, tree("2005-12-31"), "2009-12-31")).toBeNull();
+    expect(withSpinupWithinRunEnd(null, tree("2013-12-31", "0"), "2009-12-31")).toBeNull();
+    expect(withSpinupWithinRunEnd(null, tree("2013-12-31"), "1999-12-31")).toBeNull();
+  });
+
+  it("drops the key when the cut value is the tree's own", () => {
+    expect(withSpinupWithinRunEnd({ "Spinup.End": "2013-12-31" }, tree("2009-12-31"), "2009-12-31")).toBeNull();
   });
 });

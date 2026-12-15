@@ -417,6 +417,7 @@ take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that 
   (once the tree is read); then the run period drawer's bar and date limits are the chosen forcing's common coverage
   (`forcingCoverage`), a button offers its whole years, and choosing the start writes the default spin-up, ten loops
   over the run's first year (`withSpinupDefault`, `Spinup.*` keys), until the person edits it.
+  Moving the run end back cuts a spin-up that would end after it to the run's last month (`withSpinupWithinRunEnd`).
 - *Output* lists every name WBM accepts for that version, from `GET /repository/wbm-code/{version}/output-variables`
   (names only, from the generated `output_vars/<version>.txt`; `fetchCodeVariables` adds the words and unit of those a
   published snapshot on the version describes) and has no post-processing choice. *The Changes tab* lists every chosen dataset and the Run panel labels the

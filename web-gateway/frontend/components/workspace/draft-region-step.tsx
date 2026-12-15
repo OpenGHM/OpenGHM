@@ -16,7 +16,7 @@ import type { ComputeEstimate, JobParameters } from "@/lib/jobs/types";
 import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
 import { stepGroup } from "@/lib/workspace/model-parameters";
 import { placedFields } from "@/lib/workspace/placement";
-import { forcingCoverage, wholeYears, withSpinupFollowingStart } from "@/lib/workspace/code-basis";
+import { forcingCoverage, wholeYears, withSpinupFollowingStart, withSpinupWithinRunEnd } from "@/lib/workspace/code-basis";
 import type { DraftContext, DraftField } from "@/lib/workspace/draft-state";
 import { SETTINGS_SECTIONS } from "@/lib/workspace/draft-wizard";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
@@ -145,10 +145,16 @@ export function DraftRegionStep({
       eyebrow={WHEN_LABEL}
       lockedReason={needsForcing ? "Needs the climate data first: the run must lie inside the period it covers." : null}
       onChange={(nextStart, nextEnd) =>
-        set({
-          ...(nextStart !== start ? startChange(nextStart) : {}),
-          temporal_range_end: nextEnd,
-        })
+        {
+          // The spin-up moves with the start, then is kept from ending after the run does.
+          const moved = nextStart !== start ? startChange(nextStart) : {};
+          const custom = withSpinupWithinRunEnd(
+            "custom_params" in moved ? (moved.custom_params ?? null) : parameters.custom_params,
+            tree,
+            nextEnd
+          );
+          set({ ...moved, ...(custom !== parameters.custom_params || "custom_params" in moved ? { custom_params: custom } : {}), temporal_range_end: nextEnd });
+        }
       }
     />
   );
