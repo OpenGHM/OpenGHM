@@ -87,6 +87,9 @@ function notKnownReason(fromCode: boolean): string {
 /** The whole run's limit across its jobs, in words ("2 weeks"). */
 const RUN_LIMIT_WORDS = `${MAX_RUN_SECONDS / (7 * 24 * 3600)} weeks`;
 
+/** Said under the time limit when the cache could shorten it. */
+export const CACHED_LIMIT_NOTE = "If the inputs are cached when you submit, the limit is lower: the shorter estimate plus 50%.";
+
 export function RunComputeTiles({
   local,
   ctx,
@@ -125,15 +128,22 @@ export function RunComputeTiles({
   // A run longer than one job's limit goes on in next jobs (ADR 0037), up to `MAX_RUN_SECONDS` in all: the tile's
   // figure is one job's, so the lines say the whole run's limit. ADR 0037 says the limit as a time, never as a number
   // of jobs, so the lines say neither how many jobs it takes.
-  const askedLines = capped
-    ? [
-        `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: the estimate plus 50% is longer.`,
-        `The run goes on in next jobs, up to ${RUN_LIMIT_WORDS} in all.`,
-      ]
-    : [
-        "How long SLURM lets the job run: the estimate plus 50%, set by the gateway.",
-        `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job and ${RUN_LIMIT_WORDS} in all: a longer run goes on in a next job.`,
-      ];
+  // Submit asks the toolkit again whether the days are cached and, if so, asks for the shorter *again* time plus 50%
+  // (ADR 0049 section 4), so the figure here is the upper one: a cache hit at submit lowers it.
+  const mayBeLowerIfCached =
+    measured != null && measured.estimated_seconds_again != null && measured.estimated_seconds_again < measured.estimated_seconds;
+  const askedLines = [
+    ...(capped
+      ? [
+          `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: the estimate plus 50% is longer.`,
+          `The run goes on in next jobs, up to ${RUN_LIMIT_WORDS} in all.`,
+        ]
+      : [
+          "How long SLURM lets the job run: the estimate plus 50%, set by the gateway.",
+          `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job and ${RUN_LIMIT_WORDS} in all: a longer run goes on in a next job.`,
+        ]),
+    ...(mayBeLowerIfCached ? [CACHED_LIMIT_NOTE] : []),
+  ];
   const cacheValue =
     cache === "pending"
       ? "Checking…"
