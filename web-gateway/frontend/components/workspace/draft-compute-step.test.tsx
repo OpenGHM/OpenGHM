@@ -358,7 +358,7 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
 
   it("says more cores add memory, not speed, beside the memory bar", () => {
     compute({ checks: ready(ESTIMATE) });
-    expect(screen.getByText(/More cores add memory, not speed: the estimated time does not depend on them/)).toBeTruthy();
+    expect(screen.getByText(/More cores add memory, not speed: WBM uses at most 8 threads/)).toBeTruthy();
   });
 
   it("shows the single time without a shorter one", () => {

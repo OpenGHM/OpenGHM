@@ -95,7 +95,7 @@ function MemoryBlock({ neededBytes, cores }: { neededBytes: number; cores: numbe
         </span>
       </p>
       <p className="text-[13.5px] leading-[1.5] text-muted-foreground">
-        On Anvil&apos;s shared partition each core brings its own share of memory, so fewer cores than recommended can run out of memory. More cores add memory, not speed: the estimated time does not depend on them (WBM uses at most 8, and a Global run measured 17% faster at 8 threads than at 1), and they use up more of your allocation.
+        On Anvil&apos;s shared partition each core brings its own share of memory, so fewer cores than recommended can run out of memory. More cores add memory, not speed: WBM uses at most 8 threads, so the estimate does not change with the core count, and extra cores use up more of your allocation.
       </p>
     </div>
   );
