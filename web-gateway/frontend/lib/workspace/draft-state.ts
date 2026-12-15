@@ -13,6 +13,7 @@
  */
 import {
   runOverLimitFor,
+  SHORTEN_HINT,
   runsClimatology,
   validateSlurmConfig,
 } from "@/lib/jobs/compute";
@@ -33,6 +34,7 @@ import {
   FIELD_LABELS,
   FIELD_STEP,
   FIRST_STEP,
+  WHEN_ANCHOR,
   type DraftField,
   type Anchor,
 } from "@/lib/workspace/draft-wizard";
@@ -536,6 +538,8 @@ export interface SubmitProblem {
   /** Where its Edit link goes. */
   step: Anchor;
   message: string;
+  /** A Fix link to `step` although no field is named (a problem of the whole draft that one section mends). */
+  fix?: boolean;
   /** What names the problem when the field's own label would mislead (one problem for both dates). */
   label?: string;
 }
@@ -602,7 +606,10 @@ export function submitProblems(
   const recommended = ctx.dataset?.simulation.recommendedCompute ?? null;
   const postProcessing = runsClimatology(local.parameters.post_processing, ctx.dataset?.postProcessing);
   const over = runOverLimitFor(recommended, postProcessing, compute);
-  if (over !== null) whole.push({ step: "review", message: over.message });
+  // The fix is on When (the period, the spin-up loops), so the line has a Fix link there although no one field is at fault.
+  if (over !== null) {
+    whole.push({ step: WHEN_ANCHOR, label: "Run period", fix: true, message: `${over.message} ${SHORTEN_HINT}` });
+  }
 
   // The run would not fit in the person's run storage (`storage_quota_exceeded`, ADR 0058): the backend's own
   // words, which say what is left and what to delete. admin and staff are told in the Review line, never stopped.

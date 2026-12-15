@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STEP_ROWS, hasRows, rowLeads, summarizeFields, fieldsProblem } from "@/lib/workspace/setting-rows";
+import { STEP_ROWS, hasRows, rowLeads, summarizeFields, fieldsProblem, spinupOrderProblem } from "@/lib/workspace/setting-rows";
 import { DRAFT_STEPS } from "@/lib/workspace/draft-wizard";
 
 describe("the rows of a section (ADR 0054)", () => {
@@ -46,5 +46,16 @@ describe("the spin-up as one line", () => {
     expect(summarizeFields("spinup", read({ "Spinup.Loops": "1", "Spinup.Start": "2000-01-01", "Spinup.End": "2000-12-31" })).value).toBe("1 loop over 2000");
     expect(summarizeFields("spinup", read({ "Spinup.Loops": "10", "Spinup.Start": "1990-01-01", "Spinup.End": "1995-12-31" })).value).toBe("10 loops over 1990–1995");
     expect(summarizeFields("spinup", read({ "Spinup.Loops": "2", "Spinup.Start": "1990-01-01" })).value).toBe("2 loops");
+  });
+});
+
+describe("spinupOrderProblem", () => {
+  const read = (v: Record<string, string>) => (path: string) => v[path] ?? null;
+  it("refuses a spin-up that starts after it ends, only while it has loops", () => {
+    const dates = { "Spinup.Start": "2003-01-01", "Spinup.End": "2000-12-31" };
+    expect(spinupOrderProblem(read({ "Spinup.Loops": "10", ...dates }))).toMatch(/ends before it starts/);
+    expect(spinupOrderProblem(read({ "Spinup.Loops": "0", ...dates }))).toBeNull();
+    expect(spinupOrderProblem(read({ "Spinup.Loops": "10", "Spinup.Start": "2000-01-01", "Spinup.End": "2000-12-31" }))).toBeNull();
+    expect(spinupOrderProblem(read({ "Spinup.Loops": "10", "Spinup.Start": "2003-01-01" }))).toBeNull();
   });
 });

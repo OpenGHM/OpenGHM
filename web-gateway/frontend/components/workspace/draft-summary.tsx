@@ -13,7 +13,9 @@ import {
   estimatedRunLabel,
   estimatedRunSeconds,
   postProcessingShare,
+  runOverLimitFor,
   runsClimatology,
+  SHORTEN_HINT,
   type Recommended,
 } from "@/lib/jobs/compute";
 import { storageLine } from "@/lib/jobs/storage";
@@ -135,11 +137,14 @@ export function RunComputeTiles({
   // A code basis (`cells`) asks for 15 minutes more (`CELLS_FETCH_ALLOWANCE_SECONDS`): its job fetches the code tree and
   // the inputs on a cold cache before WBM starts, and that is no part of the estimate.
   const margin = measured?.basis === "cells" ? "the estimate plus 50% and 15 minutes to fetch the code and the inputs" : "the estimate plus 50%";
+  const overLimit = runOverLimitFor(recommended, postProcessing, measured) !== null;
   const askedLines = [
     ...(capped
       ? [
           `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: ${margin} is longer.`,
-          `The run goes on in next jobs, up to ${RUN_LIMIT_WORDS} in all.`,
+          overLimit
+            ? `The run is over the ${RUN_LIMIT_WORDS} limit. ${SHORTEN_HINT}`
+            : `The run goes on in next jobs, up to ${RUN_LIMIT_WORDS} in all.`,
         ]
       : [
           `How long SLURM lets the job run: ${margin}, set by the gateway.`,

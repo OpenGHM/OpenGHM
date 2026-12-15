@@ -301,12 +301,12 @@ export function DraftSubmitCard({
                     {problem.message}
                   </span>
                 </p>
-                {problem.field && (
+                {(problem.field || problem.fix) && (
                   <Button
                     type="button"
                     variant="link"
                     onClick={() => onFix(problem.step, problem.field)}
-                    aria-label={`Fix ${(problem.label ?? FIELD_LABELS[problem.field]).toLowerCase()}`}
+                    aria-label={`Fix ${(problem.label ?? FIELD_LABELS[problem.field!]).toLowerCase()}`}
                     className="ml-5 h-auto min-h-10 shrink-0 justify-start p-0 text-sm sm:ml-0 sm:min-h-8"
                   >
                     Fix

@@ -71,6 +71,20 @@ export function fieldsProblem(path: string, value: string | null): string | null
   return Number.isFinite(n) && n < 0 ? "The number of spin-up loops cannot be negative. Use 0 for no spin-up." : null;
 }
 
+/**
+ * What the spin-up's fields say together that none says alone, or null: with loops, a start after the end ("10 loops over
+ * 2003–2000") is no period, so the row cannot take it. Said on the end, from a reader of init key paths. A spin-up that is
+ * off (no loops) or whose dates are not both set is left to the other checks.
+ */
+export function spinupOrderProblem(read: (path: string) => string | null): string | null {
+  const loops = Number(read("Spinup.Loops") ?? "0");
+  if (!Number.isFinite(loops) || loops <= 0) return null;
+  const [start, end] = [read("Spinup.Start")?.trim() ?? "", read("Spinup.End")?.trim() ?? ""];
+  const date = /^\d{4}-\d{2}-\d{2}/;
+  if (!date.test(start) || !date.test(end)) return null;
+  return start > end ? "The spin-up ends before it starts. Choose an end after the start." : null;
+}
+
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /**

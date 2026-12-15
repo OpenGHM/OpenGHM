@@ -42,6 +42,10 @@ export interface RunPeriodProps {
   /** Give the draft new dates; a new start of a code basis comes with its spin-up default (`startChange`). */
   onChange: (start: string, end: string) => void;
   eyebrow?: string;
+  /** The snapshot's own period ("2000-01-01 → 2015-12-31") once the draft changed it: shown as "was …". Nothing for a draft from a code version. */
+  was?: string | null;
+  /** Takes the period back to the snapshot's (with its spin-up following, as when the start changes). */
+  onReset?: (() => void) | null;
   /** Why the dates cannot be set yet, when they cannot. */
   lockedReason?: string | null;
 }
@@ -65,7 +69,7 @@ const isAsk = (text: string | null): boolean => text !== null && text.startsWith
  */
 export function RunPeriodSetting(props: RunPeriodProps) {
   const [open, setOpen] = useState(false);
-  const { start, end, coverage, coverageOf, lockedReason } = props;
+  const { start, end, coverage, coverageOf, lockedReason, was, onReset } = props;
   const messages = periodMessages({ ...props, serverErrors: props.serverErrors });
   // nothing picked yet: the row is Required with a quiet line, as the other rows are; red is for a date that breaks a rule
   const unset = !isRealDate(start) || !isRealDate(end);
@@ -82,6 +86,9 @@ export function RunPeriodSetting(props: RunPeriodProps) {
         value={isRealDate(start) && isRealDate(end) ? `${start} → ${end}` : "Not set"}
         mono={false}
         meta={meta || null}
+        was={!lockedReason && was ? was : null}
+        changed={!lockedReason && !!was}
+        onReset={!lockedReason && was ? onReset : null}
         state={lockedReason ? "locked" : unset ? "required" : null}
         lockedReason={lockedReason ?? undefined}
         requiredHint={unset ? unsetHint(start, end) : null}

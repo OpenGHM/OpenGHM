@@ -470,6 +470,59 @@ describe("the draft region step: the spin-up follows the start", () => {
   });
 });
 
+describe("the draft region step: the run period's was and Reset", () => {
+  const CODE: DraftContext = {
+    dataset: null,
+    snapshotState: "found",
+    code: { name: "wbm", version: "23.9.0", title: "WBM 23.9.0", variables: [] },
+  };
+  const moved = { ...PARAMETERS, temporal_range_start: "2001-03-01", temporal_range_end: "2001-10-31" };
+
+  it("shows nothing while the period is the snapshot's", () => {
+    step({ ctx: MONTHLY });
+    expect(periodRow().textContent).not.toContain("was ");
+    expect(within(periodRow()).queryByRole("button", { name: "Reset Run period" })).toBeNull();
+  });
+
+  it("shows the snapshot's period once the draft changed it, and Reset restores it", () => {
+    const { onParametersChange } = step({ ctx: MONTHLY, parameters: moved });
+    expect(within(periodRow()).getByText("was 2001-01-01 → 2001-12-31")).toBeTruthy();
+    fireEvent.click(within(periodRow()).getByRole("button", { name: "Reset Run period" }));
+    const next = onParametersChange.mock.calls[0][0] as JobParameters;
+    expect(next.temporal_range_start).toBe("2001-01-01");
+    expect(next.temporal_range_end).toBe("2001-12-31");
+  });
+
+  it("lets the spin-up follow the start back, as when the start changes", () => {
+    const tree = regionTree();
+    const spin = (path: string, current: string) => {
+      const field = (tree.groups[0] as ParamGroup).children.flatMap((g) => (g.kind === "group" ? g.children : [])).find((f) => f.kind === "field" && f.path === path);
+      (field as { current: string | null }).current = current;
+    };
+    spin("Spinup.Loops", "10");
+    spin("Spinup.Start", "2001-01-01");
+    spin("Spinup.End", "2001-12-31");
+    const parameters = {
+      ...PARAMETERS,
+      temporal_range_start: "2001-03-01",
+      custom_params: { "Spinup.Start": "2001-03-01", "Spinup.End": "2002-02-28" },
+    };
+    const { onParametersChange } = step({ ctx: MONTHLY, parameters, modelParameters: { status: "ready", tree } });
+    fireEvent.click(within(periodRow()).getByRole("button", { name: "Reset Run period" }));
+    const next = onParametersChange.mock.calls[0][0] as JobParameters;
+    expect(next.temporal_range_start).toBe("2001-01-01");
+    // back at the snapshot's spin-up: the keys are dropped
+    expect(next.custom_params?.["Spinup.Start"]).toBeUndefined();
+    expect(next.custom_params?.["Spinup.End"]).toBeUndefined();
+  });
+
+  it("shows nothing for a draft from a code version, which has no snapshot period", () => {
+    step({ ctx: CODE, parameters: moved, modelParameters: TREE });
+    expect(document.querySelector('[data-setting-row="period"]')!.textContent).not.toContain("was ");
+    expect(screen.queryByRole("button", { name: "Reset Run period" })).toBeNull();
+  });
+});
+
 describe("the draft region step: the spin-up", () => {
   const openSpinup = () => fireEvent.click(screen.getByRole("button", { name: "Edit Spin-up" }));
   const spinupRow = () => screen.getByRole("button", { name: "Edit Spin-up" }).closest("li")!;
@@ -500,6 +553,20 @@ describe("the draft region step: the spin-up", () => {
     fireEvent.change(loops(), { target: { value: "1" } });
     expect(inDrawer().queryByText(/cannot be negative/)).toBeNull();
     expect((inDrawer().getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("keeps Apply off, and says why, for a spin-up that starts after it ends", () => {
+    step({
+      modelParameters: TREE,
+      parameters: { ...PARAMETERS, custom_params: { "Spinup.Loops": "10", "Spinup.Start": "2001-01-01", "Spinup.End": "2001-12-31" } },
+    });
+    openSpinup();
+    const apply = inDrawer().getByRole("button", { name: "Apply" }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("Spin-up end, year"), { target: { value: "2000" } });
+    expect(inDrawer().getByText(/ends before it starts/)).toBeTruthy();
+    expect(apply.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Spin-up end, year"), { target: { value: "2001" } });
+    expect(inDrawer().queryByText(/ends before it starts/)).toBeNull();
   });
 
   it("lays out the spin-up dates once the draft has loops, with the snapshot's start, and says it in the row", () => {

@@ -157,6 +157,9 @@ export function runOverLimit(recommended: Recommended | null, postProcessing = f
   return seconds !== null && seconds > MAX_RUN_SECONDS ? seconds : null;
 }
 
+/** What a run over the limit is told to do: the two things that shorten it (the period and the spin-up are on When). */
+export const SHORTEN_HINT = "Shorten the period or lower the spin-up loops.";
+
 /** What `run_over_limit` holds against the limit, and what to say about it. */
 export interface RunOverLimit {
   seconds: number;

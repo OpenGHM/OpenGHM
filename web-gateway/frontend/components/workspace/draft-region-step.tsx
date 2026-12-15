@@ -138,6 +138,25 @@ export function DraftRegionStep({
   // A draft from a code version cannot set the period before the forcing is chosen: it must lie inside its coverage.
   const needsForcing = isCode && tree !== null && forcing === null;
 
+  // The spin-up moves with the start, then is kept from ending after the run does (the new end is the run's end).
+  const changePeriod = (nextStart: string, nextEnd: string) => {
+    const moved = nextStart !== start ? startChange(nextStart) : {};
+    const custom = withSpinupWithinRunEnd(
+      "custom_params" in moved ? (moved.custom_params ?? null) : parameters.custom_params,
+      tree,
+      nextEnd,
+      end
+    );
+    set({
+      ...moved,
+      ...(custom !== parameters.custom_params || "custom_params" in moved ? { custom_params: custom } : {}),
+      temporal_range_end: nextEnd,
+    });
+  };
+  // A draft built on a snapshot shows the snapshot's period once it differs; a draft from a code version has none.
+  const snapshotPeriod = isCode ? null : (dataset?.simulation.temporalCoverage ?? null);
+  const changedFromSnapshot = snapshotPeriod !== null && (start !== snapshotPeriod.start || end !== snapshotPeriod.end);
+
   const period = (
     <RunPeriodSetting
       dataset={dataset}
@@ -152,19 +171,9 @@ export function DraftRegionStep({
       checks={checks}
       eyebrow={WHEN_LABEL}
       lockedReason={needsForcing ? "Needs the climate data first: the run must lie inside the period it covers." : null}
-      onChange={(nextStart, nextEnd) =>
-        {
-          // The spin-up moves with the start, then is kept from ending after the run does.
-          const moved = nextStart !== start ? startChange(nextStart) : {};
-          const custom = withSpinupWithinRunEnd(
-            "custom_params" in moved ? (moved.custom_params ?? null) : parameters.custom_params,
-            tree,
-            nextEnd,
-            end
-          );
-          set({ ...moved, ...(custom !== parameters.custom_params || "custom_params" in moved ? { custom_params: custom } : {}), temporal_range_end: nextEnd });
-        }
-      }
+      was={changedFromSnapshot ? `${snapshotPeriod!.start} → ${snapshotPeriod!.end}` : null}
+      onReset={changedFromSnapshot ? () => changePeriod(snapshotPeriod!.start, snapshotPeriod!.end) : null}
+      onChange={changePeriod}
     />
   );
 

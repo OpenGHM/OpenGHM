@@ -9,7 +9,7 @@ import { pruneInapplicable, scopeOf, type ShowEnv } from "@/components/workspace
 import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { describeShowIf } from "@/lib/workspace/show-if";
-import { fieldsProblem } from "@/lib/workspace/setting-rows";
+import { fieldsProblem, spinupOrderProblem } from "@/lib/workspace/setting-rows";
 import { forcingCoverage } from "@/lib/workspace/code-basis";
 import { changedNumberProblems, effectiveValue, isChanged, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 
@@ -65,8 +65,13 @@ export function FieldsSettingRow({
   const [open, setOpen] = useState(false);
   const paths = fields.map((f) => f.path);
   const changed = paths.some((p) => isChanged(p, custom));
+  const readIn = (from: CustomParams | null) => (path: string) => {
+    const field = fields.find((f) => f.path === path);
+    return field ? effectiveValue(field, from) : null;
+  };
+  const orderOf = (from: CustomParams | null, path: string) => (path === "Spinup.End" ? spinupOrderProblem(readIn(from)) : null);
   const messages = fields.flatMap((f) => {
-    const message = errors[f.path] ?? fieldsProblem(f.path, effectiveValue(f, custom));
+    const message = errors[f.path] ?? fieldsProblem(f.path, effectiveValue(f, custom)) ?? orderOf(custom, f.path);
     return message ? [message] : [];
   });
   return (
@@ -152,7 +157,12 @@ export function FieldsDrawer({
   const numbers = changedNumberProblems(fields, staged);
   const problems = Object.fromEntries(
     fields.flatMap((f) => {
-      const message = fieldsProblem(f.path, effectiveValue(f, staged));
+      const message =
+        fieldsProblem(f.path, effectiveValue(f, staged)) ??
+        (f.path === "Spinup.End" ? spinupOrderProblem((path) => {
+          const field = fields.find((x) => x.path === path);
+          return field ? effectiveValue(field, staged) : null;
+        }) : null);
       return message ? [[f.path, message] as const] : [];
     })
   );

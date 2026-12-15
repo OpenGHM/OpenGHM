@@ -385,6 +385,20 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     expect(tile("Estimated time").textContent).toContain("The chosen river network's cost is not estimated");
   });
 
+  it("says plainly that a run over the two-week limit is over it, and what to change", () => {
+    compute({ local: { ...LOCAL, slurm: { cores: null } }, recommended: { cores: 16, walltime: "400:00:00" } });
+    const text = tile("Time limit").textContent ?? "";
+    expect(text).toContain("The run is over the 2 weeks limit. Shorten the period or lower the spin-up loops.");
+    expect(text).not.toContain("goes on in next jobs");
+    cleanup();
+    compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 20 * 86400, walltime: "96:00:00", walltime_seconds: 345600 }) });
+    expect(tile("Time limit").textContent).toContain("Shorten the period or lower the spin-up loops.");
+    cleanup();
+    // within two weeks, a longer run still goes on in a next job
+    compute({ checks: ready({ ...ESTIMATE, capped: true, estimated_seconds: 9 * 86400, walltime: "96:00:00", walltime_seconds: 345600 }) });
+    expect(tile("Time limit").textContent).toContain("goes on in next jobs");
+  });
+
   it("says a run cut to one job's limit goes on in more than one job", () => {
     compute({ checks: ready({ ...ESTIMATE, capped: true, walltime: "96:00:00", walltime_seconds: 345600 }) });
     expect(tile("Time limit").textContent).toContain("4 dCapped at 96 h a job: the estimate plus 50% is longer.The run goes on in next jobs, up to 2 weeks in all.");

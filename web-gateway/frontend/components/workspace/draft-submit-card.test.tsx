@@ -109,6 +109,22 @@ describe("DraftSubmitCard: in the Run panel", () => {
   });
 });
 
+describe("DraftSubmitCard: a problem of the whole draft that one section mends", () => {
+  it("has a Fix link to that section though it names no field", () => {
+    const problems: SubmitProblem[] = [
+      { step: "when", fix: true, label: "Run period", message: "Over the 2-week limit. Shorten the period or lower the spin-up loops." },
+    ];
+    card({ problems });
+    fireEvent.click(screen.getByRole("button", { name: "Fix run period" }));
+    expect(onFix).toHaveBeenCalledWith("when", undefined);
+  });
+
+  it("has no Fix link for a problem that names neither a field nor a fix", () => {
+    card({ problems: [{ step: "review", message: "Still saving your changes." }] });
+    expect(screen.queryByRole("button", { name: /^Fix/ })).toBeNull();
+  });
+});
+
 describe("DraftSubmitCard: a problem with its own label", () => {
   it("names the run period, not the start date, when both dates are one problem", () => {
     const problems: SubmitProblem[] = [
