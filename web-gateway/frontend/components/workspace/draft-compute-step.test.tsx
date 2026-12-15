@@ -337,6 +337,30 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     expect(tile("Time limit").textContent).toContain("6 h 45 min");
   });
 
+  it("says the limit is lower when the inputs are cached at submit, only when a shorter time exists", () => {
+    compute({ checks: ready({ ...ESTIMATE, estimated_seconds_again: 9000 }) });
+    expect(tile("Time limit").textContent).toContain("If the inputs are cached when you submit, the limit is lower");
+    cleanup();
+    compute({ checks: ready({ ...ESTIMATE, estimated_seconds_again: null }) });
+    expect(tile("Time limit").textContent).not.toContain("cached when you submit");
+  });
+
+  it("does not show the snapshot's own cores while the checks are still being asked", () => {
+    compute({ checks: { status: "loading" }, local: { ...LOCAL, slurm: { cores: null } } });
+    const cores = screen.getByLabelText("Cores") as HTMLInputElement;
+    expect(cores.getAttribute("placeholder")).toBe("…");
+    expect(screen.queryByText(/· recommended/)).toBeNull();
+    expect(screen.getByText(/Sizing the run…/)).toBeTruthy();
+    cleanup();
+    compute({ checks: ready(ESTIMATE), local: { ...LOCAL, slurm: { cores: null } } });
+    expect((screen.getByLabelText("Cores") as HTMLInputElement).getAttribute("placeholder")).toBe("3");
+  });
+
+  it("says more cores add memory, not speed, beside the memory bar", () => {
+    compute({ checks: ready(ESTIMATE) });
+    expect(screen.getByText(/More cores add memory, not speed: the estimated time does not depend on them/)).toBeTruthy();
+  });
+
   it("shows the single time without a shorter one", () => {
     compute({ checks: ready({ ...ESTIMATE, estimated_seconds_again: null }) });
     expect(tile("Estimated time").textContent).not.toContain("–");

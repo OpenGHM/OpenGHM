@@ -95,7 +95,7 @@ function MemoryBlock({ neededBytes, cores }: { neededBytes: number; cores: numbe
         </span>
       </p>
       <p className="text-[13.5px] leading-[1.5] text-muted-foreground">
-        On Anvil&apos;s shared partition each core brings its own share of memory, so fewer cores than recommended can run out of memory and more cores only use up more of your allocation.
+        On Anvil&apos;s shared partition each core brings its own share of memory, so fewer cores than recommended can run out of memory. More cores add memory, not speed: the estimated time does not depend on them (WBM uses at most 8, and a Global run measured 17% faster at 8 threads than at 1), and they use up more of your allocation.
       </p>
     </div>
   );
@@ -119,6 +119,7 @@ export function ComputeSection({
   config,
   recommended,
   estimate = null,
+  sizing = false,
   serverErrors = {},
   onChange,
   children,
@@ -128,6 +129,9 @@ export function ComputeSection({
   recommended: Recommended | null;
   /** What the checks estimated for the run (ADR 0048): its memory and the cores it is asked for. */
   estimate?: ComputeEstimate | null;
+  /** The checks are still being asked, so what the run needs is not known yet: the snapshot's own cores (what its
+   *  reference run held) are not shown in its place, as they would flip to the estimate's a moment later. */
+  sizing?: boolean;
   /** What the server said about a value it did not take. */
   serverErrors?: { cores?: string };
   onChange: (config: SlurmConfig) => void;
@@ -138,15 +142,16 @@ export function ComputeSection({
   const coresError = errors.cores ?? serverErrors.cores;
   // With an estimate the run is asked for the estimate's cores (the server raises fewer), so a figure under them is
   // not "below the snapshot's recommendation" (that stands for the snapshot's own run) but a request that is raised.
+  const unsized = sizing && !estimate;
   const raised = estimate ? describeCoresRaised(config.cores, estimate) : null;
-  const coresWarning = estimate ? (raised?.short ?? null) : describeCoresBelowRecommendedShort(config, recommended);
+  const coresWarning = estimate ? (raised?.short ?? null) : unsized ? null : describeCoresBelowRecommendedShort(config, recommended);
   const coresWarningId = coresWarning ? `${id}-cores-warning` : undefined;
   const errorId = coresError ? `${id}-cores-error` : undefined;
   // What the run is asked for is the estimate's cores (memory with headroom, ADR 0048) when the checks have one, not the
   // snapshot's recommendation: that one stands for the snapshot's own run. When the draft's cores are below what the
   // estimate asks the server raises them, so the estimate's figure is the recommendation then too; at or above, the
   // draft's own cores are what is asked and the snapshot's figure stands.
-  const sized: Recommended | null = estimate ? { walltime: recommended?.walltime ?? "", cores: estimate.needed_cores ?? estimate.cores } : recommended;
+  const sized: Recommended | null = unsized ? null : estimate ? { walltime: recommended?.walltime ?? "", cores: estimate.needed_cores ?? estimate.cores } : recommended;
   const current = config.cores ?? sized?.cores ?? null;
   const set = (cores: number | null) => onChange({ ...config, cores });
   const step = (by: number) => set(Math.min(MAX_CORES, Math.max(1, (Number.isInteger(current) ? (current as number) : 1) + by)));
@@ -191,7 +196,7 @@ export function ComputeSection({
               max={MAX_CORES}
               step={1}
               className="h-12 w-16 rounded-none border-0 bg-card px-0 text-center text-[22px] font-bold tabular-nums shadow-none focus-visible:ring-0 md:text-[22px]"
-              placeholder={sized ? String(sized.cores) : "Auto"}
+              placeholder={sized ? String(sized.cores) : unsized ? "…" : "Auto"}
               value={config.cores ?? ""}
               aria-invalid={coresError !== undefined}
               aria-describedby={[errorId, coresWarningId].filter(Boolean).join(" ") || undefined}
@@ -209,7 +214,7 @@ export function ComputeSection({
           </div>
           {!sized && config.cores === null && (
             <p className="max-w-[16rem] text-[13.5px] leading-[1.45] text-muted-foreground">
-              Chosen for you once the run can be sized. Type a number to choose your own.
+              {unsized ? "Sizing the run…" : "Chosen for you once the run can be sized."} Type a number to choose your own.
             </p>
           )}
           {coresError && (

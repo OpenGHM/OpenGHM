@@ -51,6 +51,7 @@ export function DraftComputeStep({
           config={local.slurm}
           recommended={recommended}
           estimate={checks.status === "ready" ? checks.compute : null}
+          sizing={checks.status === "loading"}
           serverErrors={{ cores: serverErrors.cores }}
           onChange={onSlurmChange}
         >
