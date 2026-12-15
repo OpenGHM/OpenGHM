@@ -2127,7 +2127,12 @@ async def _prepare_snapshot_test(job: JobDB) -> _CodeRun:
                 "This snapshot does not say which WBM version it runs (uses.modelCode.version), so the "
                 "changes in this draft cannot be applied. Reset them to the snapshot's own values to test it.",
             )
-        cores, walltime = slurm.resolve_compute(job.slurm_config, snapshot, post_processing, shape)
+        # A test asks for the cores its memory needs, not the draft's higher choice: more cores add no
+        # speed to one time step (ADR 0048, 0057 section 4). A snapshot with no estimate keeps the draft's.
+        sized = job.slurm_config
+        if compute_estimate.estimate(snapshot, shape, post_processing, None) is not None:
+            sized = sized.model_copy(update={"cores": None})
+        cores, walltime = slurm.resolve_compute(sized, snapshot, post_processing, shape)
         body = job_script.render_job_body(
             snapshot_id=job.dataset_id,
             sim_id=sim_id,

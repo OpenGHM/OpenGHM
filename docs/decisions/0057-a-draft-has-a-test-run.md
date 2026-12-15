@@ -35,9 +35,11 @@ minutes of the run.
    the job itself after that record is written, so a test leaves nothing on scratch but slurmly's job directory (the
    logs), which the next test, a delete or the draft's delete removes.
 4. **Its size is fixed, not estimated.** Walltime is `TEST_RUN_WALLTIME` (30 minutes, which holds the fetch of a snapshot
-   that is not cached yet); the partition is `ANVIL_PARTITION` unless `TEST_RUN_PARTITION` names another. Cores are those
-   the draft's run resolves to: memory comes with cores on the shared partition and `-test` reads the whole domain, so a
-   Global test needs the memory of a Global run. The refusals of a submit that are about the run's size (the time limit,
+   that is not cached yet); the partition is `ANVIL_PARTITION` unless `TEST_RUN_PARTITION` names another. Cores are the
+   ones the draft's memory needs (`needed_cores` of the estimate, ADR 0048), not a higher count the user chose for the run:
+   memory comes with cores on the shared partition and `-test` reads the whole domain, so a Global test needs the memory of
+   a Global run, but extra cores add nothing to one time step and only lengthen the queue. A snapshot with no estimate keeps
+   the draft's own cores. The refusals of a submit that are about the run's size (the time limit,
    the published answer) do not apply; the ones about whether it starts (the snapshot, its code, unsupported fields, the
    parameters, the period, the cross-rules) do. A user may have `TEST_RUN_MAX_ACTIVE_PER_USER` tests going; an admin is not
    held to it.

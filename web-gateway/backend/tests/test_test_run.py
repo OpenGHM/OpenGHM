@@ -265,6 +265,23 @@ def test_a_test_run_is_accepted_and_the_draft_stays_a_draft(client, db, draft, s
     assert event["target_id"] == "job-1" and event["actor_id"] == OWNER
 
 
+def test_a_test_asks_for_the_cores_its_memory_needs_and_not_the_drafts_higher_choice(client, db, draft, sent):
+    first = {
+        "period": {"start": "2000-01-01", "end": "2000-01-31"}, "simulatedDays": 41, "cores": 4,
+        "elapsedWalltime": "5:07", "maxRss": "2638092K", "slurmJobId": "22370486.0",
+    }
+    db.datasets.docs["ds-1"]["document"]["simulation"]["recommendedCompute"]["measured"] = {"first": first}
+    draft["slurm_config"] = {"cores": 64}
+    assert client.post(START, headers=HEADERS).status_code == 202
+    assert sent[0].cpus_per_task == 2  # ceil(1.25 x 2.52 GiB / 1896 MiB); the run itself would ask 64
+
+
+def test_a_snapshot_with_no_estimate_keeps_the_drafts_cores_for_a_test(client, db, draft, sent):
+    draft["slurm_config"] = {"cores": 8}
+    assert client.post(START, headers=HEADERS).status_code == 202
+    assert sent[0].cpus_per_task == 8
+
+
 def test_the_test_runs_partition_is_the_gateways_unless_named(client, db, draft, sent, monkeypatch):
     client.post(START, headers=HEADERS)
     assert sent[0].partition == settings.ANVIL_PARTITION
