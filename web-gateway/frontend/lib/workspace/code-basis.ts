@@ -334,6 +334,46 @@ export function withSpinupWithinRunEnd(
   return slotField(tree, SPINUP_END)?.current === value ? resetPath(custom, SPINUP_END) : { ...custom, [SPINUP_END]: value };
 }
 
+/** The spin-up a code draft has while the person has not set one, for a run of `start` to `end`: the default for the
+ *  start (`defaultSpinup`), ended no later than the run's last month nor the forcing `coverage`'s end. Null when
+ *  `start` is not a real date. */
+function derivedCodeSpinup(start: string, end: string, coverage: Coverage | null): { start: string; end: string } | null {
+  const wanted = defaultSpinup(start);
+  if (!wanted) return null;
+  let last = wanted[SPINUP_END];
+  if (isRealDate(end) && monthIndex(last) > monthIndex(end) && monthIndex(start) <= monthIndex(end)) last = lastOfMonth(monthIndex(end));
+  if (coverage && isRealDate(coverage.end) && coverage.end >= start && last > coverage.end) last = coverage.end;
+  return { start: wanted[SPINUP_START], end: last };
+}
+
+/**
+ * A code draft's custom parameters after the run period moved from `before` to `after`: while the spin-up is not the
+ * person's own (the draft has none, or it is what the old period derives, `derivedCodeSpinup`), it is the derived one
+ * for the new period, so a period shortened and then lengthened, or moved and moved back, ends up with the spin-up a
+ * fresh draft with that period has. Null when the spin-up is the person's (or a date is not real): the rules of
+ * `withSpinupFollowingStart` and `withSpinupWithinRunEnd` then apply.
+ */
+export function withDerivedCodeSpinup(
+  custom: CustomParams | null,
+  tree: ModelParameters | null,
+  before: { start: string; end: string },
+  after: { start: string; end: string },
+  coverage: Coverage | null = null,
+): CustomParams | null | undefined {
+  const wanted = derivedCodeSpinup(after.start, after.end, coverage);
+  if (!wanted) return undefined;
+  const has = (key: string) => custom !== null && Object.prototype.hasOwnProperty.call(custom, key);
+  const none = !has(LOOPS) && !has(SPINUP_START) && !has(SPINUP_END);
+  const old = derivedCodeSpinup(before.start, before.end, coverage);
+  const untouched = old !== null && custom?.[SPINUP_START] === old.start && custom?.[SPINUP_END] === old.end;
+  if (!none && !untouched) return undefined;
+  let next = none ? { ...custom, [LOOPS]: String(DEFAULT_SPINUP_LOOPS) } : custom;
+  for (const [key, value] of [[SPINUP_START, wanted.start], [SPINUP_END, wanted.end]] as const) {
+    next = (slotField(tree, key)?.current ?? null) === value ? resetPath(next, key) : { ...next, [key]: value };
+  }
+  return next;
+}
+
 /**
  * The custom parameters after the run start moved from `before` to `after`, with the spin-up moving along
  * unless the person set one of their own. WBM repeats the spin-up period `Loops` times before the run and does

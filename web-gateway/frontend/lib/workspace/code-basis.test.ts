@@ -16,6 +16,7 @@ import {
   slotsFor,
 
   withAirTemperatureForm,
+  withDerivedCodeSpinup,
   withSpinupDefault,
   withSpinupFollowingStart,
   withSpinupWithinRunEnd,
@@ -233,6 +234,50 @@ describe("the default spin-up of a code draft after the run's end cut it", () =>
   it("keeps a spin-up the person shortened to some other end", () => {
     const own = { ...defaultSpinup("2000-01-01"), "Spinup.End": "2000-06-30" };
     expect(withSpinupFollowingStart(own, null, "2000-01-01", "2005-01-01", null, true, "2000-01-31")).toEqual(own);
+  });
+});
+
+describe("a code draft's spin-up while the person has not set it", () => {
+  type Period = { start: string; end: string };
+  const P = (start: string, end: string): Period => ({ start, end });
+  // the period changes the way the Period step applies them, one after the other
+  const walk = (periods: Period[]) => {
+    let custom: Record<string, string> | null = { ...defaultSpinup(periods[0].start) };
+    for (let i = 1; i < periods.length; i++) {
+      const next = withDerivedCodeSpinup(custom, null, periods[i - 1], periods[i]);
+      expect(next).not.toBeUndefined();
+      custom = next as Record<string, string> | null;
+    }
+    return custom;
+  };
+
+  it("is the default again after a period shortened and restored", () => {
+    expect(walk([P("2000-01-01", "2009-12-31"), P("2000-01-01", "2000-01-31"), P("2000-01-01", "2009-12-31")])).toEqual(
+      defaultSpinup("2000-01-01"),
+    );
+  });
+
+  it("follows the start through a short period that is moved and restored", () => {
+    expect(
+      walk([
+        P("2000-01-01", "2009-12-31"),
+        P("2000-01-01", "2000-01-31"),
+        P("2005-01-01", "2005-01-31"),
+        P("2005-01-01", "2008-12-31"),
+        P("2000-01-01", "2009-12-31"),
+      ]),
+    ).toEqual(defaultSpinup("2000-01-01"));
+  });
+
+  it("is written with its loops when the draft has none", () => {
+    expect(withDerivedCodeSpinup(null, null, P("2000-01-01", "2009-12-31"), P("2001-01-01", "2009-12-31"))).toEqual(
+      defaultSpinup("2001-01-01"),
+    );
+  });
+
+  it("is left to the other rules once the person set it", () => {
+    const own = { ...defaultSpinup("2000-01-01"), "Spinup.End": "2000-06-30" };
+    expect(withDerivedCodeSpinup(own, null, P("2000-01-01", "2009-12-31"), P("2000-01-01", "2000-01-31"))).toBeUndefined();
   });
 });
 

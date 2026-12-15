@@ -16,7 +16,7 @@ import type { ComputeEstimate, JobParameters } from "@/lib/jobs/types";
 import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
 import { stepGroup } from "@/lib/workspace/model-parameters";
 import { placedFields } from "@/lib/workspace/placement";
-import { forcingCoverage, wholeYears, withSpinupFollowingStart, withSpinupWithinRunEnd } from "@/lib/workspace/code-basis";
+import { forcingCoverage, wholeYears, withDerivedCodeSpinup, withSpinupFollowingStart, withSpinupWithinRunEnd } from "@/lib/workspace/code-basis";
 import type { DraftContext, DraftField } from "@/lib/workspace/draft-state";
 import { SETTINGS_SECTIONS } from "@/lib/workspace/draft-wizard";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
@@ -140,6 +140,18 @@ export function DraftRegionStep({
 
   // The spin-up moves with the start, then is kept from ending after the run does (the new end is the run's end).
   const changePeriod = (nextStart: string, nextEnd: string) => {
+    // A code draft whose spin-up the person has not set has the default for the period, whatever the steps to it.
+    const derived = isCode
+      ? withDerivedCodeSpinup(parameters.custom_params, tree, { start, end }, { start: nextStart, end: nextEnd }, forcing)
+      : undefined;
+    if (derived !== undefined) {
+      set({
+        ...(nextStart !== start ? { temporal_range_start: nextStart } : {}),
+        ...(derived !== parameters.custom_params ? { custom_params: derived } : {}),
+        temporal_range_end: nextEnd,
+      });
+      return;
+    }
     const moved = nextStart !== start ? startChange(nextStart) : {};
     const custom = withSpinupWithinRunEnd(
       "custom_params" in moved ? (moved.custom_params ?? null) : parameters.custom_params,
