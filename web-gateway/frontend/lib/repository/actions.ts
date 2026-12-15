@@ -207,14 +207,21 @@ export async function fetchModelParameters(
  * The values of one data `.init` of a snapshot's model input
  * (`GET .../datasets/{id}/dataset-init?path=`), for the draft wizard's Edit dataset panel to
  * show beside the values a copy sets. Failures come back as data: `not_found` is a file the
- * model input does not have, a 503 `model_input_unavailable` a model input that could not be read.
+ * model input does not have, a 503 `model_input_unavailable` a model input that could not be read. `modelInputIds` is
+ * the draft's own list of model inputs (`model_input_ids`), null for the snapshot's own.
  */
-export async function fetchDatasetInit(id: string, path: string): Promise<ActionResult<DatasetInit>> {
+export async function fetchDatasetInit(
+  id: string,
+  path: string,
+  modelInputIds: readonly string[] | null = null
+): Promise<ActionResult<DatasetInit>> {
   try {
     const client = await getApiClient({ allowAnonymous: true, timeoutMs: 20_000 });
+    // the file is looked up in the draft's own list of model inputs when it has one (ADR 0046); a draft from a WBM code
+    // version links none, so without the list nothing is found
     const response = await client.get<DatasetInit>(
       `${repositoryBase(id)}/dataset-init`,
-      { params: { path } }
+      { params: modelInputIds ? { path, model_input_ids: modelInputIds } : { path } }
     );
     return { ok: true, data: response.data };
   } catch (error: unknown) {

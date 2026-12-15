@@ -19,6 +19,7 @@ import { ADD_PROCESS_ID } from "@/components/workspace/processes/processes-drawe
 import { processRowId } from "@/components/workspace/processes/process-row";
 import { ProcessesSection } from "@/components/workspace/processes/processes-section";
 import { RunPanel } from "@/components/workspace/run-panel";
+import { DraftModelInputsProvider } from "@/components/workspace/draft-model-inputs";
 import { ShowAdvancedProvider } from "@/components/workspace/settings-advanced";
 import { SettingsNav } from "@/components/workspace/settings-nav";
 import { RevealProvider, type RevealRequest } from "@/components/workspace/settings-reveal";
@@ -256,6 +257,7 @@ export function DraftSettingsPage({
   return (
     <SettingsPageProvider value>
       <ShowAdvancedProvider value={{ showAdvanced, setShowAdvanced }}>
+      <DraftModelInputsProvider value={local.modelInputIds}>
       <RevealProvider value={request}>
       <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-5 xl:grid-cols-[200px_minmax(0,1fr)_320px]">
         <div
@@ -461,6 +463,7 @@ export function DraftSettingsPage({
       </div>
       <SettingsSearch open={searchOpen} onOpenChange={onSearchOpenChange} index={searchIndex} onPick={pick} />
       </RevealProvider>
+      </DraftModelInputsProvider>
       </ShowAdvancedProvider>
       {/* Below xl the Run panel follows the sections: this bar keeps its verdict and a way to it in reach. */}
       <div

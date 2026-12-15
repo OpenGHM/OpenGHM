@@ -18,6 +18,7 @@ import {
   type DatasetInit,
   type ForkKey,
 } from "@/lib/workspace/dataset-forks";
+import { useDraftModelInputs } from "@/components/workspace/draft-model-inputs";
 import { useDatasetInit } from "@/lib/workspace/use-dataset-init";
 
 /** What each value of a copy is, in a line under its box. */
@@ -84,7 +85,7 @@ export function DatasetForkPanel({
   // not held (it is no change), and the box must not empty itself under the person typing 864000 over 86400.
   const [texts, setTexts] = useState<Partial<Record<ForkKey, { text: string; stored: string }>>>({});
   const open = opened || fork !== null || error !== null;
-  const state = useDatasetInit(datasetId, original, open);
+  const state = useDatasetInit(datasetId, original, open, useDraftModelInputs());
   const set = fork?.set ?? {};
 
   const keep = (next: Record<string, string>) =>

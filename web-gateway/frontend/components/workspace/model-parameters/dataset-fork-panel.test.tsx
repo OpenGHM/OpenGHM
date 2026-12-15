@@ -10,6 +10,7 @@ import { fetchDatasetInit } from "@/lib/repository/actions";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
 import { FORK_PRECIP_INIT } from "@/lib/workspace/fixtures";
 import { forgetDatasetInits } from "@/lib/workspace/use-dataset-init";
+import { DraftModelInputsProvider } from "@/components/workspace/draft-model-inputs";
 
 const fetchMock = vi.mocked(fetchDatasetInit);
 const INIT: DatasetInit = {
@@ -63,6 +64,18 @@ describe("the Edit dataset panel", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("looks the original up in the draft's own list of model inputs, which a draft from a WBM code version needs", async () => {
+    render(
+      <DraftModelInputsProvider value={["input-a", "input-b"]}>
+        <DatasetForkPanel datasetId="code:wbm:26.10.0" path="MT_Precip.Primary" original={FORK_PRECIP_INIT} fork={null} onChange={vi.fn()} />
+      </DraftModelInputsProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Edit dataset/ }));
+    const group = screen.getByRole("group", { name: "Edit dataset merra2_prectotcorr_d.init" });
+    await waitFor(() => expect(within(group).getByText("86400")).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalledWith("code:wbm:26.10.0", FORK_PRECIP_INIT, ["input-a", "input-b"]);
+  });
+
   it("opens with the three values, each with the original's beside it", async () => {
     panel();
     fireEvent.click(screen.getByRole("button", { name: /Edit dataset/ }));
@@ -73,7 +86,7 @@ describe("the Edit dataset panel", () => {
     await waitFor(() => expect(within(group).getByText("86400")).toBeTruthy());
     expect(within(group).getByText("mm/day")).toBeTruthy();
     expect(within(group).getByText("0")).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledWith("snap-1", FORK_PRECIP_INIT);
+    expect(fetchMock).toHaveBeenCalledWith("snap-1", FORK_PRECIP_INIT, null);
     // only the three values can be edited: nothing for the dates or the file
     expect(within(group).queryByLabelText(/Start_Date|File_Path|Code_Name/)).toBeNull();
     expect(group.textContent).toContain("The original in the snapshot's model inputs is not changed");

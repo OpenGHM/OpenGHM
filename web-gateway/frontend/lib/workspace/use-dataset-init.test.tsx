@@ -30,7 +30,22 @@ describe("useDatasetInit", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     rerender({ on: true });
     await waitFor(() => expect(result.current).toEqual({ status: "ready", init }));
-    expect(fetchMock).toHaveBeenCalledWith("snap", PATH);
+    expect(fetchMock).toHaveBeenCalledWith("snap", PATH, null);
+  });
+
+  it("looks in the draft's list of model inputs when it has one, and asks again for another list", async () => {
+    fetchMock.mockResolvedValue(ok);
+    const { result, rerender } = renderHook(({ ids }) => useDatasetInit("code:wbm:26.10.0", PATH, true, ids), {
+      initialProps: { ids: ["a"] as readonly string[] | null },
+    });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(fetchMock).toHaveBeenLastCalledWith("code:wbm:26.10.0", PATH, ["a"]);
+    rerender({ ids: ["a"] }); // the same ids in a new array: nothing is asked again
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    rerender({ ids: ["a", "b"] });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock).toHaveBeenLastCalledWith("code:wbm:26.10.0", PATH, ["a", "b"]);
   });
 
   it("keeps what it read for the page's life", async () => {
