@@ -838,6 +838,12 @@ describe("submitProblems", () => {
     ]);
   });
 
+  it("every variable monthly only is told as no daily variable, not as none chosen", () => {
+    const [problem] = problems(edited(ok, { params: { variables: [], custom_params: { Output_vars_m: "runoff discharge" } } }));
+    expect(problem.field).toBe("variables");
+    expect(problem.message).toMatch(/daily/);
+  });
+
   it("a variable the toolkit cannot take", () => {
     const [problem] = problems(edited(ok, { params: { variables: ["discharge", "bad name"] } }));
     expect(problem).toMatchObject({ field: "variables", step: "outputs" });

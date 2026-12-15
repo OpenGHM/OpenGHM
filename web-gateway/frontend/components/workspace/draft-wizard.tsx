@@ -23,6 +23,7 @@ import { helpStepOfSection } from "@/lib/workspace/wizard-help";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
 import { describeSubmitFailure } from "@/components/workspace/submit-summary";
 import { cancelTestRun, fetchJob, fetchTestRunLog, startTestRun, submitDraft } from "@/lib/jobs/actions";
+import { validateSlurmConfig } from "@/lib/jobs/compute";
 import { displayName } from "@/lib/jobs/display-name";
 import { draftSource } from "@/lib/jobs/draft-source";
 import type { ActionFailure, ActionResult, Job, SubmitError } from "@/lib/jobs/types";
@@ -401,7 +402,9 @@ function WizardBody({
     datasetId,
     parameters: local.parameters,
     modelInputIds: local.modelInputIds,
-    cores: local.slurm.cores,
+    // A figure the cores field refuses is not sent: the backend would answer 422 and the checks, the
+    // estimate and the storage figure would all go with it, for a typo the field already names.
+    cores: validateSlurmConfig(local.slurm).cores ? null : local.slurm.cores,
     enabled: true,
     code: isCode,
   });

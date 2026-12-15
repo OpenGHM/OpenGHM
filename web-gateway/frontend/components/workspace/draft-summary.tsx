@@ -132,14 +132,17 @@ export function RunComputeTiles({
   // (ADR 0049 section 4), so the figure here is the upper one: a cache hit at submit lowers it.
   const mayBeLowerIfCached =
     measured != null && measured.estimated_seconds_again != null && measured.estimated_seconds_again < measured.estimated_seconds;
+  // A code basis (`cells`) asks for 15 minutes more (`CELLS_FETCH_ALLOWANCE_SECONDS`): its job fetches the code tree and
+  // the inputs on a cold cache before WBM starts, and that is no part of the estimate.
+  const margin = measured?.basis === "cells" ? "the estimate plus 50% and 15 minutes to fetch the code and the inputs" : "the estimate plus 50%";
   const askedLines = [
     ...(capped
       ? [
-          `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: the estimate plus 50% is longer.`,
+          `Capped at ${describeHours(MAX_WALLTIME_SECONDS)} a job: ${margin} is longer.`,
           `The run goes on in next jobs, up to ${RUN_LIMIT_WORDS} in all.`,
         ]
       : [
-          "How long SLURM lets the job run: the estimate plus 50%, set by the gateway.",
+          `How long SLURM lets the job run: ${margin}, set by the gateway.`,
           `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job and ${RUN_LIMIT_WORDS} in all: a longer run goes on in a next job.`,
         ]),
     ...(mayBeLowerIfCached ? [CACHED_LIMIT_NOTE] : []),

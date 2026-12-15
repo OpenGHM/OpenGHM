@@ -195,6 +195,17 @@ describe("Review, with the checks of the rules", () => {
   });
 });
 
+describe("Review, with cores the field refuses", () => {
+  it("asks without them, so the estimate and the other checks stay", async () => {
+    stored();
+    await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(1));
+    fireEvent.change(document.querySelector("input[id$=-cores]") as HTMLInputElement, { target: { value: "500" } });
+    await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(draftChecks.mock.calls[1][3]).toBeNull();
+    expect(draftChecks.mock.calls.some((c) => c[3] === 500)).toBe(false);
+  });
+});
+
 describe("Region and period, with the checks of the rules", () => {
   it("shows the date error beside the date it concerns once Review has asked, and Fix goes there", async () => {
     answer({ errors: [COVERAGE] });

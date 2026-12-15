@@ -316,6 +316,14 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     expect(tile("Time limit").textContent).toContain("6 h 45 minHow long SLURM lets the job run: the estimate plus 50%, set by the gateway.");
   });
 
+  it("says a code basis' limit has 15 minutes for fetching on top of the 50%", () => {
+    compute({ checks: ready({ ...ESTIMATE, basis: "cells" }) });
+    expect(tile("Time limit").textContent).toContain("the estimate plus 50% and 15 minutes to fetch the code and the inputs");
+    cleanup();
+    compute({ checks: ready({ ...ESTIMATE, basis: "cells", capped: true }) });
+    expect(tile("Time limit").textContent).toContain("and 15 minutes to fetch the code and the inputs is longer");
+  });
+
   it("draws the memory the run needs against what the cores give, from the estimate", () => {
     compute({ checks: ready(ESTIMATE), local: { ...LOCAL, slurm: { cores: 3 } } });
     expect(screen.getByRole("img", { name: "The run needs about 7.6 GB; 3 cores give 5.7 GB" })).toBeTruthy();

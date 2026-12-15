@@ -38,6 +38,7 @@ import {
 } from "@/lib/workspace/draft-wizard";
 import type { Dataset } from "@/lib/repository/types";
 import { sameInputs } from "@/lib/workspace/dataset-choices";
+import { MONTHLY_PATH } from "@/lib/workspace/monthly-outputs";
 import { canonicalForks, forkAt } from "@/lib/workspace/dataset-forks";
 
 export type { DraftField } from "@/lib/workspace/draft-wizard";
@@ -635,7 +636,11 @@ export function submitProblems(
   if (aggregation.end) add("end", aggregation.end);
 
   const { variables, spatial_domain: spatial } = local.parameters;
-  if (variables.length === 0) add("variables", "Choose at least one output variable.");
+  if (variables.length === 0) {
+    // `variables` are the daily names: with only monthly-only ones chosen the list is not empty to the person.
+    const monthlyOnly = (local.parameters.custom_params?.[MONTHLY_PATH] ?? "").trim() !== "";
+    add("variables", monthlyOnly ? "Keep at least one output variable daily: WBM needs one in its main list." : "Choose at least one output variable.");
+  }
   else if (!variables.every((name) => VARIABLE_NAME.test(name))) {
     add("variables", "Output variables must be names made of letters, digits and underscores.");
   }
