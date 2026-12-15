@@ -279,6 +279,15 @@ describe("the draft output step: the output variables drawer", () => {
     expect(onParametersChange).toHaveBeenCalledWith({ ...PARAMETERS, variables: ["discharge"] });
   });
 
+  it("Apply is off again once a variable is ticked back, though it now comes last in the staged order", () => {
+    step();
+    openVariables();
+    const applyButton = () => screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement;
+    fireEvent.click(checkbox("runoff"));
+    fireEvent.click(checkbox("runoff"));
+    expect(applyButton().disabled).toBe(true);
+  });
+
   it("keeps an unknown variable last when another is ticked", () => {
     const { onParametersChange } = step({
       parameters: { ...PARAMETERS, variables: ["legacyVar", "runoff"] },

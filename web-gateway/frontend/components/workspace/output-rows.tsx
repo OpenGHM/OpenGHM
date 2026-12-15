@@ -130,9 +130,11 @@ function VariablesDrawer({
     names: [...selected],
     monthly: monthly === null ? null : [...monthly],
   });
+  // The order a name was ticked in is no change: Apply puts the names in the snapshot's order either way.
   const dirty =
-    JSON.stringify(staged.names) !== JSON.stringify(selected) ||
-    JSON.stringify(staged.monthly) !== JSON.stringify(monthly === null ? null : [...monthly]);
+    !sameSet(staged.names, selected) ||
+    (staged.monthly === null) !== (monthly === null) ||
+    (staged.monthly !== null && monthly !== null && !sameSet(staged.monthly, monthly));
   const monthlyCount = staged.monthly?.length ?? 0;
   return (
     <SettingDrawer
