@@ -16,15 +16,22 @@ export interface FormSpec {
   /** The key the tree's expressions name. */
   key: string;
   label: string;
-  options: { value: string; label: string; paths: readonly string[] }[];
+  /** `offered: false` keeps a form readable (a draft that has its keys set is shown in it) but not offered as a
+   *  choice: a block whose forms are offered fewer than two shows no choice. */
+  options: { value: string; label: string; paths: readonly string[]; offered?: false }[];
 }
+
+/** The forms of a block the person may choose between. */
+export const offeredForms = (spec: FormSpec): FormSpec["options"] => spec.options.filter((o) => o.offered !== false);
 export const FORMS: Readonly<Record<string, FormSpec>> = {
   soil_water: {
     key: "input_form",
     label: "Soil water given as",
     options: [
       { value: "awc", label: "Available water capacity", paths: ["soilAWCapacity"] },
-      { value: "fc_wp", label: "Field capacity and wilting point", paths: ["FieldCap", "WiltingPoint"] },
+      // Not offered: WBM needs at least one of the two as a dataset, and the catalogue has no field capacity or
+      // wilting point dataset. Offer it again once one is published.
+      { value: "fc_wp", label: "Field capacity and wilting point", paths: ["FieldCap", "WiltingPoint"], offered: false },
     ],
   },
   air_temp: {

@@ -19,7 +19,7 @@ import { draftField } from "@/components/workspace/draft-field";
 import { DraftSection } from "@/components/workspace/draft-section";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 import { describeShowIf } from "@/lib/workspace/show-if";
-import { FORMS, formOf, formUnset, pruneInapplicable, scopeOf, type FormSpec, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
+import { FORMS, formOf, formUnset, offeredForms, pruneInapplicable, scopeOf, type FormSpec, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
 import { DatasetForkPanel, isDataInit } from "@/components/workspace/model-parameters/dataset-fork-panel";
 import { ParamFieldRow } from "@/components/workspace/model-parameters/registry";
 import { useDatasetPicker } from "@/components/workspace/use-dataset-picker";
@@ -149,7 +149,7 @@ function FormChoice({
   return (
     <div role="group" aria-label={spec.label} className="flex flex-wrap items-center gap-2">
       <span className="text-[13px] leading-normal text-muted-foreground">{spec.label}</span>
-      {spec.options.map((o) => (
+      {offeredForms(spec).map((o) => (
         <Button
           key={o.value}
           type="button"
@@ -1073,7 +1073,13 @@ export function ModelParametersSection({
       if (n.kind === "module") continue;
       if (n.kind !== "group") continue;
       const spec = FORMS[n.key];
-      if (spec && n.key !== "source_water_by_land_area" && formUnset(spec, showEnv) && !(leads && n.key in leads)) {
+      if (
+        spec &&
+        n.key !== "source_water_by_land_area" &&
+        offeredForms(spec).length > 1 &&
+        formUnset(spec, showEnv) &&
+        !(leads && n.key in leads)
+      ) {
         formLeads[n.key] = (
           <FormChoice
             spec={spec}

@@ -409,7 +409,9 @@ take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that 
   (`DatasetSettingRow`) or the chosen dataset, picked in the dataset drawer (`DatasetPicker`): the river network on Region and period, precipitation and air
   temperature on Climate (a mean, or a minimum and a maximum, chosen above the fields; the other form's fields are
   not drawn; the minimum and maximum form is offered only where the tree has datasets for both, today it has none), soil
-  available water capacity and rooting depth on Land surface and soil. The checks run for a code basis
+  available water capacity and rooting depth on Land surface and soil (soil water as field capacity and wilting
+  point is not offered: WBM needs one of the two as a dataset and the catalogue has neither; `offered: false` in
+  `show-env.ts`, and a draft that already sets them is still shown in that form). The checks run for a code basis
   as it is edited (after 0.5 s), their `required_input` errors are the text under each empty row, link to the section of
   their key and count in that section's "N left" badge, and the Run panel is not ready while one remains (the submit is
   gated by the same errors on the backend).
