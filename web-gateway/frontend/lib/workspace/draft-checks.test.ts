@@ -227,6 +227,12 @@ describe("withoutRepeats", () => {
     expect(withoutRepeats([a], [a, b])).toEqual([a, b]);
   });
 
+  it("lists an empty output list once when the sides word it differently", () => {
+    const monthly = { ...own, message: "Keep at least one output variable daily: WBM needs one in its main list." };
+    expect(withoutRepeats([monthly], [{ ...own }])).toEqual([monthly]);
+    expect(withoutRepeats([own], [{ ...monthly }])).toEqual([own]);
+  });
+
   it("keeps a problem of the same field that says something else", () => {
     const other = { ...own, message: "Output variables must be names." };
     expect(withoutRepeats([own], [other])).toEqual([own, other]);

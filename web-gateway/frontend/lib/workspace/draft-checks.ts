@@ -117,9 +117,18 @@ export function checkProblems(
 /** `own` followed by the `checked` problems that say something `own` does not already say (the same field and the
  *  same words: the client and the backend both refuse an empty output list), so the Run panel lists a problem once. */
 export function withoutRepeats(own: readonly SubmitProblem[], checked: readonly SubmitProblem[]): SubmitProblem[] {
-  const said = new Set(own.map((p) => `${p.field ?? ""}\u0000${p.label ?? ""}\u0000${p.message}`));
-  return [...own, ...checked.filter((p) => !said.has(`${p.field ?? ""}\u0000${p.label ?? ""}\u0000${p.message}`))];
+  const key = (p: SubmitProblem) => `${p.field ?? ""}\u0000${p.label ?? ""}\u0000${p.message}`;
+  const said = new Set(own.map(key));
+  // An empty output list is one problem, however each side words it (plain, or with the monthly-only words).
+  const emptyList = (p: SubmitProblem) => p.field === "variables" && EMPTY_LIST_WORDS.includes(p.message);
+  const ownEmpty = own.some(emptyList);
+  return [...own, ...checked.filter((p) => !said.has(key(p)) && !(ownEmpty && emptyList(p)))];
 }
+
+const EMPTY_LIST_WORDS = [
+  "Choose at least one output variable.",
+  "Keep at least one output variable daily: WBM needs one in its main list.",
+];
 
 /** What the checks say about the run period, one text for each date input: the messages of
  *  the findings that concern that date, joined. Null when nothing does. */

@@ -104,6 +104,13 @@ def test_no_output_variable_is_an_error_with_the_submits_words(api, db, snapshot
     assert found["output_variables_required"]["message"] == "Choose at least one output variable."
 
 
+def test_no_daily_variable_beside_a_monthly_list_says_the_monthly_words(api, db, snapshots):
+    found = rules(ask(api, db, snapshots, "v2", variables=[], custom_params={"Output_vars_m": "runoff"}))
+    assert found["output_variables_required"]["message"] == (
+        "Keep at least one output variable daily: WBM needs one in its main list."
+    )
+
+
 @pytest.mark.parametrize("field, key", [("temporal_range_start", "run start"), ("temporal_range_end", "run end")])
 def test_an_empty_date_is_an_error_with_the_submits_words(api, db, snapshots, field, key):
     found = rules(ask(api, db, snapshots, "v2", **{field: ""}))

@@ -624,6 +624,7 @@ _KEY_PATH_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*\Z")
 RUN_START_KEY = "MT_Code_Name.Run_Start"
 RUN_END_KEY = "MT_Code_Name.Run_End"
 OUTPUT_VARS_KEY = "Output_vars"
+MONTHLY_OUTPUT_KEY = "Output_vars_m"
 POST_PROCESSING_KEY = "PostProcessing.Run"
 # `post_processing` choice -> `PostProcessing.Run`, the toolkit's own mapping
 # (`POST_PROCESSING_CHOICES`): standard is Run 0, climatology is Run 1.
@@ -1149,18 +1150,25 @@ def run_input_problems(parameters: JobParameters, snapshot: dict) -> list[InputP
             _check_date(kind, value)
         except SubmitInputError as exc:
             out.append(InputProblem("run_period_invalid", str(exc), (key,)))
-    out.extend(variable_problems(parameters.variables, model_code_version(snapshot), required=True))
+    monthly = ((parameters.custom_params or {}).get(MONTHLY_OUTPUT_KEY) or "").strip() != ""
+    out.extend(variable_problems(parameters.variables, model_code_version(snapshot), required=True, monthly=monthly))
     return out
 
 
 def variable_problems(
-    variables: Sequence[str], code_version: str | None, *, required: bool
+    variables: Sequence[str], code_version: str | None, *, required: bool, monthly: bool = False
 ) -> list[InputProblem]:
     """The refusals of a list of output variables: none chosen (when `required`), a name that is not a name,
-    a name WBM does not write."""
+    a name WBM does not write. `monthly` says the monthly-only list is not empty, so the daily list being
+    empty is said with the monthly-only words (the client's own check says the same)."""
     if not variables:
+        message = (
+            "Keep at least one output variable daily: WBM needs one in its main list."
+            if monthly
+            else "Choose at least one output variable."
+        )
         return (
-            [InputProblem("output_variables_required", "Choose at least one output variable.", (OUTPUT_VARS_KEY,))]
+            [InputProblem("output_variables_required", message, (OUTPUT_VARS_KEY,))]
             if required
             else []
         )
