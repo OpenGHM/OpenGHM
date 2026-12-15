@@ -13,6 +13,7 @@ from app.api.v1 import auth as auth_router
 from app.api.v1 import community as community_router
 from app.api.v1 import home as home_router
 from app.api.v1 import jobs as jobs_router
+from app.api.v1 import point_sampling as point_sampling_router
 from app.api.v1 import repository as repository_router
 from app.api.v1 import run_files as run_files_router
 from app.api.v1 import users as users_router
@@ -197,6 +198,9 @@ async def lifespan(app: FastAPI):
     # and range-scan on created_at with no user_id prefix, so the existing
     # user_id-prefixed job indexes above don't help them.
     await db.jobs.create_index([("created_at", -1)])
+    # A finished run's point samplings (ADR 0060): listed by run, counted per user while going.
+    await db.point_samplings.create_index("job_id")
+    await db.point_samplings.create_index([("user_id", 1), ("state", 1)])
     # Registrations-per-day time series.
     await db.users.create_index([("created_at", -1)])
 
@@ -286,6 +290,7 @@ app.include_router(auth_router.router, prefix=settings.API_V1_PREFIX)
 app.include_router(users_router.router, prefix=settings.API_V1_PREFIX)
 app.include_router(repository_router.router, prefix=settings.API_V1_PREFIX)
 app.include_router(jobs_router.router, prefix=settings.API_V1_PREFIX)
+app.include_router(point_sampling_router.router, prefix=settings.API_V1_PREFIX)
 app.include_router(admin_router.router, prefix=settings.API_V1_PREFIX)
 app.include_router(wbm_code_router.router, prefix=settings.API_V1_PREFIX)
 app.include_router(wbm_output_router.router, prefix=settings.API_V1_PREFIX)

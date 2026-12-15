@@ -1,0 +1,12 @@
+ID,Lon,Lat,Dam_Name,Capacity,CatchArea,Area,StartYear,Purpose,Capacity_Source,CatchArea_Source,Area_Source
+1,-153.026649,57.651485,Terror_Lake,133.2,41,4.12,1984,Hydroelectricity,1,1,1
+369,-107.213542,44.568126,Big_Goose_Park_Main_Dam,15.4,102,1.09,1958,Irrigation,1,1,1
+371,-106.781869,44.513870,Lake_Desmet,289.9,102,12.68,1975,Water_supply,1,1,1
+373,-109.186819,44.500233,Buffalo_Bill,746.0,3908,25.66,1909,Hydroelectricity,1,1,1
+378,-110.817278,44.129764,Grassy_Lake,18.7,8,1.07,1938,Irrigation,1,1,1
+379,-108.981198,44.097302,Lower_Sunshine,88.6,61,3.53,1972,Irrigation,1,1,1
+381,-109.049863,44.058977,Upper_Sunshine,80.3,28,4.20,1942,Irrigation,1,1,1
+384,-110.591126,43.857485,Jackson_Lake,1076.8,1963,106.11,1911,Irrigation,1,1,1
+385,-108.827888,43.663883,Anchor,21.2,321,0.65,1959,Irrigation,1,1,1
+398,-109.044413,43.209951,Bull_Lake,187.2,551,10.87,1937,Irrigation,1,1,1
+399,-108.760417,43.195527,Pilot_Butte,45.5,25,3.05,1925,Irrigation,1,1,1

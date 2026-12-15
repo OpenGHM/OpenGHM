@@ -26,7 +26,7 @@ from app.api.v1 import jobs as jobs_router
 from app.api.v1 import users as users_router
 from app.core import audit, authz, pending_sso, security, sessions
 from app.core.config import settings
-from app.services import job_live, published_answer, retention, run_start, slurm, tree_browse, wbm_code
+from app.services import job_live, point_sampling, published_answer, retention, run_start, slurm, tree_browse, wbm_code
 from app.wbm_init import model_input
 
 
@@ -165,7 +165,7 @@ def serve_manifest(monkeypatch):
 def db(monkeypatch) -> FakeDB:
     fake = FakeDB()
     get_fake = lambda: fake  # noqa: E731
-    for module in (jobs_router, users_router, audit, authz, slurm, retention):
+    for module in (jobs_router, users_router, audit, authz, slurm, retention, point_sampling):
         monkeypatch.setattr(module, "get_db", get_fake)
     fake.datasets.docs["ds-1"] = {
         "_id": "ds-1",

@@ -77,6 +77,7 @@ from app.services import (
     job_script,
     draft_inputs,
     model_parameters,
+    point_sampling,
     publish,
     published_answer,
     run_start,
@@ -2838,6 +2839,7 @@ async def delete_simulation(
     removed: list[str] = []
     if doc["status"] in TERMINAL_STATUSES:
         await _cancel_orphans_of(doc)
+        await _discard_point_samplings(doc)
         removed = await _remove_files_of(doc)
     elif not _is_editable(doc):
         raise _error(
@@ -2894,6 +2896,16 @@ async def _discard_test_run(doc: dict) -> list[str]:
                 "cancel it, so nothing was deleted. Try again in a few minutes.",
             )
     return await _remove_files_of(test_run._doc_of_record(doc))
+
+
+async def _discard_point_samplings(doc: dict) -> None:
+    """Before a finished run's files go, end its point samplings (ADR 0060): cancel the ones still going,
+    remove slurmly's directory of each and delete the records. Their folders are inside the work directory
+    `_remove_files_of` removes next. If Anvil cannot be asked, nothing is deleted."""
+    try:
+        await point_sampling.discard_for_run(doc["_id"])
+    except point_sampling.DiscardFailed as exc:
+        raise _error(status.HTTP_409_CONFLICT, "point_sampling_cancel_failed", str(exc))
 
 
 async def _cancel_orphans_of(doc: dict) -> None:

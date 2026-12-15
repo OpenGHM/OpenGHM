@@ -2001,6 +2001,47 @@ command can be read and copied, but the toolkit is not on PyPI yet
 ([its README](../../packages/openghm/README.md#install)). The chips come off when it is
 published.
 
+### Point sampling — networkTools as a short job after the run
+
+A finished run's output can be sampled at chosen points, snapped to the river network
+([ADR 0060](../decisions/0060-a-finished-run-has-point-sampling-jobs.md)). It is a tool applied to a run, not a
+part of the draft: the draft, the snapshot spec and the published snapshot do not change. The instant
+"nearest cell" series of the Output card stays and is a different thing (no snapping, nothing written).
+
+- **The job.** A short SLURM job (`1` core, `POINT_SAMPLING_WALLTIME` 30 min, `ANVIL_PARTITION`, SLURM name
+  `psamp-<id>`) whose body runs `openghm sample <work dir> --id … --var runoff_d --start … --end … --snap-km …
+  --point ID,LON,LAT …` from the pinned toolkit install and writes `outcome.json`. The toolkit runs UNH's
+  `networkTools` (`wbm_site_data`) in the run's own image with the run's code version mounted (`utilities`,
+  `lib_dir`, `model`, a writable copy of `_Inline`), so the tool is the one the run was made with. Never in the
+  backend, never on a login node (rules 6 and 7).
+- **The folder.** `<work dir>/tools/point_sampling/<id>/`: `request.json`, `networktools.init` and `.log`, `raw/`,
+  `series.csv` (`date,<point id>,…`), `points.csv` (`id,lon,lat,status,snap_lon,snap_lat,snap_km`), `result.json`
+  (written last). It lives inside the run's work directory, so retention and a run's delete remove it with the run
+  and the storage footprint (ADR 0058) already measures it.
+- **What the toolkit corrects.** networkTools drops a point that is not on its network without a word and then shifts
+  the `Lon`, `Lat` and `Snap_Dist` columns of its snap table by one row. The toolkit drops points outside the grid
+  before it runs, names any other missing one `outside`, trusts only `Site_ID`, `Snap_Lon` and `Snap_Lat`, and
+  computes `snap_km` itself.
+- **The record.** One document per sampling in `point_samplings` (a run has many): `sampling` → `done`, `failed` or
+  `cancelled`, ADR 0057's life (conditional writes on the attempt, `sync_point_samplings`,
+  `reconcile_interrupted_point_samplings`, a verdict in plain words with the toolkit's `problems` and last lines).
+  `retention.py` and the run's delete call `point_sampling.discard_for_run` first (a run that cannot be cleared is
+  kept, 409 `point_sampling_cancel_failed`).
+- **Routes**, under `/jobs/{id}/point-sampling`: `POST` (start, 202), `GET` (the run's list), `GET /{sid}`,
+  `POST /{sid}/cancel`, `DELETE /{sid}`, `GET /{sid}/logs`, `GET /{sid}/result` (dates, a series per point, the
+  points), `GET /{sid}/download?file=series.csv|points.csv|result.json`. Owner only, a completed run whose files
+  are there (409 `not_finished`, `files_gone`); `POINT_SAMPLING_MAX_ACTIVE_PER_USER` (2, admin and staff exempt,
+  429 `point_sampling_limit`), `POINT_SAMPLING_MAX_PER_RUN` (20), `POINT_SAMPLING_MAX_POINTS` (200). The points are
+  typed or pasted: parameters, not an upload.
+- **The run page** has a "Point sampling" section under Output (only for a completed run with files): the run's
+  samplings, a drawer to start one (variable and resolution from the output inventory, period, snap distance,
+  points), and for a finished one a points table, a chart and the downloads.
+- **Not covered.** A published snapshot as the target (its output would have to be fetched from the bucket first),
+  a published point dataset as the source of the points, a map click that picks a point.
+- **The snap rule** (networkTools' own, read from its code): in a square of N cells each way around the point's cell,
+  N = floor(snap_km / cell side in km), the cell with the largest upstream area. A corner is up to 1.4 times `snap_km`
+  away, so a point can move further than the distance asked for.
+
 ### Downloading a run's output — a ZIP over SFTP
 
 What is ticked in a stopped run's output on scratch comes down as one ZIP of at most 10 GiB,

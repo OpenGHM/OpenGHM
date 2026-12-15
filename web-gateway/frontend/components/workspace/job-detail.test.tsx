@@ -11,6 +11,15 @@ vi.mock("@/lib/jobs/actions", () => ({
   duplicateDraft: vi.fn(),
   submitDraft: vi.fn(),
 }));
+// The Point sampling section calls the same server actions layer.
+vi.mock("@/lib/point-sampling/api", () => ({
+  listPointSamplings: vi.fn(),
+  startPointSampling: vi.fn(),
+  cancelPointSampling: vi.fn(),
+  deletePointSampling: vi.fn(),
+  fetchPointSamplingLog: vi.fn(),
+  fetchPointSamplingResult: vi.fn(),
+}));
 // The Run details card asks for the parameter tree of a run that changed some.
 vi.mock("@/lib/repository/actions", () => ({ fetchModelParameters: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));

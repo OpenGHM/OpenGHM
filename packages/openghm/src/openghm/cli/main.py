@@ -18,7 +18,7 @@ import click
 
 from .. import continuation, post_processing
 from ..config import load_config
-from ..errors import OpenghmError
+from ..errors import OpenghmError, OutputMissing
 from ..mounts import DataMountSpec
 from ..network import build_network
 from ..run import run_command, stage_files
@@ -853,6 +853,82 @@ def spool_status_cmd(config_path: Optional[str], as_json: bool) -> None:
     else:
         for line in describe_status(result):
             click.echo(line)
+
+
+@cli.command("sample")
+@click.argument("sim_dir", metavar="SIM_DIR")
+@click.option("--id", "sample_id", required=True, metavar="ID",
+              help="this sampling's name, [A-Za-z0-9._-]+: its folder is SIM_DIR/tools/point_sampling/ID")
+@click.option("--var", "var", required=True, metavar="VAR",
+              help="the variable and resolution as the run's MT has them without the run's name (runoff_d)")
+@click.option("--start", required=True, metavar="YYYY-MM-DD", help="first day")
+@click.option("--end", required=True, metavar="YYYY-MM-DD", help="last day")
+@click.option("--snap-km", "snap_km", type=float, default=0.0, show_default=True, metavar="KM",
+              help="snap each point to the river network within this distance; 0 takes the nearest cell")
+@click.option("--point", "point_args", multiple=True, metavar="ID,LON,LAT", help="a point (repeatable)")
+@click.option("--points-file", "points_file", default=None, metavar="FILE",
+              help="points from a comma- or tab-separated file with a header row (with --id-col, --x-col, --y-col)")
+@click.option("--id-col", "id_col", default=None, metavar="COL", help="the points file's id column")
+@click.option("--x-col", "x_col", default=None, metavar="COL", help="the points file's longitude column")
+@click.option("--y-col", "y_col", default=None, metavar="COL", help="the points file's latitude column")
+@click.option("--force", is_flag=True, help="replace an earlier sampling with this id")
+@click.option("--config", "config_path", default=None, metavar="PATH",
+              help="config file (default: ~/.openghm/config.toml)")
+@click.option("--runtime", type=click.Choice(["singularity", "apptainer", "docker"]),
+              default=None, help="container runtime")
+@click.option("--sif", default=None, metavar="PATH",
+              help="WBM SIF path override (default: the image the run used)")
+@click.option("--dry-run", "dry_run", is_flag=True,
+              help="print the networkTools init and the container command; run and write nothing")
+@click.option("--json", "as_json", is_flag=True, help="machine-readable JSON output (result.json)")
+def sample_cmd(sim_dir, sample_id, var, start, end, snap_km, point_args, points_file, id_col, x_col, y_col,
+               force, config_path, runtime, sif, dry_run, as_json) -> None:
+    """sample a variable's series at points of a finished run, snapped to the river network (ADR 0060)
+
+    SIM_DIR is the run's work directory (<output_base>/<id>). networkTools runs in the run's own image with
+    its code version, on the run's output; the result is in SIM_DIR/tools/point_sampling/ID/: series.csv
+    (date,<point id>,...), points.csv (what was asked, where it snapped, how far, `outside` named as such),
+    result.json (written last) and the networkTools init and log. VAR is the variable and resolution without
+    the run's name, as `output inventory` lists them with the resolution's letter (runoff_d: daily, _m, _y).
+    Give the points with --point ID,LON,LAT (repeatable) or --points-file.
+
+    \b
+    Exit codes:
+      0  done
+      1  failed: networkTools did not run or did not answer (result.json says why), or every point is outside
+      2  refused: the request is wrong (the message says how); nothing ran
+      3  the run's output (or simulation.json) is not there
+    """
+    from .. import sample as smp
+
+    try:
+        if point_args and points_file:
+            raise smp.Refused("give --point or --points-file, not both")
+        if points_file:
+            if not (id_col and x_col and y_col):
+                raise smp.Refused("--points-file needs --id-col, --x-col and --y-col")
+            points = smp.read_points_file(points_file, id_col, x_col, y_col)
+        else:
+            points = [smp.parse_point_option(a) for a in point_args]
+        record, code = smp.run_sample(
+            sim_dir, sample_id=sample_id, var=var, start=start, end=end, snap_km=snap_km, points=points,
+            config=load_config(path=config_path).config, runtime=runtime, sif=sif, dry_run=dry_run, force=force)
+    except OutputMissing as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(3)
+    except OpenghmError as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(2)
+    except Exception as e:  # noqa: BLE001
+        click.echo(f"openghm: point sampling failed: {type(e).__name__}: {e}", err=True)
+        raise SystemExit(1)
+    if as_json:
+        click.echo(json.dumps(record, indent=2))
+    else:
+        for line in smp.describe(record):
+            click.echo(line)
+    if code:
+        raise SystemExit(code)
 
 
 @cli.group("output")

@@ -3,6 +3,7 @@ import { PageBody } from "@/components/layout/page-hero";
 import { AsideLayout } from "@/components/workspace/aside-layout";
 import { JobStatusSummary } from "@/components/workspace/job-status-summary";
 import { RunOutput } from "@/components/workspace/run-output";
+import { PointSamplingSection } from "@/components/workspace/point-sampling/point-sampling-section";
 import { JobAccessProvider, type JobAccess } from "@/components/workspace/job-access";
 import { PublishCard } from "@/components/workspace/publish-card";
 import { RunDetailsCard } from "@/components/workspace/run-details-card";
@@ -105,6 +106,7 @@ export function JobDetail({
           aside={<RunDetailsCard job={job} recommended={recommended} postProcessing={postProcessing} coverage={coverage} />}
         >
           <RunOutput jobId={job.id} preview={preview} />
+          <PointSamplingSection jobId={job.id} preview={preview} />
           <PublishCard job={job} baseAbout={baseAbout} preview={preview} />
           <LogViewer previewLogs={previewLogs} />
           <AboutSummaryCard about={job.about} />

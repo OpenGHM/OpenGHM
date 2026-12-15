@@ -163,6 +163,21 @@ class Settings(BaseSettings):
     # Test runs a user may have going at once, across drafts; admin and staff are not held to it.
     TEST_RUN_MAX_ACTIVE_PER_USER: int = 2
 
+    # A finished run's point-sampling jobs (ADR 0060): `openghm sample` on the run's output, one short
+    # SLURM job each. One core and a fixed short walltime (ten points and a year took 10 s on Anvil; the
+    # wait in the queue is the long part). The partition is `ANVIL_PARTITION`.
+    POINT_SAMPLING_WALLTIME: str = "00:30:00"
+    POINT_SAMPLING_CORES: int = 1
+    # Samplings a user may have going at once, across runs; admin and staff are not held to it.
+    POINT_SAMPLING_MAX_ACTIVE_PER_USER: int = 2
+    # Records one run keeps (any state); a user deletes one to make room.
+    POINT_SAMPLING_MAX_PER_RUN: int = 20
+    # Points in one request. The toolkit's own limit (`SAMPLE_MAX_POINTS`) is the same number.
+    POINT_SAMPLING_MAX_POINTS: int = 200
+    # The most bytes of `series.csv` or `result.json` the result route reads over SFTP; a larger
+    # file is answered 413 (it can still be downloaded).
+    POINT_SAMPLING_RESULT_MAX_BYTES: int = 8 * 1024 * 1024
+
     # Jobs
     JOB_STATUS_POLL_INTERVAL: int = 10
     # The sweep's interval when no job is active; while one is, it runs every

@@ -14,6 +14,9 @@ The job document stays: `files` becomes `expired`, with `files_expired_at`, and 
   retried: the window then counts from the publish's end;
 * a run an administrator holds (`retention_hold`, `PUT /jobs/{id}/retention-hold`).
 
+A run's point samplings (ADR 0060) go with its files: each still going is cancelled, slurmly's directory of
+each is removed and the records are deleted before the work directory (which holds their folders) is.
+
 A removal that fails is tried again `RUN_RETENTION_RETRY_SECONDS` later, and an Anvil that cannot be
 reached ends the pass. At most `RUN_RETENTION_BATCH` runs go in one pass.
 """
@@ -30,7 +33,7 @@ from app.core.audit import SYSTEM_ACTOR, AuditCategory, log_event
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.job import TERMINAL_STATUSES, ended_at
-from app.services import slurm
+from app.services import point_sampling, slurm
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +93,14 @@ async def expire_run_files() -> None:
         if doc is None or doc.get("files") != "present" or protected(doc) is not None:
             continue
         try:
+            # The run's point samplings go first (ADR 0060): a job still going is cancelled before the
+            # directory it reads is removed, and slurmly's directory of each is not inside the work directory.
+            await point_sampling.discard_for_run(doc["_id"])
             removed = await slurm.remove_job_files(doc)
+        except point_sampling.DiscardFailed as exc:
+            logger.warning("Job %s: retention could not end its point samplings: %s", doc["_id"], exc)
+            await _attempted(doc, now)
+            continue
         except slurm.RefusedPath as exc:
             logger.error("Job %s: retention refused to remove %s", doc["_id"], exc)
             await _attempted(doc, now)

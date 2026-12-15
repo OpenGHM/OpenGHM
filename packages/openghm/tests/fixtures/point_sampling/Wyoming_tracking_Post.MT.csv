@@ -1,0 +1,7 @@
+Code_Name	Data_Cube	Project	Time_Series	Start_Date	End_Date	Legend_File	Name	Param_Name	Var_Name	Units	Var_Scale	Var_Offset	Round
+Wyoming_tracking_Post_runoff_d	Wyoming_tracking_Post_runoff	Wyoming	daily	2000-01-01	2009-12-31	DarkBlue(0:20)	Runoff, daily	Runoff	runoff	mm/day			%.2f
+Wyoming_tracking_Post_runoff_m	Wyoming_tracking_Post_runoff	Wyoming	monthly	2000-01-00	2009-12-00	DarkBlue(0:100)	Runoff, monthly	Runoff	runoff	mm/month	30		%.2f
+Wyoming_tracking_Post_runoff_dc	Wyoming_tracking_Post_runoff	Wyoming	daily_clim	2000-01-01	2009-12-31	DarkBlue(0:20)	Runoff, climatology	Runoff	runoff	mm/day			%.2f
+Wyoming_tracking_Post_discharge_d	Wyoming_tracking_Post_discharge	Wyoming	daily	2000-01-01	2009-12-31	Rainbow(0.1:100000)Log	Discharge, daily	Discharge	discharge	m3/s			%.2f
+
+Wyoming_tracking_Post_merra2_d	x	Wyoming	daily	2000-01-01	2009-12-31		x	x	merra2	mm	1		

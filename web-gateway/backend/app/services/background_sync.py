@@ -8,7 +8,7 @@ import logging
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.job import ACTIVE_STATUSES
-from app.services import retention, slurm, test_run
+from app.services import point_sampling, retention, slurm, test_run
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,8 @@ async def _sync_once() -> None:
         ("interrupted publishes", slurm.reconcile_interrupted_publishes),
         ("test runs", test_run.sync_test_runs),
         ("interrupted test runs", test_run.reconcile_interrupted_test_runs),
+        ("point samplings", point_sampling.sync_point_samplings),
+        ("interrupted point samplings", point_sampling.reconcile_interrupted_point_samplings),
         ("orphans", slurm.clear_orphans),
         ("purged files", slurm.detect_purged_files),
         ("expired files", retention.expire_run_files),
@@ -38,7 +40,7 @@ async def _sync_once() -> None:
 
 async def _next_interval() -> int:
     """The active interval while a job has a SLURM id and no verdict, a publish
-    has a SLURM id and no verdict, a draft's test run is going, or an orphaned submit is still being
+    has a SLURM id and no verdict, a draft's test run or a run's point sampling is going, or an orphaned submit is still being
     cancelled; otherwise the idle one. (A claim with no SLURM id is a submit in
     flight, and the sweep gives it back only minutes later: the idle interval
     finds it in time.)"""
@@ -50,6 +52,8 @@ async def _next_interval() -> int:
             {"publish.state": "publishing", "publish.slurm_job_id": {"$ne": None}}
         ) or await db.jobs.find_one(
             {"test_run.state": "testing"}
+        ) or await db.point_samplings.find_one(
+            {"state": "sampling"}
         ) or await db.jobs.find_one({"orphan_sim_ids": {"$exists": True, "$ne": []}})
     except asyncio.CancelledError:
         raise
