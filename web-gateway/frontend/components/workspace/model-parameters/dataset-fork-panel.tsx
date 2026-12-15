@@ -19,6 +19,7 @@ import {
   type ForkKey,
 } from "@/lib/workspace/dataset-forks";
 import { useDraftModelInputs } from "@/components/workspace/draft-model-inputs";
+import { isCodeRef } from "@/lib/jobs/basis";
 import { useDatasetInit } from "@/lib/workspace/use-dataset-init";
 
 /** What each value of a copy is, in a line under its box. */
@@ -181,7 +182,7 @@ export function DatasetForkPanel({
         </div>
       </div>
       <p className="text-[13px] leading-normal text-muted-foreground">
-        The run uses its own copy with the values you set. The original in the snapshot&apos;s model inputs is not changed, and its
+        The run uses its own copy with the values you set. The original in the {isCodeRef(datasetId) ? "model inputs" : "snapshot's model inputs"} is not changed, and its
         dates and files stay as they are.
         {repair && <span> {repair}</span>}
       </p>

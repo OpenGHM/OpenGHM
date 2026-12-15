@@ -74,6 +74,9 @@ describe("the Edit dataset panel", () => {
     const group = screen.getByRole("group", { name: "Edit dataset merra2_prectotcorr_d.init" });
     await waitFor(() => expect(within(group).getByText("86400")).toBeTruthy());
     expect(fetchMock).toHaveBeenCalledWith("code:wbm:26.10.0", FORK_PRECIP_INIT, ["input-a", "input-b"]);
+    // a draft from a code version has no snapshot
+    expect(group.textContent).toContain("The original in the model inputs is not changed");
+    expect(group.textContent).not.toContain("snapshot's");
   });
 
   it("opens with the three values, each with the original's beside it", async () => {
