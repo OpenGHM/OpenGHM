@@ -398,6 +398,9 @@ def owner(db):
 
 @pytest.fixture
 def run(db):
+    # the conftest's snapshot runs WBM 23.9.0, which has no `wbm_site_data`; a run that can be sampled
+    # is made with 26.x code
+    db.datasets.docs["ds-1"]["document"]["uses"]["modelCode"]["version"] = "26.10.0"
     db.jobs.docs[RUN] = make_sent_job(RUN, OWNER, "COMPLETED", completed_at=now() - timedelta(days=1))
     return db.jobs.docs[RUN]
 
@@ -448,6 +451,45 @@ def test_a_sampling_is_accepted_and_the_run_is_untouched(api, db, run, sent):
     assert "--point A,-105.5,41.2 --point gauge-2,-106.0,42.0" in spec.command_template
     (event,) = [e for e in db.audit_events.docs.values() if e["action"] == "job_point_sampling_started"]
     assert event["target_id"] == RUN and event["actor_id"] == OWNER and event["detail"]["points"] == 2
+
+
+@pytest.mark.parametrize("version, ok", [
+    ("26.10.0", True), ("26.10.0-r1", True), ("26.6.0", True), ("27.1.0", True),
+    ("25.12.0", False), ("23.9.0-r1", False), ("22.1.1", False), (None, False), ("garbage", False), ("26.10", False),
+])
+def test_which_code_versions_can_be_sampled(version, ok):
+    supported, reason = point_sampling.code_supports_point_sampling(version)
+    assert supported is ok
+    assert (reason is None) is ok
+    if not ok and version in ("22.1.1", "23.9.0-r1"):
+        assert version in reason and "26.10.0 or later" in reason
+    if not ok and version in (None, "garbage"):
+        assert "not known" in reason
+
+
+def test_a_run_made_with_old_code_is_refused_before_anything_else(api, db, run, sent):
+    db.datasets.docs["ds-1"]["document"]["uses"]["modelCode"]["version"] = "22.1.1"
+    response = api.post(BASE, json=asked(), headers=HEADERS)
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "code_unsupported" and "22.1.1" in detail["message"]
+    assert sent == [] and db.point_samplings.docs == {}
+
+
+def test_a_code_basis_run_is_judged_by_its_code_version(api, db, run, sent):
+    run["dataset_id"] = None
+    run["basis"] = {"kind": "code", "name": "wbm", "version": "23.9.0"}
+    assert api.post(BASE, json=asked(), headers=HEADERS).status_code == 409
+    run["basis"]["version"] = "26.10.0-r1"
+    assert api.post(BASE, json=asked(), headers=HEADERS).status_code == 202
+
+
+def test_the_list_says_whether_the_run_can_be_sampled(api, db, run):
+    body = api.get(BASE, headers=HEADERS).json()
+    assert body == {"items": [], "total": 0, "supported": {"ok": True, "reason": None}}
+    db.datasets.docs["ds-1"]["document"]["uses"]["modelCode"]["version"] = "22.1.1"
+    supported = api.get(BASE, headers=HEADERS).json()["supported"]
+    assert supported["ok"] is False and "22.1.1" in supported["reason"]
 
 
 def test_a_sampling_is_the_owners_alone(api, db, run, sent):
@@ -565,6 +607,7 @@ def test_a_finished_sampling_does_not_count_against_the_active_limit(api, db, ru
 def test_an_admin_is_not_held_to_the_active_limit(api, db, sent, monkeypatch):
     monkeypatch.setattr(settings, "POINT_SAMPLING_MAX_ACTIVE_PER_USER", 0)
     db.users.docs[OWNER] = make_user(OWNER, Role.ADMIN)
+    db.datasets.docs["ds-1"]["document"]["uses"]["modelCode"]["version"] = "26.10.0"
     db.jobs.docs[RUN] = make_sent_job(RUN, OWNER, "COMPLETED")
     assert api.post(BASE, json=asked(), headers=token_for(OWNER, Role.ADMIN)).status_code == 202
 

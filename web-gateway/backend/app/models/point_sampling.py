@@ -166,11 +166,19 @@ class PointSamplingResponse(BaseModel):
     result: PointSamplingSummary | None = None
 
 
+class PointSamplingSupport(BaseModel):
+    """Whether the run's WBM code version can be point-sampled (`reason` says why not, in plain words)."""
+
+    ok: bool
+    reason: str | None = None
+
+
 class PointSamplingListResponse(BaseModel):
-    """A run's samplings, newest first."""
+    """A run's samplings, newest first, and whether the run can be sampled at all."""
 
     items: list[PointSamplingResponse]
     total: int
+    supported: PointSamplingSupport
 
 
 class PointSamplingResult(BaseModel):

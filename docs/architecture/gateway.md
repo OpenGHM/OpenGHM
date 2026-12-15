@@ -2030,7 +2030,8 @@ part of the draft: the draft, the snapshot spec and the published snapshot do no
 - **Routes**, under `/jobs/{id}/point-sampling`: `POST` (start, 202), `GET` (the run's list), `GET /{sid}`,
   `POST /{sid}/cancel`, `DELETE /{sid}`, `GET /{sid}/logs`, `GET /{sid}/result` (dates, a series per point, the
   points), `GET /{sid}/download?file=series.csv|points.csv|result.json`. Owner only, a completed run whose files
-  are there (409 `not_finished`, `files_gone`); `POINT_SAMPLING_MAX_ACTIVE_PER_USER` (2, admin and staff exempt,
+  are there (409 `not_finished`, `files_gone`) and that was made with WBM 26.10.0 or later (409 `code_unsupported`;
+  the list carries `supported: {ok, reason}`, networkTools' `wbm_site_data` is not in older code); `POINT_SAMPLING_MAX_ACTIVE_PER_USER` (2, admin and staff exempt,
   429 `point_sampling_limit`), `POINT_SAMPLING_MAX_PER_RUN` (20), `POINT_SAMPLING_MAX_POINTS` (200). The points are
   typed or pasted: parameters, not an upload.
 - **The run page** has a "Point sampling" section under Output (only for a completed run with files): the run's

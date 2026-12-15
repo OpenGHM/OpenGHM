@@ -14,7 +14,7 @@ import {
   variableLabel,
   variableOptions,
 } from "@/lib/point-sampling/format";
-import type { PointSampling } from "@/lib/point-sampling/types";
+import type { PointSampling, PointSamplingSupport } from "@/lib/point-sampling/types";
 import { isOutputInventory, outputBase } from "@/lib/output/view";
 import type { OutputInventory } from "@/lib/repository/output";
 import { PointSamplingDetail } from "./point-sampling-detail";
@@ -66,6 +66,7 @@ export function PointSamplingSection({ jobId, preview = false, pollMs }: { jobId
 
 export function PointSamplingPanel({ jobId, pollMs = POINT_SAMPLING_POLL_MS }: { jobId: string; pollMs?: number }) {
   const [items, setItems] = useState<PointSampling[] | null>(null);
+  const [supported, setSupported] = useState<PointSamplingSupport>({ ok: true, reason: null });
   const [loadProblem, setLoadProblem] = useState<string | null>(null);
   const [actionProblem, setActionProblem] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -90,6 +91,8 @@ export function PointSamplingPanel({ jobId, pollMs = POINT_SAMPLING_POLL_MS }: {
       } else {
         setLoadProblem(null);
         setItems(answer.data.items);
+        // an answer without it (an older gateway) is read as supported: the toolkit refuses the rest
+        setSupported(answer.data.supported ?? { ok: true, reason: null });
       }
     },
     []
@@ -201,7 +204,12 @@ export function PointSamplingPanel({ jobId, pollMs = POINT_SAMPLING_POLL_MS }: {
         loadProblem ? null : <PointSamplingListSkeleton />
       ) : (
         <>
-          {items.length > 0 && (
+          {!supported.ok && (
+            <p className="text-[13.5px] leading-[1.55] text-muted-foreground">
+              {supported.reason ?? "Point sampling is not available for this simulation."}
+            </p>
+          )}
+          {supported.ok && items.length > 0 && (
             <div>
               <Button type="button" onClick={() => setDrawer(true)}>
                 <Plus aria-hidden="true" />
@@ -209,14 +217,16 @@ export function PointSamplingPanel({ jobId, pollMs = POINT_SAMPLING_POLL_MS }: {
               </Button>
             </div>
           )}
-          <PointSamplingList
-            items={items}
-            options={inventory.options}
-            onOpen={setOpenId}
-            onNew={() => setDrawer(true)}
-            actions={actions}
-            onProblem={setActionProblem}
-          />
+          {(supported.ok || items.length > 0) && (
+            <PointSamplingList
+              items={items}
+              options={inventory.options}
+              onOpen={setOpenId}
+              onNew={() => setDrawer(true)}
+              actions={actions}
+              onProblem={setActionProblem}
+            />
+          )}
         </>
       )}
 

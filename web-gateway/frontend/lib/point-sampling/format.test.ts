@@ -105,6 +105,10 @@ describe("describePointSamplingFailure", () => {
   ])("words %s", (code, pattern) => {
     expect(describePointSamplingFailure(error(code, "raw backend text"))).toMatch(pattern);
   });
+  it("shows the backend's reason for an unsupported code, or a fixed sentence without one", () => {
+    expect(describePointSamplingFailure(error("code_unsupported", "this one used WBM 22.1.1"))).toBe("this one used WBM 22.1.1");
+    expect(describePointSamplingFailure(error("code_unsupported", ""))).toMatch(/26\.10\.0 or later/);
+  });
   it("points a too-large or unreadable result to the CSV", () => {
     expect(describePointSamplingFailure(error("result_too_large", "x"))).toContain("Download series.csv");
     expect(describePointSamplingFailure(error("result_unreadable", "bad header"))).toContain("bad header");

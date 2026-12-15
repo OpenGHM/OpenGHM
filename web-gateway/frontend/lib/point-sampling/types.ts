@@ -55,9 +55,16 @@ export interface PointSampling {
   result: PointSamplingSummary | null;
 }
 
+/** Whether the run's WBM code can be point-sampled; `reason` says why not, in words for the person. */
+export interface PointSamplingSupport {
+  ok: boolean;
+  reason: string | null;
+}
+
 export interface PointSamplingList {
   items: PointSampling[];
   total: number;
+  supported: PointSamplingSupport;
 }
 
 export interface PointSamplingRequest {

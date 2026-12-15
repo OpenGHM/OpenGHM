@@ -306,6 +306,33 @@ def resolve_container(sidecar: dict, config, *, sif: Optional[str], check: bool)
     return image, code_root, cache_root
 
 
+def _code_version_of(sidecar: dict, code_root: str) -> str:
+    """The code version the run used, for messages: the sidecar's ``code.version``, else the snapshot's
+    ``uses.modelCode.version``, else the code root's own name."""
+    code = sidecar.get("code")
+    if isinstance(code, dict) and code.get("version"):
+        return str(code["version"])
+    try:
+        version = ((sim.load_metadata(code_root).get("uses") or {}).get("modelCode") or {}).get("version")
+    except Exception:  # noqa: BLE001 - only a name for a message
+        version = None
+    return str(version or posixpath.basename(code_root.rstrip("/")))
+
+
+def check_code_has_site_data(sidecar: dict, code_root: str) -> None:
+    """Point sampling needs ``<code root>/utilities/networkTools`` to know the ``wbm_site_data`` job. The
+    file is the rule: older code versions have a networkTools without it, or none at all."""
+    path = posixpath.join(code_root, "utilities", "networkTools")
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            found = "wbm_site_data" in fh.read()
+    except OSError:
+        found = False
+    if not found:
+        raise Refused(f"point sampling needs a run made with WBM 26.10.0 or later; this run used code "
+                      f"{_code_version_of(sidecar, code_root)}, whose utilities/networkTools has no wbm_site_data job")
+
+
 def build_init(sim_id: str, var: str, start: str, end: str, snap_km: float) -> str:
     """The ``wbm_site_data`` init: exactly the keys ADR 0060 lists. The container sees the run's output at
     ``/wbm/wbm_output`` and the sampling's own folder at ``/work``."""
@@ -478,6 +505,7 @@ def run_sample(
     cfg_runtime = runtime or config.runtime
     image, code_root, cache_root = resolve_container(
         sidecar, config, sif=sif, check=not dry_run)
+    check_code_has_site_data(sidecar, code_root)
     inline_src = next((p for p in (os.path.join(sim_dir, sim.INLINE_DIR_NAME),
                                    posixpath.join(code_root, "model", sim.INLINE_DIR_NAME)) if os.path.isdir(p)), None)
     ctx = RuntimeContext(runtime=cfg_runtime, image=image)

@@ -120,6 +120,36 @@ describe("the section", () => {
   });
 });
 
+describe("a run whose code cannot be sampled", () => {
+  const reason = "Point sampling needs a simulation made with WBM 26.10.0 or later; this one used WBM 22.1.1.";
+  const unsupported = { ok: false, reason };
+
+  it("says why and offers no way to start one", async () => {
+    api.listPointSamplings.mockResolvedValue({ ok: true, data: { items: [], total: 0, supported: unsupported } });
+    render(<PointSamplingPanel jobId="job-1" pollMs={10} />);
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /New point sampling/ })).toBeNull();
+    expect(screen.queryByText("No point samplings yet")).toBeNull();
+  });
+
+  it("still lists the samplings it has", async () => {
+    api.listPointSamplings.mockResolvedValue({
+      ok: true,
+      data: { items: [sampling({ state: "done", result: doneResult })], total: 1, supported: unsupported },
+    });
+    render(<PointSamplingPanel jobId="job-1" pollMs={10} />);
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(await screen.findByText("Runoff (mm/d), daily")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /New point sampling/ })).toBeNull();
+  });
+
+  it("is as before when supported", async () => {
+    api.listPointSamplings.mockResolvedValue({ ok: true, data: { items: [], total: 0, supported: { ok: true, reason: null } } });
+    render(<PointSamplingPanel jobId="job-1" pollMs={10} />);
+    expect(await screen.findByRole("button", { name: /New point sampling/ })).toBeTruthy();
+  });
+});
+
 describe("the list", () => {
   it("shows a skeleton, then the samplings with their state and labels", async () => {
     let resolve!: (v: unknown) => void;

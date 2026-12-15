@@ -123,6 +123,7 @@ export const FOLDER_OF = (id: string) => `tools/point_sampling/${id}/`;
 
 const WORDS: Record<string, string> = {
   not_finished: "Point sampling works on a simulation that has finished. This one has not.",
+  code_unsupported: "Point sampling needs a simulation made with WBM 26.10.0 or later.",
   files_gone: "This simulation's output is no longer on Anvil, so it cannot be sampled.",
   point_sampling_active: "This point sampling is still going. Cancel it before deleting it.",
   point_sampling_not_active: "This point sampling is no longer going, so there is nothing to cancel.",
@@ -150,6 +151,7 @@ export function describePointSamplingFailure(failure: ActionFailure, doing = "do
     return `The result could not be read${failure.message ? `: ${failure.message}` : ""}. Download series.csv instead.`;
   }
   if (code === "point_sampling_limit" || code === "point_sampling_per_run_limit") return failure.message;
+  if (code === "code_unsupported" && failure.message) return failure.message;
   if (code && WORDS[code]) return WORDS[code];
   if (failure.status === 422) return `Some of what you entered was refused: ${failure.message}`;
   return failure.message && failure.message !== "Request failed." ? failure.message : `Could not ${doing}. Try again in a moment.`;

@@ -8,7 +8,7 @@ newest first), `GET /{id}`, `POST /{id}/cancel`, `DELETE /{id}` (a finished one:
 
 Who: the run's owner and nobody else, whatever the verb; anyone else gets the 404 a missing id gets
 (ADR 0024). Which run: one that is `COMPLETED` with its files on scratch. Errors are
-`{"code", "message", ...}`: 404 `point_sampling_not_found`; 409 `not_finished`, `files_gone`,
+`{"code", "message", ...}`: 404 `point_sampling_not_found`; 409 `not_finished`, `files_gone`, `code_unsupported` (the run's WBM code has no `wbm_site_data`),
 `point_sampling_active` (a delete of one still going), `point_sampling_not_active`,
 `point_sampling_starting`, `not_done` (a result or download before it ended well), `job_changed`;
 429 `point_sampling_limit` (with `active`, `limit`) and `point_sampling_per_run_limit` (with `count`,
@@ -49,6 +49,7 @@ from app.models.point_sampling import (
     PointSamplingRequest,
     PointSamplingResponse,
     PointSamplingResult,
+    PointSamplingSupport,
     SampledPoint,
 )
 from app.models.user import TokenPayload
@@ -144,6 +145,9 @@ async def start_point_sampling(
 ):
     db = get_db()
     doc = await _finished_run(job_id, user)
+    ok, reason = point_sampling.code_supports_point_sampling(await point_sampling.run_code_version(doc))
+    if not ok:
+        raise _error(status.HTTP_409_CONFLICT, "code_unsupported", reason)
     if await db.point_samplings.count_documents({"job_id": job_id}) >= settings.POINT_SAMPLING_MAX_PER_RUN:
         raise _error(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -280,9 +284,12 @@ async def start_point_sampling(
 async def list_point_samplings(
     job_id: str, user: TokenPayload = Depends(require_permission(Permission.JOB_VIEW_OWN))
 ):
-    await _get_job_for(job_id, user, None)
+    doc = await _get_job_for(job_id, user, None)
     docs = await get_db().point_samplings.find({"job_id": job_id}).sort("created_at", -1).to_list(None)
-    return PointSamplingListResponse(items=[_response(d) for d in docs], total=len(docs))
+    ok, reason = point_sampling.code_supports_point_sampling(await point_sampling.run_code_version(doc))
+    return PointSamplingListResponse(
+        items=[_response(d) for d in docs], total=len(docs), supported=PointSamplingSupport(ok=ok, reason=reason)
+    )
 
 
 @router.get("/{sampling_id}", response_model=PointSamplingResponse)

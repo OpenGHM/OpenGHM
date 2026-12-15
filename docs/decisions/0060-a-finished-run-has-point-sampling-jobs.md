@@ -61,7 +61,13 @@ published Wyoming output (`scratch/2026-12-15-point-sampling-spike/`, SLURM 2276
    small: it runs `openghm sample` from the pinned toolkit install and writes an `outcome.json`. A user may have
    `POINT_SAMPLING_MAX_ACTIVE_PER_USER` (2) going and a run keeps at most `POINT_SAMPLING_MAX_PER_RUN` (20) records; an
    admin is not held to the first.
-4. **Only the owner of a finished run with its files can sample it.** `POST /jobs/{id}/point-sampling` is refused for a
+4. **Only a run made with WBM 26.10.0 or later can be sampled.** The `wbm_site_data` job is in networkTools 26.6.0,
+   which the 26.x code carries: measured on Anvil, `26.10.0` and `26.10.0-r1` have it, `23.9.0-r1` has a networkTools
+   without it and `22.1.1-r1` has no networkTools at all. The toolkit checks the run's own code root (`utilities/networkTools`
+   must contain `wbm_site_data`) and refuses with exit 2 before anything runs; the gateway decides earlier, from the
+   run's recorded code version (YY >= 26; an unknown version is not supported): `POST` is 409 `code_unsupported` and
+   the list says `supported: {ok, reason}`, so the run page explains instead of offering the button.
+   **Only the owner of a finished run with its files can sample it.** `POST /jobs/{id}/point-sampling` is refused for a
    run that has not completed, whose files are `purged` or `expired`, or that is not the caller's (the 404 a missing id
    gets). The record and its folder go with the run's files: the retention sweep and the run's delete remove them (ADR 0058).
    Their bytes are small (one series is a few hundred KB a year for tens of points) and are not counted again in the run's

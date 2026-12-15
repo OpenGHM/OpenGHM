@@ -31,6 +31,7 @@ import logging
 import math
 import posixpath
 import random
+import re
 import shlex
 import stat
 from datetime import datetime, timedelta, timezone
@@ -44,13 +45,48 @@ from app.core.audit import SYSTEM_ACTOR, AuditCategory, log_event
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.point_sampling import PointSamplingRequest, PointSamplingSummary
-from app.services import anvil_files, job_live, job_script, job_verdict, slurm
+from app.services import anvil_files, draft_basis, job_live, job_script, job_verdict, slurm
 
 logger = logging.getLogger(__name__)
 
 #: The longest a failure shows of the toolkit's words, in lines and in characters per line.
 RESULT_LINES = 12
 LINE_CHARS = 300
+
+#: A WBM code version: `YY.M.#`, optionally `-rN`.
+_CODE_VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-r\d+)?$")
+#: The first year of WBM code whose `utilities/networkTools` has the `wbm_site_data` job (networkTools 26.6.0
+#: came with the 26.x code). The toolkit's `openghm sample` checks the file itself and is the rule.
+FIRST_SUPPORTED_YEAR = 26
+
+
+def code_supports_point_sampling(version: str | None) -> tuple[bool, str | None]:
+    """Whether a run made with WBM code `version` can be point-sampled, and when not, why in words a user
+    reads. An unknown or unreadable version is not supported."""
+    match = _CODE_VERSION.match(version.strip()) if isinstance(version, str) else None
+    if match is None:
+        return False, (
+            "Point sampling is not available: the WBM version this simulation ran with is not known."
+        )
+    if int(match.group(1)) < FIRST_SUPPORTED_YEAR:
+        return False, (
+            f"Point sampling needs a simulation made with WBM {FIRST_SUPPORTED_YEAR}.10.0 or later; "
+            f"this one used WBM {version}."
+        )
+    return True, None
+
+
+async def run_code_version(doc: dict) -> str | None:
+    """The WBM code version a run (job document) used: a code basis (ADR 0050) names it in `basis.version`;
+    a snapshot basis in its snapshot's `uses.modelCode.version`. None when it cannot be found."""
+    basis = draft_basis.basis_of(doc)
+    if draft_basis.is_code(basis):
+        return basis.version
+    dataset_id = doc.get("dataset_id") or basis.id
+    envelope = await get_db().datasets.find_one({"_id": dataset_id}) if dataset_id else None
+    document = (envelope or {}).get("document")
+    return job_script.model_code_version(document) if isinstance(document, dict) else None
+
 
 CANCELLED_HEADLINE = "The point sampling was cancelled."
 #: The files of a sampling's folder a user may download, and what each is.

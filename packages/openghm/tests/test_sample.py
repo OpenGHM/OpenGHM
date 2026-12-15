@@ -48,6 +48,7 @@ def run(tmp_path):
               sim / "data" / "data_init", sim / "_Inline", sim / "wbm_output" / SIM_ID):
         d.mkdir(parents=True)
     (sim / "_Inline" / "compiled.so").write_text("x")
+    (code / "utilities" / "networkTools").write_text("#!/usr/bin/perl\n# jobs: wbm_site_data\n")
     image.parent.mkdir(parents=True)
     image.write_text("sif")
     shutil.copy(FIX / "Wyoming_tracking_Post.MT.csv", sim / "wbm_output" / SIM_ID)
@@ -319,6 +320,26 @@ def test_the_image_must_be_there(run, tmp_path, monkeypatch):
     Path(json.loads((run / "simulation.json").read_text())["spool_plan"]["image"]).unlink()
     r = sample_cli(run, tmp_path, *BASE)
     assert r.exit_code == 2 and "image not found" in r.stderr and not stub.calls and not (run / "tools").exists()
+
+
+@pytest.mark.parametrize("content", [None, "#!/usr/bin/perl\n# jobs: wbm_other\n"])
+@pytest.mark.parametrize("dry", [False, True])
+def test_a_code_without_wbm_site_data_is_refused_before_anything_runs(run, tmp_path, monkeypatch, content, dry):
+    stub = Stub(monkeypatch)
+    nt = Path(json.loads((run / "simulation.json").read_text())["spool_plan"]["eval_mounts"][2][0]) / "networkTools"
+    if content is None:
+        nt.unlink()
+    else:
+        nt.write_text(content)
+    r = sample_cli(run, tmp_path, *BASE, *(["--dry-run"] if dry else []))
+    assert r.exit_code == 2, (r.stdout, r.stderr)
+    assert "26.10.0 or later" in r.stderr and "26.10.0-r1" in r.stderr
+    assert not stub.calls and not (run / "tools").exists()
+
+
+def test_a_code_with_wbm_site_data_is_accepted(run, tmp_path, monkeypatch):
+    Stub(monkeypatch)
+    assert sample_cli(run, tmp_path, *BASE, "--dry-run").exit_code == 0
 
 
 # ── ran and failed (exit 1) ────────────────────────────────────────────────────
