@@ -488,19 +488,33 @@ function WizardBody({
   useEffect(() => {
     latest.current = { clean, savedAt: saver.saved.updated_at };
   });
+  // Set when a look at the server finds the record is no longer a draft while edits here are unsaved:
+  // the page is not swapped under them; the banner says they cannot be saved and offers the job page.
+  const [submittedElsewhere, setSubmittedElsewhere] = useState(false);
   useEffect(() => {
     // Nothing is stored for a new snapshot draft: there is nothing to go stale.
     if (isNew) return;
-    const onVisible = async () => {
-      if (document.visibilityState !== "visible" || !latest.current.clean) return;
+    const onBack = async () => {
+      if (document.visibilityState !== "visible") return;
       const result = await fetchJob(jobId).catch(() => null);
+      if (!result || !result.ok) return;
+      if (result.data.status !== "DRAFT") {
+        // Submitted elsewhere. Nothing unsaved: show the job page. Otherwise keep what was typed in view
+        // and say it cannot be saved.
+        if (latest.current.clean) router.refresh();
+        else setSubmittedElsewhere(true);
+        return;
+      }
       // Edited while it was out: the next save settles it.
-      if (!result || !result.ok || !latest.current.clean) return;
-      if (result.data.status !== "DRAFT") router.refresh();
-      else if (result.data.updated_at !== latest.current.savedAt) onReload(result.data);
+      if (!latest.current.clean) return;
+      if (result.data.updated_at !== latest.current.savedAt) onReload(result.data);
     };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", onBack);
+    window.addEventListener("focus", onBack);
+    return () => {
+      document.removeEventListener("visibilitychange", onBack);
+      window.removeEventListener("focus", onBack);
+    };
   }, [isNew, jobId, router, onReload]);
 
   // ── What is wrong with the draft ──────────────────────────────────────────
@@ -937,14 +951,21 @@ function WizardBody({
 
       <PageBody overlap={false} className="flex-1">
         {state.kind === "session-expired" && <SessionExpiredBanner className="mb-5 shadow-card" />}
-        {state.kind === "conflict" && (
+        {(state.kind === "conflict" || submittedElsewhere) && (
           <div
             role="alert"
             className="mb-5 flex flex-col gap-3 rounded-2xl border border-warning/30 bg-card p-4 text-sm text-warning shadow-card sm:flex-row sm:items-center sm:justify-between"
           >
             <p className="flex items-start gap-2 font-medium">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              This snapshot draft was submitted or changed elsewhere
+              <span>
+                <span className="block">This snapshot draft was submitted or changed elsewhere</span>
+                {!clean && (
+                  <span className="block font-normal">
+                    Your unsaved changes could not be saved because it is no longer a draft.
+                  </span>
+                )}
+              </span>
             </p>
             <Button
               type="button"
@@ -953,7 +974,7 @@ function WizardBody({
               onClick={() => router.refresh()}
               className="min-h-10 shrink-0 border-warning/30 bg-background text-warning hover:bg-warning/10 sm:min-h-8"
             >
-              Reload
+              {submittedElsewhere ? "Open the job" : "Reload"}
             </Button>
           </div>
         )}

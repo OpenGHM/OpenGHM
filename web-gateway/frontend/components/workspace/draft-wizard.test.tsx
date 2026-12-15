@@ -1386,14 +1386,36 @@ describe("coming back to the tab", () => {
     expect(nameInput().value).toBe("");
   });
 
-  it("does not look while something is unsaved", async () => {
+  it("looks while something is unsaved, but changes nothing when it is still a draft", async () => {
     wizard({ step: "review" });
     type("Colorado");
     hold("visible");
     fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(fetchJob).toHaveBeenCalledTimes(1));
     await settle();
-    expect(fetchJob).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
     expect(nameInput().value).toBe("Colorado");
+    expect(screen.queryByText(/could not be saved because/)).toBeNull();
+  });
+
+  it("unsaved edits and the job was submitted elsewhere: keeps them, says they cannot be saved, offers the job", async () => {
+    fetchJob.mockResolvedValue({ ok: true, data: { ...JOB, status: "PENDING" } });
+    wizard({ step: "review" });
+    type("Colorado");
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByText(/Your unsaved changes could not be saved because it is no longer a draft/)).toBeTruthy();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(nameInput().value).toBe("Colorado");
+    fireEvent.click(screen.getByRole("button", { name: "Open the job" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a save refused with not_a_draft says the unsaved changes could not be saved", async () => {
+    updateDraft.mockResolvedValue({ ok: false, reason: "error", message: "Only drafts can be edited", status: 409 });
+    wizard({ step: "review" });
+    type("Colorado");
+    pressSave();
+    expect(await screen.findByText(/Your unsaved changes could not be saved because it is no longer a draft/)).toBeTruthy();
   });
 
   it("does not replace an edit made while it was looking", async () => {
