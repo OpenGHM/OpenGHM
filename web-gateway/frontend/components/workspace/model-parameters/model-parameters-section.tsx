@@ -86,6 +86,7 @@ import {
   type ParamGroup,
   type ParamModule,
   type ParamNode,
+  allModules,
 } from "@/lib/workspace/model-parameters";
 import { gridContext } from "@/lib/workspace/dataset-coverage";
 import {
@@ -795,10 +796,13 @@ function ResetAll({
   changed,
   onResetAll,
   fromCode = false,
+  processes = true,
 }: {
   /** How many parameters the draft changes. */
   changed: number;
   onResetAll: () => void;
+  /** The step has processes of its own (modules): only then does the reset say what becomes of them. */
+  processes?: boolean;
   /** The draft starts from a WBM code version: nothing of a snapshot to go back to. */
   fromCode?: boolean;
 }) {
@@ -822,8 +826,8 @@ function ResetAll({
             <AlertDialogTitle>Reset all parameters of this step?</AlertDialogTitle>
             <AlertDialogDescription>
               {fromCode
-                ? `${count(changed, "value")} will be cleared, and every parameter of this step goes back to WBM's default. Every process goes off.`
-                : `${count(changed, "change")} will be removed, and every parameter of this step goes back to the snapshot's value. Processes return to how the snapshot has them.`}
+                ? `${count(changed, "value")} will be cleared, and every parameter of this step goes back to WBM's default.${processes ? " Every process of this step goes off." : ""}`
+                : `${count(changed, "change")} will be removed, and every parameter of this step goes back to the snapshot's value.${processes ? " Processes of this step return to how the snapshot has them." : ""}`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1213,7 +1217,7 @@ export function ModelParametersSection({
             )}
           </DraftSection>
         )}
-        {restHere && <ResetAll changed={changed} onResetAll={resetAll} fromCode={fromCode} />}
+        {restHere && <ResetAll changed={changed} onResetAll={resetAll} fromCode={fromCode} processes={allModules(nodes).length > 0} />}
         {rowItems.length > 0 && <SettingsCard label={`${eyebrow} settings`}>{rowItems}</SettingsCard>}
         {!restHere ? null : rowItems.length > 0 || (rowsOn && part !== undefined) ? (
           nodes.some((node) => hasContent(node, ctx)) && (

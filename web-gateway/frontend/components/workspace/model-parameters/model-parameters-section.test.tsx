@@ -168,6 +168,21 @@ describe("a step of the wizard: its cards", () => {
   });
 });
 
+describe("Reset all: what it says of processes", () => {
+  const askText = () => {
+    fireEvent.click(screen.getAllByRole("button", { name: "Reset all" })[0]);
+    return screen.getByRole("alertdialog", { name: "Reset all parameters of this step?" }).textContent ?? "";
+  };
+
+  it("mentions processes only for a step that has some", () => {
+    section({ initial: { "wbmParam.alpha": "7", Glaciers: "" } });
+    expect(askText()).toContain("Processes of this step return");
+    cleanup();
+    section({ step: "region_period", initial: { "Spinup.Loops": "3" } });
+    expect(askText()).not.toMatch(/process/i);
+  });
+});
+
 describe("a step of the wizard: groups and tiers", () => {
   it("shows a step's basic fields at once, in cards that cannot be closed", () => {
     section();
