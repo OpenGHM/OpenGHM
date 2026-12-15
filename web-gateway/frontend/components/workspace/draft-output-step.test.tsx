@@ -13,6 +13,7 @@ import {
   fakeDataTree,
   fakeDataset,
   fakeModelParameters,
+  fakeParamField,
 } from "@/lib/workspace/fixtures";
 import type { ParamField, ParamModule } from "@/lib/workspace/model-parameters";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
@@ -468,6 +469,22 @@ describe("the draft output step: the Post-processing choice", () => {
     unmount();
     step({ parameters: { ...PARAMETERS, variables: ["runoff"] } });
     expect(screen.getAllByText(/\(3 files\)/).length).toBeGreaterThan(0);
+  });
+
+  it("counts the monthly-only names (Output_vars_m) too: WBM appends them to Output_vars, so each is in the script's list", () => {
+    const monthly = fakeParamField("Output_vars_m", { key: "variables_monthly", label: "Monthly output variables", type: "list", tier: "advanced", current: null });
+    const tree: ModelParametersState = {
+      status: "ready",
+      tree: {
+        code_version: "26.10.0",
+        groups: [{ kind: "group", key: "outputs", label: "Outputs", doc: null, tier: "basic", children: [monthly] }],
+      },
+    };
+    step({
+      modelParameters: tree,
+      parameters: { ...PARAMETERS, variables: ["discharge"], custom_params: { Output_vars_m: "runoff streamAge" } },
+    });
+    expect(screen.getAllByText(/\(9 files\)/).length).toBeGreaterThan(0);
   });
 
   it("leaves the count out when no variable is chosen", () => {

@@ -136,7 +136,7 @@ export function DraftOutputStep({
             <PostProcessingRow
               dataset={dataset}
               value={parameters.post_processing ?? null}
-              variableCount={parameters.variables.length}
+              variableCount={written.length}
               error={serverErrors.postProcessing ?? null}
               onChange={(post_processing) => set({ post_processing })}
             />
