@@ -13,6 +13,7 @@ import {
   forkSummary,
   forksIfChanged,
   forkValueProblem,
+  forkValueWarning,
   scaleFromFactor,
   withFork,
   withoutFork,
@@ -142,5 +143,16 @@ describe("what a copy says that the original already says", () => {
     expect(withTrimmedUnits([fork])).toEqual([{ ...fork, set: { Units: "mm" } }]);
     expect(forksHaveProblems([{ ...fork, set: { Var_Scale: "abc" } }])).toBe(true);
     expect(forksHaveProblems([fork])).toBe(false);
+  });
+});
+
+describe("a caution for a value of a copy", () => {
+  it("is given for a negative Var_Scale, which WBM accepts, and for nothing else", () => {
+    expect(forkValueWarning("Var_Scale", "-1")).toMatch(/negative Var_Scale/);
+    expect(forkValueWarning("Var_Scale", "1.1")).toBeNull();
+    expect(forkValueWarning("Var_Scale", "")).toBeNull();
+    expect(forkValueWarning("Var_Scale", "abc")).toBeNull();
+    expect(forkValueWarning("Var_Offset", "-1")).toBeNull();
+    expect(forkValueProblem("Var_Scale", "-1")).toBeNull();
   });
 });

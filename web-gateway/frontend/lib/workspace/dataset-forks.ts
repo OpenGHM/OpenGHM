@@ -118,6 +118,16 @@ export function forkValueProblem(key: ForkKey, value: string): string | null {
   return null;
 }
 
+/** A caution for a value of a copy that WBM accepts but that is rarely meant, or null. A negative `Var_Scale`
+ *  flips the sign of every value read (WBM takes any number; the docs set no sign), so it is said, not refused. */
+export function forkValueWarning(key: ForkKey, value: string): string | null {
+  if (key !== "Var_Scale" || forkValueProblem(key, value) !== null) return null;
+  const text = value.trim();
+  return text !== "" && Number(text) < 0
+    ? "A negative Var_Scale flips the sign of every value the dataset gives, which is rarely what a rate or an amount needs."
+    : null;
+}
+
 /** The file name of a data init path. */
 export const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 

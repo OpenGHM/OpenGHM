@@ -16,6 +16,12 @@ const position = (value: string | number | null | undefined, [lo, hi]: [number, 
   return Math.min(100, Math.max(0, ((n - lo) / (hi - lo)) * 100));
 };
 
+/** Whether a number lies outside a range; false when it is no number. */
+const outsideOf = (value: string | number | null | undefined, [lo, hi]: [number, number]): boolean => {
+  const n = typeof value === "number" ? value : value == null || value === "" ? NaN : Number(value);
+  return Number.isFinite(n) && (n < lo || n > hi);
+};
+
 /**
  * One calibration coefficient as a compact card (the design's `.cpar`): its label, its value in bold with the unit, its
  * init key, and a small range slider showing where the value sits on the usual range, with a dashed "was" marker once the
@@ -70,6 +76,8 @@ export function CoefficientCard({
   const range = field.calibration;
   const at = range ? position(numeric, range) : null;
   const was = changed && range ? position(wasNumeric, range) : null;
+  // The slider clamps to its track, so a value far outside the range needs its own words.
+  const outside = range !== null && range !== undefined && outsideOf(numeric, range);
   return (
     <li {...helpProps} data-setting-row={id} data-changed={changed || undefined} className="min-w-0">
       <button
@@ -83,7 +91,7 @@ export function CoefficientCard({
         className={cn(
           "flex w-full flex-col gap-1.5 rounded-xl border bg-card px-3.5 py-3 text-left text-foreground outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 enabled:hover:border-primary/60 disabled:cursor-not-allowed motion-reduce:transition-none",
           changed ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border",
-          message && "border-destructive",
+          message ? "border-destructive" : outside && "border-warning",
         )}
       >
         <span className="flex items-baseline justify-between gap-2.5">
@@ -136,6 +144,11 @@ export function CoefficientCard({
         </span>
       </button>
       {message && <p className="px-1 pt-1 text-[13px] text-destructive">{message}</p>}
+      {!message && outside && range && (
+        <p className="px-1 pt-1 text-[13px] text-warning">
+          Outside the suggested range, {range[0]} to {range[1]}.
+        </p>
+      )}
       {open && (
         <FieldsDrawer
           id={id}

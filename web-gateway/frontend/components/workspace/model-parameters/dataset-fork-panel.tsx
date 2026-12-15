@@ -11,6 +11,7 @@ import {
   factorFromScale,
   fileName,
   forkValueProblem,
+  forkValueWarning,
   withoutUnchanged,
   scaleFromFactor,
   type DatasetFork,
@@ -193,6 +194,7 @@ export function DatasetForkPanel({
           const held = texts[key];
           const value = held !== undefined && held.stored === (set[key] ?? "") ? held.text : (set[key] ?? "");
           const problem = forkValueProblem(key, value);
+          const caution = forkValueWarning(key, value);
           const boxId = `${id}-${key}`;
           return (
             <div key={key} className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
@@ -247,6 +249,11 @@ export function DatasetForkPanel({
                 <p id={`${boxId}-hint`} className={problem ? "text-[13px] text-destructive" : "text-[13px] text-muted-foreground"}>
                   {problem ?? HINTS[key]}
                 </p>
+                {caution && (
+                  <p className="text-[13px] text-warning">
+                    {caution}
+                  </p>
+                )}
               </div>
             </div>
           );

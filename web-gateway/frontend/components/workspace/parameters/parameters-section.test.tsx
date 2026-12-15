@@ -151,6 +151,12 @@ describe("the Model parameters section: the coefficients", () => {
     ).toBeTruthy();
   });
 
+  it("says in words when a coefficient lies outside its suggested range, which the slider cannot show", () => {
+    section({ custom_params: { "wbmParam.alpha": "1000" } });
+    expect(within(rowOf("Soil moisture")).getByText("Outside the suggested range, 1 to 20.")).toBeTruthy();
+    expect(within(rowOf("Glaciers")).queryByText(/Outside the suggested range/)).toBeNull();
+  });
+
   it("says how many of the coefficients apply, and what the ones that do not need", () => {
     section();
     expect(screen.getByText("Calibration coefficients that apply to this setup").parentElement?.textContent).toContain(
