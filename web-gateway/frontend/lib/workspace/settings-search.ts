@@ -16,8 +16,9 @@ export type SearchKind = "setting" | "process" | "coefficient" | "parameter" | "
 
 /** Where an entry leads. */
 export type SearchTarget =
-  /** A row of a section (its `data-setting-row`), or the section's own element when the row is not drawn. */
-  | { kind: "row"; rowId: string }
+  /** A row of a section (its `data-setting-row`), or the section's own element when the row is not drawn. `advanced`
+   *  is set when the row's parameter is an advanced one, which the page draws only once Show advanced is on. */
+  | { kind: "row"; rowId: string; advanced?: boolean }
   /** A process: its row while it is on, the Add a process drawer while it is off. */
   | { kind: "process"; path: string }
   /** A setting of a process: the process row's Edit drawer while it is on, else the Add a process drawer. */
@@ -72,7 +73,9 @@ const keyName = (path: string): string => path.slice(path.lastIndexOf(".") + 1);
 export function buildSearchIndex(tree: ModelParameters | null): SearchEntry[] {
   const entries: SearchEntry[] = [];
   const rowKeys = new Set<string>();
-  const have = new Set(tree ? placedFields(tree).map((p) => p.field.path) : []);
+  const placed = tree ? placedFields(tree) : [];
+  const have = new Set(placed.map((p) => p.field.path));
+  const advancedKeys = new Set(placed.filter((p) => p.field.tier === "advanced").map((p) => p.field.path));
   for (const mod of tree ? allModules(tree.groups) : []) have.add(mod.path);
 
   for (const sec of SETTINGS_SECTIONS) {
@@ -124,7 +127,11 @@ export function buildSearchIndex(tree: ModelParameters | null): SearchEntry[] {
         kind: "setting",
         section: sec.id,
         anchor: sec.anchor,
-        target: { kind: "row", rowId },
+        // a row of an advanced parameter is not drawn until Show advanced is on: the pick turns it on
+        target:
+          (spec.kind === "dataset" || spec.kind === "choice") && keys.every((k) => advancedKeys.has(k))
+            ? { kind: "row", rowId, advanced: true }
+            : { kind: "row", rowId },
         haystack: lower(label, ...keys, ...keys.map(keyName)),
       });
     }
@@ -252,7 +259,7 @@ export function searchSettings(
 
 /** What a pick does, given what the page shows now. */
 export type Resolved =
-  | { kind: "row"; rowId: string; open: boolean }
+  | { kind: "row"; rowId: string; open: boolean; advanced?: boolean }
   | { kind: "reveal"; path: string; advanced: boolean }
   | { kind: "section" };
 
@@ -276,7 +283,7 @@ export function resolveTarget(
   const target = entry.target;
   switch (target.kind) {
     case "row":
-      return { kind: "row", rowId: target.rowId, open: false };
+      return target.advanced ? { kind: "row", rowId: target.rowId, open: false, advanced: true } : { kind: "row", rowId: target.rowId, open: false };
     case "process":
       return state.processOn(target.path)
         ? { kind: "row", rowId: state.processRowId(target.path), open: false }

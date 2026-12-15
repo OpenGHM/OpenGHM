@@ -46,6 +46,7 @@ vi.mock("next/navigation", () => ({
 import { DraftWizard } from "@/components/workspace/draft-wizard";
 import { clearDraftCache } from "@/lib/workspace/draft-cache";
 import { fakeDraft, fakeModelParameters } from "@/lib/workspace/fixtures";
+import { allFields } from "@/lib/workspace/model-parameters";
 import { forgetModelParameters } from "@/lib/workspace/use-model-parameters";
 import { forgetInputCatalogue } from "@/lib/workspace/use-input-catalogue";
 
@@ -141,6 +142,20 @@ describe("the settings page: the search", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search settings or init keys" })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Search settings or init keys/ }));
     expect(await screen.findByRole("combobox", { name: "Search settings or init keys" })).toBeTruthy();
+  });
+
+  it("shows the row of an advanced parameter once it is picked, which Show advanced would otherwise hide", async () => {
+    const tree = fakeModelParameters();
+    allFields(tree.groups).find((f) => f.path === "wbmParam.Infiltration")!.tier = "advanced";
+    fetchModelParameters.mockImplementation(async () => ({ ok: true, data: tree }));
+    page();
+    await screen.findByRole("heading", { name: /essentials left/ });
+    expect(document.querySelector('[data-setting-row="wbmParam.Infiltration"]')).toBeNull();
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    const box = await screen.findByRole("combobox", { name: "Search settings or init keys" });
+    fireEvent.change(box, { target: { value: "Infiltration method" } });
+    fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: /Infiltration method/ }));
+    await waitFor(() => expect(document.querySelector('[data-setting-row="wbmParam.Infiltration"]')).not.toBeNull());
   });
 
   it("has no search or filter bar of its own in a section", async () => {

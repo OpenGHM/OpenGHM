@@ -225,7 +225,7 @@ export function DraftSettingsPage({
       // the drawer lists what the init sets: a key it does not set is listed once the search asks for it
       if (entry.target.kind === "parameter" || (entry.target.kind === "coefficient" && action.kind === "row" && action.rowId === ALL_PARAMETERS_ID))
         requestDrawerKey(entry.target.path);
-      if (action.kind === "reveal" && action.advanced) setShowAdvanced(true);
+      if ((action.kind === "reveal" || action.kind === "row") && action.advanced) setShowAdvanced(true);
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           if (action.kind === "reveal") setRequest((r) => ({ path: action.path, tick: (r?.tick ?? 0) + 1 }));

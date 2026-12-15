@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildSearchIndex, resolveTarget, searchSettings, MAX_RESULTS, type SearchEntry } from "@/lib/workspace/settings-search";
 import { fakeIrrigationTree, fakeModelParameters, fakeParamField, fakeSwitchOnTree } from "@/lib/workspace/fixtures";
 import { SETTINGS_SECTIONS } from "@/lib/workspace/draft-wizard";
+import { allFields } from "@/lib/workspace/model-parameters";
 
 const labels = (entries: readonly SearchEntry[]) => entries.map((e) => e.label);
 const find = (index: readonly SearchEntry[], id: string) => index.find((e) => e.id === id);
@@ -35,6 +36,18 @@ describe("the search index", () => {
       rowId: "wbmParam.Infiltration",
     });
     expect(find(index, "row:Network")).toBeUndefined();
+  });
+
+  it("marks the row of an advanced parameter, which the page draws only once Show advanced is on, so a pick turns it on", () => {
+    const tree = structuredClone(fakeModelParameters());
+    allFields(tree.groups).find((f) => f.path === "wbmParam.Infiltration")!.tier = "advanced";
+    const index = buildSearchIndex(tree);
+    const entry = find(index, "row:wbmParam.Infiltration")!;
+    expect(entry.target).toEqual({ kind: "row", rowId: "wbmParam.Infiltration", advanced: true });
+    expect(resolveTarget(entry, STATE)).toEqual({ kind: "row", rowId: "wbmParam.Infiltration", open: false, advanced: true });
+    // a row of a basic parameter is as it was, and so is the run period's, which is the page's own
+    expect(find(index, "row:spinup")?.target).toEqual({ kind: "row", rowId: "spinup" });
+    expect(find(buildSearchIndex(tree), "row:period")?.target).toEqual({ kind: "row", rowId: "period" });
   });
 
   it("leaves a key a row stands for to the row, and lists the other keys of a section as keys of its More settings", () => {
