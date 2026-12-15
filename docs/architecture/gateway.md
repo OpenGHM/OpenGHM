@@ -1249,7 +1249,10 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
 - a snapshot with `recommendedCompute.measured.first` is **estimated** (ADR 0048,
   `compute_estimate`): time `T = E` for `d ≤ D`, else `F + p·d` on the line through the entry and the
   snapshot's reference run (`runtime.execution.elapsedWalltime` over `DraftShape.reference_run_days`;
-  proportional to the days when that is absent or not longer and slower), plus, on another river
+  proportional to the days when that is absent or not longer and slower); when the snapshot also has a
+  `measured.again` of the same period, at least the same line through `again` plus `(E − E_again) / u_e`
+  for each of the draft's new dates `u` (`cross_rules.distinct_days`: the union of its spin-up and its
+  run, a first run's spool-building cost; `u_e` the entry's period), plus, on another river
   network, `3.7e-5 s × (c − C) × d` (never below zero); memory `R = M` plus `14.3 KB × (c − C)`
   (never below zero). `E`, `M`, `D` and `C` are the entry's elapsed time, `maxRss` (sacct's
   K, M, G and T are powers of 1024), simulated days and network cells; `d` is the draft's

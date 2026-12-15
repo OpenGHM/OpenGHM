@@ -11,7 +11,10 @@ where `time_for(d)` is `E` for `d <= D`. A one-month run carries a large fixed s
 beyond `D` the snapshot's own reference run (`runtime.execution.elapsedWalltime` `E_ref` over its
 `D_ref` simulated days, with `D_ref > D` and `E_ref > E`) is the second point of a line: per-day
 rate `p = (E_ref - E) / (D_ref - D)`, fixed cost `F = max(0, E - p * D)`, `time_for(d) = F + p * d`.
-Without that second point it is `E * d / D`.
+Without that second point it is `E * d / D`. That line is a cached rate (the reference run reads
+its later spin-up loops from the spool its first pass built), so with a `measured.again` entry of
+the same period a first run is at least the same line through `again` plus `(E - E_again) / u_e`
+for each of the draft's `u` new dates (`_cold_seconds`).
 
 and a run that post-processes adds the snapshot's `postProcessingWalltime` to `T`. The request is
 `cores = max(1, ceil(1.25 * R / 1896 MiB))` (the draft's own cores when set and larger) and a
@@ -32,6 +35,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal, Mapping, Sequence
 
 from app.models.job import MAX_CORES, MAX_WALLTIME_SECONDS
@@ -194,6 +198,9 @@ class DraftShape:
     #: The days the snapshot's own run simulated (its init with no draft changes), the `D_ref` of
     #: the reference run's `elapsedWalltime`. None when they cannot be told.
     reference_run_days: int | None = None
+    #: The draft's dates that WBM steps through for the first time in its run (`cross_rules.distinct_days`):
+    #: those a first run builds its spool days for. None when they cannot be told: then every simulated day.
+    distinct_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -299,6 +306,48 @@ def _total_time(
     return time + extra_seconds
 
 
+def _entry_distinct_days(entry: Mapping[str, Any]) -> int | None:
+    """The dates the measured run stepped through once: its `period`, at most its `simulatedDays` (a spin-up
+    inside the period steps through its dates again)."""
+    period = entry.get("period")
+    try:
+        start = date.fromisoformat(str(period["start"]))
+        end = date.fromisoformat(str(period["end"]))
+        days = int(entry["simulatedDays"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if end < start or days < 1:
+        return None
+    return min(days, (end - start).days + 1)
+
+
+def _cold_seconds(
+    snapshot: Mapping[str, Any], first_elapsed: int, shape: DraftShape, days: int, extra_seconds: int
+) -> float | None:
+    """A first run as its two costs (ADR 0048 section 3): what the run takes with its spool in the cache (the
+    `measured.again` line through the reference run), plus, for each date the draft steps through for the first
+    time, what building that date's spool cost the measured first run: `(E_first - E_again) / u` over the `u`
+    dates the two measured runs stepped through. A later spin-up loop and a run day inside the spin-up add
+    nothing: their days are built once. None when there is no `again` entry of the same period and days."""
+    first, again = measured_first(snapshot), measured_again(snapshot)
+    if first is None or again is None:
+        return None
+    try:
+        again_elapsed = job_script.parse_slurm_time(str(again["elapsedWalltime"]))
+        entry_days = int(again["simulatedDays"])
+    except (KeyError, TypeError, ValueError, job_script.SubmitInputError):
+        return None
+    if entry_days < 1 or entry_days != first.get("simulatedDays") or again.get("period") != first.get("period"):
+        return None
+    entry_distinct = _entry_distinct_days(first)
+    if entry_distinct is None:
+        return None
+    per_new_day = max(0.0, (first_elapsed - again_elapsed) / entry_distinct)
+    new_days = shape.distinct_days if shape.distinct_days is not None else days
+    warm = _total_time(snapshot, again_elapsed, entry_days, days, shape, extra_seconds)
+    return warm + per_new_day * min(new_days, days)
+
+
 def _again_seconds(
     snapshot: Mapping[str, Any], shape: DraftShape, days: int, extra_seconds: int, first_seconds: int
 ) -> int | None:
@@ -362,6 +411,10 @@ def estimate(
     extra = job_script.post_processing_walltime(dict(snapshot)) if post_processing else None
     extra_seconds = job_script.parse_slurm_time(extra) if extra is not None else 0
     time = _total_time(snapshot, elapsed, reference_days, days, shape, extra_seconds)
+    if days > reference_days:
+        cold = _cold_seconds(snapshot, elapsed, shape, days, extra_seconds)
+        if cold is not None:
+            time = max(time, cold)
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
     cores = max(needed, draft_cores or 0)
     wanted = math.ceil(TIME_HEADROOM * time)
@@ -427,13 +480,14 @@ async def draft_shape(
         return DraftShape()
     run = cross_rules.effective_run(snapshot, loaded, parameters)
     days = cross_rules.simulated_days(cross_rules.Ctx(run, run.values))
+    distinct = cross_rules.distinct_days(cross_rules.Ctx(run, run.values))
     own = cross_rules.effective_run(snapshot, loaded, job_script.snapshot_defaults(snapshot))
     ref_days = cross_rules.simulated_days(cross_rules.Ctx(own, own.values))
     own_path = loaded.values.get("Network") if isinstance(loaded.values.get("Network"), str) else None
     chosen = (parameters.custom_params or {}).get("Network")
     path = chosen if isinstance(chosen, str) and chosen else own_path
     if not own_path or not path or path == own_path:
-        return DraftShape(days, reference_run_days=ref_days)
+        return DraftShape(days, reference_run_days=ref_days, distinct_days=distinct)
     linked = list(model_input.linked_ids(snapshot))
     draft_ids = list(model_input_ids or linked)
     documents: dict[str, dict] = {}
@@ -447,6 +501,7 @@ async def draft_shape(
         _cells_of(own_path, linked, documents),
         same_network=False,
         reference_run_days=ref_days,
+        distinct_days=distinct,
     )
 
 

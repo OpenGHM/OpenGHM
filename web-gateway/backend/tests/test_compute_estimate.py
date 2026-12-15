@@ -156,7 +156,51 @@ def test_the_network_term_and_post_processing_apply_to_both_figures():
 def test_a_ten_year_wyoming_draft_has_a_shorter_again_time():
     snap = with_again(with_reference())
     found = ce.estimate(snap, ce.DraftShape(3653, reference_run_days=REF_DAYS))
-    assert 307 < found.time_seconds_again < found.time_seconds <= 14466
+    assert 307 < found.time_seconds_again < found.time_seconds
+
+
+# ---- a first run builds the spool days of each date it steps through for the first time ---------
+#
+# Measured 2026-12-15 (SLURM 22763237, 22764146, 22764939, 22765760, 22766489): a one-year first run of
+# Wyoming on 4 cores stepped 7.5 to 9.8 s a day and was killed at the 23:31 the line through the first and
+# the reference run asked for. That run (4:01:06 over 7,307 days) spun up 2000-2004 twice before 2000-2009:
+# more than half its days read a spool the first pass built, so its rate is the cached one.
+
+WARM_FIXED = 175 - (14466 - 175) / (REF_DAYS - 41) * 41  # the again line's fixed part
+WARM_RATE = (14466 - 175) / (REF_DAYS - 41)
+NEW_DAY = (307 - 175) / 31  # the 31 dates of 2000-01 that both measured runs stepped through
+
+
+def cold(days, distinct=None, snap=None):
+    snap = snap or with_again(with_reference())
+    return ce.estimate(snap, ce.DraftShape(days, reference_run_days=REF_DAYS, distinct_days=distinct))
+
+
+def test_a_one_year_first_run_adds_the_spool_cost_of_each_new_date_to_the_cached_line():
+    found = cold(366, 366)
+    assert found.time_seconds == pytest.approx(WARM_FIXED + WARM_RATE * 366 + NEW_DAY * 366, abs=1)
+    assert found.time_seconds > 2 * 941  # the line through the first and the reference run said 941 s
+    assert found.time_seconds_again == pytest.approx(WARM_FIXED + WARM_RATE * 366, abs=1)
+
+
+def test_dates_stepped_through_again_cost_the_cached_rate_only():
+    # 2000-2009 after a 2000-2004 spin-up of two loops: 7,307 days, 3,653 of them new dates
+    once = cold(REF_DAYS, 3653).time_seconds
+    assert once == pytest.approx(WARM_FIXED + WARM_RATE * REF_DAYS + NEW_DAY * 3653, abs=1)
+    assert cold(REF_DAYS, None).time_seconds > once  # unknown: every day is a new date
+
+
+def test_the_cold_term_needs_an_again_entry_of_the_same_run():
+    line = ce.estimate(with_reference(), ce.DraftShape(366, reference_run_days=REF_DAYS, distinct_days=366))
+    assert line.time_seconds == pytest.approx(941, abs=1)
+    other = {**AGAIN, "period": {"start": "2000-01-01", "end": "2000-02-29"}}
+    assert cold(366, 366, with_again(with_reference(), other)).time_seconds == line.time_seconds
+
+
+def test_a_draft_no_longer_than_the_measured_run_keeps_its_measured_time():
+    assert cold(41, 31).time_seconds == 307
+    assert cold(20, 20).time_seconds == 307
+
 
 
 def test_a_draft_shorter_than_the_entry_is_not_scaled_down():
@@ -311,6 +355,15 @@ def test_the_days_of_a_draft_are_its_spinup_loops_and_its_run(wyoming):
     assert shape_of(wyoming, **ONE_MONTH).simulated_days == 41  # 10 + 31, as measured
     # the snapshot's own: two loops of 2000-2004 (1827 days) and 2000-2009 (3653)
     assert shape_of(wyoming).simulated_days == 2 * 1827 + 3653
+
+
+def test_the_new_dates_of_a_draft_are_the_union_of_its_spinup_and_its_run(wyoming):
+    assert shape_of(wyoming, **ONE_MONTH).distinct_days == 31  # the spin-up is inside January
+    assert shape_of(wyoming).distinct_days == 3653  # 2000-2004 twice, inside 2000-2009
+    no_loops = {"custom_params": {"Spinup.Loops": "0"}}
+    assert shape_of(wyoming, **no_loops).distinct_days == 3653
+    before = {"custom_params": {"Spinup.Start": "1999-01-01", "Spinup.End": "1999-12-31", "Spinup.Loops": "3"}}
+    assert shape_of(wyoming, **before).distinct_days == 3653 + 365
 
 
 def test_the_snapshots_own_run_days_are_the_reference_days(wyoming):

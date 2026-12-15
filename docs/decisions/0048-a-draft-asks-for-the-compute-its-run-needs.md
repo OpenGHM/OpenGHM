@@ -98,7 +98,17 @@ known before the job starts. Shown and asked for:
   fixed start-up cost, so scaling it in proportion over-asks: Wyoming's entry is 5:07 over 41
   days, its full reference run 4:01:06 over 7,307, and proportional scaling asked 15 h 11 min for
   the 10-year period (Global's would have refused a 20-year draft against the two-week limit).
-  Without that second point the time is proportional to the days. On another network it adds
+  Without that second point the time is proportional to the days.
+  *Amended 2026-12-16:* that line is a cached rate. The reference run spun up 2000-2004 twice
+  before 2000-2009, so more than half its days read spool days its first pass built; a one-year
+  first run of Wyoming on 4 cores stepped 7.5 to 9.8 s a day (SLURM 22763237, 22764146, 22764939,
+  22765760, 22766489) and all five were killed at the 23:31 the line asked for. The same 41-day
+  run as the entries measured 405 s first and 192 s again on one node (SLURM 22767544.0, .1):
+  nothing had grown slower, a first run builds each new date's spool days. So when the snapshot
+  has an `again` entry of the same period, a first run is at least the `again` line plus
+  `(E − E_again) / u_e` for each date the draft steps through for the first time (the union of its
+  spin-up and its run; `u_e` the entries' period): a later spin-up loop and a run day inside the
+  spin-up add nothing. On another network it adds
   3.7e-5 s per cell of difference per simulated day, and never goes below the snapshot's own.
 - **Memory.** The entry's `maxRss`; on another network plus 14.3 KB per cell of difference,
   and never below the snapshot's own.

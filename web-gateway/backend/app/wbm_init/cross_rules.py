@@ -469,6 +469,26 @@ def simulated_days(ctx: Ctx) -> int | None:
     return days
 
 
+def distinct_days(ctx: Ctx) -> int | None:
+    """The dates among `simulated_days` that WBM steps through for the first time in the run: the
+    union of the spin-up's `Spinup.Start` to `Spinup.End` (when it loops) and the run's period. A
+    later spin-up loop, and a run day the spin-up already stepped through, reads the spool days the
+    first pass built (ADR 0048). None when `simulated_days` is."""
+    start = _run_date(ctx.text(RUN_START if ctx.text(RUN_START) else SPINUP_START))
+    end = _run_date(ctx.text(RUN_END))
+    if start is None or end is None or start[0] > end[0]:
+        return None
+    lo, hi = start[0], end[0]
+    days = (hi - lo).days + 1
+    loops = _int(ctx.text("Spinup.Loops"))
+    sp_start, sp_end = _date(ctx.text(SPINUP_START)), _date(ctx.text(SPINUP_END))
+    if loops > 0 and sp_start and sp_end and sp_start <= sp_end:
+        days += (sp_end - sp_start).days + 1
+        overlap = (min(sp_end, hi) - max(sp_start, lo)).days + 1
+        days -= max(0, overlap)
+    return days
+
+
 # ---------------------------------------------------------------------------
 # The rules that need no file
 # ---------------------------------------------------------------------------
