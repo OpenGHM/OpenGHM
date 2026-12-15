@@ -230,6 +230,35 @@ describe("nothing is sent until flush", () => {
   });
 });
 
+describe("two tabs on the same draft (ADR 0028: last write wins, per field)", () => {
+  it("a rename in a tab that never touched the description does not wipe the description another tab saved", async () => {
+    const tabB = { ...JOB, about: { name: "Run", description: "old" } } as Job;
+    // Tab A saved a new description meanwhile: the server holds it, tab B does not know.
+    const server = fakeServer({ ...tabB, about: { name: "Run", description: "written in tab A" } } as Job);
+    update.mockImplementation(server.impl);
+    const { result, set, base } = setup(tabB);
+
+    set({ ...base, name: "Renamed" });
+    await save(result);
+
+    expect(patches()).toEqual([{ about: { name: "Renamed" } }]);
+    expect(server.current.about).toEqual({ name: "Renamed", description: "written in tab A" });
+  });
+
+  it("a field changed in this tab still overwrites the other tab's value", async () => {
+    const tabB = { ...JOB, about: { name: "Run", description: "old" } } as Job;
+    const server = fakeServer({ ...tabB, about: { name: "Run", description: "written in tab A" } } as Job);
+    update.mockImplementation(server.impl);
+    const { result, set, base } = setup(tabB);
+
+    set({ ...base, description: "written in tab B" });
+    await save(result);
+
+    expect(patches()).toEqual([{ about: { description: "written in tab B" } }]);
+    expect(server.current.about).toEqual({ name: "Run", description: "written in tab B" });
+  });
+});
+
 describe("flush", () => {
   it("sends the difference once, at once, and says what the saved job holds", async () => {
     const server = fakeServer();
@@ -240,7 +269,7 @@ describe("flush", () => {
     const flushed = await save(result);
 
     expect(update).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith("job-1", { about: { name: "Run", description: null } });
+    expect(update).toHaveBeenCalledWith("job-1", { about: { name: "Run" } });
     expect(flushed).toEqual({ ok: true, job: server.current, withheld: [] });
     expect(result.current.state).toEqual({ kind: "saved", at: server.current.updated_at });
     expect(result.current.unsaved).toBe(false);
@@ -322,7 +351,7 @@ describe("flush", () => {
     await wait(0);
     expect(update).toHaveBeenCalledTimes(2);
     expect(patches()[1]).toEqual({
-      about: { name: "Run 2", description: null },
+      about: { name: "Run 2" },
       slurm_config: { cores: 8 },
     });
     expect(flushed).toMatchObject({ ok: true, job: { about: { name: "Run 2" } } });
@@ -371,7 +400,7 @@ describe("flush", () => {
     const { result, set, base } = setup();
     set({ ...withCores(base, 0), name: "Run" });
     const flushed = await save(result);
-    expect(patches()).toEqual([{ about: { name: "Run", description: null } }]);
+    expect(patches()).toEqual([{ about: { name: "Run" } }]);
     expect(flushed).toMatchObject({ ok: true, withheld: ["cores"] });
   });
 
@@ -481,8 +510,8 @@ describe("what the server answers", () => {
       await save(result);
 
       expect(patches()).toEqual([
-        { slurm_config: { cores: 99 }, about: { name: "Run", description: null } },
-        { about: { name: "Run", description: null } },
+        { slurm_config: { cores: 99 }, about: { name: "Run" } },
+        { about: { name: "Run" } },
       ]);
       expect(result.current.withheld).toEqual(["cores"]);
       expect(result.current.serverErrors).toEqual({ cores: "cores is too much" });
@@ -803,7 +832,7 @@ describe("resume", () => {
     expect(update).not.toHaveBeenCalled();
 
     await save(result);
-    expect(patches()).toEqual([{ about: { name: "Run", description: null } }]);
+    expect(patches()).toEqual([{ about: { name: "Run" } }]);
     expect(result.current.state.kind).toBe("saved");
   });
 
@@ -906,9 +935,9 @@ describe("the loop breaker", () => {
     set({ ...base, name: "Run" });
     await save(result);
     expect(patches().map((p) => p!.about)).toEqual([
-      { name: "Run", description: null },
-      { name: "Run 2", description: null },
-      { name: "Run", description: null },
+      { name: "Run" },
+      { name: "Run 2" },
+      { name: "Run" },
     ]);
   });
 });

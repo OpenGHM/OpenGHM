@@ -144,6 +144,18 @@ def test_about_keeps_the_keys_that_are_not_sent(client, db, draft):
     assert answered["name"] == "New name" and answered["keywords"] == ["runoff"]
 
 
+def test_a_name_only_patch_keeps_the_description_and_the_other_groups(client, db, draft):
+    # Two tabs: the second one only renames; what the first one saved is still there afterwards.
+    draft["about"] = {"name": "Old name", "description": "Written in the other tab"}
+    before = copy.deepcopy(draft)
+    response = _patch(client, about={"name": "New name"})
+    assert response.status_code == 200
+    assert _stored_about(db) == {"name": "New name", "description": "Written in the other tab"}
+    stored = db.jobs.docs["job-1"]
+    assert stored["parameters"] == before["parameters"]
+    assert stored["slurm_config"] == before["slurm_config"]
+
+
 def test_a_null_key_removes_that_key_only(client, db, draft):
     draft["about"] = {"name": "N", "description": "D", "keywords": ["k"]}
     assert _patch(client, about={"description": None}).status_code == 200

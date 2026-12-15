@@ -637,7 +637,7 @@ describe("saving is a button", () => {
     await act(async () => answer({ ok: true, data: { ...JOB, about: { name: "Colorado" }, updated_at: "2026-10-01T12:00:05.000Z" } }));
 
     expect(updateDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("job-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("job-1", { about: { name: "Colorado" } });
     expect(screen.getByText("Saved", { exact: false, ignore: HELP_ASIDE })).toBeTruthy();
     expect(screen.queryByText("Unsaved changes")).toBeNull();
     expect(toast.success).toHaveBeenCalledWith("Snapshot draft saved");
@@ -779,7 +779,7 @@ describe("the Post-processing choice is saved like the run period", () => {
     type("Colorado");
     pressSave();
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
-    expect(updateDraft.mock.calls[0][1]).toEqual({ about: { name: "Colorado", description: null } });
+    expect(updateDraft.mock.calls[0][1]).toEqual({ about: { name: "Colorado" } });
   });
 });
 
@@ -1071,7 +1071,7 @@ describe("leaving a stored draft", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/repository"));
     expect(updateDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("job-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("job-1", { about: { name: "Colorado" } });
     expect(toast.success).toHaveBeenCalledWith("Snapshot draft saved");
   });
 
@@ -1156,7 +1156,7 @@ describe("leaving a stored draft with the browser's Back and Forward", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(at()).toBe("/workspace"));
     expect(updateDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("job-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("job-1", { about: { name: "Colorado" } });
     expect(toast.success).toHaveBeenCalledWith("Snapshot draft saved");
     expect(push).not.toHaveBeenCalled();
   });
@@ -1492,7 +1492,7 @@ describe("submitting", () => {
     const dialog = await openSubmitDialog();
     // The flush ran before the dialog opened.
     expect(updateDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft.mock.calls[0][1]).toEqual({ about: { name: "Colorado", description: null } });
+    expect(updateDraft.mock.calls[0][1]).toEqual({ about: { name: "Colorado" } });
     expect(dialog.textContent).toContain("Fake Snapshot");
     expect(dialog.textContent).toContain("2001-01-01 to 2001-12-31");
 
@@ -1553,7 +1553,7 @@ describe("submitting", () => {
     expect(updateDraft).not.toHaveBeenCalled();
     pressSave();
     await waitFor(() => expect(updateDraft).toHaveBeenCalledTimes(1));
-    expect(updateDraft.mock.calls[0][1]).toEqual({ about: { name: "After the failure", description: null } });
+    expect(updateDraft.mock.calls[0][1]).toEqual({ about: { name: "After the failure" } });
     expect(replace).not.toHaveBeenCalled();
   });
 

@@ -134,6 +134,13 @@ them by itself.**
 - **Two tabs on one draft: the last write wins.** A draft is private to its
   owner, so the second tab is the same person.
 
+**A save sends only what this tab changed.** Last write wins, per field: the wizard keeps what it
+knows the server holds, and after a save it takes the answer only for the groups it sent. A save
+carries `about.name` and `about.description` separately, and `parameters`, `slurm_config` and
+`model_input_ids` each whole (the server replaces `parameters` as one object), each only when it differs
+from that baseline. Two tabs on one draft therefore do not wipe each other: a tab that only renamed
+does not send its stale description, while a field it did change still overwrites the other tab's.
+
 ## Alternatives considered
 
 | Option | Why it lost |

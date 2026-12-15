@@ -333,7 +333,7 @@ describe("Save as draft", () => {
     expect(deriveDraft).toHaveBeenCalledTimes(1);
     expect(deriveDraft).toHaveBeenCalledWith(dataset.id);
     expect(updateDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado" } });
     expect(toast.success).toHaveBeenCalledWith("Snapshot draft saved");
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -430,7 +430,7 @@ describe("Ctrl/Cmd+S in a new snapshot draft", () => {
     keydown({ key: "s", ctrlKey: true });
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace/new-1?step=review"));
     expect(deriveDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado" } });
     expect(replace).toHaveBeenCalledTimes(1);
   });
 });
@@ -512,7 +512,7 @@ describe("leaving a new snapshot draft", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save as draft" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/repository"));
     expect(deriveDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado" } });
     expect(toast.success).toHaveBeenCalledWith("Snapshot draft saved");
     expect(replace).not.toHaveBeenCalled();
   });
@@ -623,7 +623,7 @@ describe("leaving a new snapshot draft with the browser's Back and Forward", () 
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save as draft" }));
     await waitFor(() => expect(at()).toBe("/workspace"));
     expect(deriveDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado" } });
     expect(toast.success).toHaveBeenCalledWith("Snapshot draft saved");
     expect(replace).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
@@ -727,7 +727,7 @@ describe("Submit from the Run panel", () => {
     type("Colorado");
     const dialog = await openSubmitDialog();
     expect(deriveDraft).toHaveBeenCalledTimes(1);
-    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado", description: null } });
+    expect(updateDraft).toHaveBeenCalledWith("new-1", { about: { name: "Colorado" } });
     expect(dialog.textContent).toContain("Fake Snapshot");
     expect(dialog.textContent).toContain("2001-01-01 to 2001-12-31");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

@@ -49,7 +49,7 @@ describe("a save that works", () => {
     expect(derive).toHaveBeenCalledTimes(1);
     expect(derive).toHaveBeenCalledWith("snap-1");
     expect(update).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith("draft-1", { about: { name: "Run A", description: null } });
+    expect(update).toHaveBeenCalledWith("draft-1", { about: { name: "Run A" } });
     expect(result).toEqual({
       ok: true,
       job: named(created, "Run A"),
@@ -153,7 +153,7 @@ describe("a create that works and a fill that does not", () => {
 
     expect(derive).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledTimes(2);
-    expect(update).toHaveBeenLastCalledWith("draft-1", { about: { name: "Run A", description: null } });
+    expect(update).toHaveBeenLastCalledWith("draft-1", { about: { name: "Run A" } });
   });
 
   it("sends what is left out of a refused group: a start the server refuses does not take the name with it", async () => {
@@ -178,7 +178,7 @@ describe("a create that works and a fill that does not", () => {
     const result = await saver.save("snap-1", local, { dataset: null, snapshotState: "unavailable" });
     expect(update).toHaveBeenCalledTimes(2);
     expect(update.mock.calls[0][1]).toHaveProperty("parameters");
-    expect(update.mock.calls[1][1]).toEqual({ about: { name: "Run A", description: null } });
+    expect(update.mock.calls[1][1]).toEqual({ about: { name: "Run A" } });
     expect(result).toMatchObject({ ok: true, notSaved: ["start"], patchError: null });
   });
 
@@ -204,7 +204,7 @@ describe("a create that works and a fill that does not", () => {
     const { saver } = deps({ update });
     const result = await saver.save("snap-1", local, CTX);
     expect(update).toHaveBeenCalledTimes(2);
-    expect(update.mock.calls[1][1].about).toEqual({ name: "Run A", description: null });
+    expect(update.mock.calls[1][1].about).toEqual({ name: "Run A" });
     expect(update.mock.calls[1][1].parameters?.custom_params).toEqual({ "wbmParam.alpha": "6" });
     expect(result).toMatchObject({ ok: true, notSaved: ["custom"], patchError: null });
   });
@@ -218,7 +218,7 @@ describe("a create that works and a fill that does not", () => {
     };
     const result = await saver.save("snap-1", local, CTX);
     expect(update).toHaveBeenCalledTimes(1);
-    expect(update.mock.calls[0][1]).toEqual({ about: { name: "Run A", description: null } });
+    expect(update.mock.calls[0][1]).toEqual({ about: { name: "Run A" } });
     expect(result).toMatchObject({ ok: true, notSaved: ["start"], patchError: null });
   });
 });

@@ -239,9 +239,16 @@ describe("buildDraftPatch: each group sends only its own keys", () => {
     expect(patch!.slurm_config).toEqual({ cores: 16 });
   });
 
-  it("name and description: only those two keys, so the other citation fields are left alone", () => {
+  it("name and description both changed: those two keys, so the other citation fields are left alone", () => {
     const { patch } = buildDraftPatch(edited(job, { name: "Run B", description: "new" }), job, FOUND);
     expect(patch).toEqual({ about: { name: "Run B", description: "new" } });
+  });
+
+  it("only the changed key of about is sent: a rename leaves the description out, and the reverse", () => {
+    const stored = draft({ about: { name: "Run A", description: "why" } });
+    expect(buildDraftPatch(edited(stored, { name: "Run B" }), stored, FOUND).patch).toEqual({ about: { name: "Run B" } });
+    expect(buildDraftPatch(edited(stored, { description: "new" }), stored, FOUND).patch).toEqual({ about: { description: "new" } });
+    expect(buildDraftPatch(edited(stored, { description: "" }), stored, FOUND).patch).toEqual({ about: { description: null } });
   });
 
   it("two groups changed: both are sent, neither carries the other's keys", () => {
@@ -278,7 +285,7 @@ describe("buildDraftPatch: each group sends only its own keys", () => {
 
   it("an empty name becomes null, which removes the key", () => {
     const { patch } = buildDraftPatch(edited(job, { name: "   " }), job, FOUND);
-    expect(patch).toEqual({ about: { name: null, description: null } });
+    expect(patch).toEqual({ about: { name: null } });
   });
 
   it("variables are sent in the snapshot's order, whatever order they were ticked in", () => {
@@ -422,7 +429,7 @@ describe("buildDraftPatch: a group the server refused", () => {
   it("is withheld, with the server's words, while its value is the refused one; the others still go", () => {
     const refusals = refuseGroups({}, sent, { message: "Too many.", paths: ["slurm_config.cores"] });
     const out = buildDraftPatch(local, job, FOUND, refusals);
-    expect(out.patch).toEqual({ about: { name: "Run B", description: null } });
+    expect(out.patch).toEqual({ about: { name: "Run B" } });
     expect(out.withheld).toEqual(["cores"]);
     expect(out.errors).toEqual({ cores: "Too many." });
   });

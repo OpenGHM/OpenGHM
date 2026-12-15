@@ -359,14 +359,18 @@ export function buildDraftPatch(
     }
   }
 
-  // Review.
-  if (want.name !== have.name || want.description !== have.description) {
-    const about: AboutUpdate = { name: want.name, description: want.description };
+  // Review: only a key that differs from the saved copy is sent, so a tab that changed the name
+  // does not write back the description it never touched (ADR 0028, last write wins per field).
+  // The server merges `about` key by key, so a missing key is left as it is.
+  const nameChanged = want.name !== have.name;
+  const descriptionChanged = want.description !== have.description;
+  if (nameChanged || descriptionChanged) {
+    const about: AboutUpdate = {};
+    if (nameChanged) about.name = want.name;
+    if (descriptionChanged) about.description = want.description;
     const refusal = refusedGroup(refusals, "about", about);
     if (refusal) {
-      // `about` is refused as one group, but only a field that differs from the saved copy is unsaved: an
-      // untouched description is not "not saved" because the name beside it was refused.
-      const differs = { name: want.name !== have.name, description: want.description !== have.description };
+      const differs = { name: nameChanged, description: descriptionChanged };
       const unsaved = refusal.fields.filter((f) => differs[f as "name" | "description"] ?? true);
       withhold(unsaved.length > 0 ? unsaved : refusal.fields, refusal.message);
     } else patch.about = about;

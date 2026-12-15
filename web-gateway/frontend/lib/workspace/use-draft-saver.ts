@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { updateDraft } from "@/lib/jobs/actions";
-import type { ActionResult, Job } from "@/lib/jobs/types";
+import type { ActionResult, DraftUpdateRequest, Job, PartialAbout } from "@/lib/jobs/types";
 import { writeDraftCache } from "@/lib/workspace/draft-cache";
 import {
   buildDraftPatch,
@@ -96,6 +96,10 @@ interface Failure {
 /** What the save loop has learned; the render reads it, the loop writes it. */
 interface Engine {
   saved: Job;
+  /** What this tab knows the server holds, field by field: what the diff is taken against.
+   *  `saved` with the fields this tab never sent kept as they were when it last knew them, so
+   *  another tab's save to a field this one did not change is not written back (ADR 0028). */
+  base: Job;
   refusals: ServerRefusals;
   failure: Failure | null;
   halt: Halt | null;
@@ -120,6 +124,31 @@ const isRetryable = (status: number | undefined) =>
   status === undefined || status >= 500 || status === 408 || status === 429;
 
 /**
+ * The baseline after a save: the answer for what the patch carried, the previous baseline for
+ * the rest. A field this tab did not send keeps the value this tab last knew, so another tab's
+ * change to it is neither written back nor taken for an unsaved edit here. The answer, not
+ * what was typed, stands for what was sent, so a value the server stores differently still
+ * settles. A list of model inputs may repoint the parameters, so it brings them with it.
+ */
+function advanceBase(base: Job, answer: Job, patch: DraftUpdateRequest): Job {
+  const next: Job = { ...answer };
+  if (patch.about === undefined) next.about = base.about;
+  else if (patch.about !== null) {
+    const about: Record<string, unknown> = { ...(base.about ?? {}) };
+    const answered = (answer.about ?? {}) as Record<string, unknown>;
+    for (const key of Object.keys(patch.about)) {
+      if (answered[key] != null) about[key] = answered[key];
+      else delete about[key];
+    }
+    next.about = Object.keys(about).length > 0 ? (about as PartialAbout) : null;
+  }
+  if (patch.parameters === undefined && !("model_input_ids" in patch)) next.parameters = base.parameters;
+  if (patch.slurm_config === undefined) next.slurm_config = base.slurm_config;
+  if (!("model_input_ids" in patch)) next.model_input_ids = base.model_input_ids;
+  return next;
+}
+
+/**
  * The save loop, apart from React so that its one request in flight is a plain
  * variable. It also holds the `Engine` the screen reads, as an external store:
  * `subscribe` and `getEngine` are for `useSyncExternalStore`. Nothing in it
@@ -128,6 +157,7 @@ const isRetryable = (status: number | undefined) =>
 function createSaver(initialSaved: Job, initialLatest: Latest) {
   let engine: Engine = {
     saved: initialSaved,
+    base: initialSaved,
     refusals: {},
     failure: null,
     halt: null,
@@ -152,8 +182,8 @@ function createSaver(initialSaved: Job, initialLatest: Latest) {
 
   const diff = () => {
     const { local, ctx } = host.latest();
-    const { saved, refusals } = host.engine();
-    return buildDraftPatch(local, saved, ctx, refusals);
+    const { base, refusals } = host.engine();
+    return buildDraftPatch(local, base, ctx, refusals);
   };
 
   /**
@@ -200,7 +230,13 @@ function createSaver(initialSaved: Job, initialLatest: Latest) {
         lastRefused = null;
         // The response is the new baseline and nothing else: the local copy is
         // what the person is typing into and is never overwritten by it.
-        host.commit({ saved: result.data, failure: null, inflight: false, stall: null });
+        host.commit({
+          saved: result.data,
+          base: advanceBase(host.engine().base, result.data, patch),
+          failure: null,
+          inflight: false,
+          stall: null,
+        });
         continue;
       }
 
@@ -365,8 +401,8 @@ export function useDraftSaver({
   const signedInAgain = useCallback(() => saver.signedInAgain(), [saver]);
 
   const { patch, withheld, errors } = useMemo(
-    () => buildDraftPatch(local, engine.saved, ctx, engine.refusals),
-    [local, ctx, engine.saved, engine.refusals]
+    () => buildDraftPatch(local, engine.base, ctx, engine.refusals),
+    [local, ctx, engine.base, engine.refusals]
   );
   const stalled =
     patch !== null &&

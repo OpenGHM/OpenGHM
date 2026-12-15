@@ -433,7 +433,10 @@ take a basis ref (`lib/jobs/basis.ts`: the id, or `code:<name>:<version>`) that 
 filled from `GET /jobs/derive/{id}` and creates nothing until the person presses
 **Save as draft** or submits, which derives the draft, sends the edits as one
 `PATCH` and opens the stored draft. A stored draft's **Save draft** button, or
-Ctrl/Cmd+S, writes its edits; nothing saves by itself. While the wizard differs from
+Ctrl/Cmd+S, writes its edits; nothing saves by itself. A save sends only the groups that
+changed in this tab since it last knew the server's copy (`about` only the changed `name` or
+`description`; `parameters`, `slurm_config` and `model_input_ids` each whole or not at all), so a field
+another tab saved and this one did not touch is not written back; a field it did change overwrites. While the wizard differs from
 what is stored, a reload, a link out of it and Back or Forward ask first
 (`web-gateway/frontend/lib/workspace/leave-guard.ts`).
 
