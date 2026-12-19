@@ -9,6 +9,7 @@ import pytest
 
 from app.services import email as email_service
 from app.services.email_templates import (
+    admin_message_email,
     link_confirmation_email,
     new_registration_email,
     password_reset_email,
@@ -35,6 +36,9 @@ def test_every_email_carries_the_link_in_both_parts(email):
     assert LINK in email.text
     assert "Hi Ada," in email.html and email.text.startswith("Hi Ada,")
     assert "OpenGHM" in email.html and "Replies to it are not read." in email.text
+    # No "Sent by <site>" line: neither the host nor the site address closes a mail.
+    assert "Sent by" not in email.html and "Sent by" not in email.text
+    assert "Replies to it are not read." in email.html
 
 
 def test_the_subjects_name_what_each_email_is_for():
@@ -78,6 +82,25 @@ def test_send_email_sends_both_parts(monkeypatch):
     ]
 
 
+def test_with_account_email_off_nothing_is_sent_and_the_link_is_logged(monkeypatch, caplog):
+    sent = []
+
+    async def fake_send(params):
+        sent.append(params)
+
+    monkeypatch.setattr(email_service.settings, "RESEND_API_KEY", "re_test")
+    monkeypatch.setattr(email_service.settings, "ACCOUNT_EMAIL_ENABLED", False)
+    monkeypatch.setattr(email_service.settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(email_service.resend.Emails, "send_async", fake_send)
+    with caplog.at_level("INFO", logger="app.services.email"):
+        asyncio.run(
+            email_service.send_email("ada@example.org", verification_email("Ada", LINK))
+        )
+    assert sent == []
+    assert LINK in caplog.text
+    assert "ACCOUNT_EMAIL_ENABLED" in caplog.text
+
+
 def test_without_a_key_development_logs_the_text_with_its_link(monkeypatch, caplog):
     monkeypatch.setattr(email_service.settings, "RESEND_API_KEY", "")
     monkeypatch.setattr(email_service.settings, "ENVIRONMENT", "development")
@@ -115,3 +138,16 @@ def test_the_registration_notice_names_the_person_and_escapes_what_they_typed():
     assert "<b>Ada</b>" not in message.html and "&lt;b&gt;Ada&lt;/b&gt;" in message.html
     assert "not given" in message.text and "not verified yet" in message.text
     assert LINK in message.text
+
+
+def test_an_admin_message_has_no_greeting_button_or_closing():
+    message = admin_message_email("Maintenance <Sat>", "First.\nSecond.\n\nThird.")
+    assert message.subject == "Maintenance <Sat>"
+    assert "Maintenance &lt;Sat&gt;" in message.html and "<Sat>" not in message.html
+    assert "First.<br>Second." in message.html and "Third." in message.html
+    assert "Hi " not in message.html and "<a href=\"https://dev" not in message.html
+    assert "If the button does not work" not in message.html
+    assert message.text.startswith("First.\nSecond.\n\nThird.")
+    # It can be answered, so it does not say that replies are not read.
+    assert "Replies to it are not read" not in message.text + message.html
+    assert "Sent by" not in message.text + message.html

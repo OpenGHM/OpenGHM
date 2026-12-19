@@ -67,7 +67,7 @@ function failureCopy(
   }
 }
 
-function formatPercent(fraction: number): string {
+export function formatPercent(fraction: number): string {
   const pct = fraction * 100;
   return `${pct < 10 ? pct.toFixed(1) : pct.toFixed(0)}%`;
 }

@@ -150,6 +150,10 @@ async def lifespan(app: FastAPI):
 
     # Looked up by equality on every POST /auth/refresh; unique so a hash
     # collision can't resolve one token to two sessions.
+    # The Email page's sent-message history, newest first (app.services.admin_mail).
+    await db.admin_emails.create_index("sent_at")
+    await db.admin_email_attachments.create_index([("state", 1), ("created_at", 1)])
+
     await db[sessions.COLLECTION].create_index("token_hash", unique=True)
     await db[sessions.COLLECTION].create_index("user_id")
     # TTL index: Mongo reaps sessions once they pass expires_at, so expired

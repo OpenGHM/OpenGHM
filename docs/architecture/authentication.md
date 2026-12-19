@@ -25,7 +25,7 @@ permissions are their own enum in `web-gateway/backend/app/core/roles.py`:
 ```
 guest  repository:view
 user   + job:submit, job:view:own, job:cancel:own, job:edit:own, job:delete:own
-staff  + job:view:any, job:cancel:any, user:view:any, repository:manage, content:manage
+staff  + job:view:any, job:cancel:any, user:view:any, repository:manage, content:manage, email:manage
 admin  + user:manage, job:publish:any, system:view, system:manage
 ```
 
@@ -41,7 +41,10 @@ person's draft
 private work public.
 `system:view` gates the System page and the Anvil scratch read, `system:manage`
 clearing the spool cache. `content:manage` gates every write to the Community
-page and the home page's feed (`/admin/community`, `/admin/home`).
+page and the home page's feed (`/admin/community`, `/admin/home`). `email:manage`
+gates the Email page, all of it: the quota, the senders, sending, the sent
+messages and the files attached to a message (`/admin/email`). It is separate
+from `system:*` so that staff can mail people without seeing the system page.
 
 **Running a simulation needs more than a role**
 ([ADR 0024](../decisions/0024-who-may-run-a-simulation.md)). Every simulation spends
@@ -70,7 +73,8 @@ not trust the token. They read the user's document at call time, through
   or a completed CILogon sign-up) mails `ADMIN_NOTIFY_EMAIL` (default
   `admin@openghm.org`; a comma-separated list mails each address; empty turns it off) a link to the user's admin page, where the
   "Can run simulations" switch is. It is best-effort: a mail failure never fails the
-  registration.
+  registration. `ACCOUNT_EMAIL_ENABLED=false` (the local compose file sets it) turns off every
+  account mail, this one included: each is logged with its link instead.
 - **A mock identity** (`security.py`'s `MOCK_USERS`) never submits, in any
   environment, even if a user document carries its id. It has no document
   unless someone creates one, so it cannot create snapshot drafts either
@@ -474,6 +478,6 @@ password hash and the CILogon fields (§3).
 - **The admin console.** `/admin` opens for staff and admin; any other role sees
   a page that says so. Staff get Overview, Users, Simulations and the Audit log,
   read-only (a user's role and status controls and their device list are the
-  admin's), and Home and Community (`content:manage`). Admin also gets System
+  admin's), Home and Community (`content:manage`) and Email (`email:manage`). Admin also gets System
   (`system:view`). The frontend hides what a role cannot use, and the backend
   decides again on every call ([gateway.md §7](gateway.md#7-audit-log)).

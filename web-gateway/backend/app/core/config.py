@@ -76,10 +76,26 @@ class Settings(BaseSettings):
     # Empty RESEND_API_KEY means "log instead of send" (local dev default).
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "no-reply@openghm.org"
+    # The addresses an administrator may send a message from (the admin console's
+    # Email page). All are on the domain Resend has verified; replies reach a
+    # person through the domain's forwarding (ops/docs/reference/email.md). The
+    # first is the default.
+    EMAIL_SENDERS: list[str] = [
+        "admin@openghm.org",
+        "info@openghm.org",
+        "dev@openghm.org",
+        "workshop@openghm.org",
+    ]
     # Told when someone registers, so an administrator can permit them to run
     # simulations (ADR 0024). One address or a comma-separated list; empty turns
     # the notice off.
     ADMIN_NOTIFY_EMAIL: str = "admin@openghm.org"
+    # False stops every account mail (verification, password reset, link
+    # confirmation, the registration notice): each is logged instead, with its
+    # link, as when no key is set. The local stack turns it off so a test
+    # registration cannot reach a real inbox or bounce off an invented address.
+    # The admin console's Email page is not an account mail and still sends.
+    ACCOUNT_EMAIL_ENABLED: bool = True
     # Used to build links embedded in emails (reset/verify pages live on the
     # frontend, not this API) — must be the user-facing origin, not BACKEND_URL.
     FRONTEND_URL: str = "http://localhost:3100"

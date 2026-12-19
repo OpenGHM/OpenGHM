@@ -204,3 +204,96 @@ export interface SpoolClearResponse {
   skipped_leased: number;
   deleted: { variant_dir: string; unit: string; files: number; bytes: number }[];
 }
+
+/** One of Resend's quota windows. `limit` and `remaining` are null when the
+ *  plan has no cap for it (a paid plan has no daily cap). */
+export interface EmailQuotaWindow {
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  sent: number;
+  received: number;
+  resets_at: string;
+}
+
+/** GET /api/v1/admin/email/usage: Resend's own count, read at each call. */
+export interface EmailUsageResponse {
+  daily: EmailQuotaWindow;
+  monthly: EmailQuotaWindow;
+  checked_at: string;
+}
+
+/** POST /api/v1/admin/email/send. */
+export interface EmailSendResponse {
+  sent: number;
+  sender: string;
+  recipients: string[];
+  ids: string[];
+  /** The stored record; null when it could not be written (the mail is out). */
+  history_id: string | null;
+  /** Addresses the message did not go to. Non-empty is a partial send; the rest went out. */
+  failed: EmailSendFailure[];
+}
+
+export interface EmailSendFailure {
+  address: string;
+  message: string;
+}
+
+/** POST /api/v1/admin/email/attachments: a file staged for the next send. */
+export interface EmailAttachment {
+  id: string;
+  filename: string;
+  size: number;
+  content_type: string;
+}
+
+/** A file of a sent message; `inline` when the text shows it as an image. */
+export interface EmailAttachmentInfo extends EmailAttachment {
+  inline: boolean;
+}
+
+/** GET /api/v1/admin/email/senders. */
+export interface EmailSendersResponse {
+  senders: string[];
+  default: string;
+}
+
+/** What Resend last reported for a message (`last_event`), or "unknown" before it was asked. */
+export type EmailEvent = string;
+
+/** One row of the sent-message history. `status_counts` is event -> recipients. */
+export interface EmailHistoryItem {
+  id: string;
+  sent_at: string;
+  sender: string;
+  subject: string;
+  actor_email: string | null;
+  recipient_count: number;
+  status_counts: Record<EmailEvent, number>;
+  status_checked_at: string | null;
+  attachment_count: number;
+}
+
+export interface EmailRecipientStatus {
+  address: string;
+  resend_id: string;
+  last_event: EmailEvent | null;
+}
+
+/** GET /api/v1/admin/email/history/{id}: the text as typed and each address's status. */
+export interface EmailHistoryDetail extends EmailHistoryItem {
+  body: string;
+  /** The message as sent (sanitized); an inline image is `cid:<attachment id>`. Null for a plain-text message. */
+  html: string | null;
+  attachments: EmailAttachmentInfo[];
+  recipients: EmailRecipientStatus[];
+}
+
+/** GET /api/v1/admin/email/history. */
+export interface EmailHistoryListResponse {
+  items: EmailHistoryItem[];
+  has_more: boolean;
+  /** Why the delivery status could not be refreshed, when it was asked for. */
+  refresh_error: string | null;
+}

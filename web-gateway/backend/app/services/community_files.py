@@ -11,7 +11,7 @@ for a stand-in with the same methods (tests/test_community.py).
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -212,9 +212,15 @@ def _too_large() -> UploadRefused:
     )
 
 
-async def read_upload(request: Request) -> UploadFile:
+async def read_upload(
+    request: Request,
+    limit: int = MAX_UPLOAD_BYTES,
+    too_large: Callable[[], UploadRefused] = _too_large,
+) -> UploadFile:
     """The `file` part of a multipart request, read from the wire with the limit
-    applied as the bytes arrive.
+    applied as the bytes arrive. `limit` and `too_large` are the Community
+    page's own unless another upload (the admin Email page's attachments) asks
+    for its own.
 
     FastAPI's own `UploadFile` parameter would spool the whole body to a
     temporary file before the route ran, whatever its size; this reads the
@@ -224,15 +230,15 @@ async def read_upload(request: Request) -> UploadFile:
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         raise UploadRefused(415, "multipart_required", "Send the file as multipart/form-data, in the field 'file'.")
     length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > MAX_UPLOAD_BYTES + _BODY_OVERHEAD:
-        raise _too_large()
+    if length.isdigit() and int(length) > limit + _BODY_OVERHEAD:
+        raise too_large()
 
     async def limited():
         total = 0
         async for chunk in request.stream():
             total += len(chunk)
-            if total > MAX_UPLOAD_BYTES + _BODY_OVERHEAD:
-                raise _too_large()
+            if total > limit + _BODY_OVERHEAD:
+                raise too_large()
             yield chunk
 
     try:

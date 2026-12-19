@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from html import escape
-from urllib.parse import urlsplit
 
 from app.core.config import settings
 
@@ -51,17 +50,53 @@ def _render(
     subject: str,
     preheader: str,
     heading: str,
-    name: str,
+    name: str | None,
     paragraphs: list[str],
-    action: _Action,
-    expiry: str,
-    closing: str,
+    action: _Action | None,
+    expiry: str | None,
+    closing: str | None,
+    automated: bool = True,
+    rich: tuple[str, str] | None = None,
 ) -> Email:
-    site = settings.FRONTEND_URL.rstrip("/")
-    host = urlsplit(site).netloc or site
     p_style = f"margin:0 0 16px;font-size:15px;line-height:24px;color:{_BODY};"
-    body = "".join(f'<p style="{p_style}">{escape(p)}</p>' for p in paragraphs)
-    url = escape(action.url, quote=True)
+    # A newline inside a paragraph is a line break: an administrator's message
+    # is typed, not templated.
+    body = "".join(
+        f'<p style="{p_style}">{escape(p).replace(chr(10), "<br>")}</p>' for p in paragraphs
+    )
+    if rich is not None:
+        # (html, text) already sanitized by app.services.email_html: its own
+        # block tags carry their styles, so it goes in as it is.
+        body = rich[0]
+    greeting = f'<p style="{p_style}">Hi {escape(name)},</p>\n' if name else ""
+    if action:
+        url = escape(action.url, quote=True)
+        action_html = f"""<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 12px;">
+<tr><td style="background:{_PRIMARY};border-radius:8px;">
+<a href="{url}" style="display:inline-block;padding:12px 24px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">{escape(action.label)}</a>
+</td></tr>
+</table>
+<p style="margin:0 0 24px;font-size:13px;line-height:20px;color:{_MUTED};">{escape(expiry or "")}</p>
+<p style="margin:0 0 6px;font-size:13px;line-height:20px;color:{_MUTED};">If the button does not work, copy this link into your browser:</p>
+<p style="margin:0 0 24px;font-size:13px;line-height:20px;word-break:break-all;"><a href="{url}" style="color:{_PRIMARY};">{url}</a></p>
+"""
+    else:
+        action_html = ""
+    # An administrator's message can be answered (the sender address forwards to a
+    # person), so only the automatic emails say that replies are not read.
+    footer_note = "This is an automated message. Replies to it are not read." if automated else ""
+    footer_html = (
+        f'<tr><td style="padding:20px 32px;text-align:center;font-size:12px;line-height:18px;color:{_MUTED};">\n'
+        f"{escape(footer_note)}\n</td></tr>\n"
+        if footer_note
+        else ""
+    )
+    closing_html = (
+        f'<hr style="border:0;border-top:1px solid {_RULE};margin:0 0 20px;">\n'
+        f'<p style="margin:0;font-size:13px;line-height:20px;color:{_MUTED};">{escape(closing)}</p>\n'
+        if closing
+        else ""
+    )
 
     html = f"""<!doctype html>
 <html lang="en">
@@ -82,24 +117,9 @@ def _render(
 </td></tr>
 <tr><td style="background:#ffffff;border:1px solid {_RULE};border-top:0;border-radius:0 0 12px 12px;padding:32px;">
 <h1 style="margin:0 0 20px;font-size:22px;line-height:30px;font-weight:700;color:{_INK};">{escape(heading)}</h1>
-<p style="{p_style}">Hi {escape(name)},</p>
-{body}
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 12px;">
-<tr><td style="background:{_PRIMARY};border-radius:8px;">
-<a href="{url}" style="display:inline-block;padding:12px 24px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">{escape(action.label)}</a>
-</td></tr>
-</table>
-<p style="margin:0 0 24px;font-size:13px;line-height:20px;color:{_MUTED};">{escape(expiry)}</p>
-<p style="margin:0 0 6px;font-size:13px;line-height:20px;color:{_MUTED};">If the button does not work, copy this link into your browser:</p>
-<p style="margin:0 0 24px;font-size:13px;line-height:20px;word-break:break-all;"><a href="{url}" style="color:{_PRIMARY};">{url}</a></p>
-<hr style="border:0;border-top:1px solid {_RULE};margin:0 0 20px;">
-<p style="margin:0;font-size:13px;line-height:20px;color:{_MUTED};">{escape(closing)}</p>
-</td></tr>
-<tr><td style="padding:20px 32px;text-align:center;font-size:12px;line-height:18px;color:{_MUTED};">
-Sent by <a href="{escape(site, quote=True)}" style="color:{_MUTED};">OpenGHM Gateway</a> ({escape(host)}).<br>
-This is an automated message. Replies to it are not read.
-</td></tr>
-</table>
+{greeting}{body}
+{action_html}{closing_html}</td></tr>
+{footer_html}</table>
 </td></tr>
 </table>
 </body>
@@ -107,14 +127,16 @@ This is an automated message. Replies to it are not read.
 """
 
     text = "\n\n".join(
-        [
-            f"Hi {name},",
-            *paragraphs,
-            f"{action.label}: {action.url}",
-            expiry,
+        part
+        for part in [
+            f"Hi {name}," if name else None,
+            *([rich[1]] if rich is not None else paragraphs),
+            f"{action.label}: {action.url}" if action else None,
+            expiry if action else None,
             closing,
-            f"-- \nOpenGHM Gateway ({site})\nThis is an automated message. Replies to it are not read.",
+            f"-- \n{footer_note}" if footer_note else None,
         ]
+        if part
     )
     return Email(subject=subject, html=html, text=text + "\n")
 
@@ -219,4 +241,43 @@ def password_reset_email(name: str, link: str, *, has_password: bool = True) -> 
         expiry="This link expires in 1 hour.",
         closing="If you did not ask for this, you can ignore this email. "
         "Your password stays as it is.",
+    )
+
+
+def admin_message_email(subject: str, message: str) -> Email:
+    """A message an administrator typed in the console, in the same layout.
+
+    Paragraphs are split on blank lines; a single newline stays a line break.
+    There is no greeting (it goes to many people), no button and no closing.
+    """
+    paragraphs = [p.strip("\n") for p in message.replace("\r\n", "\n").split("\n\n")]
+    return _render(
+        subject=subject,
+        preheader=next((p for p in paragraphs if p.strip()), subject)[:90],
+        heading=subject,
+        name=None,
+        paragraphs=[p for p in paragraphs if p.strip()],
+        action=None,
+        expiry=None,
+        closing=None,
+        automated=False,
+    )
+
+
+def admin_message_email_html(subject: str, html: str, text: str) -> Email:
+    """A message written in the console's rich editor, in the same layout as
+    `admin_message_email`. `html` and `text` are what
+    `app.services.email_html.sanitize` returned: the markup is allow-listed and
+    carries its own styles, and `text` is the plain-text part."""
+    return _render(
+        subject=subject,
+        preheader=(next((line for line in text.splitlines() if line.strip()), "") or subject)[:90],
+        heading=subject,
+        name=None,
+        paragraphs=[],
+        action=None,
+        expiry=None,
+        closing=None,
+        automated=False,
+        rich=(html, text),
     )

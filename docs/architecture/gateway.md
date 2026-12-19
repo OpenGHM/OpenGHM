@@ -55,6 +55,8 @@ What each arrow is:
   registration through when Google cannot be reached.
 - **Resend** sends verification, password-reset and account-linking email from the
   backend (`web-gateway/backend/app/services/email.py`); with no key it logs instead.
+  The admin console's Email page sends a typed message through it and shows the quota
+  ([the admin console](#the-admin-console)).
 - **Redis** is not in the path: nothing reads `REDIS_URL` (§6).
 
 **The browser never calls FastAPI.** It is enforced by deployment, not
@@ -2181,6 +2183,7 @@ every call.
 | Simulations | every user's snapshot drafts, with status and owner filters | `GET /jobs?user_id=*` (`job:view:any`) |
 | Audit log | events by category, actor and day range | `GET /admin/audit-log`, `GET /admin/user-labels` (`user:view:any`) |
 | System | dependency health, which integrations are configured, runtime settings, Anvil scratch (below) | `GET /admin/system`, `GET /admin/anvil/scratch` (`system:view`), `POST /admin/anvil/spool-cache/clear` (`system:manage`) |
+| Email | Resend's daily and monthly quota, a rich-text form (images, files) that sends one message to up to 50 addresses, and the sent messages (below) | everything under `/admin/email` (`email:manage`, admin and staff) |
 | Home, Community | the CMS ([the home feed](#the-home-pages-latest-snapshots-news), [the Community page](#the-community-page)) | `/admin/home`, `/admin/community` (`content:manage`) |
 
 `GET /admin/metrics/jobs` and `/registrations` take `days` (1 to 365, default 30),
@@ -2191,3 +2194,67 @@ MongoDB ping (2 s) and the state of the SLURM client without connecting to Anvil
 whether CILogon's handoff secret, Resend and reCAPTCHA are set and whether mock auth
 is on, and a few runtime settings; it never repeats an exception's text. `GET
 /health` is the unauthenticated probe: `{status, environment}`.
+
+The Email page (admin and staff, `email:manage`) asks Resend for its quota and sends one message to a list.
+`GET /admin/email/usage` is Resend's `GET /usage` read at each call: used, limit and what
+is left for the UTC day and the month, with the limit null where the plan has none (the
+free plan has a daily cap of 100 and a monthly one of 3,000, and counts mail received as
+well as sent; a paid plan has no daily cap). After a send the page shows the new count at
+once and reads the quota again until Resend's count has caught up, since it can trail a
+send by seconds.
+
+`POST /admin/email/send` takes `to` (1 to 50 addresses), a `sender`, a one-line `subject`
+and the message: `html` from the page's rich editor (up to 200,000 characters), or a
+plain-text `body`. Each address gets its own copy, in the layout of the account emails but
+without a greeting, a button or a footer, since the sender addresses forward to a person.
+`sender` is one of `EMAIL_SENDERS` (`admin@`, `info@`, `dev@` and `workshop@openghm.org`;
+`GET /admin/email/senders` lists them, 422 `sender_not_allowed` for any other). The
+`html` is never passed through: `app/services/email_html.py` rewrites it with an
+allow-list (paragraphs, headings, lists, quotes, code, rules, bold, italic, underline,
+strike, links to `http(s):` or `mailto:`, and images) and gives each tag the inline style
+a mail client needs; scripts, remote or `data:` images and other markup are dropped, and a
+plain-text alternative is built beside it (422 `message_empty` if nothing is left). The
+editor keeps tables and colours out of a paste for the same reason.
+
+Files go up first, one by one: `POST /admin/email/attachments` (multipart `file`, at most
+10 MiB, 413 `attachment_too_large`; a type mail providers refuse, such as `.exe`, is 415
+`attachment_type_not_allowed`) stores the bytes in the GridFS bucket `email_attachments`
+with their facts in `admin_email_attachments`; `GET` returns them (images inline, anything
+else as a download, always `nosniff`) and `DELETE` removes one that has not been sent. A
+file never sent is removed after a day, at the next upload. The send names them in
+`attachments` (at most 10, 10 MiB together, 422 `attachments_too_large` or
+`attachment_not_found`); an image the `html` shows by the attachment route is sent inline
+(`cid:`) and the rest as ordinary attachments. Resend's batch endpoint takes no
+attachments, so a message with files goes one address at a time (about four a second, each
+with its own idempotency key, one retry on a rate limit) where one without goes in a single
+batch call. A message with files can end half done: the response is 200 with the addresses
+reached and `failed` for the others (502 `email_send_failed` only if none went out), and
+the page keeps the message and puts just the failed addresses back in To for a retry,
+which may use the same files again.
+
+The send reads the quota first and refuses the whole list, 409 `daily_quota_exceeded` or
+`monthly_quota_exceeded`, when it would not fit; if Resend will not report the quota it
+sends anyway and Resend enforces its own limit. Both routes answer 503
+`email_not_configured` without `RESEND_API_KEY`, and 502 `email_usage_failed` or
+`email_send_failed` with Resend's own words. A send is one `email_sent` audit event
+(category system) naming the subject, the sender, the addresses, the file names and
+Resend's ids, and one document in `admin_emails` holding the text and the sanitized HTML as
+sent, who sent it, the attached files and one entry per address with Resend's message id
+and the last event Resend reported for it. `GET /admin/email/history` lists them newest
+first (`before`, `limit`) and `GET /admin/email/history/{id}` returns one with its message
+and files; the page shows the HTML in a fully sandboxed frame. Both take `refresh`, which
+asks Resend (`GET /emails`, newest first, up to 5 pages of 100, matched by message id) for
+the status of recent messages that have not reached a final event (`delivered`, `bounced`,
+`complained`, `failed`, `suppressed`, `canceled`, `opened`, `clicked`), and answer with the
+stored status and `refresh_error` when Resend cannot be asked. Resend keeps only the
+subject and last event; the message, the files and the sender are ours. `delivered` means
+the receiving server accepted the mail: it is not proof that it reached an inbox (a
+hotmail.com address was `delivered` and received nothing, see `ops/docs/reference/email.md`).
+
+Account mail (verification, password reset, link confirmation, the registration notice)
+does not go through these routes. `ACCOUNT_EMAIL_ENABLED=false`, which the local compose
+file sets, logs each one instead of sending it ([local-development.md](local-development.md)).
+The key must be allowed to read usage: Resend's changelog says to call it with a full-access
+key, and whether the deployed key is one is not verified (open). A send with files and the
+`cid:` images have been tested against a fake of Resend only; no real mail with an
+attachment has been sent (open).

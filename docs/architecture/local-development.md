@@ -35,7 +35,12 @@ the local backend honours `X-Mock-Role` ([authentication.md](authentication.md#2
 the frontend sends it only under `next dev` and only when a session carries no
 backend token. The sign-in page's "Dev quick login" buttons exist only under `next dev`
 (see the seed, below). With no `RESEND_API_KEY` the backend logs each email's body
-instead of sending it. With no `RECAPTCHA_SECRET_KEY` registration skips the captcha,
+instead of sending it. The compose file also sets `ACCOUNT_EMAIL_ENABLED=false` on the
+backend, so account mail (verification, password reset, link confirmation and the
+registration notice to `ADMIN_NOTIFY_EMAIL`) is logged with its link and never sent, even
+when `web-gateway/backend/.env` holds a real key: a test registration would otherwise mail
+`admin@openghm.org` and bounce off invented addresses. The admin console's Email page is
+not account mail and still sends with a real key. With no `RECAPTCHA_SECRET_KEY` registration skips the captcha,
 with no `CILOGON_CLIENT_ID` and `CILOGON_CLIENT_SECRET` the sign-in page has no CILogon
 button, and with no `INTERNAL_SERVICE_SECRET` the sign-in throttle has no per-IP counter.
 Running the test suites is in [`CONTRIBUTING.md`](../../CONTRIBUTING.md).

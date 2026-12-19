@@ -10,6 +10,7 @@ import {
   FileStack,
   Globe,
   LayoutDashboard,
+  Mail,
   Megaphone,
   Newspaper,
   ScrollText,
@@ -47,6 +48,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/admin/jobs", label: "Simulations", icon: Cpu },
       { href: "/admin/audit", label: "Audit log", icon: ScrollText },
       { href: "/admin/system", label: "System", icon: ServerCog, adminOnly: true },
+      { href: "/admin/email", label: "Email", icon: Mail },
     ],
   },
   {

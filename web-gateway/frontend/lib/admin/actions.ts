@@ -17,6 +17,11 @@ import type {
   SystemInfoResponse,
   AnvilScratchResponse,
   SpoolClearResponse,
+  EmailHistoryDetail,
+  EmailHistoryListResponse,
+  EmailSendResponse,
+  EmailSendersResponse,
+  EmailUsageResponse,
   UserLabel,
   UserLabels,
 } from "@/lib/admin/types";
@@ -246,5 +251,112 @@ export async function clearSpoolCache(dryRun: boolean): Promise<ActionResult<Spo
     return { ok: true, data: res.data };
   } catch (error: unknown) {
     return describeFailure(error, []);
+  }
+}
+
+/**
+ * Resend's daily and monthly email quota. A failure comes back as data: 503
+ * `email_not_configured`, 502 `email_usage_failed` (Resend refused; a
+ * sending-only key may not read usage), 403 for a non-admin (`status`).
+ */
+export async function fetchEmailUsage(): Promise<ActionResult<EmailUsageResponse>> {
+  try {
+    const client = await getApiClient();
+    const res = await client.get<EmailUsageResponse>("/api/v1/admin/email/usage");
+    return { ok: true, data: res.data };
+  } catch (error: unknown) {
+    return describeFailure(error, []);
+  }
+}
+
+/**
+ * Sends `html` (with the staged `attachments`) to each address as its own
+ * email. A partial send is a 200 whose `failed` lists the addresses it did not
+ * reach. Refusals: 409
+ * `daily_quota_exceeded` / `monthly_quota_exceeded` (nothing was sent), 503
+ * `email_not_configured`, 502 `email_send_failed`, 422 for a malformed list or
+ * a `sender_not_allowed` address or files over the limit (`attachments_too_large`).
+ */
+export async function sendAdminEmail(input: {
+  to: string[];
+  sender?: string;
+  subject: string;
+  /** The message as the editor writes it. */
+  html: string;
+  /** Ids of the staged files that go along (inline images included). */
+  attachments: string[];
+}): Promise<ActionResult<EmailSendResponse>> {
+  try {
+    // Each address is its own call to Resend when files go along.
+    const client = await getApiClient({ timeoutMs: 120_000 });
+    const res = await client.post<EmailSendResponse>("/api/v1/admin/email/send", input);
+    return { ok: true, data: res.data };
+  } catch (error: unknown) {
+    return describeFailure(error, []);
+  }
+}
+
+/**
+ * Drops a file that was staged for a message and will not be sent (removed
+ * from the list, or an image deleted from the text). Best-effort for the
+ * caller: the backend purges staged files after a day anyway. 409
+ * `attachment_already_sent` for a file a sent message holds.
+ */
+export async function deleteEmailAttachment(id: string): Promise<ActionResult<null>> {
+  try {
+    const client = await getApiClient();
+    await client.delete(`/api/v1/admin/email/attachments/${encodeURIComponent(id)}`);
+    return { ok: true, data: null };
+  } catch (error: unknown) {
+    return describeFailure(error, []);
+  }
+}
+
+/** The addresses a message may be sent from, and the default. */
+export async function fetchEmailSenders(): Promise<ActionResult<EmailSendersResponse>> {
+  try {
+    const client = await getApiClient();
+    const res = await client.get<EmailSendersResponse>("/api/v1/admin/email/senders");
+    return { ok: true, data: res.data };
+  } catch (error: unknown) {
+    return describeFailure(error, []);
+  }
+}
+
+/**
+ * Sent messages, newest first. `before` is the `sent_at` of the last row
+ * already shown; `refresh` has the backend ask Resend for the delivery status
+ * of undecided messages first (the answer's `refresh_error` says why it could
+ * not). Asking Resend can take a few seconds.
+ */
+export async function fetchEmailHistory(options: {
+  before?: string;
+  refresh?: boolean;
+} = {}): Promise<ActionResult<EmailHistoryListResponse>> {
+  try {
+    const client = await getApiClient({ timeoutMs: 30_000 });
+    const res = await client.get<EmailHistoryListResponse>("/api/v1/admin/email/history", {
+      params: { before: options.before, refresh: options.refresh ? true : undefined },
+    });
+    return { ok: true, data: res.data };
+  } catch (error: unknown) {
+    return describeFailure(error, []);
+  }
+}
+
+/** One sent message with its text and per-address status; 404 as `not_found`. */
+export async function fetchEmailHistoryDetail(
+  id: string,
+  refresh = false
+): Promise<ActionResult<EmailHistoryDetail>> {
+  try {
+    const client = await getApiClient({ timeoutMs: 30_000 });
+    const res = await client.get<EmailHistoryDetail>(
+      `/api/v1/admin/email/history/${encodeURIComponent(id)}`,
+      { params: { refresh: refresh ? true : undefined } }
+    );
+    return { ok: true, data: res.data };
+  } catch (error: unknown) {
+    return describeFailure(error, [404]);
   }
 }

@@ -41,6 +41,12 @@ services:
       # Override localhost URLs with Docker service names
       MONGODB_URL: "mongodb://root:rootpassword@mongodb:27017/openghm?authSource=admin"
       REDIS_URL: "redis://redis:6379/0"
+      # A real RESEND_API_KEY in web-gateway/backend/.env must not turn a test
+      # registration into real mail: the registration notice went to
+      # admin@openghm.org and verification mail to invented addresses, which
+      # bounced. Account mail is logged here instead; the admin console's
+      # Email page still sends.
+      ACCOUNT_EMAIL_ENABLED: "false"
       # Nothing the container writes may land on the Mac: this tree is a
       # Syncthing and Spotlight folder, so every write there costs fseventsd.
       # Bytecode goes to the tmpfs below, not to __pycache__ beside the source.

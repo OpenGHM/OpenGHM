@@ -47,6 +47,8 @@ class Permission(StrEnum):
     # system
     SYSTEM_VIEW = "system:view"  # read-only infra/health/config surface
     SYSTEM_MANAGE = "system:manage"  # changes shared system state (clearing the Anvil spool cache)
+    # email: the admin console's Email page (quota, send, history, attachments)
+    EMAIL_MANAGE = "email:manage"
     # site content
     CONTENT_MANAGE = "content:manage"  # write the Community page: workshops, tutorials, publications, files
 
@@ -68,6 +70,10 @@ _STAFF: frozenset[Permission] = _USER | {
     # permissions below.
     Permission.REPO_MANAGE,
     Permission.CONTENT_MANAGE,
+    # The Email page is not a system setting: it mails people from the project's
+    # addresses and reads Resend's quota. Staff run workshops and write the news,
+    # which is what the page is for.
+    Permission.EMAIL_MANAGE,
     # Deliberately no JOB_EDIT_ANY / JOB_DELETE_ANY: a snapshot draft is private,
     # unpublished work, and JOB_VIEW_ANY (an operator's dashboard) does not
     # imply a right to mutate it — mirrors the abandoned snapshot-drafts

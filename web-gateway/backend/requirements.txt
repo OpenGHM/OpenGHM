@@ -20,9 +20,11 @@ PyYAML==6.0.2
 # HTTP client
 httpx==0.27.2
 
-# Transactional email (password reset, email verification)
-# [async] extra pulls in httpx>=0.24.0, satisfied by the httpx pin above
-resend[async]==2.35.0
+# Transactional email (password reset, email verification) and the admin
+# console's mail + quota views. 2.60.0 is the first release with resend.Usage
+# (GET /usage); the base package also requires requests>=2.33.0.
+# [async] extra pulls in httpx>=0.25.1, satisfied by the httpx pin above
+resend[async]==2.60.0
 
 # Reading the Community page's file uploads as multipart (app.services.community_files)
 python-multipart==0.0.20

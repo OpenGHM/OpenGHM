@@ -5,19 +5,33 @@ aren't really resources of their own; they're read surfaces over
 app.core.audit's events collection and aggregate counts over jobs/users.
 """
 
+import logging
 import math
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pymongo.errors import OperationFailure
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 
 from app.core.audit import AuditCategory, log_event
 from app.core.authz import require_permission
 from app.core.database import get_db
 from app.core.roles import Permission
 from app.models.admin import (
+    EmailAttachmentInfo,
+    EmailAttachmentUpload,
+    EmailFailedAddress,
+    EmailHistoryDetail,
+    EmailHistoryItem,
+    EmailHistoryListResponse,
+    EmailQuotaWindow,
+    EmailRecipientStatus,
+    EmailSendRequest,
+    EmailSendResponse,
+    EmailSendersResponse,
+    EmailUsageResponse,
     ScratchStatusResponse,
     SpoolCacheClearRequest,
     SpoolCacheClearResponse,
@@ -31,8 +45,15 @@ from app.models.admin import (
 )
 from app.models.user import AuditLogEntry, AuditLogListResponse, TokenPayload
 from app.services import anvil_scratch
+from app.services import admin_mail
+from app.services import email as email_service
+from app.services import community_files, email_attachments, email_html
+from app.core.config import settings
+from app.services.email_templates import admin_message_email, admin_message_email_html
 from app.services.community_content import SITE_TIME_ZONE
 from app.services.system_info import get_system_info
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -330,3 +351,354 @@ async def clear_spool_cache(
             category=AuditCategory.SYSTEM,
         )
     return result
+
+
+# ---- email (Resend) ----------------------------------------------------------
+
+
+def _email_error(exc: email_service.EmailError) -> HTTPException:
+    """`detail` is `{"code", "message"}`, like the Anvil routes. No key is a 503
+    (this deployment cannot send); anything Resend refused is a 502."""
+    status = 503 if exc.code == "email_not_configured" else 502
+    return HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message})
+
+
+def _quota_window(window: email_service.QuotaWindow) -> EmailQuotaWindow:
+    return EmailQuotaWindow(
+        used=window.used,
+        limit=window.limit,
+        remaining=None if window.limit is None else max(window.limit - window.used, 0),
+        sent=window.sent,
+        received=window.received,
+        resets_at=window.resets_at,
+    )
+
+
+@router.get("/email/usage", response_model=EmailUsageResponse)
+async def email_usage(
+    _user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """How much of Resend's daily and monthly email quota is used, read from
+    Resend at each call (`GET /usage`): not cached, nothing is sent. 503
+    `email_not_configured` without a key; 502 `email_usage_failed` when Resend
+    refuses (a sending-only key is not allowed to read usage)."""
+    try:
+        usage = await email_service.get_usage()
+    except email_service.EmailError as exc:
+        raise _email_error(exc)
+    return EmailUsageResponse(
+        daily=_quota_window(usage.daily),
+        monthly=_quota_window(usage.monthly),
+        checked_at=datetime.now(timezone.utc),
+    )
+
+
+def _refusal(status: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message})
+
+
+@router.post("/email/send", response_model=EmailSendResponse)
+async def send_email(
+    body: EmailSendRequest,
+    user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """Send a message to each address in `to`, as separate emails, in the
+    gateway's layout. Each address uses one of the quota, so a list longer than
+    what is left today or this month is refused whole, 409
+    `daily_quota_exceeded` / `monthly_quota_exceeded`, with nothing sent. If the
+    quota cannot be read (Resend refuses `/usage`), the send goes ahead and
+    Resend enforces its own limit. Same errors as GET /admin/email/usage, with
+    502 `email_send_failed`. `sender` is one of `EMAIL_SENDERS` (422 `sender_not_allowed`), the first
+    when left out. Written to the audit log (system) and to the history
+    (`admin_emails`) once sent.
+
+    The message is `html` (the rich editor's output, sanitized here: 422
+    `message_empty` when nothing is left) or plain `body`. `attachments` are
+    uploaded file ids (422 `attachment_not_found`, `attachments_too_large`); an
+    image the html shows is sent inline whether or not it is listed. With files
+    Resend's batch endpoint cannot be used, so the message goes one address at a
+    time and may end half done: the addresses it did not reach are in `failed`
+    (the response is still 200 if any went out; 502 if none did)."""
+    senders = [address.lower() for address in settings.EMAIL_SENDERS]
+    sender = str(body.sender).strip().lower() if body.sender else senders[0]
+    if sender not in senders:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "sender_not_allowed",
+                "message": f"{sender} is not one of the addresses a message may be sent from.",
+            },
+        )
+
+    # One copy per address, however it was typed.
+    recipients = list(dict.fromkeys(str(address).strip().lower() for address in body.to))
+
+    # What is said, before anything is asked of Resend.
+    inline_ids: list[str] = []
+    stored_html: str | None = None
+    if body.html is not None and body.html.strip():
+        clean = email_html.sanitize(body.html)
+        if clean.is_empty:
+            raise _refusal(422, "message_empty", "The message has no text or image.")
+        message = admin_message_email_html(body.subject, clean.html, clean.text)
+        stored_body, stored_html, inline_ids = clean.text, clean.html, clean.image_ids
+    else:
+        stored_body = body.body or ""
+        message = admin_message_email(body.subject, stored_body)
+
+    try:
+        files = await email_attachments.resolve_for_send(
+            list(dict.fromkeys([*body.attachments, *inline_ids])), user.sub
+        )
+        attachments = [
+            email_service.Attachment(
+                filename=doc["filename"],
+                content_type=doc["content_type"],
+                data=await email_attachments.read_bytes(doc["_id"]),
+                content_id=doc["_id"] if doc["_id"] in inline_ids else None,
+            )
+            for doc in files
+        ]
+    except email_attachments.AttachmentError as exc:
+        raise _refusal(
+            422 if exc.status == 404 else exc.status,
+            "attachment_not_found" if exc.status == 404 else exc.code,
+            exc.message,
+        ) from exc
+
+    try:
+        usage = await email_service.get_usage()
+    except email_service.EmailError as exc:
+        if exc.code == "email_not_configured":
+            raise _email_error(exc)
+        logger.warning("Email quota unreadable before a send (%s); sending anyway.", exc.message)
+    else:
+        for name, window in (("daily", usage.daily), ("monthly", usage.monthly)):
+            if window.limit is not None and window.limit - window.used < len(recipients):
+                left = max(window.limit - window.used, 0)
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": f"{name}_quota_exceeded",
+                        "message": f"This would send {len(recipients)} emails, and {left} "
+                        f"of the {name} quota of {window.limit} is left "
+                        f"(it resets {window.resets_at}).",
+                    },
+                )
+
+    failed: list[tuple[str, str]] = []
+    try:
+        if attachments:
+            outcome = await email_service.send_with_attachments(recipients, message, sender, attachments)
+            delivered = [address for address, _ in outcome.sent]
+            ids = [resend_id for _, resend_id in outcome.sent]
+            failed = outcome.failed
+        else:
+            ids = await email_service.send_to_each(recipients, message, sender)
+            delivered = recipients
+    except email_service.EmailError as exc:
+        raise _email_error(exc)
+
+    detail: dict = {"subject": body.subject, "sender": sender, "recipients": delivered, "ids": ids}
+    if files:
+        detail["attachments"] = [doc["filename"] for doc in files]
+    if failed:
+        detail["failed"] = [address for address, _ in failed]
+    await log_event(
+        "email_sent",
+        actor_id=user.sub,
+        actor_email=user.email,
+        detail=detail,
+        category=AuditCategory.SYSTEM,
+    )
+    history_id = await admin_mail.record_sent(
+        sender=sender,
+        subject=body.subject,
+        body=stored_body,
+        actor_id=user.sub,
+        actor_email=user.email,
+        recipients=delivered,
+        ids=ids,
+        html=stored_html,
+        attachments=[
+            {**email_attachments.describe(doc), "inline": doc["_id"] in inline_ids} for doc in files
+        ],
+    )
+    await email_attachments.mark_sent([doc["_id"] for doc in files], history_id)
+    return EmailSendResponse(
+        sent=len(ids),
+        sender=sender,
+        recipients=delivered,
+        ids=ids,
+        history_id=history_id,
+        failed=[EmailFailedAddress(address=a, message=m) for a, m in failed],
+    )
+
+
+# ---- email attachments --------------------------------------------------------
+
+
+def _attachment_refusal(exc: community_files.UploadRefused) -> HTTPException:
+    return _refusal(exc.status, exc.code, exc.message)
+
+
+@router.post(
+    "/email/attachments",
+    response_model=EmailAttachmentUpload,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def upload_email_attachment(
+    request: Request,
+    user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """Keep one file (multipart field `file`, at most 10 MiB) for a message
+    being written: an image the editor shows, or a file to attach. 413
+    `attachment_too_large`, 415 `attachment_type_not_allowed` (an extension
+    Resend refuses), 422 `attachment_empty`. A file never sent is removed
+    after a day. The type served back is the extension's own, whatever the
+    browser said."""
+    try:
+        upload = await email_attachments.read_upload(request)
+        try:
+            return await email_attachments.store_upload(upload, user.sub)
+        finally:
+            await upload.close()
+    except community_files.UploadRefused as exc:
+        raise _attachment_refusal(exc) from exc
+
+
+@router.get("/email/attachments/{attachment_id}")
+async def download_email_attachment(
+    attachment_id: str,
+    _user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """The bytes of a staged or sent file: PNG, JPEG, GIF and WebP are shown in
+    place (the editor and the history show them), everything else is a
+    download. 404 `not_found` for an id that is not a stored file."""
+    doc = await email_attachments.get_meta(attachment_id)
+    stored = await email_attachments.open_file(attachment_id) if doc else None
+    if doc is None or stored is None:
+        raise _refusal(404, "not_found", "No such file.")
+    inline = email_attachments.is_inline_type(doc["content_type"])
+    return StreamingResponse(
+        community_files.stream_chunks(stored),
+        media_type=doc["content_type"],
+        headers={
+            "Content-Length": str(doc["size"]),
+            "Content-Disposition": community_files.content_disposition(doc["filename"], inline),
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+            # A file opened on its own is a sandboxed document, whatever it holds.
+            "Content-Security-Policy": "sandbox",
+        },
+    )
+
+
+@router.delete("/email/attachments/{attachment_id}", status_code=204)
+async def delete_email_attachment(
+    attachment_id: str,
+    _user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """Remove a file that is not part of a sent message yet (the editor's
+    Remove). 409 `attachment_already_sent` for one that is; 404 `not_found`."""
+    outcome = await email_attachments.delete_staged(attachment_id)
+    if outcome == "missing":
+        raise _refusal(404, "not_found", "No such file.")
+    if outcome == "sent":
+        raise _refusal(
+            409, "attachment_already_sent", "That file belongs to a message that has been sent."
+        )
+    return Response(status_code=204)
+
+
+@router.get("/email/senders", response_model=EmailSendersResponse)
+async def email_senders(
+    _user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """The addresses a message may be sent from, and the one chosen by default."""
+    senders = [address.lower() for address in settings.EMAIL_SENDERS]
+    return EmailSendersResponse(senders=senders, default=senders[0])
+
+
+def _status_counts(doc: dict) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for recipient in doc["recipients"]:
+        event = recipient.get("last_event") or "unknown"
+        counts[event] = counts.get(event, 0) + 1
+    return counts
+
+
+def _history_item(doc: dict) -> dict:
+    return {
+        "id": doc["_id"],
+        "sent_at": doc["sent_at"],
+        "sender": doc["sender"],
+        "subject": doc["subject"],
+        "actor_email": doc.get("actor_email"),
+        "recipient_count": len(doc["recipients"]),
+        "status_counts": _status_counts(doc),
+        "status_checked_at": doc.get("status_checked_at"),
+        "attachment_count": len(doc.get("attachments") or []),
+    }
+
+
+@router.get("/email/history", response_model=EmailHistoryListResponse)
+async def email_history(
+    limit: int = Query(25, ge=1, le=100),
+    before: datetime | None = Query(None, description="`sent_at` of the last row already shown."),
+    refresh: bool = Query(False, description="Ask Resend for the delivery status of undecided messages first."),
+    _user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """Messages sent from the console, newest first. With `refresh`, Resend is
+    asked (`GET /emails`, one call per 100 messages) how each recent undecided
+    message stands before the page is built; if it cannot be asked, the stored
+    status is shown and `refresh_error` says why."""
+    docs, has_more = await admin_mail.list_history(limit, before)
+    refresh_error = await admin_mail.refresh(docs) if refresh else None
+    return EmailHistoryListResponse(
+        items=[EmailHistoryItem(**_history_item(doc)) for doc in docs],
+        has_more=has_more,
+        refresh_error=refresh_error,
+    )
+
+
+@router.get("/email/history/{history_id}", response_model=EmailHistoryDetail)
+async def email_history_detail(
+    history_id: str,
+    refresh: bool = Query(False),
+    _user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """One sent message with its text and the status of each address. 404
+    `not_found` for an id that is not in the history."""
+    doc = await admin_mail.get(history_id)
+    if doc is None:
+        raise HTTPException(
+            status_code=404, detail={"code": "not_found", "message": "No such sent email."}
+        )
+    if refresh:
+        await admin_mail.refresh([doc])
+    return EmailHistoryDetail(
+        **_history_item(doc),
+        body=doc["body"],
+        html=doc.get("html"),
+        attachments=[EmailAttachmentInfo(**a) for a in doc.get("attachments") or []],
+        recipients=[
+            EmailRecipientStatus(
+                address=r["address"], resend_id=r["resend_id"], last_event=r.get("last_event")
+            )
+            for r in doc["recipients"]
+        ],
+    )

@@ -53,7 +53,7 @@ describe("the sidebar nav", () => {
     renderNav("admin");
     const console = screen.getByRole("group", { name: "Console" });
     expect(within(console).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Overview", "Users", "Simulations", "Audit log", "System",
+      "Overview", "Users", "Simulations", "Audit log", "System", "Email",
     ]);
     const community = screen.getByRole("group", { name: "Community" });
     expect(within(community).getAllByRole("link").map((a) => a.textContent)).toEqual([
@@ -64,13 +64,14 @@ describe("the sidebar nav", () => {
     );
   });
 
-  it("shows staff the Home and Community groups, and hides System", () => {
+  it("shows staff the Home and Community groups and Email, and hides System", () => {
     renderNav("staff");
     expect(screen.getByRole("group", { name: "Console" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Community" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Home" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Workshops" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "System" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Email" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Audit log" })).toBeTruthy();
   });
 

@@ -4,9 +4,9 @@ these aren't shaped like either domain's resources.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StringConstraints, field_validator, model_validator
 
 DependencyStatus = Literal["ok", "degraded", "unconfigured", "error"]
 
@@ -193,3 +193,141 @@ class SpoolCacheClearResponse(BaseModel):
     deleted_bytes: int
     skipped_leased: int
     deleted: list[SpoolDeletedUnit]
+
+
+class EmailQuotaWindow(BaseModel):
+    """One of Resend's quota windows. `limit` is null when the plan has no cap
+    for it (a paid plan has no daily cap), and so is `remaining`."""
+
+    used: int
+    limit: int | None
+    remaining: int | None
+    sent: int
+    received: int
+    resets_at: datetime
+
+
+class EmailUsageResponse(BaseModel):
+    """GET /admin/email/usage: Resend's own count, asked at each call."""
+
+    daily: EmailQuotaWindow
+    monthly: EmailQuotaWindow
+    checked_at: datetime
+
+
+class EmailSendRequest(BaseModel):
+    """POST /admin/email/send. Each address gets its own copy, so the people on
+    the list never see one another. The message is either `body` (plain text:
+    paragraphs on blank lines) or `html` (what the rich editor wrote; it is
+    sanitized before it is used, and `html` wins when both are given).
+    `attachments` are ids of files uploaded with POST /admin/email/attachments;
+    one the html shows as an image is sent inline, the rest as attachments."""
+
+    to: list[EmailStr] = Field(min_length=1, max_length=50)
+    # One of EMAIL_SENDERS (GET /admin/email/senders); the first when left out.
+    sender: EmailStr | None = None
+    subject: str = Field(min_length=1, max_length=200)
+    body: str | None = Field(default=None, max_length=10_000)
+    html: str | None = Field(default=None, max_length=200_000)
+    attachments: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        default_factory=list, max_length=10
+    )
+
+    @field_validator("subject")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        value = value.strip()
+        if not value or "\n" in value or "\r" in value:
+            raise ValueError("The subject is one line of text.")
+        return value
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "EmailSendRequest":
+        if not ((self.body or "").strip() or (self.html or "").strip()):
+            raise ValueError("The message is empty.")
+        return self
+
+
+class EmailFailedAddress(BaseModel):
+    """An address a message did not reach, and why (Resend's words)."""
+
+    address: str
+    message: str
+
+
+class EmailSendResponse(BaseModel):
+    # What went out. With attachments a send can end half done: `failed` then
+    # lists the addresses that did not get it, and `sent` counts the others.
+    sent: int
+    sender: str
+    recipients: list[str]
+    ids: list[str]
+    # The stored record (GET /admin/email/history/{id}); null if it could not be written.
+    history_id: str | None
+    failed: list[EmailFailedAddress] = Field(default_factory=list)
+
+
+class EmailAttachmentUpload(BaseModel):
+    """POST /admin/email/attachments: a file kept for the message being written."""
+
+    id: str
+    filename: str
+    size: int
+    content_type: str
+
+
+class EmailAttachmentInfo(BaseModel):
+    """A file of a sent message. `inline` ones are shown inside the text
+    (`cid:<id>` in `html`), the others are attached."""
+
+    id: str
+    filename: str
+    size: int
+    content_type: str
+    inline: bool
+
+
+class EmailSendersResponse(BaseModel):
+    """GET /admin/email/senders: the addresses a message may be sent from."""
+
+    senders: list[str]
+    default: str
+
+
+class EmailRecipientStatus(BaseModel):
+    """One address of a sent message. `last_event` is what Resend last reported
+    (`sent`, `delivered`, `bounced`, ...), null until it has been asked."""
+
+    address: str
+    resend_id: str
+    last_event: str | None
+
+
+class EmailHistoryItem(BaseModel):
+    id: str
+    sent_at: datetime
+    sender: str
+    subject: str
+    actor_email: str | None
+    recipient_count: int
+    # `last_event` (or "unknown") -> how many of the recipients.
+    status_counts: dict[str, int]
+    status_checked_at: datetime | None
+    attachment_count: int = 0
+
+
+class EmailHistoryDetail(EmailHistoryItem):
+    # The message as plain text; for one written in the rich editor, its text form.
+    body: str
+    # The sanitized HTML of a rich message, null for a plain one. Images in it are
+    # `cid:<id>`: the file is GET /admin/email/attachments/<id>.
+    html: str | None = None
+    recipients: list[EmailRecipientStatus]
+    attachments: list[EmailAttachmentInfo] = Field(default_factory=list)
+
+
+class EmailHistoryListResponse(BaseModel):
+    items: list[EmailHistoryItem]
+    has_more: bool
+    # Why delivery status could not be refreshed, when it was asked for and Resend refused.
+    refresh_error: str | None
