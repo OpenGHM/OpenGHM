@@ -177,7 +177,22 @@ function Detail({ id }: { id: string }) {
         <dt className="text-muted-foreground">Sent</dt>
         <dd>
           <TimeStamp value={detail.sent_at} />
-          {detail.actor_email && <span className="text-muted-foreground"> by {detail.actor_email}</span>}
+        </dd>
+        <dt className="text-muted-foreground">Sent by</dt>
+        <dd className="[overflow-wrap:anywhere]">
+          {detail.actor_name || detail.actor_email || detail.actor_id ? (
+            <>
+              {detail.actor_name && <span className="font-medium">{detail.actor_name}</span>}
+              {detail.actor_email && (
+                <span className={detail.actor_name ? "text-muted-foreground" : undefined}>
+                  {detail.actor_name ? ` · ${detail.actor_email}` : detail.actor_email}
+                </span>
+              )}
+              {!detail.actor_name && !detail.actor_email && detail.actor_id}
+            </>
+          ) : (
+            <span className="text-muted-foreground">Unknown account</span>
+          )}
         </dd>
       </dl>
 

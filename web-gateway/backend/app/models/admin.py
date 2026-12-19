@@ -308,6 +308,10 @@ class EmailHistoryItem(BaseModel):
     sent_at: datetime
     sender: str
     subject: str
+    # The account that sent it: its id, and its name and email as they are now
+    # (the email stored with the message when the account is gone).
+    actor_id: str | None = None
+    actor_name: str | None = None
     actor_email: str | None
     recipient_count: int
     # `last_event` (or "unknown") -> how many of the recipients.

@@ -93,6 +93,7 @@ def resend_fake(monkeypatch) -> Resend:
 @pytest.fixture
 def api(db, monkeypatch) -> TestClient:
     monkeypatch.setattr(admin_mail, "get_db", lambda: db)
+    monkeypatch.setattr(admin_router, "get_db", lambda: db)
     app = FastAPI()
     app.include_router(admin_router.router, prefix="/api/v1")
     return TestClient(app)
@@ -377,6 +378,23 @@ def test_the_history_is_newest_first_and_pages_with_before(api, resend_fake):
     rest = api.get(HISTORY, params={"limit": 2, "before": first["items"][-1]["sent_at"]}, headers=ADMIN).json()
     assert [i["subject"] for i in rest["items"]] == ["Message 0"] and rest["has_more"] is False
     assert rest["refresh_error"] is None
+
+
+def test_the_history_names_the_account_that_sent_each_message(api, resend_fake, db):
+    sent = api.post(SEND, json=_body(), headers=ADMIN).json()
+    other = api.post(SEND, json=_body(), headers=ADMIN).json()
+    # The message is Ada's: her account's name and email are read as they are now.
+    db.users.docs["staff-7"] = {"_id": "staff-7", "name": "Ada Lovelace", "email": "ada@purdue.edu"}
+    db.admin_emails.docs[sent["history_id"]]["actor_id"] = "staff-7"
+    detail = api.get(f"{HISTORY}/{sent['history_id']}", headers=ADMIN).json()
+    assert (detail["actor_id"], detail["actor_name"], detail["actor_email"]) == (
+        "staff-7", "Ada Lovelace", "ada@purdue.edu"
+    )
+    # An account with no document: its id and the email stored with the message.
+    root = api.get(f"{HISTORY}/{other['history_id']}", headers=ADMIN).json()
+    assert root["actor_id"] == "root" and root["actor_name"] is None and root["actor_email"]
+    items = {i["id"]: i for i in api.get(HISTORY, headers=ADMIN).json()["items"]}
+    assert items[sent["history_id"]]["actor_name"] == "Ada Lovelace"
 
 
 def test_refresh_stores_what_resend_says_and_asks_in_one_call(api, resend_fake):

@@ -88,6 +88,7 @@ def bucket(monkeypatch) -> FakeBucket:
 def api(db, bucket, monkeypatch) -> TestClient:
     monkeypatch.setattr(admin_mail, "get_db", lambda: db)
     monkeypatch.setattr(email_attachments, "get_db", lambda: db)
+    monkeypatch.setattr(admin_router, "get_db", lambda: db)
     app = FastAPI()
     app.include_router(admin_router.router, prefix="/api/v1")
     return TestClient(app)

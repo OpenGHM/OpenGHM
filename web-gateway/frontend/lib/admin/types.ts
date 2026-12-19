@@ -268,6 +268,9 @@ export interface EmailHistoryItem {
   sent_at: string;
   sender: string;
   subject: string;
+  /** The account that sent it: its id, and its name and email as they are now. */
+  actor_id: string | null;
+  actor_name: string | null;
   actor_email: string | null;
   recipient_count: number;
   status_counts: Record<EmailEvent, number>;

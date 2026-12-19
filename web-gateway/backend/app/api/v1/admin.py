@@ -641,13 +641,27 @@ def _status_counts(doc: dict) -> dict[str, int]:
     return counts
 
 
-def _history_item(doc: dict) -> dict:
+async def _actors(docs: list[dict]) -> dict[str, dict]:
+    """The accounts that sent `docs`, by id, as they are now (name and email), so
+    the history says which account sent a message even for one stored before the
+    name was kept. An id with no user document is left out."""
+    ids = sorted({d["actor_id"] for d in docs if d.get("actor_id")})
+    if not ids:
+        return {}
+    cursor = get_db().users.find({"_id": {"$in": ids}}, {"name": 1, "email": 1})
+    return {str(u["_id"]): u async for u in cursor}
+
+
+def _history_item(doc: dict, actors: dict[str, dict]) -> dict:
+    actor = actors.get(doc.get("actor_id") or "", {})
     return {
         "id": doc["_id"],
         "sent_at": doc["sent_at"],
         "sender": doc["sender"],
         "subject": doc["subject"],
-        "actor_email": doc.get("actor_email"),
+        "actor_id": doc.get("actor_id"),
+        "actor_name": actor.get("name") or None,
+        "actor_email": actor.get("email") or doc.get("actor_email"),
         "recipient_count": len(doc["recipients"]),
         "status_counts": _status_counts(doc),
         "status_checked_at": doc.get("status_checked_at"),
@@ -668,8 +682,9 @@ async def email_history(
     status is shown and `refresh_error` says why."""
     docs, has_more = await admin_mail.list_history(limit, before)
     refresh_error = await admin_mail.refresh(docs) if refresh else None
+    actors = await _actors(docs)
     return EmailHistoryListResponse(
-        items=[EmailHistoryItem(**_history_item(doc)) for doc in docs],
+        items=[EmailHistoryItem(**_history_item(doc, actors)) for doc in docs],
         has_more=has_more,
         refresh_error=refresh_error,
     )
@@ -691,7 +706,7 @@ async def email_history_detail(
     if refresh:
         await admin_mail.refresh([doc])
     return EmailHistoryDetail(
-        **_history_item(doc),
+        **_history_item(doc, await _actors([doc])),
         body=doc["body"],
         html=doc.get("html"),
         attachments=[EmailAttachmentInfo(**a) for a in doc.get("attachments") or []],

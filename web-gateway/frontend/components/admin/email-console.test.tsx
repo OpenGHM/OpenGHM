@@ -375,7 +375,9 @@ const ITEM = {
   sent_at: "2026-12-19T12:00:00Z",
   sender: "info@openghm.org",
   subject: "Maintenance on Saturday",
-  actor_email: "root@example.org",
+  actor_id: "u1",
+  actor_name: "Ada Lovelace",
+  actor_email: "ada@purdue.edu",
   recipient_count: 2,
   status_counts: { delivered: 1, bounced: 1 },
   status_checked_at: "2026-12-19T12:05:00Z",
@@ -423,6 +425,26 @@ describe("the history", () => {
     expect(within(recipients).getByText("bo@example.org").parentElement?.textContent).toContain("Bounced");
     expect(fetchEmailHistoryDetail).toHaveBeenCalledWith("h1", false);
     await waitFor(() => expect(fetchEmailHistoryDetail).toHaveBeenCalledWith("h1", true));
+  });
+
+  it("says which account sent the message, falling back to its email or id", async () => {
+    fetchEmailHistory.mockResolvedValue({ ok: true, data: { items: [ITEM], has_more: false, refresh_error: null } });
+    fetchEmailHistoryDetail.mockResolvedValue({ ok: true, data: DETAIL });
+    await renderReady();
+    fireEvent.click(await screen.findByRole("button", { name: "Maintenance on Saturday" }));
+    const dialog = await screen.findByRole("dialog");
+    const sentBy = (await within(dialog).findByText("Sent by")).nextElementSibling as HTMLElement;
+    expect(sentBy.textContent).toBe("Ada Lovelace · ada@purdue.edu");
+    cleanup();
+
+    fetchEmailHistoryDetail.mockResolvedValue({
+      ok: true,
+      data: { ...DETAIL, actor_name: null, actor_email: null },
+    });
+    await renderReady();
+    fireEvent.click(await screen.findByRole("button", { name: "Maintenance on Saturday" }));
+    const again = await screen.findByRole("dialog");
+    expect(((await within(again).findByText("Sent by")).nextElementSibling as HTMLElement).textContent).toBe("u1");
   });
 
   it("marks a message with files by a paperclip and how many", async () => {
