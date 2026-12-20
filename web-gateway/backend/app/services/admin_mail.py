@@ -42,6 +42,7 @@ async def record_sent(
     ids: list[str],
     html: str | None = None,
     attachments: list[dict] | None = None,
+    layout: str = "branded",
 ) -> str:
     """Store a message Resend accepted; returns its id. Never raises: the mail
     is already out, so a failed write is logged (the audit event still names it)
@@ -57,6 +58,8 @@ async def record_sent(
         # `cid:<id>`), None for plain text; and the files of the message, each
         # `{id, filename, size, content_type, inline}`.
         "html": html,
+        # `branded` (the gateway's layout) or `plain` (the text alone).
+        "layout": layout,
         "attachments": attachments or [],
         "actor_id": actor_id,
         "actor_email": actor_email,

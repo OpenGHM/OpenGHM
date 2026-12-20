@@ -28,6 +28,8 @@ from app.models.admin import (
     EmailHistoryListResponse,
     EmailQuotaWindow,
     EmailRecipientStatus,
+    EmailPreviewRequest,
+    EmailPreviewResponse,
     EmailSendRequest,
     EmailSendResponse,
     EmailSendersResponse,
@@ -49,7 +51,7 @@ from app.services import admin_mail
 from app.services import email as email_service
 from app.services import community_files, email_attachments, email_html
 from app.core.config import settings
-from app.services.email_templates import admin_message_email, admin_message_email_html
+from app.services.email_templates import Email, admin_message_email, admin_message_email_html
 from app.services.community_content import SITE_TIME_ZONE
 from app.services.system_info import get_system_info
 
@@ -397,13 +399,73 @@ def _refusal(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
 
+def _compose(
+    subject: str, html: str | None, text: str | None, layout: str
+) -> tuple[Email, str, str | None, list[str]]:
+    """The email as it will be built: (message, the text kept in the history, the
+    sanitized html kept for a rich message, ids of the images it shows). 422
+    `message_empty` when the rich message has nothing left after sanitizing."""
+    if html is not None and html.strip():
+        clean = email_html.sanitize(html)
+        if clean.is_empty:
+            raise _refusal(422, "message_empty", "The message has no text or image.")
+        message = admin_message_email_html(subject, clean.html, clean.text, layout)
+        return message, clean.text, clean.html, clean.image_ids
+    stored = text or ""
+    return admin_message_email(subject, stored, layout), stored, None, []
+
+
+async def _resolve_files(ids: list[str], inline_ids: list[str], user_id: str) -> list[dict]:
+    """The stored files a message would carry: the ones listed plus the images
+    its text shows, each once. 422 `attachment_not_found` / `attachments_too_large`."""
+    try:
+        return await email_attachments.resolve_for_send(
+            list(dict.fromkeys([*ids, *inline_ids])), user_id
+        )
+    except email_attachments.AttachmentError as exc:
+        raise _refusal(
+            422 if exc.status == 404 else exc.status,
+            "attachment_not_found" if exc.status == 404 else exc.code,
+            exc.message,
+        ) from exc
+
+
+@router.post("/email/preview", response_model=EmailPreviewResponse)
+async def email_preview(
+    body: EmailPreviewRequest,
+    user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """The message as `POST /admin/email/send` would build it, in the layout
+    asked for, without sending anything or using any quota. Nothing is stored. A
+    blank subject shows as "(no subject)"; 422 `message_empty` when there is no
+    text or image. `attachments` are checked as the send checks them (422
+    `attachment_not_found`, `attachments_too_large`) and come back described, the
+    images the text shows marked `inline`."""
+    if not ((body.html or "").strip() or (body.body or "").strip()):
+        raise _refusal(422, "message_empty", "The message has no text or image.")
+    subject = body.subject.strip() or "(no subject)"
+    message, _stored, _html, inline_ids = _compose(subject, body.html, body.body, body.layout)
+    files = await _resolve_files(body.attachments, inline_ids, user.sub)
+    return EmailPreviewResponse(
+        subject=message.subject,
+        html=message.html,
+        text=message.text,
+        layout=body.layout,
+        attachments=[
+            EmailAttachmentInfo(**email_attachments.describe(doc), inline=doc["_id"] in inline_ids)
+            for doc in files
+        ],
+    )
+
+
 @router.post("/email/send", response_model=EmailSendResponse)
 async def send_email(
     body: EmailSendRequest,
     user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
 ):
     """Send a message to each address in `to`, as separate emails, in the
-    gateway's layout. Each address uses one of the quota, so a list longer than
+    the layout asked for (`layout`: the gateway's `branded` one by default, or
+    `plain`, the text alone). Each address uses one of the quota, so a list longer than
     what is left today or this month is refused whole, 409
     `daily_quota_exceeded` / `monthly_quota_exceeded`, with nothing sent. If the
     quota cannot be read (Resend refuses `/usage`), the send goes ahead and
@@ -434,22 +496,12 @@ async def send_email(
     recipients = list(dict.fromkeys(str(address).strip().lower() for address in body.to))
 
     # What is said, before anything is asked of Resend.
-    inline_ids: list[str] = []
-    stored_html: str | None = None
-    if body.html is not None and body.html.strip():
-        clean = email_html.sanitize(body.html)
-        if clean.is_empty:
-            raise _refusal(422, "message_empty", "The message has no text or image.")
-        message = admin_message_email_html(body.subject, clean.html, clean.text)
-        stored_body, stored_html, inline_ids = clean.text, clean.html, clean.image_ids
-    else:
-        stored_body = body.body or ""
-        message = admin_message_email(body.subject, stored_body)
+    message, stored_body, stored_html, inline_ids = _compose(
+        body.subject, body.html, body.body, body.layout
+    )
 
+    files = await _resolve_files(body.attachments, inline_ids, user.sub)
     try:
-        files = await email_attachments.resolve_for_send(
-            list(dict.fromkeys([*body.attachments, *inline_ids])), user.sub
-        )
         attachments = [
             email_service.Attachment(
                 filename=doc["filename"],
@@ -520,6 +572,7 @@ async def send_email(
         recipients=delivered,
         ids=ids,
         html=stored_html,
+        layout=body.layout,
         attachments=[
             {**email_attachments.describe(doc), "inline": doc["_id"] in inline_ids} for doc in files
         ],
@@ -666,6 +719,7 @@ def _history_item(doc: dict, actors: dict[str, dict]) -> dict:
         "status_counts": _status_counts(doc),
         "status_checked_at": doc.get("status_checked_at"),
         "attachment_count": len(doc.get("attachments") or []),
+        "layout": doc.get("layout") or "branded",
     }
 
 

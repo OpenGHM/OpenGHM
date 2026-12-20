@@ -19,6 +19,8 @@ import type {
   SpoolClearResponse,
   EmailHistoryDetail,
   EmailHistoryListResponse,
+  EmailLayout,
+  EmailPreview,
   EmailSendResponse,
   EmailSendersResponse,
   EmailUsageResponse,
@@ -285,11 +287,34 @@ export async function sendAdminEmail(input: {
   html: string;
   /** Ids of the staged files that go along (inline images included). */
   attachments: string[];
+  /** The gateway's layout (the default) or the message alone. */
+  layout?: EmailLayout;
 }): Promise<ActionResult<EmailSendResponse>> {
   try {
     // Each address is its own call to Resend when files go along.
     const client = await getApiClient({ timeoutMs: 120_000 });
     const res = await client.post<EmailSendResponse>("/api/v1/admin/email/send", input);
+    return { ok: true, data: res.data };
+  } catch (error: unknown) {
+    return describeFailure(error, []);
+  }
+}
+
+/**
+ * The message as the backend would build it for sending, in the layout asked
+ * for: no mail is sent and no quota used. 422 `message_empty` when there is
+ * nothing to show.
+ */
+export async function previewAdminEmail(input: {
+  subject: string;
+  html: string;
+  layout: EmailLayout;
+  /** Ids of the staged files that would go along (the pictures in the text are found from the html). */
+  attachments: string[];
+}): Promise<ActionResult<EmailPreview>> {
+  try {
+    const client = await getApiClient();
+    const res = await client.post<EmailPreview>("/api/v1/admin/email/preview", input);
     return { ok: true, data: res.data };
   } catch (error: unknown) {
     return describeFailure(error, []);

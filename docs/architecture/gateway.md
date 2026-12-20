@@ -2205,8 +2205,22 @@ send by seconds.
 
 `POST /admin/email/send` takes `to` (1 to 50 addresses), a `sender`, a one-line `subject`
 and the message: `html` from the page's rich editor (up to 200,000 characters), or a
-plain-text `body`. Each address gets its own copy, in the layout of the account emails but
-without a greeting, a button or a footer, since the sender addresses forward to a person.
+plain-text `body`. Each address gets its own copy. `layout` says how it is laid out:
+`branded` (the default) is the layout of the account emails (a navy band, the subject as a
+heading, a white card) without a greeting, a button or a footer, since the sender addresses
+forward to a person; `plain` is only the message on a white page, with no band, heading or
+card. The page remembers the choice from one message to the next and the history record
+keeps it (`layout`; a record from before reads as `branded`). `POST /admin/email/preview`
+takes `subject` (may be blank), `html` or `body`, `layout` and `attachments` (file ids), and returns the email as the
+send would build it (`html` the whole document, `text` the plain-text part, images still
+`cid:`), through the same function as the send, so what the page shows is what goes out. It
+sends nothing, uses no quota and stores nothing (422 `message_empty` for a message with
+nothing to show); the files are looked up as the send looks them up (the same 422s) and come
+back described in `attachments`, the pictures in the text marked `inline`, so the list is what
+would go. The page shows the email in a sandboxed frame at desktop or phone width, with a
+plain-text tab and that file list. Pictures are read by the page and handed to the frame as
+data, large ones shrunk for the preview only; the frame is made after they are in, because a
+frame whose text is swapped while its dialog is still opening can stay blank.
 `sender` is one of `EMAIL_SENDERS` (`admin@`, `info@`, `dev@` and `workshop@openghm.org`;
 `GET /admin/email/senders` lists them, 422 `sender_not_allowed` for any other). The
 `html` is never passed through: `app/services/email_html.py` rewrites it with an
@@ -2256,5 +2270,7 @@ does not go through these routes. `ACCOUNT_EMAIL_ENABLED=false`, which the local
 file sets, logs each one instead of sending it ([local-development.md](local-development.md)).
 The key must be allowed to read usage: Resend's changelog says to call it with a full-access
 key, and whether the deployed key is one is not verified (open). A send with files and the
-`cid:` images have been tested against a fake of Resend only; no real mail with an
-attachment has been sent (open).
+`cid:` images are tested against the real SDK on a stand-in HTTP layer (the request it builds
+carries each file's exact bytes as base64, its type and, for a picture in the text, the
+`content_id` the html's `cid:` points at); no real mail with an attachment has been sent, so
+how Resend and a mail client present it is not verified (open).

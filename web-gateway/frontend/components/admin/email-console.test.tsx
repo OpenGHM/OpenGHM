@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { EmailUsageResponse } from "@/lib/admin/types";
 
-const { fetchEmailUsage, fetchEmailSenders, fetchEmailHistory, fetchEmailHistoryDetail, sendAdminEmail, deleteEmailAttachment, toast } =
+const { fetchEmailUsage, fetchEmailSenders, fetchEmailHistory, fetchEmailHistoryDetail, sendAdminEmail, previewAdminEmail, deleteEmailAttachment, toast } =
   vi.hoisted(() => ({
     deleteEmailAttachment: vi.fn(),
     fetchEmailUsage: vi.fn(),
@@ -10,6 +10,7 @@ const { fetchEmailUsage, fetchEmailSenders, fetchEmailHistory, fetchEmailHistory
     fetchEmailHistory: vi.fn(),
     fetchEmailHistoryDetail: vi.fn(),
     sendAdminEmail: vi.fn(),
+    previewAdminEmail: vi.fn(),
     toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   }));
 vi.mock("@/lib/admin/actions", () => ({
@@ -18,6 +19,7 @@ vi.mock("@/lib/admin/actions", () => ({
   fetchEmailHistory,
   fetchEmailHistoryDetail,
   sendAdminEmail,
+  previewAdminEmail,
   deleteEmailAttachment,
 }));
 // jsdom cannot type into Tiptap; the editor has its own tests (email-editor.test.tsx). Here a plain
@@ -214,6 +216,7 @@ describe("sending", () => {
         subject: "Maintenance",
         html: "<p>Down on Saturday.</p>",
         attachments: [],
+        layout: "branded",
       })
     );
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Email sent."));
@@ -382,6 +385,7 @@ const ITEM = {
   status_counts: { delivered: 1, bounced: 1 },
   status_checked_at: "2026-12-19T12:05:00Z",
   attachment_count: 0,
+  layout: "branded" as const,
 };
 
 const DETAIL = {
@@ -522,6 +526,26 @@ describe("the history", () => {
     expect(screen.getByRole("button", { name: "Maintenance on Saturday" })).toBeTruthy();
   });
 
+  it("says which layout a message was sent in", async () => {
+    fetchEmailHistory.mockResolvedValue({ ok: true, data: { items: [ITEM], has_more: false, refresh_error: null } });
+    fetchEmailHistoryDetail.mockResolvedValue({ ok: true, data: DETAIL });
+    await renderReady();
+    fireEvent.click(await screen.findByRole("button", { name: "Maintenance on Saturday" }));
+    const dialog = await screen.findByRole("dialog");
+    const layout = () => (within(dialog).getByText("Layout").nextElementSibling as HTMLElement).textContent;
+    await waitFor(() => expect(layout()).toBe("OpenGHM layout"));
+    cleanup();
+    fetchEmailHistoryDetail.mockResolvedValue({ ok: true, data: { ...DETAIL, layout: "plain" } });
+    await renderReady();
+    fireEvent.click(await screen.findByRole("button", { name: "Maintenance on Saturday" }));
+    const again = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect((within(again).getByText("Layout").nextElementSibling as HTMLElement).textContent).toBe(
+        "Plain: the message alone"
+      )
+    );
+  });
+
   it("shows older messages from the last one's time", async () => {
     fetchEmailHistory.mockResolvedValue({ ok: true, data: { items: [ITEM], has_more: true, refresh_error: null } });
     await renderReady();
@@ -546,5 +570,179 @@ describe("the history", () => {
     fireEvent.click(screen.getByRole("button", { name: /Send…/ }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Send" }));
     await waitFor(() => expect(fetchEmailHistory).toHaveBeenCalledTimes(4));
+  });
+});
+
+
+describe("the layout and the preview", () => {
+  const PREVIEW = {
+    subject: "Maintenance",
+    html: '<!doctype html><html><head><title>x</title></head><body><p>Down on Saturday.</p></body></html>',
+    text: "Down on Saturday.\n",
+    layout: "branded" as const,
+    attachments: [] as { id: string; filename: string; size: number; content_type: string; inline: boolean }[],
+  };
+
+  it("offers the OpenGHM layout, chosen by default, and the plain one", async () => {
+    await renderReady();
+    const branded = screen.getByRole("radio", { name: /OpenGHM layout/ }) as HTMLInputElement;
+    const plain = screen.getByRole("radio", { name: /Plain/ }) as HTMLInputElement;
+    expect(branded.checked).toBe(true);
+    expect(plain.checked).toBe(false);
+  });
+
+  it("sends in the layout that is chosen and says so when it asks", async () => {
+    sendAdminEmail.mockResolvedValue({ ok: true, data: { sent: 1, recipients: [], ids: [], failed: [] } });
+    await renderReady();
+    fill("ada@example.org");
+    fireEvent.click(screen.getByRole("radio", { name: /Plain/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Send…/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("in the plain layout");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sendAdminEmail).toHaveBeenCalledWith(expect.objectContaining({ layout: "plain" })));
+  });
+
+  it("keeps the chosen layout for the next message", async () => {
+    sendAdminEmail.mockResolvedValue({ ok: true, data: { sent: 1, recipients: [], ids: [], failed: [] } });
+    await renderReady();
+    fill("ada@example.org");
+    fireEvent.click(screen.getByRole("radio", { name: /Plain/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Send…/ }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect((screen.getByRole("radio", { name: /Plain/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("previews the message as the backend builds it, in the chosen layout, without sending", async () => {
+    previewAdminEmail.mockResolvedValue({ ok: true, data: PREVIEW });
+    await renderReady();
+    expect((screen.getByRole("button", { name: /Preview/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Only a message is needed: the addresses and the subject can wait.
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Down on Saturday." } });
+    fireEvent.click(screen.getByRole("radio", { name: /Plain/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(previewAdminEmail).toHaveBeenCalledWith({ subject: "", html: "<p>Down on Saturday.</p>", layout: "plain", attachments: [] })
+    );
+    const frame = (await within(dialog).findByTitle("The email as it will be received")) as HTMLIFrameElement;
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("srcdoc")).toContain("Down on Saturday.");
+    expect(frame.getAttribute("srcdoc")).toContain("Content-Security-Policy");
+    expect(within(dialog).getByText("From").nextElementSibling?.textContent).toBe("admin@openghm.org");
+    expect(sendAdminEmail).not.toHaveBeenCalled();
+  });
+
+  it("shows the plain-text version and a phone width on request", async () => {
+    previewAdminEmail.mockResolvedValue({ ok: true, data: PREVIEW });
+    await renderReady();
+    fill("ada@example.org");
+    fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
+    const dialog = await screen.findByRole("dialog");
+    const frame = await within(dialog).findByTitle("The email as it will be received");
+    expect(frame.className).toContain("w-full");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Phone" }));
+    expect(within(dialog).getByTitle("The email as it will be received").className).toContain("w-[375px]");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Plain text" }));
+    expect(within(dialog).getByLabelText("The plain-text version").textContent).toBe("Down on Saturday.\n");
+    expect(within(dialog).queryByTitle("The email as it will be received")).toBeNull();
+  });
+
+  it("says the pictures are loading, then shows them in the frame", async () => {
+    const id = "6b273720fa6d0e6ce6faca2d";
+    previewAdminEmail.mockResolvedValue({
+      ok: true,
+      data: { ...PREVIEW, html: `<html><head></head><body><img src="cid:${id}"></body></html>` },
+    });
+    let release: (r: Response) => void = () => {};
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => (release = resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await renderReady();
+      fill("ada@example.org");
+      fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByText("Loading the pictures…")).toBeTruthy();
+      // The frame is made once, with the pictures in: a frame whose text is swapped can stay blank.
+      expect(within(dialog).queryByTitle("The email as it will be received")).toBeNull();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/admin/email/attachments/${id}`, expect.anything()));
+      release(new Response(new Blob(["png"]), { headers: { "content-type": "image/png" } }));
+      const frame = (await within(dialog).findByTitle("The email as it will be received")) as HTMLIFrameElement;
+      expect(within(dialog).queryByText("Loading the pictures…")).toBeNull();
+      expect(frame.getAttribute("srcdoc")).toContain("data:image/png;base64,");
+      expect(frame.getAttribute("srcdoc")).not.toContain("cid:");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("lists the files that would go along, as the server found them, and marks the pictures in the text", async () => {
+    previewAdminEmail.mockResolvedValue({
+      ok: true,
+      data: {
+        ...PREVIEW,
+        attachments: [
+          { id: "a1", filename: "report.pdf", size: 2048, content_type: "application/pdf", inline: false },
+          { id: "a2", filename: "chart.png", size: 4096, content_type: "image/png", inline: true },
+        ],
+      },
+    });
+    await renderReady();
+    fill("ada@example.org");
+    fireEvent.click(screen.getByRole("button", { name: "stub: two files" }));
+    fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
+    const dialog = await screen.findByRole("dialog");
+    const section = await within(dialog).findByRole("region", { name: "Attachments" });
+    expect(previewAdminEmail).toHaveBeenCalledWith(expect.objectContaining({ attachments: ["a1", "a2"] }));
+    expect(within(section).getByText("Attachments (2)")).toBeTruthy();
+    expect(within(section).getByText("report.pdf").parentElement?.textContent).toContain("2 KB");
+    expect(within(section).getByText("chart.png").parentElement?.textContent).toContain("shown in the text");
+  });
+
+  it("says so when no file goes along", async () => {
+    previewAdminEmail.mockResolvedValue({ ok: true, data: PREVIEW });
+    await renderReady();
+    fill("ada@example.org");
+    fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("No files go along with this message.")).toBeTruthy();
+  });
+
+  it("shows a visible gap and a warning for a picture that cannot be read", async () => {
+    const id = "6b273720fa6d0e6ce6faca2d";
+    previewAdminEmail.mockResolvedValue({
+      ok: true,
+      data: { ...PREVIEW, html: `<html><head></head><body><img src="cid:${id}"></body></html>` },
+    });
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("gone", { status: 404 }))));
+    try {
+      await renderReady();
+      fill("ada@example.org");
+      fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
+      const dialog = await screen.findByRole("dialog");
+      const frame = (await within(dialog).findByTitle("The email as it will be received")) as HTMLIFrameElement;
+      expect((await within(dialog).findByRole("alert")).textContent).toContain("A picture in the message could not be loaded");
+      expect(decodeURIComponent(frame.getAttribute("srcdoc") ?? "")).toContain("Picture could not be loaded");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says why when the preview cannot be built", async () => {
+    previewAdminEmail.mockResolvedValue(refused(422, "message_empty", "The message has no text or image."));
+    await renderReady();
+    fill("ada@example.org");
+    fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toBeTruthy());
+  });
+
+  it("is not available while a picture is still uploading", async () => {
+    await renderReady();
+    fill("ada@example.org");
+    fireEvent.click(screen.getByRole("button", { name: "stub: toggle upload" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: /Preview/ }) as HTMLButtonElement).disabled).toBe(true));
   });
 });

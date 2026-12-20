@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from html import escape
+from typing import Literal
 
 from app.core.config import settings
 
@@ -244,19 +245,52 @@ def password_reset_email(name: str, link: str, *, has_password: bool = True) -> 
     )
 
 
-def admin_message_email(subject: str, message: str) -> Email:
-    """A message an administrator typed in the console, in the same layout.
+Layout = Literal["branded", "plain"]
+
+
+def _plain(subject: str, body_html: str, text: str, preheader: str) -> Email:
+    """A message with no layout around it: the text on a white page, as a person
+    would write it in their own mail client. No band, card, heading or footer."""
+    html = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{escape(subject)}</title>
+</head>
+<body style="margin:0;padding:16px;background:#ffffff;font-family:{_FONT};font-size:15px;line-height:24px;color:{_BODY};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{escape(preheader)}</div>
+{body_html}
+</body>
+</html>
+"""
+    return Email(subject=subject, html=html, text=text.rstrip("\n") + "\n")
+
+
+def admin_message_email(subject: str, message: str, layout: Layout = "branded") -> Email:
+    """A message an administrator typed in the console. In the `branded` layout
+    it is the gateway's layout (the same as the account emails); `plain` sends
+    only the text.
 
     Paragraphs are split on blank lines; a single newline stays a line break.
     There is no greeting (it goes to many people), no button and no closing.
     """
     paragraphs = [p.strip("\n") for p in message.replace("\r\n", "\n").split("\n\n")]
+    paragraphs = [p for p in paragraphs if p.strip()]
+    preheader = (paragraphs[0] if paragraphs else subject)[:90]
+    if layout == "plain":
+        p_style = f"margin:0 0 16px;font-size:15px;line-height:24px;color:{_BODY};"
+        body = "".join(
+            f'<p style="{p_style}">{escape(p).replace(chr(10), "<br>")}</p>' for p in paragraphs
+        )
+        return _plain(subject, body, "\n\n".join(paragraphs), preheader)
     return _render(
         subject=subject,
-        preheader=next((p for p in paragraphs if p.strip()), subject)[:90],
+        preheader=preheader,
         heading=subject,
         name=None,
-        paragraphs=[p for p in paragraphs if p.strip()],
+        paragraphs=paragraphs,
         action=None,
         expiry=None,
         closing=None,
@@ -264,14 +298,17 @@ def admin_message_email(subject: str, message: str) -> Email:
     )
 
 
-def admin_message_email_html(subject: str, html: str, text: str) -> Email:
-    """A message written in the console's rich editor, in the same layout as
-    `admin_message_email`. `html` and `text` are what
+def admin_message_email_html(subject: str, html: str, text: str, layout: Layout = "branded") -> Email:
+    """A message written in the console's rich editor, in the layout asked for
+    (see `admin_message_email`). `html` and `text` are what
     `app.services.email_html.sanitize` returned: the markup is allow-listed and
     carries its own styles, and `text` is the plain-text part."""
+    preheader = (next((line for line in text.splitlines() if line.strip()), "") or subject)[:90]
+    if layout == "plain":
+        return _plain(subject, html, text, preheader)
     return _render(
         subject=subject,
-        preheader=(next((line for line in text.splitlines() if line.strip()), "") or subject)[:90],
+        preheader=preheader,
         heading=subject,
         name=None,
         paragraphs=[],

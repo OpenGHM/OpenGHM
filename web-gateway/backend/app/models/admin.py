@@ -232,6 +232,9 @@ class EmailSendRequest(BaseModel):
     attachments: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
         default_factory=list, max_length=10
     )
+    # `branded`: the gateway's layout (navy band, card, the subject as a heading),
+    # the same as the account emails. `plain`: only the message, on a white page.
+    layout: Literal["branded", "plain"] = "branded"
 
     @field_validator("subject")
     @classmethod
@@ -246,6 +249,34 @@ class EmailSendRequest(BaseModel):
         if not ((self.body or "").strip() or (self.html or "").strip()):
             raise ValueError("The message is empty.")
         return self
+
+
+class EmailPreviewRequest(BaseModel):
+    """POST /admin/email/preview: a message as it would go out, without sending
+    it. The same fields as the send, less the addresses and files. The subject
+    may be blank here (a message still being written)."""
+
+    subject: str = Field(default="", max_length=200)
+    body: str | None = Field(default=None, max_length=10_000)
+    html: str | None = Field(default=None, max_length=200_000)
+    layout: Literal["branded", "plain"] = "branded"
+    # Ids of the uploaded files that would go along, as in the send.
+    attachments: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        default_factory=list, max_length=10
+    )
+
+
+class EmailPreviewResponse(BaseModel):
+    """The email as built for sending: `html` is the whole document, `text` the
+    plain-text part, with images still as `cid:<id>`."""
+
+    subject: str
+    html: str
+    text: str
+    layout: Literal["branded", "plain"]
+    # The files each copy would carry (the ones the text shows as images marked
+    # `inline`), as the server found them: what is listed is what would be sent.
+    attachments: list["EmailAttachmentInfo"] = Field(default_factory=list)
 
 
 class EmailFailedAddress(BaseModel):
@@ -318,6 +349,7 @@ class EmailHistoryItem(BaseModel):
     status_counts: dict[str, int]
     status_checked_at: datetime | None
     attachment_count: int = 0
+    layout: Literal["branded", "plain"] = "branded"
 
 
 class EmailHistoryDetail(EmailHistoryItem):

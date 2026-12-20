@@ -496,3 +496,97 @@ def test_without_a_key_nothing_is_sent_and_the_file_stays(api, db, resend_fake, 
     response = api.post(SEND, json=message(attachments=[body["id"]]), headers=ADMIN)
     assert response.status_code == 503 and code(response) == "email_not_configured"
     assert db.admin_email_attachments.docs[body["id"]]["state"] == "staged"
+
+
+# ---- the preview names the files it would send ------------------------------------
+
+PREVIEW = "/api/v1/admin/email/preview"
+
+
+def test_the_preview_lists_the_files_each_copy_would_carry_and_marks_the_pictures_in_the_text(api, resend_fake):
+    pdf = stored(api)
+    image = stored(api, "chart.png", PNG, "image/png")
+    html = f'<p>See the chart.</p><img src="/api/admin/email/attachments/{image["id"]}" alt="chart">'
+    response = api.post(PREVIEW, json={"subject": "Report", "html": html, "attachments": [pdf["id"]]}, headers=ADMIN)
+    assert response.status_code == 200, response.text
+    files = {f["filename"]: f for f in response.json()["attachments"]}
+    assert set(files) == {"report.pdf", "chart.png"}
+    assert files["report.pdf"] == {**pdf, "inline": False}
+    assert files["chart.png"] == {**image, "inline": True}
+    assert f"cid:{image['id']}" in response.json()["html"]
+    assert resend_fake.singles == [] and resend_fake.batches == []  # nothing is sent
+
+
+def test_the_preview_without_files_lists_none(api, resend_fake):
+    response = api.post(PREVIEW, json={"subject": "x", "html": "<p>Hi</p>"}, headers=ADMIN)
+    assert response.status_code == 200 and response.json()["attachments"] == []
+
+
+def test_the_preview_refuses_what_the_send_would_refuse(api, resend_fake):
+    unknown = api.post(PREVIEW, json={"subject": "x", "html": "<p>Hi</p>", "attachments": ["a" * 24]}, headers=ADMIN)
+    assert unknown.status_code == 422 and code(unknown) == "attachment_not_found"
+    mine = stored(api)
+    foreign = api.post(PREVIEW, json={"subject": "x", "html": "<p>Hi</p>", "attachments": [mine["id"]]}, headers=OTHER_ADMIN)
+    assert foreign.status_code == 422 and code(foreign) == "attachment_not_found"
+    too_many = api.post(PREVIEW, json={"subject": "x", "html": "<p>Hi</p>", "attachments": [str(i) for i in range(11)]}, headers=ADMIN)
+    assert too_many.status_code == 422
+
+
+# ---- what actually goes over the wire to Resend -----------------------------------
+
+
+class WireClient:
+    """Stands in for the HTTP layer under the real Resend SDK, so the SDK builds
+    the request it would really send; the test reads that request."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+
+    async def request(self, method, url, headers, json=None, files=None, data=None):
+        import json as jsonlib
+
+        self.requests.append({"method": method, "url": url, "headers": dict(headers), "json": json})
+        if url.endswith("/usage"):
+            window = {"used": 1, "limit": 100, "sent": 1, "received": 0, "resets_at": "2026-12-20T00:00:00Z"}
+            body = {"emails": {"daily": window, "monthly": {**window, "limit": 3000}}}
+        else:
+            body = {"id": f"wire-{len(self.requests)}"}
+        return jsonlib.dumps(body).encode(), 200, {"content-type": "application/json"}
+
+
+@pytest.fixture
+def wire(monkeypatch) -> WireClient:
+    import resend
+
+    client = WireClient()
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test")
+    monkeypatch.setattr(email_service, "SEND_PACE_SECONDS", 0)
+    monkeypatch.setattr(resend, "default_async_http_client", client)
+    return client
+
+
+def test_the_request_the_sdk_sends_carries_the_exact_bytes_of_each_file(api, wire):
+    pdf = stored(api, "report.pdf", PDF, "application/pdf")
+    image = stored(api, "chart.png", PNG, "image/png")
+    html = f'<p>See the chart.</p><img src="/api/admin/email/attachments/{image["id"]}" alt="chart">'
+    response = api.post(
+        SEND, json=message(html=html, attachments=[pdf["id"]], layout="plain"), headers=ADMIN
+    )
+    assert response.status_code == 200, response.text
+    posts = [r for r in wire.requests if r["method"].upper() == "POST"]
+    assert len(posts) == 2  # one request per address
+    for post, address in zip(posts, ["ada@example.org", "bo@example.org"]):
+        assert post["url"].endswith("/emails") and post["headers"].get("Idempotency-Key")
+        payload = post["json"]
+        assert payload["to"] == [address] and payload["from"] == "admin@openghm.org"
+        by_name = {a["filename"]: a for a in payload["attachments"]}
+        assert set(by_name) == {"report.pdf", "chart.png"}
+        assert base64.b64decode(by_name["report.pdf"]["content"]) == PDF
+        assert by_name["report.pdf"]["content_type"] == "application/pdf"
+        assert "content_id" not in by_name["report.pdf"]
+        assert base64.b64decode(by_name["chart.png"]["content"]) == PNG
+        assert by_name["chart.png"]["content_type"] == "image/png"
+        # The picture in the text points at the attached copy by its content id.
+        assert by_name["chart.png"]["content_id"] == image["id"]
+        assert f'src="cid:{image["id"]}"' in payload["html"]
+    assert posts[0]["headers"]["Idempotency-Key"] != posts[1]["headers"]["Idempotency-Key"]

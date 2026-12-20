@@ -573,3 +573,79 @@ def test_a_record_stored_before_html_and_files_existed_still_reads(api, resend_f
     assert detail.json()["html"] is None and detail.json()["attachments"] == []
     [item] = api.get(HISTORY, headers=ADMIN).json()["items"]
     assert item["attachment_count"] == 0
+
+
+# ---- layout and preview --------------------------------------------------------
+
+PREVIEW = "/api/v1/admin/email/preview"
+
+
+def test_the_layout_is_the_gateways_unless_the_plain_one_is_asked_for(api, resend_fake):
+    api.post(SEND, json=_rich(), headers=ADMIN)
+    api.post(SEND, json=_rich(layout="plain"), headers=ADMIN)
+    branded, plain = (batch[0] for batch in resend_fake.batches)
+    assert "Gateway" in branded["html"] and "<h1" in branded["html"]
+    # Plain: only the message, no band, card or heading.
+    assert "Gateway" not in plain["html"] and "<h1" not in plain["html"]
+    assert "<strong>and bold</strong>" in plain["html"] and "Heads up" in plain["html"]
+    assert "Heads up\n\nPlain and bold." in plain["text"]
+    assert "News" not in plain["text"]  # the subject is not repeated as a heading
+
+
+def test_a_plain_layout_message_written_as_text_keeps_its_line_breaks_and_is_escaped(api, resend_fake):
+    api.post(SEND, json=_body(layout="plain", body="One<br>\nTwo\n\nThree"), headers=ADMIN)
+    message = resend_fake.batches[0][0]
+    assert "<h1" not in message["html"] and "One&lt;br&gt;<br>Two" in message["html"]
+    assert message["text"] == "One<br>\nTwo\n\nThree\n"
+
+
+def test_an_unknown_layout_is_422_and_sends_nothing(api, resend_fake):
+    assert api.post(SEND, json=_rich(layout="fancy"), headers=ADMIN).status_code == 422
+    assert resend_fake.batches == []
+
+
+def test_the_layout_is_stored_with_the_message(api, resend_fake, db):
+    plain = _send(api, layout="plain")
+    default = _send(api)
+    assert api.get(f"{HISTORY}/{plain['history_id']}", headers=ADMIN).json()["layout"] == "plain"
+    assert api.get(f"{HISTORY}/{default['history_id']}", headers=ADMIN).json()["layout"] == "branded"
+    # A record from before the layout was kept reads as the gateway's.
+    db.admin_emails.docs[default["history_id"]].pop("layout")
+    assert api.get(f"{HISTORY}/{default['history_id']}", headers=ADMIN).json()["layout"] == "branded"
+
+
+def test_the_preview_is_what_the_send_builds_and_sends_nothing(api, resend_fake, db):
+    for layout in ("branded", "plain"):
+        preview = api.post(PREVIEW, json={"subject": "News", "html": _rich()["html"], "layout": layout}, headers=ADMIN)
+        assert preview.status_code == 200, preview.text
+        api.post(SEND, json=_rich(layout=layout), headers=ADMIN)
+        sent = resend_fake.batches[-1][0]
+        body = preview.json()
+        assert body["layout"] == layout and body["subject"] == "News"
+        assert body["html"] == sent["html"] and body["text"] == sent["text"]
+    assert len(resend_fake.batches) == 2  # the two sends, none from a preview
+    assert len(db.admin_emails.docs) == 2 and resend_fake.usage_calls == 2
+
+
+def test_the_preview_sanitizes_and_takes_plain_text_too(api, resend_fake):
+    dirty = api.post(PREVIEW, json={"subject": "x", "html": '<p onclick="a()">Hi</p><script>bad()</script>'}, headers=ADMIN)
+    assert dirty.status_code == 200
+    assert "onclick" not in dirty.json()["html"] and "bad()" not in dirty.json()["html"]
+    text = api.post(PREVIEW, json={"subject": "x", "body": "A\n\nB"}, headers=ADMIN)
+    assert "A" in text.json()["html"] and text.json()["text"] == "A\n\nB\n"
+
+
+def test_a_preview_without_a_subject_says_so_and_one_without_a_message_is_422(api, resend_fake):
+    blank = api.post(PREVIEW, json={"subject": "  ", "body": "Hi"}, headers=ADMIN)
+    assert blank.status_code == 200 and blank.json()["subject"] == "(no subject)"
+    assert "(no subject)" in blank.json()["html"]
+    for payload in ({"subject": "x"}, {"subject": "x", "html": " "}, {"subject": "x", "html": "<script>1</script>"}):
+        assert api.post(PREVIEW, json=payload, headers=ADMIN).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "headers,status",
+    [(token_for("staff-1", Role.STAFF), 200), (token_for("u-1", Role.USER), 403), ({}, 401)],
+)
+def test_the_preview_is_for_admin_and_staff(api, resend_fake, headers, status):
+    assert api.post(PREVIEW, json={"subject": "x", "body": "Hi"}, headers=headers).status_code == status

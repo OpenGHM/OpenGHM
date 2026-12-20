@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, RefreshCw, Send } from "lucide-react";
+import { Eye, Loader2, RefreshCw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,13 +12,27 @@ import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import { TimeStamp } from "@/components/common/time-stamp";
 import { EmailHistory } from "@/components/admin/email-history";
 import { EMPTY_MESSAGE, EmailMessage, type MessageValue } from "@/components/admin/email-editor";
+import { EmailPreviewDialog } from "@/components/admin/email-preview";
 import { deleteEmailAttachment, fetchEmailSenders, fetchEmailUsage, sendAdminEmail } from "@/lib/admin/actions";
 import { failureCopy, MAX_RECIPIENTS, parseRecipients } from "@/lib/admin/email-form";
-import type { EmailQuotaWindow, EmailSendFailure, EmailUsageResponse } from "@/lib/admin/types";
+import type { EmailLayout, EmailQuotaWindow, EmailSendFailure, EmailUsageResponse } from "@/lib/admin/types";
 import type { ActionFailure } from "@/lib/jobs/types";
 import { formatCount } from "@/lib/workspace/format";
 
 const SUBJECT_MAX = 200;
+
+const LAYOUTS: { value: EmailLayout; title: string; hint: string }[] = [
+  {
+    value: "branded",
+    title: "OpenGHM layout",
+    hint: "The gateway's header, the subject as a heading, and a white card. The same as the account emails.",
+  },
+  {
+    value: "plain",
+    title: "Plain",
+    hint: "Only your message on a white page, like an email you wrote in your own mail program.",
+  },
+];
 
 type Load =
   | { kind: "loading" }
@@ -149,6 +163,8 @@ export function EmailConsole() {
   const [composerKey, setComposerKey] = useState(0);
   const [unsent, setUnsent] = useState<EmailSendFailure[]>([]);
   const [confirming, setConfirming] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [layout, setLayout] = useState<EmailLayout>("branded");
   const [lastSent, setLastSent] = useState<number | null>(null);
   const [senders, setSenders] = useState<string[]>([]);
   const [sender, setSender] = useState("");
@@ -229,6 +245,8 @@ export function EmailConsole() {
           : null;
   const canSend =
     sender !== "" && valid.length > 0 && subject.trim() !== "" && !message.empty && !message.uploading && !problem;
+  // A preview needs only something to show: the addresses and the subject can still be blank.
+  const canPreview = !message.empty && !message.uploading;
 
   return (
     <div className="space-y-6">
@@ -238,8 +256,8 @@ export function EmailConsole() {
         <CardHeader>
           <CardTitle>Send a message</CardTitle>
           <CardDescription>
-            Each address gets its own copy, so nobody sees the others. It goes from the gateway&apos;s address, in the same
-            layout as the account emails, and is written to the audit log.
+            Each address gets its own copy, so nobody sees the others. Choose the layout, and use Preview to see what
+            people will get. It is written to the audit log.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -312,7 +330,37 @@ export function EmailConsole() {
                 and attached files count together toward 10 files and 10 MiB.
               </p>
             </div>
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium leading-none">Layout</legend>
+              <div className="grid gap-2 pt-1.5 sm:grid-cols-2">
+                {LAYOUTS.map((option) => (
+                  <label
+                    key={option.value}
+                    className={`flex cursor-pointer gap-3 rounded-xl border bg-card p-3 text-sm has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/30 ${
+                      layout === option.value ? "border-primary ring-1 ring-primary" : "border-input hover:bg-accent/40"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="email-layout"
+                      value={option.value}
+                      checked={layout === option.value}
+                      onChange={() => setLayout(option.value)}
+                      className="mt-0.5 size-4 accent-[var(--primary)]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block font-medium">{option.title}</span>
+                      <span className="block text-xs text-muted-foreground">{option.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="outline" disabled={!canPreview} onClick={() => setPreviewing(true)}>
+                <Eye className="size-4" aria-hidden="true" />
+                Preview
+              </Button>
               <Button type="submit" disabled={!canSend}>
                 <Send className="size-4" aria-hidden="true" />
                 Send…
@@ -341,11 +389,22 @@ export function EmailConsole() {
 
       <EmailHistory reloadKey={historyKey} />
 
+      <EmailPreviewDialog
+        open={previewing}
+        onOpenChange={setPreviewing}
+        from={sender}
+        recipients={valid}
+        subject={subject}
+        html={message.html}
+        layout={layout}
+        attachmentIds={message.attachmentIds}
+      />
+
       <ConfirmActionDialog
         open={confirming}
         onOpenChange={setConfirming}
         title={`Send to ${valid.length} ${valid.length === 1 ? "address" : "addresses"}?`}
-        description={`This sends "${subject.trim()}" from ${sender} now and uses ${valid.length} of the email quota${
+        description={`This sends "${subject.trim()}" from ${sender}, in the ${layout === "plain" ? "plain" : "OpenGHM"} layout, now and uses ${valid.length} of the email quota${
           message.attachmentCount > 0
             ? `, with ${message.attachmentCount} ${message.attachmentCount === 1 ? "file" : "files"} (images in the text included) in each email`
             : ""
@@ -363,6 +422,7 @@ export function EmailConsole() {
             subject: subject.trim(),
             html: message.html,
             attachments: message.attachmentIds,
+            layout,
           });
           if (!result.ok) return { ok: false, message: failureCopy(result).body };
           setLastSent(result.data.sent);

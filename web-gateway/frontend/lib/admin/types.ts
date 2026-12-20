@@ -223,6 +223,23 @@ export interface EmailUsageResponse {
   checked_at: string;
 }
 
+/**
+ * How a message is laid out: the gateway's own (`branded`: navy band, the
+ * subject as a heading, a white card; the same as the account emails) or only
+ * the message on a white page (`plain`).
+ */
+export type EmailLayout = "branded" | "plain";
+
+/** POST /api/v1/admin/email/preview: the email as it would be built, nothing sent. Images are still `cid:<id>`. */
+export interface EmailPreview {
+  subject: string;
+  html: string;
+  text: string;
+  layout: EmailLayout;
+  /** The files each copy would carry, as the server found them; `inline` ones are the pictures in the text. */
+  attachments: EmailAttachmentInfo[];
+}
+
 /** POST /api/v1/admin/email/send. */
 export interface EmailSendResponse {
   sent: number;
@@ -276,6 +293,7 @@ export interface EmailHistoryItem {
   status_counts: Record<EmailEvent, number>;
   status_checked_at: string | null;
   attachment_count: number;
+  layout: EmailLayout;
 }
 
 export interface EmailRecipientStatus {
