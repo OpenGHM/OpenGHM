@@ -10,7 +10,6 @@ import type { ModelParameters } from "@/lib/workspace/model-parameters";
 import {
   CATALOGUE_FACET_KEYS,
   CATALOGUE_PAGE_SIZE,
-  knownCategories,
   sanitizeSearchQuery,
   SNAPSHOT_PICKER_FIXED_FILTERS,
   SNAPSHOT_PICKER_PAGE_SIZE,
@@ -76,12 +75,6 @@ export async function fetchCatalogue(
   const response = await client.get<CatalogueResponse>("/api/v1/repository/catalogue", {
     params,
   });
-  // A category the catalogue does not have (a mistyped link) narrows the list to
-  // nothing: it is left out, as if the link had not carried it.
-  const known = knownCategories(filters.category, response.data.facets);
-  if (known.length !== filters.category.length) {
-    return fetchCatalogue({ ...filters, category: known }, pageSize);
-  }
   return response.data;
 }
 

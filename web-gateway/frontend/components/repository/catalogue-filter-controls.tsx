@@ -343,6 +343,7 @@ function YearInput({
   value,
   min,
   max,
+  emptyAs,
   disabled,
   onCommit,
 }: {
@@ -351,6 +352,8 @@ function YearInput({
   value: number;
   min: number;
   max: number;
+  /** What an emptied box means: the bound it stands for (no bound on this side). */
+  emptyAs: number;
   disabled: boolean;
   onCommit: (year: number) => void;
 }) {
@@ -364,7 +367,7 @@ function YearInput({
 
   // Typing is free; the value is read, clamped and applied on blur or Enter.
   const commit = () => {
-    const n = parseInt(text, 10);
+    const n = text.trim() === "" ? emptyAs : parseInt(text, 10);
     if (Number.isNaN(n)) {
       setText(String(value));
       return;
@@ -460,6 +463,7 @@ export function YearRangeFilter({
           value={shown[0]}
           min={bounds.min}
           max={bounds.max}
+          emptyAs={bounds.min}
           disabled={disabled}
           onCommit={(year) => commit(year, Math.max(year, shown[1]))}
         />
@@ -472,6 +476,7 @@ export function YearRangeFilter({
           value={shown[1]}
           min={bounds.min}
           max={bounds.max}
+          emptyAs={bounds.max}
           disabled={disabled}
           onCommit={(year) => commit(Math.min(year, shown[0]), year)}
         />
@@ -489,10 +494,13 @@ const RES_SLIDER = { min: 0, max: 2, step: 0.001 };
 export function ResolutionFilter({
   min,
   max,
+  counts,
   onChange,
 }: {
   min: number | null;
   max: number | null;
+  /** How many items have each resolution under the other filters; a preset with none is disabled. */
+  counts?: { degrees: number; count: number }[];
   onChange: (updates: Pick<CatalogueFilterState, "spatialResMin" | "spatialResMax">) => void;
 }) {
   // The unit is only how the numbers are written, so it stays out of the URL.
@@ -526,11 +534,16 @@ export function ResolutionFilter({
       <div className="flex flex-wrap gap-1.5">
         {SPATIAL_RES_PRESETS.map((p) => {
           const active = lo === p.degrees && hi === p.degrees;
+          const count = counts ? (counts.find((c) => c.degrees === p.degrees)?.count ?? 0) : null;
+          // A preset nothing matches is a dead end; the one in use stays clickable to turn it off.
+          const dead = count === 0 && !active;
           return (
             <button
               key={p.label}
               type="button"
               aria-pressed={active}
+              disabled={dead}
+              title={dead ? `No snapshot or model input has a ${p.label} resolution under the other filters` : undefined}
               onClick={() => {
                 setDragged(null);
                 onChange(
@@ -539,9 +552,10 @@ export function ResolutionFilter({
                     : { spatialResMin: p.degrees, spatialResMax: p.degrees }
                 );
               }}
-              className={cn(PILL, "px-3", active ? PILL_ON : PILL_OFF)}
+              className={cn(PILL, "px-3", active ? PILL_ON : PILL_OFF, dead && "cursor-not-allowed opacity-50")}
             >
               {p.label}
+              {count !== null && <span className="ml-1.5 text-xs tabular-nums opacity-70">{count}</span>}
             </button>
           );
         })}

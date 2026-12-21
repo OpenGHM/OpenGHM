@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { Download } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -69,16 +70,25 @@ export function useFileDownload(): (
   file: { name: string; size: number; url?: string | null }
 ) => void {
   const { start } = useDownload();
+  // A second click (a double click) while a download is starting would start it twice.
+  const starting = useRef(new Set<string>());
   return (kind, id, folder, file) => {
+    const key = `${kind}/${id}/${folder}${file.name}`;
+    if (starting.current.has(key)) return;
+    starting.current.add(key);
+    const release = () => setTimeout(() => starting.current.delete(key), 1500);
     const job = fileDownloadJob(kind, id, folder, file);
     if (!job.direct) {
       start(job);
+      release();
       return;
     }
-    void headContentType(job.url).then((type) => {
-      if (type !== undefined && !showsInline(type)) saveInBrowser(job.url);
-      else start(job);
-    });
+    void headContentType(job.url)
+      .then((type) => {
+        if (type !== undefined && !showsInline(type)) saveInBrowser(job.url);
+        else start(job);
+      })
+      .finally(release);
   };
 }
 

@@ -112,12 +112,11 @@ describe("fetchSnapshots", () => {
 describe("fetchCatalogue with a category the catalogue lacks", () => {
   const facets = { category: [{ value: "Soil", label: "Soil", count: 2 }] };
 
-  it("asks again without it, so a mistyped link lists everything instead of nothing", async () => {
-    get.mockResolvedValueOnce({ data: { items: [], facets } }).mockResolvedValueOnce({ data: { items: [1], facets } });
-    const out = await fetchCatalogue({ ...EMPTY_CATALOGUE_FILTERS, category: ["nope", "Soil"] });
-    expect(get).toHaveBeenCalledTimes(2);
-    expect(get.mock.calls[1][1].params.category).toEqual(["Soil"]);
-    expect(out).toEqual({ items: [1], facets });
+  it("sends an unknown category as it is, so the list is empty and the chip can remove it", async () => {
+    get.mockResolvedValue({ data: { items: [], facets } });
+    await fetchCatalogue({ ...EMPTY_CATALOGUE_FILTERS, category: ["nope"] });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0][1].params.category).toEqual(["nope"]);
   });
 
   it("does not ask again for a known category, and cleans the search text", async () => {

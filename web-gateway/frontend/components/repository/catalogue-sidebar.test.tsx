@@ -356,11 +356,48 @@ describe("CatalogueSidebar temporal coverage", () => {
     expect(onChange).toHaveBeenCalledWith({ yearStart: 2000, yearEnd: 2005 });
   });
 
+  it("clears a bound when its box is emptied, instead of restoring the old year", () => {
+    const { onChange } = setup(filters({ yearStart: 1995, yearEnd: 2005 }));
+    fireEvent.change(year("From"), { target: { value: "" } });
+    fireEvent.blur(year("From"));
+    expect(onChange).toHaveBeenLastCalledWith({ yearStart: null, yearEnd: 2005 });
+    fireEvent.change(year("To"), { target: { value: "" } });
+    fireEvent.blur(year("To"));
+    expect(onChange).toHaveBeenLastCalledWith({ yearStart: 1995, yearEnd: null });
+  });
+
   it("moves the other end along when From passes To", () => {
     const { onChange } = setup(filters({ yearStart: 1995, yearEnd: 2000 }));
     fireEvent.change(year("From"), { target: { value: "2010" } });
     fireEvent.blur(year("From"));
     expect(onChange).toHaveBeenCalledWith({ yearStart: 2010, yearEnd: 2010 });
+  });
+});
+
+describe("CatalogueSidebar slider keys", () => {
+  it("sends Home and End to the focused thumb, not to the first and last", () => {
+    const { onChange } = setup(filters({ yearStart: 1995, yearEnd: 2010 }));
+    const latest = screen.getByRole("slider", { name: "Latest year" });
+    fireEvent.focus(latest);
+    fireEvent.keyDown(latest, { key: "Home" });
+    // The latest thumb stops at the earliest one; it does not drag the earliest to the bound.
+    expect(onChange).toHaveBeenLastCalledWith({ yearStart: 1995, yearEnd: 1995 });
+    onChange.mockClear();
+    const earliest = screen.getByRole("slider", { name: "Earliest year" });
+    fireEvent.keyDown(earliest, { key: "End" });
+    expect(onChange).toHaveBeenLastCalledWith({ yearStart: 2010, yearEnd: 2010 });
+    fireEvent.keyDown(earliest, { key: "Home" });
+    expect(onChange).toHaveBeenLastCalledWith({ yearStart: null, yearEnd: 2010 });
+  });
+});
+
+describe("CatalogueSidebar resolution preset counts", () => {
+  it("disables a preset nothing matches and shows the count of the others", () => {
+    setup(filters(), { ...FACETS, resolutions: [{ degrees: 5 / 60, count: 4 }] });
+    const g = screen.getByRole("group", { name: "Spatial resolution" });
+    expect((within(g).getByRole("button", { name: /^5 arc-min/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(g).getByRole("button", { name: /^5 arc-min/ }).textContent).toContain("4");
+    expect((within(g).getByRole("button", { name: /^1°/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

@@ -188,6 +188,8 @@ export type CatalogueFacetKey =
 export interface CatalogueFacets extends Record<CatalogueFacetKey, CatalogueFacetOption[]> {
   /** The earliest and latest year any item covers, or `null` when none has a period. */
   yearBounds: { min: number; max: number } | null;
+  /** Each spatial resolution (degrees) and the items with it under every other filter; absent from an older response. */
+  resolutions?: { degrees: number; count: number }[];
 }
 
 export interface CatalogueResponse {

@@ -12,7 +12,7 @@ const nav = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => nav);
 
-import { redirectToOtherKindOrNotFound } from "./detail-data";
+import { redirectToCanonicalId, redirectToOtherKindOrNotFound } from "./detail-data";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -38,5 +38,27 @@ describe("redirectToOtherKindOrNotFound", () => {
     actions.fetchDatasetById.mockRejectedValue(new Error("down"));
     await expect(redirectToOtherKindOrNotFound("model-input", "x", "")).rejects.toThrow("NOT_FOUND");
     expect(nav.redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("redirectToCanonicalId", () => {
+  const UPPER = "ABCDEF0123456789".repeat(4);
+  it("sends an upper-case digest to the lower-case address, query kept", () => {
+    expect(() => redirectToCanonicalId("snapshot", UPPER, "", { tab: "x" })).toThrow(
+      `REDIRECT /repository/${UPPER.toLowerCase()}?tab=x`
+    );
+    expect(() => redirectToCanonicalId("model-input", UPPER, "/files", { path: "a/" })).toThrow(
+      `REDIRECT /repository/model-inputs/${UPPER.toLowerCase()}/files?path=a%2F`
+    );
+  });
+  it("does nothing for a lower-case id", () => {
+    redirectToCanonicalId("snapshot", UPPER.toLowerCase(), "");
+    expect(nav.redirect).not.toHaveBeenCalled();
+  });
+  it("keeps the query on the cross-kind redirect", async () => {
+    actions.fetchModelInputById.mockResolvedValue({ id: "m1" });
+    await expect(redirectToOtherKindOrNotFound("snapshot", "m1", "/files", { path: "a/" })).rejects.toThrow(
+      "REDIRECT /repository/model-inputs/m1/files?path=a%2F"
+    );
   });
 });

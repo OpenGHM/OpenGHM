@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { publicSiteUrl } from "@/lib/public-url";
-import { getDataset, getModelInput, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
+import { getDataset, getModelInput, redirectToCanonicalId, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
 import { fetchDatasetLinks, fetchWbmCode } from "@/lib/repository/actions";
 import { formatUtcLongDate } from "@/lib/repository/dates";
 import { startsNewDraft } from "@/lib/repository/wbm-code";
@@ -42,12 +42,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function DatasetDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const query = await searchParams;
+  redirectToCanonicalId("snapshot", id, "", query);
   const dataset = await getDataset(id);
-  if (!dataset) return redirectToOtherKindOrNotFound("snapshot", id, "");
+  if (!dataset) return redirectToOtherKindOrNotFound("snapshot", id, "", query);
 
   const { about, simulation, uses, runtime } = dataset;
   // The snapshot links its model inputs by id. Show each one's catalogue name and

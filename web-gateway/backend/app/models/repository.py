@@ -359,6 +359,13 @@ class YearBounds(BaseModel):
     max: int
 
 
+class ResolutionCount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    degrees: float
+    count: int
+
+
 class CatalogueFacets(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -375,6 +382,9 @@ class CatalogueFacets(BaseModel):
     wbm: list[FacetOption]
     #: over the whole unfiltered catalogue; ``null`` when it is empty.
     yearBounds: YearBounds | None
+    #: each distinct spatial resolution (degrees) and how many items, matching every filter but
+    #: the resolution one, have it; the sidebar's presets show their count from it.
+    resolutions: list[ResolutionCount] = []
 
 
 class CatalogueResponse(BaseModel):

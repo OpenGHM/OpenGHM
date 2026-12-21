@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ArrowLeft } from "lucide-react";
 import { publicSiteUrl } from "@/lib/public-url";
 import { fetchModelInputLinks } from "@/lib/repository/actions";
-import { getModelInput, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
+import { getModelInput, redirectToCanonicalId, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
 import { PageBody } from "@/components/layout/page-hero";
 import { Footer } from "@/components/landing/footer";
 import { Button } from "@/components/ui/button";
@@ -32,17 +32,21 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function ModelInputDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const query = await searchParams;
+  redirectToCanonicalId("model-input", id, "", query);
   // The links are fetched beside the item and may fail without it: `undefined`
   // is "could not be had" (the section says so), `null` is a 404 ("no links").
   const [modelInput, links] = await Promise.all([
     getModelInput(id),
     fetchModelInputLinks(id).catch(() => undefined),
   ]);
-  if (!modelInput) return redirectToOtherKindOrNotFound("model-input", id, "");
+  if (!modelInput) return redirectToOtherKindOrNotFound("model-input", id, "", query);
 
   const { about, category, coverage, datasets, networks } = modelInput;
   const subcategoryCount = new Set(datasets.map((d) => d.subcategory).filter(Boolean)).size;

@@ -317,3 +317,11 @@ describe("corner cases: tags nobody listed", () => {
     expect(humanizeTag("water_tracking-v3")).toBe("Water tracking v3");
   });
 });
+
+describe("an unknown category", () => {
+  it("is a chip like an unknown tag, so the person can remove it", () => {
+    const chips = activeFilterChips(filters({ category: ["Nope"] }), FACETS);
+    expect(chips.map((c) => c.label)).toEqual(["Category: Nope"]);
+    expect(chips[0].remove).toEqual({ category: [] });
+  });
+});

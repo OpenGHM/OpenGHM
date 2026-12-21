@@ -96,8 +96,8 @@ describe("ActiveFilterChips long search", () => {
     expect(screen.getByRole("button", { name: "Clear all" }).className).toContain("whitespace-nowrap");
   });
 
-  it("leaves a category the facets do not list out of the chips", () => {
+  it("chips a category the facets do not list, like an unknown tag, so it can be removed", () => {
     setup(filters({ category: ["nope"] }));
-    expect(screen.queryByRole("button", { name: /Category: nope/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Category: nope/ })).toBeTruthy();
   });
 });

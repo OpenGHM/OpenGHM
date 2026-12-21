@@ -162,6 +162,17 @@ describe("TreeBrowser listing", () => {
     await screen.findByTitle("Copied");
   });
 
+  it("starts one download for a double click on a file's Download", async () => {
+    serve({ "": [ROOT] });
+    setup();
+    await screen.findByText("metadata.json");
+    const button = screen.getByRole("button", { name: "Download metadata.json" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it("walks into a folder on a click: the URL gets ?path=, the breadcrumbs follow, and a click on a crumb walks back", async () => {
     serve({
       "": [ROOT],
@@ -284,6 +295,14 @@ describe("TreeBrowser preview", () => {
     expect(within(dialog).getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
       `${BASE}metadata.json`
     );
+  });
+
+  it("names a root-level file in the sheet's description, not just 'the file'", async () => {
+    serve({ "": [ROOT] });
+    vi.mocked(fetchTreePreview).mockResolvedValue(preview({ text: "x" }));
+    setup(`${PATHNAME}?file=metadata.json`);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Preview of metadata.json")).toBeTruthy();
   });
 
   it("does not make a link of a file that is not previewable", async () => {

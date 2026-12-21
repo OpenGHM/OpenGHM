@@ -79,7 +79,7 @@ export function CatalogueSearch() {
         id="catalogue-search"
         type="search"
         aria-label="Search the repository"
-        placeholder="Search titles, descriptions, keywords…"
+        placeholder="Search titles, descriptions, keywords, authors…"
         value={query}
         maxLength={MAX_SEARCH_LENGTH}
         onChange={(e) => onQueryChange(sanitizeSearchQuery(e.target.value))}

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { getDataset, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
+import { getDataset, redirectToCanonicalId, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
 import { PageBody } from "@/components/layout/page-hero";
 import { Footer } from "@/components/landing/footer";
 import { Button } from "@/components/ui/button";
@@ -18,12 +18,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function DatasetFilesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const query = await searchParams;
+  redirectToCanonicalId("snapshot", id, "/files", query);
   const dataset = await getDataset(id);
-  if (!dataset) return redirectToOtherKindOrNotFound("snapshot", id, "/files");
+  if (!dataset) return redirectToOtherKindOrNotFound("snapshot", id, "/files", query);
   const { name } = dataset.about;
 
   return (

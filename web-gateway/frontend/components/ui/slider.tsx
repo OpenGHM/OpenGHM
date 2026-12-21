@@ -12,6 +12,10 @@ function Slider({
   min = 0,
   max = 100,
   thumbLabels,
+  onKeyDownCapture,
+  onValueChange,
+  onValueCommit,
+  disabled,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root> & {
   /** Accessible name of each thumb, in order ("Minimum year", "Maximum year"). */
@@ -34,6 +38,28 @@ function Slider({
       value={value}
       min={min}
       max={max}
+      disabled={disabled}
+      onValueChange={onValueChange}
+      onValueCommit={onValueCommit}
+      onKeyDownCapture={(event) => {
+        onKeyDownCapture?.(event)
+        if (event.defaultPrevented) return
+        // Radix sends Home/End to the first/last thumb whichever has focus; they
+        // belong to the focused one: Home to its lowest, End to its highest value
+        // (a thumb stops at its neighbour).
+        if (disabled || (event.key !== "Home" && event.key !== "End")) return
+        const thumbs = Array.from(event.currentTarget.querySelectorAll('[role="slider"]'))
+        const index = thumbs.findIndex((t) => t === event.target)
+        if (index < 0 || _values.length < 2) return
+        event.preventDefault()
+        event.stopPropagation()
+        const next = [..._values]
+        next[index] =
+          event.key === "Home" ? (next[index - 1] ?? min) : (next[index + 1] ?? max)
+        if (next[index] === _values[index]) return
+        onValueChange?.(next)
+        onValueCommit?.(next)
+      }}
       className={cn(
         "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
         className

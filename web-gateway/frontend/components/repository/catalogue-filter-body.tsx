@@ -52,6 +52,7 @@ export function CatalogueFilterBody({
         <ResolutionFilter
           min={filters.spatialResMin}
           max={filters.spatialResMax}
+          counts={facets.resolutions}
           onChange={onChange}
         />
       );

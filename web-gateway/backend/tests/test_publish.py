@@ -97,6 +97,7 @@ def test_the_slug_comes_from_the_name():
     [
         ("WBM v2.0.0 simulation as tutorial: [CONUS] [2000-2001]", "wbm-v2.0.0-simulation-as-tutorial-conus-2000-2001"),
         ("  Already_slug-ok  ", "already_slug-ok"),
+        ("WBM 2000\u20132009", "wbm-2000-2009"),
         ("Crème brûlée", "creme-brulee"),
         ("---a---b---", "a-b"),
         ("日本語", "snapshot-abababab"),  # nothing survives: a label made of the id

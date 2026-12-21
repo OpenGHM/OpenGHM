@@ -464,6 +464,23 @@ def test_q_is_case_insensitive_over_name_description_keywords_tags(items):
     assert set(_ids(_run(items, q="CLIMATE-forcing"))) == {MI1_ID, MI2_ID}
 
 
+def test_q_matches_every_word_in_any_field_strips_quotes_and_reads_slug_and_authors(items):
+    # name word + keyword word: no single field holds the phrase
+    assert ZETA_ID in _ids(_run(items, q="zeta flooding"))
+    assert _ids(_run(items, q='"zeta"')) == _ids(_run(items, q="zeta"))
+    assert ZETA_ID in _ids(_run(items, q="zeta-flood-study"))
+    assert _ids(_run(items, q="zeta nosuchword")) == []
+    creator = next(i for i in items if i.id == ZETA_ID).about.creator[0].name.split()[0]
+    assert ZETA_ID in _ids(_run(items, q=creator))
+
+
+def test_resolution_counts_ignore_the_resolution_filter_but_not_the_others(items):
+    everything = _run(items).facets.resolutions
+    narrowed = _run(items, spatial_res_min=0.5, spatial_res_max=0.5).facets.resolutions
+    assert everything == narrowed and everything
+    assert sum(r.count for r in everything) >= 1
+
+
 def test_relevance_score_weights():
     d = _zeta_doc()
     d["about"].update(name="Flood atlas", keywords=["flood"], description="About flood.")
@@ -639,7 +656,7 @@ def test_route_response_shape_and_defaults(http):
     body = r.json()
     assert set(body) == {"items", "totalCount", "totalPages", "page", "facets"}
     assert set(body["facets"]) == {"type", "category", "subcategory", "tag", "keyword", "creator", "license", "output",
-                                   "forcing", "process", "wbm", "yearBounds"}
+                                   "forcing", "process", "wbm", "yearBounds", "resolutions"}
     assert list(body["facets"])[:3] == ["type", "category", "subcategory"]
     assert body["totalCount"] == 7 and len(body["items"]) == 7  # default page_size 10
     assert {i["kind"] for i in body["items"]} == {"snapshot", "model-input"}

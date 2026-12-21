@@ -9,7 +9,7 @@ spec examples (``tests/test_catalogue.py``). The semantics are written once, in
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from math import ceil
 from typing import Callable, TypeVar
@@ -19,6 +19,7 @@ from app.models.repository import (
     CatalogueFacets,
     CatalogueResponse,
     FacetOption,
+    ResolutionCount,
     ModelInputCatalogueItem,
     SnapshotCatalogueItem,
     YearBounds,
@@ -160,9 +161,18 @@ def _text_fields(item: Item) -> tuple[str, str, list[str]]:
     )
 
 
+def _search_words(q: str) -> list[str]:
+    """The words of a search: lower-cased, surrounding quotes stripped."""
+    return q.strip().strip("\"'\u201c\u201d\u2018\u2019").lower().split()
+
+
 def _matches_q(item: Item, q_lower: str) -> bool:
+    """Every word of the search is in at least one searched field: name,
+    description, keywords and tags, creators, slug."""
     name, description, keywords = _text_fields(item)
-    return q_lower in name or q_lower in description or any(q_lower in k for k in keywords)
+    slug = (getattr(item, "slug", None) or getattr(item.about, "slug", None) or "").lower()
+    fields = [name, description, slug, *keywords, *(c.name.lower() for c in item.about.creator)]
+    return all(any(w in f for f in fields) for w in _search_words(q_lower))
 
 
 def _matches_years(item: Item, year_start: int | None, year_end: int | None) -> bool:
@@ -236,7 +246,7 @@ def _matches_facet(item: Item, facet: str, selected: tuple[str, ...]) -> bool:
 
 
 def _matches_base(item: Item, query: CatalogueQuery) -> bool:
-    q = query.q.strip().lower() if query.q else ""
+    q = " ".join(_search_words(query.q)) if query.q else ""
     return (
         (not q or _matches_q(item, q))
         and _matches_years(item, query.year_start, query.year_end)
@@ -323,7 +333,16 @@ def build_facets(items: list[Item], query: CatalogueQuery) -> CatalogueFacets:
             continue
         groups[facet] = sorted(options, key=_option_label_sort_key)
 
-    return CatalogueFacets(**groups, yearBounds=year_bounds(items))
+    res_counts: dict[float, int] = {}
+    for item in items:
+        if (
+            _matches_base(item, replace(query, spatial_res_min=None, spatial_res_max=None))
+            and _matches_facets(item, query)
+        ):
+            for degrees in set(_resolutions_degrees(item)):
+                res_counts[degrees] = res_counts.get(degrees, 0) + 1
+    resolutions = [ResolutionCount(degrees=d, count=n) for d, n in sorted(res_counts.items())]
+    return CatalogueFacets(**groups, yearBounds=year_bounds(items), resolutions=resolutions)
 
 
 def year_bounds(items: list[Item]) -> YearBounds | None:
@@ -340,12 +359,14 @@ def relevance_score(item: Item, q: str | None) -> int:
     """name hit 3, keyword or tag hit 2, description hit 1, summed over the fields hit."""
     if not q or not q.strip():
         return 0
-    q_lower = q.strip().lower()
+    words = _search_words(q)
+    if not words:
+        return 0
     name, description, keywords = _text_fields(item)
     return (
-        (3 if q_lower in name else 0)
-        + (2 if any(q_lower in k for k in keywords) else 0)
-        + (1 if q_lower in description else 0)
+        (3 if any(w in name for w in words) else 0)
+        + (2 if any(w in k for w in words for k in keywords) else 0)
+        + (1 if any(w in description for w in words) else 0)
     )
 
 

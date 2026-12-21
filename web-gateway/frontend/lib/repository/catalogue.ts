@@ -395,12 +395,6 @@ export function sanitizeSearchQuery(q: string): string {
   return q.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, MAX_SEARCH_LENGTH);
 }
 
-/** Keeps only the selected categories the facets list; none are dropped while the facets hold no category at all. */
-export function knownCategories(selected: string[], facets: CatalogueFacets): string[] {
-  if (selected.length === 0 || !facets?.category?.length) return selected;
-  return selected.filter((v) => facets.category.some((o) => o.value === v));
-}
-
 // ─── Active-filter chips ─────────────────────────────────────────────────────
 
 export interface ActiveFilterChip {
@@ -425,7 +419,7 @@ export function activeFilterChips(
 
   for (const key of CATALOGUE_FACET_KEYS) {
     if (key in fixed) continue;
-    const values = key === "category" ? knownCategories(filters[key], facets) : filters[key];
+    const values = filters[key];
     for (const value of values) {
       const option = facets[key].find((o) => o.value === value);
       chips.push({

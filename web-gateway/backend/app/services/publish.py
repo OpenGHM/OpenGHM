@@ -91,6 +91,8 @@ def slugify(name: str, snapshot_id: str) -> str:
     end. A name with nothing in it that survives gets `snapshot-<8 of the id>`.
     A slug is a human label and not a key (ADR 0014), so two snapshots may share
     one."""
+    # En/em dashes, minus and the like separate, as a hyphen does; NFKD would drop them.
+    name = re.sub(r"[\u2010-\u2015\u2212]", "-", name)
     ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-z0-9_.-]+", "-", ascii_name.lower())
     slug = re.sub(r"-{2,}", "-", slug).strip("-_.")[:_SLUG_MAX].rstrip("-_.")
