@@ -38,6 +38,9 @@ describe("the spin-up as one line", () => {
   it("does not call a negative number of loops no spin-up: it is invalid", () => {
     expect(fieldsProblem("Spinup.Loops", "-1")).toMatch(/cannot be negative/);
     expect(fieldsProblem("Spinup.Loops", "0")).toBeNull();
+    expect(fieldsProblem("Spinup.Loops", "50")).toBeNull();
+    expect(fieldsProblem("Spinup.Loops", "51")).toMatch(/At most 50 spin-up loops/);
+    expect(fieldsProblem("Spinup.Loops", "99999999999")).toMatch(/At most 50/);
     expect(fieldsProblem("Spinup.Start", "-1")).toBeNull();
     expect(summarizeFields("spinup", read({ "Spinup.Loops": "-1" })).value).toBe("Invalid number of loops");
   });

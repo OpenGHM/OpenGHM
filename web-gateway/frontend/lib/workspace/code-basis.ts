@@ -248,6 +248,14 @@ const SPINUP_END = "Spinup.End";
  *  read as loops. */
 export const DEFAULT_SPINUP_LOOPS = 10;
 
+/** A UTC date at `y`-`m`-`d` (`m` 1 to 12; day 0 is the day before the month's first). `Date.UTC` reads a year under 100 as
+ *  19xx, which turned a run starting in year 1 into a spin-up ending in 1901. */
+function utcDate(y: number, m: number, d: number): Date {
+  const date = new Date(0);
+  date.setUTCFullYear(y, m - 1, d);
+  return date;
+}
+
 const iso = (y: number, m: number, d: number) =>
   `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
@@ -256,7 +264,7 @@ const iso = (y: number, m: number, d: number) =>
 export function defaultSpinup(start: string): Record<string, string> | null {
   if (!isRealDate(start)) return null;
   const [y, m, d] = start.split("-").map(Number);
-  const last = new Date(Date.UTC(y + 1, m - 1, d) - 86_400_000);
+  const last = new Date(utcDate(y + 1, m, d).getTime() - 86_400_000);
   return {
     [LOOPS]: String(DEFAULT_SPINUP_LOOPS),
     [SPINUP_START]: start,
@@ -284,7 +292,7 @@ export function withSpinupDefault(custom: CustomParams | null, before: string, a
 const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
 const firstOfMonth = (index: number) => iso(Math.floor(index / 12), (index % 12) + 1, 1);
 const lastOfMonth = (index: number) => {
-  const last = new Date(Date.UTC(Math.floor(index / 12), (index % 12) + 1, 0));
+  const last = utcDate(Math.floor(index / 12), (index % 12) + 2, 0);
   return iso(last.getUTCFullYear(), last.getUTCMonth() + 1, last.getUTCDate());
 };
 

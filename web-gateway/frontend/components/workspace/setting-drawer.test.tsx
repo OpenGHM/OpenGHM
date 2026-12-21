@@ -94,4 +94,30 @@ describe("the drawer of a setting", () => {
     fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     await waitFor(() => expect(document.activeElement).toBe(edit()));
   });
+
+  it("applies on Enter in an input while Apply is allowed, and does nothing while it is not", () => {
+    const onApply = vi.fn();
+    const { unmount } = render(<Harness onApply={onApply} />);
+    fireEvent.click(edit());
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "b" } });
+    fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Enter" });
+    expect(onApply).toHaveBeenCalledWith("b");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    unmount();
+
+    const blocked = vi.fn();
+    render(<Harness onApply={blocked} canApply={false} />);
+    fireEvent.click(edit());
+    fireEvent.keyDown(screen.getByLabelText("Value"), { key: "Enter" });
+    expect(blocked).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("leaves Enter on a button alone", () => {
+    const onApply = vi.fn();
+    render(<Harness onApply={onApply} />);
+    fireEvent.click(edit());
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Enter" });
+    expect(onApply).not.toHaveBeenCalled();
+  });
 });

@@ -206,31 +206,34 @@ export function DraftHero({
           }
         />
         {banners}
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-          <div className="flex min-w-0 flex-1 basis-[28rem] flex-col gap-2.5">
-            <h1 className="max-w-[1040px] text-[clamp(26px,2.6vw,34px)] leading-[1.15] font-bold tracking-[-0.03em] text-white">
-              {onRename ? <HeroName shown={name} value={rawName ?? ""} onChange={onRename} error={nameError} /> : <span className="block truncate">{name}</span>}
-            </h1>
-            {onDescriptionChange && <HeroDescription value={rawDescription ?? ""} onChange={onDescriptionChange} error={descriptionError} />}
-            <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-hero-foreground-muted">
-              {!isNew && (
-                <span className="inline-flex shrink-0 rounded-full bg-white">
-                  <JobStatusBadge status="DRAFT" />
-                </span>
-              )}
-              {isNew && (
-                <span className="inline-flex shrink-0 rounded-full border border-dashed border-hero-attention/70 px-2.5 py-1 text-[13px] font-semibold text-hero-attention-text">
-                  Not saved
-                </span>
-              )}
-              {base}
-              {wbmVersion && <span className="shrink-0">WBM {wbmVersion}</span>}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {onSearch && <SearchButton onClick={onSearch} />}
-            <WizardHelpButton always className="min-h-10 rounded-2xl border-white/20 bg-transparent text-[14.5px] text-white hover:bg-white/10 hover:text-white" />
-            {actions}
+        <div className="flex flex-col gap-2.5">
+          {/* The title has the band's whole width: beside the buttons it was cut at about 25 characters with room to spare. */}
+          <h1 className="max-w-[1040px] text-[clamp(26px,2.6vw,34px)] leading-[1.15] font-bold tracking-[-0.03em] text-white">
+            {onRename ? <HeroName shown={name} value={rawName ?? ""} onChange={onRename} error={nameError} /> : <span className="block truncate">{name}</span>}
+          </h1>
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+            <div className="flex min-w-0 flex-1 basis-[28rem] flex-col gap-2.5">
+              {onDescriptionChange && <HeroDescription value={rawDescription ?? ""} onChange={onDescriptionChange} error={descriptionError} />}
+              <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-hero-foreground-muted">
+                {!isNew && (
+                  <span className="inline-flex shrink-0 rounded-full bg-white">
+                    <JobStatusBadge status="DRAFT" />
+                  </span>
+                )}
+                {isNew && (
+                  <span className="inline-flex shrink-0 rounded-full border border-dashed border-hero-attention/70 px-2.5 py-1 text-[13px] font-semibold text-hero-attention-text">
+                    Not saved
+                  </span>
+                )}
+                {base}
+                {wbmVersion && <span className="shrink-0">WBM {wbmVersion}</span>}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {onSearch && <SearchButton onClick={onSearch} />}
+              <WizardHelpButton always className="min-h-10 rounded-2xl border-white/20 bg-transparent text-[14.5px] text-white hover:bg-white/10 hover:text-white" />
+              {actions}
+            </div>
           </div>
         </div>
         <DraftTabs tab={tab} changes={changes} onChange={onTabChange} />

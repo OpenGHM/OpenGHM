@@ -2,8 +2,9 @@
 
 import { useId, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
-import { NAME_NUDGE } from "@/components/workspace/draft-name-section";
+import { NAME_LIMIT_NOTE, NAME_NUDGE } from "@/components/workspace/draft-name-section";
 import { draftField } from "@/components/workspace/draft-field";
+import { atNameLimit } from "@/lib/workspace/draft-state";
 
 /**
  * The draft's name in the band, as the title: a pencil beside it turns it into a box (ADR 0056). Typing changes the
@@ -69,6 +70,11 @@ export function HeroName({
         {!value.trim() && (
           <span id={hintId} className="mt-1 block text-sm font-normal tracking-normal text-hero-foreground-muted">
             {NAME_NUDGE}
+          </span>
+        )}
+        {atNameLimit(value) && (
+          <span role="status" className="mt-1 block text-sm font-normal tracking-normal text-hero-foreground-muted">
+            {NAME_LIMIT_NOTE}
           </span>
         )}
         {problem && <NameProblem id={errorId} message={problem} />}

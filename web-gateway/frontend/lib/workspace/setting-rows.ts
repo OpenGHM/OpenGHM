@@ -60,15 +60,22 @@ export function rowLeads(step: string): ReadonlySet<string> {
 /** A step that has rows. */
 export const hasRows = (step: string): boolean => (STEP_ROWS[step] ?? []).length > 0;
 
+/** The most spin-up loops the form takes: the parameter tree's `ui_max` for `Spinup.Loops` (WBM itself has no upper
+ *  limit). Each loop steps the whole spin-up period again, so a count past it only ends at the run-time limit. */
+export const MAX_SPINUP_LOOPS = 50;
+
 /**
- * What a `fields` row's own check says about a value, or null: the number of spin-up loops cannot be negative
+ * What a `fields` row's own check says about a value, or null: the number of spin-up loops cannot be negative or past
+ * `MAX_SPINUP_LOOPS`
  * (docs/reference/wbm-init.md says WBM reads a non-number as 0 and has no upper limit, and nothing gives a negative
  * count a meaning, so it is refused rather than guessed).
  */
 export function fieldsProblem(path: string, value: string | null): string | null {
   if (path !== "Spinup.Loops" || value === null || value.trim() === "") return null;
   const n = Number(value);
-  return Number.isFinite(n) && n < 0 ? "The number of spin-up loops cannot be negative. Use 0 for no spin-up." : null;
+  if (!Number.isFinite(n)) return null;
+  if (n < 0) return "The number of spin-up loops cannot be negative. Use 0 for no spin-up.";
+  return n > MAX_SPINUP_LOOPS ? `At most ${MAX_SPINUP_LOOPS} spin-up loops: each repeats the whole spin-up period before the run.` : null;
 }
 
 /**

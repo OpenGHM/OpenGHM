@@ -532,6 +532,21 @@ def test_duplicate_document_has_exactly_the_keys_of_a_fresh_draft():
     assert copy_["slurm_config"] == {"cores": 4}
 
 
+def test_duplicate_document_keeps_the_basis_of_its_source():
+    now = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    # a draft that started from a WBM code version is copied as one (the page then says "Started from scratch" truly)
+    code_source = {
+        **_source_with_a_run(),
+        "dataset_id": None,
+        "basis": {"kind": "code", "name": "wbm", "version": "26.10.0"},
+    }
+    copy_ = _duplicate_document(code_source, job_id="new", user=ALICE, now=now, dataset_title="WBM 26.10.0")
+    assert copy_["basis"] == {"kind": "code", "name": "wbm", "version": "26.10.0"}
+    # one that started from a snapshot is copied as that snapshot's
+    snap = _duplicate_document(_source_with_a_run(), job_id="new", user=ALICE, now=now, dataset_title="t")
+    assert snap["basis"] == {"kind": "snapshot", "id": "dataset-1"}
+
+
 def test_duplicate_document_does_not_share_or_change_the_sources_about():
     source = _source_with_a_run()
     copy_ = _duplicate_document(

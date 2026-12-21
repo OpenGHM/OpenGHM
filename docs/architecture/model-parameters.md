@@ -282,7 +282,7 @@ keys as before: `""` on the module's key and what is set below it dropped, with 
 draft switched on is taken back with `resetModule`). While an output variable of the draft is one the module `unlocks_outputs`
 (or the one that turns a derived process on) the trash is greyed and the row says which output keeps it on and that it goes
 off by removing that output; **Go to Outputs** goes there. A process the snapshot had on and the draft switched off stays as
-a struck-through row with **Undo** until it is saved. **Edit** opens the settings of the process in a drawer
+a struck-through row with **Undo** for as long as the draft has it off, saved or not. **Edit** opens the settings of the process in a drawer
 (`process-settings-drawer.tsx`): its own dataset (`Impervious`, `openWaterEvap`) and its settings, drawn with the section's
 field renderers and a Show advanced switch, staged until Apply (the copies of datasets, the forks, are staged with them). The
 coefficients of a process are not in it: they are rows of Model parameters.

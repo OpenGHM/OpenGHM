@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DraftNameSection, NAME_NUDGE } from "@/components/workspace/draft-name-section";
+import { DraftNameSection, NAME_LIMIT_NOTE, NAME_NUDGE } from "@/components/workspace/draft-name-section";
 
 afterEach(cleanup);
 
@@ -88,5 +88,15 @@ describe("DraftNameSection", () => {
     );
     expect(nameInput().matches(":disabled")).toBe(true);
     expect(descriptionInput().matches(":disabled")).toBe(true);
+  });
+
+  it("says a name is cut at its limit once it is that long, and not before", () => {
+    const { rerender } = render(
+      <DraftNameSection name={"a".repeat(299)} description="" onNameChange={() => {}} onDescriptionChange={() => {}} />
+    );
+    expect(screen.queryByText(NAME_LIMIT_NOTE)).toBeNull();
+    rerender(<DraftNameSection name={"a".repeat(300)} description="" onNameChange={() => {}} onDescriptionChange={() => {}} />);
+    expect(screen.getByText(NAME_LIMIT_NOTE)).toBeTruthy();
+    expect(nameInput().getAttribute("aria-describedby")).toContain("-name-limit");
   });
 });

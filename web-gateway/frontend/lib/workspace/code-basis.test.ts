@@ -342,6 +342,16 @@ describe("the spin-up following the run start", () => {
     });
   });
 
+  it("keeps a spin-up of a run in the first years AD in those years (Date.UTC reads year 1 as 1901)", () => {
+    expect(defaultSpinup("0001-01-01")?.["Spinup.End"]).toBe("0001-12-31");
+    expect(defaultSpinup("0099-03-01")?.["Spinup.End"]).toBe("0100-02-28");
+    const tree = spinTree("2000-01-01", "2004-12-31", "10");
+    expect(withSpinupFollowingStart(null, tree, "2000-01-01", "0001-01-01")).toEqual({
+      "Spinup.Start": "0001-01-01",
+      "Spinup.End": "0005-12-31",
+    });
+  });
+
   it("leaves a spin-up the person detached from the start, or turned off", () => {
     const own = { "Spinup.Start": "1990-01-01", "Spinup.End": "1999-12-31" };
     expect(withSpinupFollowingStart(own, spinTree(), "2000-01-01", "2005-01-01")).toEqual(own);

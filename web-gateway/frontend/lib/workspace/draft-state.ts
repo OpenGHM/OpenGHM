@@ -140,6 +140,9 @@ export function clampName(name: string): string {
   return chars.length > MAX_NAME_LENGTH ? chars.slice(0, MAX_NAME_LENGTH).join("") : name;
 }
 
+/** Whether a name is as long as a name may be, so the field can say that more typed is cut. */
+export const atNameLimit = (name: string): boolean => Array.from(name).length >= MAX_NAME_LENGTH;
+
 export function fromJob(job: Job): DraftLocal {
   return {
     name: job.about?.name ?? "",

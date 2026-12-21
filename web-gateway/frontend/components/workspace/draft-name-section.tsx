@@ -1,6 +1,6 @@
 "use client";
 
-import { clampName } from "@/lib/workspace/draft-state";
+import { atNameLimit, clampName, MAX_NAME_LENGTH } from "@/lib/workspace/draft-state";
 import { useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,9 @@ import type { DraftField } from "@/lib/workspace/draft-state";
  *  name). Without one the draft is called by the name the header and the list
  *  generate for it, which says nothing about what it is. */
 export const NAME_NUDGE = "Add a name so you can find this snapshot draft later.";
+
+/** Under a name that is as long as a name may be: what typed past it does. */
+export const NAME_LIMIT_NOTE = `A name is at most ${MAX_NAME_LENGTH} characters; anything longer is cut off.`;
 
 function Frame({ bare, children }: { bare: boolean; children: ReactNode }) {
   return bare ? (
@@ -59,13 +62,18 @@ export function DraftNameSection({
           autoComplete="off"
           {...draftField("name")}
           className={FIELD_INPUT}
-          aria-describedby={[serverErrors.name ? `${id}-name-error` : null, name.trim() ? null : `${id}-name-hint`].filter(Boolean).join(" ") || undefined}
+          aria-describedby={[serverErrors.name ? `${id}-name-error` : null, name.trim() ? null : `${id}-name-hint`, atNameLimit(name) ? `${id}-name-limit` : null].filter(Boolean).join(" ") || undefined}
           aria-invalid={serverErrors.name ? true : undefined}
           onChange={(e) => onNameChange(clampName(e.target.value))}
         />
         {!name.trim() && (
           <p id={`${id}-name-hint`} className={FIELD_HINT}>
             {NAME_NUDGE}
+          </p>
+        )}
+        {atNameLimit(name) && (
+          <p id={`${id}-name-limit`} role="status" className={FIELD_HINT}>
+            {NAME_LIMIT_NOTE}
           </p>
         )}
         {serverErrors.name && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -16,10 +16,23 @@ import { cn } from "@/lib/utils";
 import { useSectionHelp } from "@/components/workspace/wizard-help-context";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 
+/** Inputs whose Enter belongs to something else than "apply": a choice box, a checkbox, a button-like input. */
+const NOT_A_TEXT_ENTRY = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color", "image"]);
+
+/** Whether an Enter in this key event is the person finishing a value typed in a plain input: not in a textarea, a
+ *  select, a button or a combobox, not while an input method is composing, not one another handler already took. */
+export function isApplyingEnter(event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "target" | "nativeEvent">): boolean {
+  if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent?.isComposing) return false;
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return false;
+  if (NOT_A_TEXT_ENTRY.has(target.type)) return false;
+  return target.getAttribute("role") !== "combobox" && !target.hasAttribute("aria-autocomplete");
+}
+
 /**
  * The drawer a setting is edited in (ADR 0054): a panel over the right edge with the section's name above the
  * setting's title, a scrolling body, and a footer that stays in view with Cancel and Apply. What is done in the body is
- * the caller's to hold until Apply: `onApply` is the only thing that changes the draft, and closing the drawer (Cancel,
+ * the caller's to hold until Apply: `onApply` is the only thing that changes the draft, and Enter in an input does what Apply does while it is allowed; closing the drawer (Cancel,
  * the close button, Escape, a click outside) discards. Apply closes it too. It is a dialog (focus is kept inside, and
  * goes back to the row's button when it closes: `returnTo` names the row, `findSettingAction`).
  *
@@ -66,6 +79,14 @@ export function SettingDrawer({
       <SheetContent
         className={cn("sm:max-w-[620px]", className)}
         {...(description ? {} : { "aria-describedby": undefined })}
+        onKeyDown={(event) => {
+          // Enter in a value's input is Apply, when Apply is allowed (as in a form)
+          if (!isApplyingEnter(event)) return;
+          event.preventDefault();
+          if (!canApply) return;
+          if (onApply() === false) return;
+          onClose();
+        }}
         onCloseAutoFocus={(event) => {
           if (opener?.isConnected) {
             event.preventDefault();

@@ -37,6 +37,15 @@ describe("DraftHero", () => {
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("My run");
   });
 
+  it("gives the title the band's whole width: the buttons are not beside it", () => {
+    hero();
+    const title = screen.getByRole("heading", { level: 1 });
+    expect(title.parentElement?.contains(screen.getByRole("button", { name: "Save draft" }))).toBe(true);
+    // the row of the buttons is under the title, not a sibling column that narrows it
+    expect(title.nextElementSibling?.contains(screen.getByRole("button", { name: "Save draft" }))).toBe(true);
+    expect(title.parentElement?.firstElementChild).toBe(title);
+  });
+
   it("says what it is based on, linked, and the WBM version", () => {
     hero();
     const link = screen.getByRole("link", { name: "Based on Fake Snapshot" });
@@ -155,6 +164,12 @@ describe("DraftHero: renaming in the band", () => {
     expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: "My run 2" } });
     expect(onRename).toHaveBeenCalledWith("My run 2");
+  });
+
+  it("says a name that is as long as a name may be is cut there", () => {
+    renaming("x".repeat(300));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(screen.getByText(/at most 300 characters/)).toBeTruthy();
   });
 
   it("keeps the name on Enter and returns focus to the pencil", async () => {
