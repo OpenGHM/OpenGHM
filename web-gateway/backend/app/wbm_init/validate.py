@@ -554,6 +554,8 @@ def _check_number(node: tree.Node, value: str) -> str | None:
     if not math.isfinite(number):
         return "The number is too large."
     low, high = node.min, node.max
+    if node.min_exclusive and low is not None and number <= low:
+        return f"Must be greater than {_fmt(low)}."
     if low is not None and high is not None and not low <= number <= high:
         return f"Must be between {_fmt(low)} and {_fmt(high)}."
     if low is not None and number < low:

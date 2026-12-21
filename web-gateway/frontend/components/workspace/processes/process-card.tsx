@@ -44,7 +44,9 @@ export function ProcessCard({
     entry.state === "on"
       ? entry.mod
         ? (processValue(entry.mod, ctx.custom) ?? entry.mod.path)
-        : `On because ${entry.lockedBy.join(", ")} ${entry.lockedBy.length === 1 ? "is an output" : "are outputs"}`
+        : entry.cancelled
+          ? `Not running: ${entry.cancelled}, so WBM drops ${entry.lockedBy.join(", ")}`
+          : `On because ${entry.lockedBy.join(", ")} ${entry.lockedBy.length === 1 ? "is an output" : "are outputs"}`
       : entry.state === "switched_off"
         ? "Switched off in this draft"
         : entry.state === "can_add"
@@ -79,12 +81,12 @@ export function ProcessCard({
         <span
           className={cn(
             BADGE,
-            entry.state === "on"
+            entry.state === "on" && !entry.cancelled
               ? "bg-success/10 text-success"
               : "bg-muted text-muted-foreground",
           )}
         >
-          {entry.state === "on" ? "On" : "Off"}
+          {entry.state === "on" && !entry.cancelled ? "On" : "Off"}
         </span>
       )}
     </li>

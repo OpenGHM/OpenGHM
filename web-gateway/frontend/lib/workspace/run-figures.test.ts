@@ -72,8 +72,8 @@ describe("runFigures", () => {
     expect(cached.time).not.toContain("–");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("partial")).cache).toBe("Partly cached");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("none")).cache).toBe("Not cached yet");
-    expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("unknown")).cache).toBeNull();
+    expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("unknown")).cache).toBe("Not checked");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), { status: "pending" }).cache).toBe("Checking…");
-    expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), { status: "failed" }).cache).toBeNull();
+    expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), { status: "failed" }).cache).toBe("Not checked");
   });
 });

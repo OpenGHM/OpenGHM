@@ -113,6 +113,7 @@ export function RunComputeTiles({
   const cached = measured ? describeEstimateWithCache(measured, spoolForDisplay(spool)) : { time: "", notes: [] as string[] };
   const rangeNotes = cached.notes.filter((n) => n.startsWith("Note:"));
   const cacheNotes = cached.notes.filter((n) => !n.startsWith("Note:") && n !== "Checking the cache…");
+  const unanswered = measured != null && spoolForDisplay(spool) === "unavailable";
   const cache = measured ? spoolForDisplay(spool) : null;
 
   const timeLines = measured
@@ -156,11 +157,13 @@ export function RunComputeTiles({
           `How long SLURM lets the job run: ${margin}, set by the gateway.`,
           `At most ${describeHours(MAX_WALLTIME_SECONDS)} a job and ${RUN_LIMIT_WORDS} in all: a longer run goes on in a next job.`,
         ]),
-    ...(mayBeLowerIfCached ? [CACHED_LIMIT_NOTE] : []),
+    ...(mayBeLowerIfCached && !unanswered ? [CACHED_LIMIT_NOTE] : []),
   ];
   const cacheValue =
     cache === "pending"
       ? "Checking…"
+      : cache === "unavailable"
+        ? "Not checked"
       : cache && cache.state === "cached"
         ? "Cached"
         : cache && cache.state === "partial"
@@ -184,7 +187,7 @@ export function RunComputeTiles({
         </Tile>
       )}
       {cacheValue !== null && (
-        <Tile label="Input cache" tone={cache !== "pending" && cache?.state === "cached" ? "success" : undefined} lines={cacheNotes}>
+        <Tile label="Input cache" tone={cache !== "pending" && cache !== "unavailable" && cache?.state === "cached" ? "success" : undefined} lines={cacheNotes}>
           {cacheValue}
         </Tile>
       )}

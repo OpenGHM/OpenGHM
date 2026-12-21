@@ -54,7 +54,9 @@ export function runFigures(
     cache:
       cached === "pending"
         ? "Checking…"
-        : cached === null || cached.state === "unknown"
+        : cached === "unavailable"
+          ? "Not checked"
+        : cached === null
           ? null
           : cached.state === "cached"
             ? "Cached"

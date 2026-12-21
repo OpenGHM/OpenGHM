@@ -253,7 +253,13 @@ function DerivedRow({ entry, ctx }: { entry: ProcessEntry; ctx: ProcessCtx }) {
           <Dot />
           <div className="min-w-0 flex-1">
             <p className={NAME}>{entry.name}</p>
-            <OutputBadge names={names} />
+            {entry.cancelled ? (
+              <p className="mt-0.5 text-[13px] leading-snug text-warning">
+                Not running: {entry.cancelled}, so WBM cancels it and drops {names.join(", ")}.
+              </p>
+            ) : (
+              <OutputBadge names={names} />
+            )}
           </div>
         </button>
       }

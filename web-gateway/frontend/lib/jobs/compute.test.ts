@@ -9,6 +9,8 @@ import {
   describeHours,
   describeEstimateRange,
   describeEstimateWithCache,
+  SPOOL_UNAVAILABLE_NOTE,
+  spoolForDisplay,
   estimateBasisLabel,
   ESTIMATE_RANGE_NOTE,
   describeSlurmTime,
@@ -431,7 +433,14 @@ describe("the estimate (ADR 0048)", () => {
       notes: ["Part of this draft's days are cached; the first run builds the rest"],
     });
     const range = { time: "2 h 30 min – 4 h 30 min", notes: [`Note: ${ESTIMATE_RANGE_NOTE}.`] };
-    expect(describeEstimateWithCache(e, check("unknown"))).toEqual(range);
+    // asked but not answered (state unknown, or the request failed): says so, not the static range note
+    const unavailable = { time: range.time, notes: [SPOOL_UNAVAILABLE_NOTE] };
+    expect(describeEstimateWithCache(e, check("unknown"))).toEqual(unavailable);
+    expect(describeEstimateWithCache(e, "unavailable")).toEqual(unavailable);
+    expect(spoolForDisplay({ status: "ready", check: check("unknown") })).toBe("unavailable");
+    expect(spoolForDisplay({ status: "failed" })).toBe("unavailable");
+    expect(spoolForDisplay({ status: "none" })).toBeNull();
+    expect(spoolForDisplay({ status: "pending" })).toBe("pending");
     expect(describeEstimateWithCache(e, null)).toEqual(range);
     expect(describeEstimateWithCache(e, undefined)).toEqual(range);
     expect(describeEstimateWithCache(e, "pending")).toEqual({ time: range.time, notes: [...range.notes, "Checking the cache…"] });

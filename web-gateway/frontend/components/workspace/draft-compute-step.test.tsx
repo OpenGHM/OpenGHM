@@ -364,9 +364,9 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
     expect((screen.getByLabelText("Cores") as HTMLInputElement).getAttribute("placeholder")).toBe("3");
   });
 
-  it("says more cores add memory, not speed, beside the memory bar", () => {
+  it("says more cores add memory, and none past 8 add speed, beside the memory bar", () => {
     compute({ checks: ready(ESTIMATE) });
-    expect(screen.getByText(/More cores add memory, not speed: WBM uses at most 8 threads/)).toBeTruthy();
+    expect(screen.getByText(/More cores add memory\. WBM uses at most 8 threads, so cores past 8 do not speed it up/)).toBeTruthy();
   });
 
   it("shows the single time without a shorter one", () => {
@@ -462,8 +462,21 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
       expect(cache()).toContain("Partly cachedPart of this draft's days are cached; the first run builds the rest");
     });
 
-    it("keeps the range when the answer is unknown or failed, or there is none", () => {
-      for (const spool of [answer("unknown"), { status: "failed" } as SpoolCheckState, { status: "none" } as SpoolCheckState, undefined]) {
+    it("says the cache could not be checked when the answer is unknown or failed, instead of the static note", () => {
+      for (const spool of [answer("unknown"), { status: "failed" } as SpoolCheckState]) {
+        cleanup();
+        compute({ checks: ready(WITH_AGAIN), spool });
+        expect(time()).toContain("2 h 30 min – 4 h 30 min");
+        expect(time()).not.toContain("the shorter time is when the cache already holds this draft's inputs");
+        expect(screen.getByText("Input cache")).toBeTruthy();
+        expect(screen.getByText("Not checked")).toBeTruthy();
+        expect(screen.getByText(/Could not check Anvil's input cache now/)).toBeTruthy();
+        expect(screen.queryByText(/the limit is lower/)).toBeNull();
+      }
+    });
+
+    it("keeps the range when there is no answer because none was asked", () => {
+      for (const spool of [{ status: "none" } as SpoolCheckState, undefined]) {
         cleanup();
         compute({ checks: ready(WITH_AGAIN), spool });
         expect(time()).toContain("2 h 30 min – 4 h 30 min");

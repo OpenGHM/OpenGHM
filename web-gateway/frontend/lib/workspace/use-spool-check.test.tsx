@@ -54,14 +54,14 @@ describe("useSpoolCheck", () => {
     expect(spoolCheck).toHaveBeenCalledTimes(2);
   });
 
-  it("is failed when the request fails or throws, and spoolForDisplay reads that as no answer", async () => {
+  it("is failed when the request fails or throws, and spoolForDisplay reads that as unavailable", async () => {
     spoolCheck.mockResolvedValueOnce({ ok: false, reason: "error", status: 429 });
     const first = hook();
     await waitFor(() => expect(first.result.current).toEqual({ status: "failed" }));
     spoolCheck.mockRejectedValueOnce(new Error("boom"));
     const second = hook();
     await waitFor(() => expect(second.result.current).toEqual({ status: "failed" }));
-    expect(spoolForDisplay(first.result.current)).toBeNull();
+    expect(spoolForDisplay(first.result.current)).toBe("unavailable");
     expect(spoolForDisplay({ status: "pending" })).toBe("pending");
     expect(spoolForDisplay({ status: "ready", check: CHECK })).toBe(CHECK);
     expect(spoolForDisplay(undefined)).toBeNull();

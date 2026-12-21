@@ -398,6 +398,13 @@ export function describeEstimateRange(estimate: ComputeEstimate): string {
 /** Said beside a range (`describeEstimateRange`): what the shorter time is. */
 export const ESTIMATE_RANGE_NOTE = "the shorter time is when the cache already holds this draft's inputs";
 
+/** What the cache check gave the screen: the answer, "pending" while asked, "unavailable" when it asked and got no
+ *  answer (the request failed, or Anvil could not be reached: state `unknown`), null when it was not asked. */
+export type SpoolDisplay = SpoolCheck | "pending" | "unavailable" | null;
+
+/** Said where the cache check could not answer, instead of what the cache would have changed. */
+export const SPOOL_UNAVAILABLE_NOTE = "Could not check Anvil's input cache now, so it is not known whether the shorter time applies. Submit checks again.";
+
 /** The time of an estimate and the lines said beside it, once the cache's state is known (ADR 0049).
  *  `spool` is the answer of `POST .../spool-check`, "pending" while it is asked, null (or absent)
  *  when there is none: any of those, and `unknown`, show the range of `describeEstimateRange`.
@@ -406,12 +413,13 @@ export const ESTIMATE_RANGE_NOTE = "the shorter time is when the cache already h
  *  first run's walltime (`describeEstimateWalltime`). */
 export function describeEstimateWithCache(
   estimate: ComputeEstimate,
-  spool: SpoolCheck | "pending" | null | undefined
+  spool: SpoolDisplay | undefined
 ): { time: string; notes: string[] } {
   const range = describeEstimateRange(estimate);
   const first = describeDuration(estimate.estimated_seconds);
   const rangeNotes = range !== first ? [`Note: ${ESTIMATE_RANGE_NOTE}.`] : [];
   if (spool === "pending") return { time: range, notes: [...rangeNotes, "Checking the cache…"] };
+  if (spool === "unavailable" || (typeof spool === "object" && spool !== null && spool.state === "unknown")) return { time: range, notes: [SPOOL_UNAVAILABLE_NOTE] };
   if (!spool) return { time: range, notes: rangeNotes };
   switch (spool.state) {
     case "cached": {
@@ -430,12 +438,13 @@ export function describeEstimateWithCache(
 }
 
 /** The argument `describeEstimateWithCache` takes for the wizard's spool state: the answer,
- *  "pending" while it is asked, or none (not asked, or failed). */
+ *  "pending" while it is asked, "unavailable" when it got no answer, or none (not asked). */
 export function spoolForDisplay(
   state: SpoolCheckState | undefined
-): SpoolCheck | "pending" | null {
+): SpoolDisplay {
   if (!state) return null;
-  if (state.status === "ready") return state.check;
+  if (state.status === "ready") return state.check.state === "unknown" ? "unavailable" : state.check;
+  if (state.status === "failed") return "unavailable";
   return state.status === "pending" ? "pending" : null;
 }
 

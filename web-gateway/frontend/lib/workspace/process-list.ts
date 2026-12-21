@@ -19,6 +19,7 @@
 import { pruneInapplicable, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
 import { initName } from "@/lib/workspace/dataset-choices";
 import { isCoefficient, withoutPaths } from "@/lib/workspace/placement";
+import { requirementMet } from "@/lib/workspace/tracking-outputs";
 import {
   allFields,
   allModules,
@@ -54,6 +55,9 @@ export interface ProcessEntry {
   lockedBy: string[];
   /** The draft changes something of it, or switched it on. */
   changed: boolean;
+  /** A process an output turns on that WBM cancels in this draft (its `warn_unless` is unmet): what is missing, in words.
+   *  The row is listed, but says it does not run. */
+  cancelled?: string | null;
 }
 
 /** The filters of the drawer. */
@@ -203,6 +207,7 @@ export function processEntries(
   const derived = (tree.derived_modules ?? []).flatMap((d): ProcessEntry[] => {
     const by = matchingVariables(d, variables);
     if (by.length === 0) return [];
+    const missing = (d.warn_unless ?? []).filter((r) => !requirementMet(r, tree, custom, opened));
     return [
       {
         id: `derived:${d.key}`,
@@ -215,6 +220,10 @@ export function processEntries(
         reason: `${triggerText(d)} turns it on. Change the outputs in Outputs.`,
         lockedBy: by,
         changed: false,
+        cancelled:
+          missing.length > 0
+            ? join(missing.map((r) => (r.kind === "module" ? `${sentenceCase(r.label)} is off` : `${sentenceCase(r.label)} is not set`)))
+            : null,
       },
     ];
   });

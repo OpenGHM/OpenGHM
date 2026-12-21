@@ -135,6 +135,8 @@ export interface ParamField {
   options: FieldOption[] | null;
   min: number | null;
   max: number | null;
+  /** True when `min` itself is refused (the value must be greater than it). Absent in older fixtures: false. */
+  min_exclusive?: boolean;
   /** The range a calibration usually stays in: a hint, not a limit. */
   calibration: [number, number] | null;
   /** Where the calibration range comes from, shown with it. */
@@ -263,6 +265,7 @@ export function numberProblem(field: ParamField, text: string | null | undefined
   const n = Number(t);
   if (!Number.isFinite(n)) return "The number is too large.";
   const { min, max } = field;
+  if (field.min_exclusive && min != null && n <= min) return `Must be greater than ${shortNumber(min)}.`;
   if (min != null && max != null && !(min <= n && n <= max)) return `Must be between ${shortNumber(min)} and ${shortNumber(max)}.`;
   if (min != null && n < min) return `Must be at least ${shortNumber(min)}.`;
   if (max != null && n > max) return `Must be at most ${shortNumber(max)}.`;

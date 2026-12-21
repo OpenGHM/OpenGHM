@@ -89,6 +89,8 @@ class Node:
     needs: tuple[tuple[str, tuple[str, ...]], ...] = ()
     min: float | None = None
     max: float | None = None
+    #: `min` itself is not allowed (the value must be greater than it).
+    min_exclusive: bool = False
     calibration: tuple[float, float] | None = None
     #: Where the calibration range comes from, shown with it.
     calibration_source: str | None = None
@@ -450,6 +452,7 @@ def resolve(version: str) -> Resolved:
                 needs=_needs(path, doc) if raw.get("options_available_if") else (),
                 min=low,
                 max=high,
+                min_exclusive=raw.get("min_exclusive") is True,
                 calibration=tuple((raw.get("calibration") or {}).get("range") or ()) or None,
                 calibration_source=(raw.get("calibration") or {}).get("source"),
                 show_if=raw.get("show_if"),
@@ -1340,7 +1343,7 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
             "default": default_of(node),
             "unit": node.unit,
             "options": [{"value": v, "label": label} for v, label in options] if options else None,
-            "min": node.min, "max": node.max,
+            "min": node.min, "max": node.max, "min_exclusive": node.min_exclusive,
             "calibration": list(node.calibration) if node.calibration else None,
             "calibration_source": node.calibration_source if node.calibration else None,
             "show_if": node.show_if,

@@ -530,6 +530,9 @@ describe("numberProblem", () => {
     expect(numberProblem(f({ min: 0, max: 1 }), "0.5")).toBeNull();
     expect(numberProblem(f({ min: 0, max: 1 }), "1.5")).toBe("Must be between 0 and 1.");
     expect(numberProblem(f({ min: 0, max: null }), "-1")).toBe("Must be at least 0.");
+    // a bound WBM refuses itself (alpha: 0 gives 0/0 in the drying curve)
+    expect(numberProblem(f({ min: 0, max: null, min_exclusive: true }), "0")).toBe("Must be greater than 0.");
+    expect(numberProblem(f({ min: 0, max: null, min_exclusive: true }), "0.01")).toBeNull();
     expect(numberProblem(f({ min: null, max: 3 }), "4")).toBe("Must be at most 3.");
     expect(numberProblem(f({}), "abc")).toBe("Use a number like 0.5 or 2e-3.");
     expect(numberProblem(f({}), UNREADABLE_NUMBER)).toBe("Use a number like 0.5 or 2e-3.");

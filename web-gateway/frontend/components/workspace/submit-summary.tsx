@@ -8,11 +8,12 @@ import {
   estimateBasisLabel,
   estimatedRunLabel,
   describeUnsupportedField,
+  type SpoolDisplay,
 } from "@/lib/jobs/compute";
 import { ClampedName } from "@/components/common/clamped-name";
 import { describeOutput } from "@/components/workspace/output-choice-field";
 import { describeBytes, storageLine } from "@/lib/jobs/storage";
-import type { ActionFailure, ComputeEstimate, PostProcessingChoice, SpoolCheck, StorageCheck } from "@/lib/jobs/types";
+import type { ActionFailure, ComputeEstimate, PostProcessingChoice, StorageCheck } from "@/lib/jobs/types";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import type { ChangedEntry } from "@/lib/workspace/model-parameters";
@@ -130,7 +131,7 @@ export function SubmitSummary({
   /** The caller's run storage against the draft's estimate (ADR 0058). */
   storage?: StorageCheck | null;
   /** The spool check's answer, "pending" while asked, or none (ADR 0049). */
-  spool?: SpoolCheck | "pending" | null;
+  spool?: SpoolDisplay;
 }) {
   const cached = estimate ? describeEstimateWithCache(estimate, spool) : null;
   return (

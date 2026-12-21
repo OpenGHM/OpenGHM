@@ -538,8 +538,19 @@ function defaultShown(field: ParamField, scalar: boolean): string | null {
 const MUTED = "text-[13px] leading-normal text-muted-foreground";
 const PILL = "rounded-full px-2 py-0.5 text-[13px] leading-none font-semibold";
 
-function Range({ lo, hi, unit }: { lo: number | null; hi: number | null; unit: string | null }) {
+function Range({
+  lo,
+  hi,
+  unit,
+  loExclusive = false,
+}: {
+  lo: number | null;
+  hi: number | null;
+  unit: string | null;
+  loExclusive?: boolean;
+}) {
   const u = unit ? ` ${unit}` : "";
+  if (loExclusive && lo !== null) return <>{hi !== null ? `above ${lo}, up to ${hi}${u}` : `above ${lo}${u}`}</>;
   if (lo !== null && hi !== null) return <>{`${lo}–${hi}${u}`}</>;
   return <>{lo !== null ? `at least ${lo}${u}` : `at most ${hi}${u}`}</>;
 }
@@ -758,7 +769,7 @@ export function ParamFieldRow({
       key: "allowed",
       node: (
         <>
-          Allowed <Range lo={field.min} hi={field.max} unit={field.unit} />
+          Allowed <Range lo={field.min} hi={field.max} unit={field.unit} loExclusive={field.min_exclusive} />
         </>
       ),
     });

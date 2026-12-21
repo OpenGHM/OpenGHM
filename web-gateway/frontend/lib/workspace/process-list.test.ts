@@ -82,6 +82,22 @@ describe("the processes of a draft", () => {
     expect(matchingVariables(RUNOFF_SOURCE, ["a_bf", "b_sm", "c"])).toEqual(["a_bf", "b_sm"]);
   });
 
+  it("marks a derived process WBM cancels (its warn_unless is unmet) as not running, with what is off", () => {
+    const REUSE: DerivedModule = {
+      key: "irrigation_reuse_tracking",
+      name: "Irrigation water re-use tracking",
+      doc: null,
+      on_if: { output_suffix: ["_irr"] },
+      warn_unless: [{ path: "Irrigation", kind: "module", label: "Irrigated crops" }],
+    };
+    const tree = { ...fakeModelParameters(), derived_modules: [REUSE] };
+    // no module at that path in this tree: the requirement is not met
+    const entry = byName(processEntries(tree, null, ["runoff_irr"]), "Irrigation water re-use tracking");
+    expect(entry.cancelled).toBe("irrigated crops is off");
+    const met = processEntries({ ...tree, derived_modules: [{ ...REUSE, warn_unless: [] }] }, null, ["runoff_irr"]);
+    expect(byName(met, "Irrigation water re-use tracking").cancelled).toBeNull();
+  });
+
   it("says in words what an output has to match", () => {
     expect(triggerText({ ...WATER_AGE, on_if: { output_match: "Moist(Gr|Bl)" } })).toBe("An output that matches Moist(Gr|Bl)");
     expect(triggerText({ ...WATER_AGE, on_if: {} })).toBe("An output variable");

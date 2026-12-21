@@ -110,7 +110,8 @@ def test_a_non_number_in_a_number_field_is_refused(value):
 
 @pytest.mark.parametrize("value", ["5", "5.", "-2.5", "+3", "1e3", "2.5E-2", "0"])
 def test_numbers_in_wbms_form_are_accepted(value):
-    assert check({"wbmParam.alpha": value}) == {}
+    assert check({"wbmParam.alpha": value if float(value) > 0 else "5"}) == {}
+    assert check({"wbmParam.HBV_Beta": value}) == {}
 
 
 def test_a_number_too_large_to_be_finite_is_refused():
@@ -433,3 +434,11 @@ def test_routings_block_form_and_other_keys_are_written_as_they_are():
     block = {**WYOMING, "Routing": {"method": "LRR"}}
     assert validate.typed_changes({"Routing.velocity": "2"}, W, block) == {"Routing.velocity": 2.0}
     assert validate.typed_changes({"Comment": "x"}, W, WYOMING) == {"Comment": "x"}
+
+
+def test_alpha_must_be_above_zero_but_a_large_value_is_only_unusual():
+    # wbm.pl:2375-2377 divides by 1 - exp(-alpha): 0 gives NaN (no ET, silently), a negative value inverts the curve
+    for bad in ("0", "-5", "-0.1"):
+        assert check({"wbmParam.alpha": bad})["wbmParam.alpha"] == "Must be greater than 0."
+    assert check({"wbmParam.alpha": "99999"}) == {}
+    assert check({"wbmParam.alpha": "0.5"}) == {}
