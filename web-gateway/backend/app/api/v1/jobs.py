@@ -2988,15 +2988,7 @@ async def list_jobs(
 ):
     db = get_db()
     query: dict = _job_scope_query(user, user_id)
-    needle = (q or "").strip()
-    if needle:
-        pattern = {"$regex": re.escape(needle), "$options": "i"}
-        query["$or"] = [
-            {"about.name": pattern},
-            {"slug": pattern},
-            {"sim_id": pattern},
-            {"dataset_title": pattern},
-        ]
+    _match_search(query, q)
     upper = (status_filter or "").strip().upper()
     if upper:
         if upper == "ACTIVE":
@@ -3032,6 +3024,20 @@ async def list_jobs(
     )
 
 
+def _match_search(query: dict, q: str | None) -> None:
+    """Narrow `query` to the jobs whose name, slug, run id or snapshot title holds `q` (case-insensitive, literal), the
+    search of the list and of its counts alike."""
+    needle = (q or "").strip()
+    if needle:
+        pattern = {"$regex": re.escape(needle), "$options": "i"}
+        query["$or"] = [
+            {"about.name": pattern},
+            {"slug": pattern},
+            {"sim_id": pattern},
+            {"dataset_title": pattern},
+        ]
+
+
 # ---------------------------------------------------------------------------
 # GET /jobs/stats  —  Aggregate counts (must be before /{job_id})
 # ---------------------------------------------------------------------------
@@ -3043,10 +3049,13 @@ async def get_job_stats(
     user_id: str | None = Query(
         None, description='Owner filter; "*" = all users (requires job:view:any)'
     ),
+    q: str | None = Query(None, max_length=200, description="Count only the jobs the list's search matches"),
 ):
     db = get_db()
+    match = _job_scope_query(user, user_id)
+    _match_search(match, q)
     pipeline = [
-        {"$match": _job_scope_query(user, user_id)},
+        {"$match": match},
         {"$group": {"_id": "$status", "count": {"$sum": 1}}},
     ]
     results = await db.jobs.aggregate(pipeline).to_list(None)

@@ -88,7 +88,7 @@ import {
   type ParamNode,
   allModules,
 } from "@/lib/workspace/model-parameters";
-import { gridContext } from "@/lib/workspace/dataset-coverage";
+import { gridContext, networkRef } from "@/lib/workspace/dataset-coverage";
 import {
   analyzeTree,
   canToggleModule,
@@ -134,6 +134,12 @@ interface Ctx {
   showKeys: boolean;
   /** When a field applies, for its row: in words, or (with the init keys shown) the expression; null for nothing. */
   when: (field: ParamField, siblings: readonly ParamNode[], parent: string) => string | null;
+}
+
+/** The draft's river network as the coverage check asks for it, from the row of the Network field. */
+function networkOfRows(rows: ReadonlyMap<string, DatasetRow>) {
+  const row = rows.get(NETWORK_PATH);
+  return row ? networkRef(row.value ?? "", row.field.candidates) : null;
 }
 
 /** The choice between the forms of a block, as a small selector: shown only while nothing of the block is set. */
@@ -363,6 +369,7 @@ function FieldView({
           period={datasets.period}
           error={error}
           note={field.path === NETWORK_PATH ? datasets.networkNote : undefined}
+          network={networkOfRows(datasets.rows)}
           onChange={() => datasets.pick(field)}
           onReset={() => datasets.reset(field)}
         >

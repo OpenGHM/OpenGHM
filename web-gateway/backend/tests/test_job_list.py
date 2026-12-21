@@ -158,3 +158,15 @@ def test_list_searches_every_page_by_name(client, db, owner_headers):
     db.jobs.docs["x"] = make_job("x", OTHER, "DRAFT")
     db.jobs.docs["x"]["slug"] = "conus-theirs"
     assert "x" not in _ids(client.get("/api/v1/jobs?q=conus", headers=owner_headers))
+
+
+def test_stats_count_only_what_the_search_matches(client, db, owner_headers):
+    _seed(db, "a", OWNER, "DRAFT", created=0, updated=0)
+    _seed(db, "b", OWNER, "FAILED", created=0, updated=0)
+    _seed(db, "c", OWNER, "DRAFT", created=0, updated=0)
+    db.jobs.docs["a"]["about"] = {"name": "CONUS draft"}
+    db.jobs.docs["b"]["dataset_title"] = "WBM CONUS tutorial"
+
+    stats = client.get("/api/v1/jobs/stats?q=conus", headers=owner_headers).json()
+    assert (stats["total"], stats["draft"], stats["failed"]) == (2, 1, 1)
+    assert client.get("/api/v1/jobs/stats", headers=owner_headers).json()["total"] == 3

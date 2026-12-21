@@ -149,9 +149,15 @@ export function requiredChoices(
   return [...(own ? [own] : []), ...needed];
 }
 
-/** "Needs crop area, crop parameters and irrigation efficiency", or null when it needs nothing chosen. */
+/** "Needs crop area, crop parameters and irrigation efficiency", or null when it needs nothing chosen. A process that is
+ *  itself a dataset the repository publishes none of (`Impervious`) can only be given a number: it says so. */
 export function needsText(tree: ModelParameters | null, mod: ParamModule): string | null {
-  const labels = requiredChoices(tree, mod).map((f) =>
+  const choices = requiredChoices(tree, mod);
+  const own = choices.find((f) => f.path === mod.path);
+  if (own && !hasCandidates(own) && own.edit_as === "number" && choices.length === 1) {
+    return "Needs a constant: no dataset for it is published yet";
+  }
+  const labels = choices.map((f) =>
     f.path === mod.path ? (f.candidates?.[0]?.kind === "block" ? "a table" : "a dataset") : sentenceCase(f.label)
   );
   return labels.length > 0 ? `Needs ${join(labels)}` : null;

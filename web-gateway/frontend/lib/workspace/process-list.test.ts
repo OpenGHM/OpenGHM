@@ -117,6 +117,12 @@ describe("what a process needs and reads", () => {
     expect(needsText(fakeOnModuleDatasetTree(), evap)).toBe("Needs a dataset");
   });
 
+  it("says a module that is itself a dataset with none published can be given only a constant", () => {
+    const tree = fakeOnModuleDatasetTree();
+    const impervious = { ...allModules(tree.groups).find((m) => m.path === "Impervious")!, state: "off" as const, candidates: [] };
+    expect(needsText(tree, impervious)).toBe("Needs a constant: no dataset for it is published yet");
+  });
+
   it("reads what a process is set to: the dataset of its own key, else the datasets it requires", () => {
     const tree = fakeOnModuleDatasetTree();
     const evap = allModules(tree.groups)[0];

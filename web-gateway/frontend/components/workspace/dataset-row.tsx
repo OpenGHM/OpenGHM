@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { initName, snapshotDatasetName, type DatasetRow } from "@/lib/workspace/dataset-choices";
 import { coverageYears, describeMeta, rowName, rowTitle, type Period } from "@/lib/workspace/data-view";
 import { isFileField } from "@/lib/workspace/model-parameters";
+import { coverageMark, judgesCoverage, refKey, type DatasetRef } from "@/lib/workspace/dataset-coverage";
+import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
 
 const MUTED = "text-[13px] leading-normal text-muted-foreground";
 const PILL = "rounded-full px-2 py-0.5 text-[13px] leading-none font-semibold";
@@ -31,6 +33,7 @@ export function DatasetRowItem({
   period = null,
   error,
   note,
+  network = null,
   children,
   onChange,
   onReset,
@@ -43,6 +46,8 @@ export function DatasetRowItem({
   error?: string;
   /** A line under the row: what the change means for the run. */
   note?: string;
+  /** The draft's river network: a chosen dataset that covers less of it than it needs says so on the row. */
+  network?: DatasetRef | null;
   children?: ReactNode;
   onChange: () => void;
   onReset: () => void;
@@ -53,6 +58,9 @@ export function DatasetRowItem({
   const file = isFileField(field);
   const meta = describeMeta(candidate, field.unit);
   const input = candidate?.model_input;
+  const ref = input && candidate?.disabled === null ? { model_input_id: input.id, value: candidate.value } : null;
+  const infos = useDatasetCoverage(network, ref ? [ref] : [], judgesCoverage(field));
+  const covered = ref ? coverageMark(infos[refKey(ref)]?.state) : null;
   return (
     <li
       data-dataset-path={field.path}
@@ -79,6 +87,12 @@ export function DatasetRowItem({
             return <p className={cn(MUTED, "mt-0.5")}>Snapshot: {years ? `${own} (${years})` : own}</p>;
           })()}
           {children}
+          {covered && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-[13px] font-medium text-warning">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              {covered}
+            </p>
+          )}
           {row.orphan && (
             <p className="mt-1.5 flex items-start gap-1.5 text-[13px] font-medium text-warning">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

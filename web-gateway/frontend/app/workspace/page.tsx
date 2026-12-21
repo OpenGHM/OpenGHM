@@ -90,7 +90,7 @@ async function DraftList({
 }) {
   const [data, stats, storage] = await Promise.allSettled([
     fetchJobs(page, statusFilter, undefined, { pageSize, sort, q }),
-    fetchJobStats(),
+    fetchJobStats(undefined, q),
     fetchRunStorage(),
   ]);
 

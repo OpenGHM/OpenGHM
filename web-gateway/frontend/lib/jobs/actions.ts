@@ -524,9 +524,10 @@ export async function fetchJobLog(
  * Fetch aggregate snapshot draft counts for the listing hero. Same userId
  * scoping rules as fetchJobs (see above).
  */
-export async function fetchJobStats(userId?: string): Promise<JobStatsResponse> {
+export async function fetchJobStats(userId?: string, q?: string): Promise<JobStatsResponse> {
   const client = await getApiClient();
-  const params = userId ? { user_id: userId } : undefined;
+  const search = q?.trim() ?? "";
+  const params = userId || search ? { ...(userId ? { user_id: userId } : {}), ...(search ? { q: search } : {}) } : undefined;
   const res = await client.get<JobStatsResponse>("/api/v1/jobs/stats", { params });
   return res.data;
 }
