@@ -552,11 +552,13 @@ def test_a_spinup_starting_before_the_data_is_refused_at_the_spinup_start(bucket
     found = failed(check("v2", custom_params={"Spinup.Start": "1979-01-01"}))["dataset_file_coverage"]
     assert (
         "The dataset merra2_prectotcorr_d read by MT_Precip.Primary has no data for 1979-01-01: "
-        "its Start_Date and End_Date run from 1980-01-01 to 2024-12-31." in found.message
+        "it covers 1 Jan 1980 – 31 Dec 2024." in found.message
     )
     assert "Spinup.Start" in found.paths and "MT_Precip.Primary" in found.paths
     # only the dates are said: no file of 1979 is looked for, since no date of the dataset is 1979
     assert "no file" not in found.message
+    # one short problem per dataset, in dates a person reads: no `-00` days, no `Start_Date` words
+    assert found.message.count("merra2_prectotcorr_d") == 1 and "Start_Date" not in found.message
 
 
 def test_a_run_that_starts_before_the_data_is_refused_at_the_run_start(bucket):
@@ -641,7 +643,7 @@ def test_a_monthly_dataset_that_ends_a_month_early_is_refused_at_the_month(bucke
     files = [f"/wbm/data/snow/{y}/snow.{y}-{m:02d}.nc" for y in (2000, 2001) for m in range(1, 13)]
     found = coverage(bucket, {"MT_Precip.Secondary": "/wbm/data/snow/snow.init"}, inits={"/wbm/data/snow/snow.init": init}, extra_files=files)
     assert len(found) == 1
-    assert "The dataset snow read by MT_Precip.Secondary has no data for 2001-12-01: its Start_Date and End_Date run from 2000-01-00 to 2001-11-00." in found[0].message
+    assert "The dataset snow read by MT_Precip.Secondary has no data for 2001-12-01: it covers Jan 2000 – Nov 2001." in found[0].message
     assert found[0].paths == ("MT_Precip.Secondary", "MT_Code_Name.Run_End")
 
 

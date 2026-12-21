@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PAGE_SIZE, listHref, parsePageSize, parseSort, parseStatusFilter } from "@/lib/jobs/filters";
+import { DEFAULT_PAGE_SIZE, adminJobsHref, listHref, parsePageSize, parseSort, parseStatusFilter } from "@/lib/jobs/filters";
 
 describe("the list's URL", () => {
   it("has no query for the first page of the default list", () => {
@@ -42,5 +42,13 @@ describe("the list's status param", () => {
     expect(parseStatusFilter("")).toBeUndefined();
     expect(parseStatusFilter("<script>")).toBeUndefined();
     expect(parseStatusFilter(undefined)).toBeUndefined();
+  });
+});
+
+describe("adminJobsHref", () => {
+  it("keeps the filters and leaves page 1 out", () => {
+    expect(adminJobsHref(undefined, undefined)).toBe("/admin/jobs");
+    expect(adminJobsHref("FAILED", "u1", 7)).toBe("/admin/jobs?status=FAILED&user_id=u1&page=7");
+    expect(adminJobsHref("FAILED", undefined, 1)).toBe("/admin/jobs?status=FAILED");
   });
 });

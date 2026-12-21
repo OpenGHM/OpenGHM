@@ -162,6 +162,8 @@ def test_the_checks_are_of_the_parameters_sent_with_their_custom_parameters(api,
     body = ask(api, db, snapshots, "v2", custom_params={"Spinup.Start": "1979-01-01"}).json()
     (error,) = body["errors"]
     assert "has no data for 1979-01-01" in error["message"] and "Spinup.Start" in error["paths"]
+    # a person's reading of the dates it covers: no `-00` days, no raw `Start_Date` words, no file path
+    assert "it covers " in error["message"] and "-00" not in error["message"] and "Start_Date" not in error["message"]
     # nothing was saved: the stored draft is as it was
     assert db.jobs.docs["job-1"]["parameters"].get("custom_params") is None
 

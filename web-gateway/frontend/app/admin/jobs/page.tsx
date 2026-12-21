@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { AdminPage } from "@/components/admin/admin-page";
 import { InlineError } from "@/components/admin/admin-states";
@@ -10,7 +11,7 @@ import { fetchUserLabels } from "@/lib/admin/actions";
 import { loadOrSignIn } from "@/lib/admin/load";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import { fetchJobs } from "@/lib/jobs/actions";
-import { STATUS_TABS, parseStatusFilter } from "@/lib/jobs/filters";
+import { STATUS_TABS, adminJobsHref, parseStatusFilter } from "@/lib/jobs/filters";
 import type { JobListResponse } from "@/lib/jobs/types";
 import { firstParam, parsePageNumber } from "@/lib/url-params";
 
@@ -33,6 +34,10 @@ export default async function AdminJobsPage({
     fetchJobs(page, statusFilter, userId || "*")
   );
   const jobData = jobsResult ?? EMPTY_JOBS;
+  // A page past the last one (a stale link, the last row deleted): go to the last page, as the workspace list does.
+  if (jobsResult !== null && jobData.items.length === 0 && page > jobData.total_pages) {
+    redirect(adminJobsHref(statusFilter, userId, jobData.total_pages));
+  }
   // One call names every owner on the page, and the filtered user too.
   const owners = await fetchUserLabels([...jobData.items.map((j) => j.user_id), ...(userId ? [userId] : [])]);
 
@@ -50,10 +55,7 @@ export default async function AdminJobsPage({
       <div className="flex flex-wrap gap-2">
         {STATUS_TABS.map((tab) => {
           const isActive = statusFilter === tab.value || (!statusFilter && tab.value === undefined);
-          const search = new URLSearchParams();
-          if (tab.value) search.set("status", tab.value);
-          if (userId) search.set("user_id", userId);
-          const href = search.size > 0 ? `/admin/jobs?${search.toString()}` : "/admin/jobs";
+          const href = adminJobsHref(tab.value, userId);
           return (
             <Link
               key={tab.label}

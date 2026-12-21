@@ -11,6 +11,7 @@ import {
   AIR_MEAN_PATH,
   AIR_MIN_PATH,
   PRECIP_PATH,
+  PERIOD_REQUIRED,
   REQUIRED_INPUT,
   ROOTING_PATH,
   SOIL_PATH,
@@ -21,7 +22,7 @@ import { NETWORK_PATH } from "@/lib/workspace/dataset-choices";
 
 export interface Essential {
   id: "region" | "precipitation" | "air-temperature" | "run-period" | "soil-water" | "rooting-depth" | "output-variables";
-  /** Lower case, for "Continue: air temperature". */
+  /** Lower case, for "Continue: air temperature". A run period that is set but does not fit says it needs fixing. */
   label: string;
   done: boolean;
   /** The id `revealSetting` finds the row by. */
@@ -45,6 +46,8 @@ function airRowId(missing: Record<string, string>): string {
 export function essentials({ errors, variables }: { errors: readonly CheckFinding[]; variables: readonly string[] }): Essentials {
   const missing = missingByPath(errors.filter((e) => e.rule === REQUIRED_INPUT));
   const lacks = (...paths: string[]) => paths.some((path) => path in missing);
+  // A period that is set but misaligned or outside the climate data is not missing: the line says it needs fixing.
+  const periodSetButWrong = periodIncomplete(errors) && !errors.some((e) => e.rule === PERIOD_REQUIRED);
   const items: Essential[] = [
     { id: "region", label: "region", done: !lacks(NETWORK_PATH), rowId: NETWORK_PATH },
     { id: "precipitation", label: "precipitation", done: !lacks(PRECIP_PATH), rowId: PRECIP_PATH },
@@ -54,7 +57,7 @@ export function essentials({ errors, variables }: { errors: readonly CheckFindin
       done: !lacks(AIR_MEAN_PATH, AIR_MIN_PATH, AIR_MAX_PATH),
       rowId: airRowId(missing),
     },
-    { id: "run-period", label: "run period", done: !periodIncomplete(errors), rowId: "period" },
+    { id: "run-period", label: periodSetButWrong ? "run period (needs fixing)" : "run period", done: !periodIncomplete(errors), rowId: "period" },
     { id: "soil-water", label: "soil water", done: !lacks(SOIL_PATH), rowId: SOIL_PATH },
     { id: "rooting-depth", label: "rooting depth", done: !lacks(ROOTING_PATH), rowId: ROOTING_PATH },
     { id: "output-variables", label: "output variables", done: variables.length > 0, rowId: "variables" },

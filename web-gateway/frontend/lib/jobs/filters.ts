@@ -135,3 +135,12 @@ export function listHref(status: string | undefined, page = 1, view: ListView = 
   const query = params.toString();
   return query ? `/workspace?${query}` : "/workspace";
 }
+
+/** The admin simulations list at `page`, keeping the status and the user it is filtered to; page 1 has no `page` param. */
+export function adminJobsHref(status: string | undefined, userId: string | undefined, page = 1): string {
+  const search = new URLSearchParams();
+  if (status) search.set("status", status);
+  if (userId) search.set("user_id", userId);
+  if (page > 1) search.set("page", String(page));
+  return search.size > 0 ? `/admin/jobs?${search.toString()}` : "/admin/jobs";
+}

@@ -227,6 +227,22 @@ describe("DraftSubmitCard: cores below the recommended count", () => {
   });
 });
 
+describe("DraftSubmitCard: the model inputs of a draft with no snapshot", () => {
+  it("lists them in the confirmation, as the draft's own choice", async () => {
+    const scratch = {
+      ...SAVED,
+      dataset_id: null,
+      basis: { kind: "code", code_name: "wbm", version: "26.10.0-r1" },
+      model_input_ids: ["input-a"],
+    } as unknown as Job;
+    flush.mockResolvedValue({ ok: true, job: scratch, withheld: [] });
+    card();
+    await openDialog();
+    const row = within(dialog()).getByText("Model inputs").closest("div");
+    expect(row?.textContent).toContain("Chosen for this draft");
+  });
+});
+
 describe("DraftSubmitCard: the stale error", () => {
   const STALE = {
     code: "sbatch_rejected",

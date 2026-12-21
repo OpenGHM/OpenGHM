@@ -384,6 +384,17 @@ describe("the draft region step: dates", () => {
     expect(periodRow().textContent).toContain("The end date is before the start date.");
   });
 
+  it("says what is missing when Apply is tried with both dates empty, and then keeps Apply off", () => {
+    step({ parameters: { ...PARAMETERS, temporal_range_start: "", temporal_range_end: "" } });
+    openPeriod();
+    expect(inDrawer().queryByText("Pick a start date.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(inDrawer().getByText("Pick a start date.")).toBeTruthy();
+    expect(inDrawer().getByText("Pick an end date.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("turns Apply off while a typed date breaks a rule, and on again when it is mended", () => {
     step({ ctx: { dataset: fakeDataset({ runStartAlignment: "none" }), snapshotState: "found" } });
     openPeriod();

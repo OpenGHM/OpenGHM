@@ -1803,6 +1803,31 @@ def _show(d: date, monthly: bool) -> str:
     return d.strftime("%Y-%m") if monthly else d.isoformat()
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _readable_end(text: str, form: str) -> str:
+    """A descriptor's `Start_Date` or `End_Date` as a person reads it: a monthly dataset's `1980-01-00` is
+    "Jan 1980", a yearly one's is "1980", a daily one's `1980-01-01` is "1 Jan 1980". A text that is not a date is
+    returned as it is."""
+    m = _ISO_RE.match(text)
+    if not m:
+        return text
+    year, month, day = int(m[1]), int(m[2]), int(m[3])
+    if not 1 <= month <= 12:
+        return text
+    if form in ("yearly", "decadal"):
+        return str(year)
+    if form == "monthly" or day == 0:
+        return f"{_MONTHS[month - 1]} {year}"
+    return f"{day} {_MONTHS[month - 1]} {year}"
+
+
+def readable_span(series: Series) -> str:
+    """The dates a dataset covers, for a sentence: "Jan 1980 - Dec 2012"."""
+    return f"{_readable_end(series.start_text, series.form)} \u2013 {_readable_end(series.end_text, series.form)}"
+
+
 def _date_field(window: Window, d: date, early: bool) -> str:
     span = window.span_of(d)
     return span.start_path if early else span.end_path
@@ -1823,6 +1848,8 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
     issues: list[Issue] = []
     targets = dataset_targets(ctx) + ctx.tables
     plans: list[_Plan] = []
+    #: The plans whose dataset already has a problem (dates the run needs that it lacks): one problem per dataset.
+    said: set[int] = set()
     files: list[Target] = []
     for key, path in ctx.blocks.items():
         if path in ctx.problems:
@@ -1839,9 +1866,12 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
         elif target.kind == "file":
             files.append(target)
         else:
+            before = len(issues)
             plan = _plan(ctx, target, window, issues)
             if plan:
                 plans.append(plan)
+                if len(issues) > before:
+                    said.add(id(plan))
     # The first file of a dataset WBM reads the grid of, which no run date may need (`reads_first_file`).
     firsts: list[tuple[Target, Series, str]] = []
     for target in targets:
@@ -1888,7 +1918,7 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
                 Issue(f"{target.describe()} names {target.container_path}, which is not in the snapshot's model inputs.", (target.field,))
             )
     for plan in plans:
-        issue = _missing_file(plan, window, present)
+        issue = None if id(plan) in said else _missing_file(plan, window, present)
         if issue:
             issues.append(issue)
     needed = {n for plan in plans for _, names in plan.steps for n in names}
@@ -2003,15 +2033,14 @@ def _plan(ctx: Ctx, target: Target, window: Window | None, issues: list[Issue]) 
             steps.append((d, _names(series, key)))
     if unresolved:
         first = unresolved[0]
-        covers = f"{series.start_text} to {series.end_text}"
+        covers = readable_span(series)
         if target.layer:
-            text = f"{who} has no date 2001-01-01, which WBM reads it on: its Start_Date and End_Date run from {covers}."
+            text = f"{who} has no date 2001-01-01, which WBM reads it on: it covers {covers}."
             paths: tuple[str, ...] = (target.field,)
         else:
             early = (first.year, first.month, first.day) < series.start
             text = (
-                f"{who} has no data for {_show(first, monthly_run)}: its Start_Date and End_Date "
-                f"run from {covers}."
+                f"{who} has no data for {_show(first, monthly_run)}: it covers {covers}."
             )
             paths = (target.field, _date_field(window, first, early))  # type: ignore[arg-type]
         issues.append(Issue(text, paths))

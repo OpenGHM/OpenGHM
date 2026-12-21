@@ -47,6 +47,13 @@ describe("essentials", () => {
     }
   });
 
+  it("says a run period that is set but misaligned or outside the data needs fixing, not that it is missing", () => {
+    expect(essentials({ errors: [period("run_period_required")], variables: ["discharge"] }).next?.label).toBe("run period");
+    for (const rule of ["run_start_not_aligned", "run_period_outside_forcing"]) {
+      expect(essentials({ errors: [period(rule)], variables: ["discharge"] }).next?.label).toBe("run period (needs fixing)");
+    }
+  });
+
   it("is one essential for the air temperature in the min-max form, whichever half is missing", () => {
     for (const path of ["MT_airT.airTmin", "MT_airT.airTmax"]) {
       const result = essentials({ errors: [need(path)], variables: ["discharge"] });

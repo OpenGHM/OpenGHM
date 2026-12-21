@@ -438,7 +438,8 @@ export function DraftSubmitCard({
                 saved.basis?.kind === "code"
               )}
               modelInputs={saved.model_input_ids}
-              {...(saved.dataset_id ? { datasetId: saved.dataset_id } : {})}
+              // a draft from a WBM code version has no snapshot list to differ from: every input is its own choice
+              {...(saved.dataset_id && saved.basis?.kind !== "code" ? { datasetId: saved.dataset_id } : { baseModelInputs: [] })}
               cores={compute.cores}
               coresFromSnapshot={compute.coresSource === "snapshot"}
               estimatedSeconds={estimatedRunSeconds(recommended, postProcessing)}
