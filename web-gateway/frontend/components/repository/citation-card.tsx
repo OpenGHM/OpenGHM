@@ -35,6 +35,12 @@ function bibEscape(text: string): string {
   return text.replace(/[\\{}&%$#_]/g, (c) => (c === "\\" ? "\\textbackslash{}" : `\\${c}`));
 }
 
+/** APA 7: "A", "A, & B", "A, B, & C": the ampersand goes before the last author, after a comma. */
+export function joinAuthorsAPA(authors: string[]): string {
+  if (authors.length <= 1) return authors[0] ?? "";
+  return `${authors.slice(0, -1).join(", ")}, & ${authors[authors.length - 1]}`;
+}
+
 /**
  * The snapshot's own address, which is what identifies it: the citation ends
  * with it. Related publications are not it, so their DOI stays out of the
@@ -42,7 +48,7 @@ function bibEscape(text: string): string {
  */
 function buildAPA(dataset: Citable, url: string): string {
   const year = new Date(dataset.about.datePublished).getUTCFullYear();
-  const authors = dataset.about.creator.map((c) => formatAuthorAPA(c.name)).join(", ");
+  const authors = joinAuthorsAPA(dataset.about.creator.map((c) => formatAuthorAPA(c.name)));
   const title = dataset.about.name;
   const publisher = "OpenGHM";
   const tail = `${publisher}.${url ? ` ${url}` : ""}`;

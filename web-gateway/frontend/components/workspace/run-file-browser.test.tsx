@@ -180,6 +180,15 @@ describe("the run's file browser", () => {
     expect(calls).toBe(2);
   });
 
+  it("reads a relayed backend refusal whose detail is a plain string", async () => {
+    routes({
+      "/api/jobs/job-1/files?path=": () =>
+        new Response(JSON.stringify({ detail: "Job is not finished." }), { status: 409, headers: { "Content-Type": "application/json" } }),
+    });
+    render(<RunFileBrowser jobId="job-1" />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Job is not finished.");
+  });
+
   it("says so when the gateway could not be reached at all", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
     render(<RunFileBrowser jobId="job-1" />);
@@ -244,11 +253,29 @@ describe("on a run page that says an unreachable Anvil once", () => {
       </AnvilReachProvider>
     );
     await screen.findByText(/The files could not be listed: Anvil could not be reached/);
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(await screen.findAllByRole("alert")).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
     up = true;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await screen.findByText("wbm_test.log");
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("puts a Try again beside the inline message that lists again", async () => {
+    let up = false;
+    routes({
+      "/api/jobs/job-1/files?path=": () => (up ? json(ROOT) : refusal(503, "anvil_unreachable", "Anvil could not be reached.")),
+    });
+    render(
+      <AnvilReachProvider>
+        <RunFileBrowser jobId="job-1" />
+      </AnvilReachProvider>
+    );
+    const message = await screen.findByText(/The files could not be listed: Anvil could not be reached/);
+    const again = screen.getByRole("button", { name: "Try again" });
+    expect(message.parentElement!.contains(again)).toBe(true);
+    up = true;
+    fireEvent.click(again);
+    await screen.findByText("wbm_test.log");
   });
 });

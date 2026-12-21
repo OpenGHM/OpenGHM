@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, ChevronDown, ChevronRight, FolderOpen, Home, Loader2, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { messageFromErrorBody } from "@/lib/workspace/log-download";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SelectionBar } from "@/components/repository/selection-bar";
 import { TreeBrowserTable } from "@/components/repository/tree-browser-table";
@@ -36,13 +37,14 @@ const UNAVAILABLE: Failure = {
 async function failureOf(response: Response): Promise<Failure> {
   try {
     const body = (await response.json()) as {
-      detail?: { message?: unknown; code?: unknown };
+      detail?: { message?: unknown; code?: unknown } | string;
       message?: unknown;
       code?: unknown;
     };
-    const message = body.detail?.message ?? body.message;
-    const code = body.detail?.code ?? body.code;
-    if (typeof message === "string" && message !== "") {
+    // {code,message} (gateway), {detail:{code,message}} or {detail:"…"} (relayed backend).
+    const message = messageFromErrorBody(body, "");
+    const code = (typeof body.detail === "object" ? body.detail?.code : undefined) ?? body.code;
+    if (message !== "") {
       return { message, retryable: response.status >= 500, unreachable: code === "anvil_unreachable" };
     }
   } catch {
@@ -185,9 +187,13 @@ export function RunFileBrowser({ jobId }: { jobId: string }) {
       )}
 
       {failure && failure.unreachable && anvilReach && (
-        <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">
-          The files could not be listed: Anvil could not be reached.
-        </p>
+        <div role="status" className="flex flex-col items-center gap-3 px-4 py-6 text-center text-sm text-muted-foreground">
+          <p>The files could not be listed: Anvil could not be reached.</p>
+          <Button variant="outline" size="sm" onClick={retry}>
+            <RotateCw className="size-4" />
+            Try again
+          </Button>
+        </div>
       )}
       {failure && !(failure.unreachable && anvilReach) && (
         <div role="alert" className="flex flex-col items-center gap-3 px-4 py-8 text-center">

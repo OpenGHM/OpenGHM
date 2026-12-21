@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { CitationCard } from "@/components/repository/citation-card";
+import { CitationCard, joinAuthorsAPA } from "@/components/repository/citation-card";
 import { fakeDataset } from "@/lib/workspace/fixtures";
 
 beforeEach(() => {
@@ -105,5 +105,18 @@ describe("corner cases: family-first names and BibTeX special characters", () =>
     const text = container.querySelector("pre")!.textContent!;
     expect(text).toContain("title     = {Rain \\& snow \\{50\\% of a\\_b\\} \\#1}");
     expect(text).toContain("author    = {O\\_Neil, Ann}");
+  });
+});
+
+describe("APA author list", () => {
+  it("puts an ampersand before the last author, after a comma", () => {
+    expect(joinAuthorsAPA([])).toBe("");
+    expect(joinAuthorsAPA(["A, B."])).toBe("A, B.");
+    expect(joinAuthorsAPA(["A, X.", "B, Y."])).toBe("A, X., & B, Y.");
+    expect(joinAuthorsAPA(["A, X.", "B, Y.", "C, Z."])).toBe("A, X., B, Y., & C, Z.");
+    const base = fakeDataset();
+    const ds = { ...base, about: { ...base.about, creator: [{ name: "Ann Lee" }, { name: "Bo Kim" }, { name: "Cy Roe" }] } } as typeof base;
+    const { container } = render(<CitationCard dataset={ds} path="/repository/x" siteUrl="https://openghm.org" />);
+    expect(container.querySelector("pre")!.textContent).toContain("Lee, A., Kim, B., & Roe, C. (2026)");
   });
 });

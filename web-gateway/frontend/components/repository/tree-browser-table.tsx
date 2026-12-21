@@ -131,7 +131,32 @@ export function TreeBrowserTable({
         />
       </TableCell>
     );
+  const sortValue = sort.key === null ? "" : `${sort.key}:${sort.dir}`;
   return (
+    <>
+      {/* Below sm the Size and Modified columns are hidden, so their sorts are offered here. */}
+      <div className="flex items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground sm:hidden">
+        <label htmlFor="tree-sort-select" className="font-semibold">
+          Sort by
+        </label>
+        <select
+          id="tree-sort-select"
+          value={sortValue}
+          onChange={(e) => {
+            const [key, dir] = e.target.value.split(":") as [SortKey | undefined, SortDir | undefined];
+            setSort(key && dir ? { key, dir } : { key: null, dir: "asc" });
+          }}
+          className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <option value="">Default order</option>
+          <option value="name:asc">Name, A to Z</option>
+          <option value="name:desc">Name, Z to A</option>
+          <option value="size:asc">Size, smallest first</option>
+          <option value="size:desc">Size, largest first</option>
+          <option value="modified:desc">Modified, newest first</option>
+          <option value="modified:asc">Modified, oldest first</option>
+        </select>
+      </div>
     <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
@@ -232,5 +257,6 @@ export function TreeBrowserTable({
         })}
       </TableBody>
     </Table>
+    </>
   );
 }

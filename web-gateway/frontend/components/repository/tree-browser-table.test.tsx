@@ -65,3 +65,18 @@ describe("TreeBrowserTable headers", () => {
     expect(names().slice(2)).toEqual(["f2.txt", "B.txt", "f10.txt"]);
   });
 });
+
+describe("TreeBrowserTable sort select (narrow screens)", () => {
+  it("offers Size and Modified sorts outside the hidden columns, in step with aria-sort", () => {
+    render(<TreeBrowserTable pathname="/x" folder="" folders={[]} files={FILES} />);
+    const select = screen.getByLabelText("Sort by") as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "size:desc" } });
+    expect(names()).toEqual(["f10.txt", "B.txt", "f2.txt"]);
+    expect(head("Size").getAttribute("aria-sort")).toBe("descending");
+    fireEvent.change(select, { target: { value: "modified:desc" } });
+    expect(names()).toEqual(["f2.txt", "B.txt", "f10.txt"]);
+    expect(head("Modified").getAttribute("aria-sort")).toBe("descending");
+    fireEvent.change(select, { target: { value: "" } });
+    expect(names()).toEqual(["f10.txt", "f2.txt", "B.txt"]);
+  });
+});

@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { BACKEND_URL, getBackendAuth } from "@/lib/api-client";
+import { signInRefusal } from "@/lib/repository/output-proxy";
 
 /**
  * One staged or sent email attachment: `GET` streams its bytes (an image
@@ -28,13 +29,14 @@ type Context = { params: Promise<{ id: string }> };
 /** The checks both verbs share: a valid id, a session, an admin. Returns the backend headers, or the refusal. */
 async function gate(context: Context): Promise<{ id: string; headers: Record<string, string> } | Response> {
   const { id } = await context.params;
-  if (!FILE_ID.test(id)) return json(404, "not_found", "There is no such attachment.");
+  // Who is asking comes before whether the id is real: a visitor learns nothing about ids, only to sign in.
   const session = await auth();
-  const { headers, authenticated } = await getBackendAuth();
-  if (!authenticated) return json(401, "session_expired", "Your session has expired. Sign in again.");
+  const { headers, authenticated, hadSession } = await getBackendAuth();
+  if (!authenticated) return signInRefusal(hadSession);
   if (session?.user?.role !== "admin") {
     return json(403, "permission_required", "Only admins can read or remove email attachments.");
   }
+  if (!FILE_ID.test(id)) return json(404, "not_found", "There is no such attachment.");
   return { id, headers };
 }
 

@@ -44,6 +44,20 @@ describe("the email attachment route", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("answers 401 to a visitor and 403 to a non-admin even for an id that is not an attachment's", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false, hadSession: false });
+    const res = await get("not-an-id");
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { code: string }).code).toBe("not_signed_in");
+    expect((await del("not-an-id")).status).toBe(401);
+    getBackendAuth.mockResolvedValue({ headers: { Authorization: "Bearer t" }, authenticated: true });
+    auth.mockResolvedValue({ user: { role: "staff" } });
+    expect((await get("not-an-id")).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("streams the bytes with the token and passes on the type, disposition and policy, and nothing else", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response("PNGDATA", {
