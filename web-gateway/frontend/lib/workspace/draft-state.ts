@@ -39,6 +39,7 @@ import {
   type Anchor,
 } from "@/lib/workspace/draft-wizard";
 import type { Dataset } from "@/lib/repository/types";
+import { customValueProblem } from "@/lib/workspace/model-parameters";
 import { sameInputs } from "@/lib/workspace/dataset-choices";
 import { MONTHLY_PATH } from "@/lib/workspace/monthly-outputs";
 import { canonicalForks, forkAt } from "@/lib/workspace/dataset-forks";
@@ -326,7 +327,12 @@ export function buildDraftPatch(
   // Custom parameters the server refused stay out of the patch while their value
   // is the one it refused; the saved value (or none) goes in their place.
   // A copy of a dataset is part of the same refusal, by the path of its field.
-  const refusedKeys = refusedCustomKeys(refusals, want.parameters);
+  // A value WBM cannot read (text that is not ASCII) is left out the same way, before the server has to refuse it:
+  // the other changes are saved, and the field keeps its own message (`customValueProblem`).
+  const unwritable = Object.entries(want.parameters.custom_params ?? {})
+    .filter(([, value]) => customValueProblem(value) !== null)
+    .map(([key]) => key);
+  const refusedKeys = [...new Set([...unwritable, ...refusedCustomKeys(refusals, want.parameters)])];
   if (refusedKeys.length > 0) {
     const custom = { ...want.parameters.custom_params };
     let forks = want.parameters.forks ?? [];
@@ -340,7 +346,7 @@ export function buildDraftPatch(
     }
     parameters = canonicalParameters({ ...parameters, custom_params: canonicalCustom(custom), forks }, order);
     withheld.add("custom");
-    errors.custom = refusals.custom!.message;
+    errors.custom = refusals.custom?.message ?? customValueProblem(want.parameters.custom_params![unwritable[0]])!;
   }
   if (fingerprint(parameters) !== fingerprint(have.parameters)) {
     const refusal = refusedGroup(refusals, "parameters", parameters);

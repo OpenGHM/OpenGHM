@@ -99,7 +99,12 @@ export function CoefficientCard({
           <span className="flex shrink-0 items-baseline gap-1.5 text-base font-bold whitespace-nowrap tabular-nums">
             <span>
               <span>{value}</span>
-              {unit && <small className="ml-[3px] text-[12.5px] font-medium text-muted-foreground">{unit}</small>}
+              {unit && (
+                <small className="text-[12.5px] font-medium text-muted-foreground">
+                  {" "}
+                  {unit}
+                </small>
+              )}
             </span>
             {changed && (
               <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[12.5px] leading-none font-semibold text-primary">

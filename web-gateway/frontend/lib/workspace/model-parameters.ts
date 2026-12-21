@@ -252,8 +252,9 @@ const shortNumber = (x: number): string => String(Number(x.toPrecision(6)));
 export function numberProblem(field: ParamField, text: string | null | undefined): string | null {
   const constant = field.edit_as === "number";
   if (text == null || (!constant && field.type !== "number" && field.type !== "int")) return null;
-  const t = text.trim();
-  if (t === "") return null;
+  // The text as it was typed: a space around the number is not one WBM reads, so it is refused, not trimmed away.
+  const t = text;
+  if (t.trim() === "") return null;
   // A dataset edited as a constant also holds a dataset path once one is chosen: only text that is meant as a number
   // (or that the browser could not read as one) is judged, with the bounds the backend applies to the constant.
   if (constant && t !== UNREADABLE_NUMBER && !NUMBER_TEXT.test(t)) return null;
@@ -266,6 +267,13 @@ export function numberProblem(field: ParamField, text: string | null | undefined
   if (min != null && n < min) return `Must be at least ${shortNumber(min)}.`;
   if (max != null && n > max) return `Must be at most ${shortNumber(max)}.`;
   return null;
+}
+
+/** What is wrong with any value written into the init, whatever its field (the backend's check, `validate._check`): WBM
+ *  reads only ASCII. Null when it is fine. */
+export function customValueProblem(text: string | null | undefined): string | null {
+  if (text == null) return null;
+  return /^[\x00-\x7f]*$/.test(text) ? null : "Use ASCII characters only: WBM cannot read anything else.";
 }
 
 /** The `numberProblem`s of the numbers a draft has changed among `fields`, by path: what keeps a drawer's Apply off. */
@@ -556,7 +564,12 @@ export function setFieldValue(
   const next = { ...custom };
   // An emptied constant is the dataset back, an emptied choice is no choice: nothing to change.
   const emptied = (field.edit_as === "number" || hasCandidates(field)) && value.trim() === "";
-  if (emptied || sameValue(valueType(field), value, field.current)) delete next[field.path];
+  // A key the snapshot does not set runs with WBM's default: the default typed is not a change either. (A required
+  // key, of a module being switched on, is written even then: the module needs it.)
+  const isDefault =
+    field.current === null && field.required !== true && field.default !== null && value.trim() !== "" &&
+    isScalarField(field) && sameValue(valueType(field), value, field.default);
+  if (emptied || isDefault || sameValue(valueType(field), value, field.current)) delete next[field.path];
   else next[field.path] = value;
   return orNull(next);
 }

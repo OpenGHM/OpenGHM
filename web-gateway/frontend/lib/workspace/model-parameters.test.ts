@@ -27,6 +27,7 @@ import {
   resetModule,
   resetPath,
   sameValue,
+  customValueProblem,
   setFieldValue,
   stepGroup,
   stepsByPath,
@@ -144,6 +145,14 @@ describe("editing custom_params", () => {
     expect(setFieldValue({ "wbmParam.alpha": "7" }, alpha, "5")).toBeNull();
     expect(setFieldValue({ "wbmParam.alpha": "7" }, alpha, "5.0")).toBeNull();
     expect(setFieldValue(null, alpha, "5")).toBeNull();
+  });
+
+  it("does not keep the WBM default typed for a key the snapshot does not set, and keeps it for a required one", () => {
+    const unset = { ...field("wbmParam.alpha"), current: null, default: 0.5 } as ParamField;
+    expect(setFieldValue(null, unset, "0.5")).toBeNull();
+    expect(setFieldValue({ "wbmParam.alpha": "0.3" }, unset, "0.50")).toBeNull();
+    expect(setFieldValue(null, unset, "0.6")).toEqual({ "wbmParam.alpha": "0.6" });
+    expect(setFieldValue(null, { ...unset, required: true } as ParamField, "0.5")).toEqual({ "wbmParam.alpha": "0.5" });
   });
 
   it("keeps an empty value for the backend to refuse, rather than guessing", () => {
@@ -538,5 +547,19 @@ describe("numberProblem", () => {
     expect(numberProblem(constant, UNREADABLE_NUMBER)).toBe("Use a number like 0.5 or 2e-3.");
     expect(numberProblem(constant, "/wbm/data_init/soil/awc.init")).toBeNull();
     expect(numberProblem(f({ type: "dataset", edit_as: "number" }), "-5")).toBeNull();
+  });
+});
+
+describe("text typed for a number", () => {
+  const alpha = field("wbmParam.alpha");
+  it("refuses what the backend refuses, as it was typed (no trimming, no rewriting)", () => {
+    for (const text of ["1,5", "0x10", "1_0", "NaN", "Infinity", "5e", " 4 ", "４"]) {
+      expect(numberProblem(alpha, text), text).toBe("Use a number like 0.5 or 2e-3.");
+    }
+    expect(numberProblem(alpha, "1e-2")).toBeNull();
+  });
+  it("says text WBM cannot read (not ASCII) is refused, for any value", () => {
+    expect(customValueProblem("café ☃ ok")).toMatch(/ASCII/);
+    expect(customValueProblem("plain text")).toBeNull();
   });
 });

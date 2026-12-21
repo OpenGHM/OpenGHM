@@ -201,7 +201,7 @@ describe("the Model parameters section: the coefficients", () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
-    fireEvent.change(within(dialog).getByRole("spinbutton"), {
+    fireEvent.change(within(dialog).getByRole("textbox"), {
       target: { value: "7" },
     });
     expect(changes).toEqual([]);
@@ -226,7 +226,7 @@ describe("the Model parameters section: the coefficients", () => {
       name: "Edit Soil moisture drying coefficient",
     });
     fireEvent.click(button);
-    fireEvent.change(screen.getByRole("spinbutton"), {
+    fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "7" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -334,7 +334,7 @@ describe("the Model parameters section: More parameters", () => {
     expect(within(drawer()).getByLabelText("Velocity method")).toBeTruthy();
     expect((within(drawer()).getByLabelText("Channel sinuosity") as HTMLInputElement).getAttribute("role")).toBe("switch");
     // a key the init does not set shows WBM's default in its control
-    expect((within(rowIn("Routing.MaxIter")).getByRole("spinbutton") as HTMLInputElement).value).toBe("10");
+    expect((within(rowIn("Routing.MaxIter")).getByRole("textbox") as HTMLInputElement).value).toBe("10");
     // the keys of a process and the coefficients are not here
     expect(within(drawer()).queryByLabelText("Melt factor")).toBeNull();
     expect(within(drawer()).queryByLabelText("Soil moisture drying coefficient")).toBeNull();
@@ -347,11 +347,11 @@ describe("the Model parameters section: More parameters", () => {
     const dimmed = rowIn("Routing.GwOnly");
     expect(dimmed.hasAttribute("data-inapplicable")).toBe(true);
     expect(dimmed.textContent).toContain("Used when velocity method is AASH");
-    expect(within(dimmed).queryByRole("spinbutton")).toBeNull();
+    expect(within(dimmed).queryByRole("textbox")).toBeNull();
     expect(within(dimmed).queryByRole("switch")).toBeNull();
     const locked = rowIn("Routing.FixedWidth");
     expect(within(locked).getByText("Read-only")).toBeTruthy();
-    expect(within(locked).queryByRole("spinbutton")).toBeNull();
+    expect(within(locked).queryByRole("textbox")).toBeNull();
   });
 
   it("stages a change, shows Reset for it only, and writes it on Apply", () => {
@@ -359,7 +359,7 @@ describe("the Model parameters section: More parameters", () => {
     open();
     expect(within(drawer()).queryByRole("button", { name: /^Reset/ })).toBeNull();
     expect(applyButton().hasAttribute("disabled")).toBe(true);
-    fireEvent.change(within(rowIn("Routing.MaxIter")).getByRole("spinbutton"), { target: { value: "20" } });
+    fireEvent.change(within(rowIn("Routing.MaxIter")).getByRole("textbox"), { target: { value: "20" } });
     expect(changes).toEqual([]);
     expect(within(drawer()).getAllByRole("button", { name: /^Reset/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
       "Reset Iteration limit",
@@ -391,7 +391,7 @@ describe("the Model parameters section: More parameters", () => {
     requestDrawerKey("Routing.MaxIter");
     section();
     open();
-    await waitFor(() => expect(document.activeElement).toBe(within(rowIn("Routing.MaxIter")).getByRole("spinbutton")));
+    await waitFor(() => expect(document.activeElement).toBe(within(rowIn("Routing.MaxIter")).getByRole("textbox")));
   });
 
   it("shows what the server said about a key, in its row", () => {
@@ -472,7 +472,7 @@ describe("the Model parameters section: More parameters set for this run", () =>
     fireEvent.click(within(summary()!).getByRole("button", { name: "Edit Iteration limit" }));
     const drawer = screen.getByRole("dialog", { name: "More parameters" });
     const row = drawer.querySelector('[data-param-path="Routing.MaxIter"]') as HTMLElement;
-    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("spinbutton")));
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("textbox")));
   });
 
   it("shows Off/On beside a switch, flipping with the value", () => {

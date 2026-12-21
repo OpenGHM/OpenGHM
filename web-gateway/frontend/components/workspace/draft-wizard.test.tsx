@@ -786,7 +786,7 @@ describe("the Post-processing choice is saved like the run period", () => {
 describe("model parameters are saved like the run period", () => {
   const params = vi.mocked(fetchModelParameters);
   // the coefficient is a row of Model parameters: its value is typed in the drawer of its Edit, written by Apply
-  const alpha = () => screen.getByRole("spinbutton", { name: "Soil moisture drying coefficient" }) as HTMLInputElement;
+  const alpha = () => screen.getByRole("textbox", { name: "Soil moisture drying coefficient" }) as HTMLInputElement;
   const reach = async () => {
     await within(document.getElementById("draft-section-parameters")!).findByRole("button", {
       name: "Edit Soil moisture drying coefficient",
@@ -839,7 +839,7 @@ describe("model parameters are saved like the run period", () => {
     });
     wizard({ step: "parameters" });
     await reach();
-    set("abc");
+    set("9");
     pressSave();
     await waitFor(() => expect(screen.getByText("Enter a number.")).toBeTruthy());
     expect(updateDraft).toHaveBeenCalledTimes(1);
@@ -938,7 +938,7 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
       });
     refuse("Spinup.Loops");
     const first = wizard({ step: "region_period" });
-    await editSpinup("x");
+    await editSpinup("3");
     pressSave();
     fireEvent.click(await screen.findByRole("button", { name: /^fix / }));
     expect(search()).toBe("?step=when");
@@ -951,7 +951,7 @@ describe("the spin-up and the processes are drawn by the steps of their own grou
     // a plain parameter is on the step of its group: the tree's, whichever step the person was on
     wizard({ step: "parameters" });
     fireEvent.click(await screen.findByRole("button", { name: "Edit Soil moisture drying coefficient" }));
-    fireEvent.change(await screen.findByRole("spinbutton", { name: "Soil moisture drying coefficient" }), { target: { value: "abc" } });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Soil moisture drying coefficient" }), { target: { value: "7" } });
     fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
     pressSave();
     fireEvent.click(await screen.findByRole("button", { name: /^fix / }));

@@ -42,11 +42,9 @@ describe("a number field", () => {
   it("is a number input with the snapshot's value, its unit and its bounds", () => {
     row(field("wbmParam.maxRffStorage"));
     const input = screen.getByLabelText("Runoff storage limit") as HTMLInputElement;
-    expect(input.type).toBe("number");
+    expect(input.type).toBe("text");
+    expect(input.inputMode).toBe("decimal");
     expect(input.value).toBe("1000");
-    expect(input.step).toBe("any");
-    expect(input.min).toBe("0");
-    expect(input.max).toBe("");
     // the unit is a suffix inside the box
     const unit = screen.getByText("mm", { selector: "span" });
     expect(unit.parentElement).toBe(input.parentElement);
@@ -143,37 +141,58 @@ describe("a number the draft has typed that the backend would refuse", () => {
     expect(screen.getByText("Use a whole number.")).toBeTruthy();
   });
 
-  it("says text the browser cannot read is not a number, and not a removal", () => {
-    render(<Typing f={alpha} />);
-    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
-    unreadable(input);
-    expect(screen.getByText("Use a number like 0.5 or 2e-3.")).toBeTruthy();
-    expect(screen.queryByText(/Removed from the init/)).toBeNull();
-    expect(input.value).toBe("");
+  it("keeps text that is not a number as typed and refuses it, never rewriting it or reading it as a removal", () => {
+    for (const text of ["1,5", "0x10", "1_0", "NaN", "5e", "Infinity", "abc"]) {
+      const view = render(<Typing f={alpha} />);
+      const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+      type(input, text);
+      expect(input.value).toBe(text);
+      expect(screen.getByText("Use a number like 0.5 or 2e-3.")).toBeTruthy();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(screen.queryByText(/Removed from the init/)).toBeNull();
+      view.unmount();
+    }
   });
 
   it("ends an exponent typed one character at a time on 5e-3 without a removal", () => {
     render(<Typing f={{ ...alpha, min: null, max: null }} />);
     const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
-    type(input, "5");
-    unreadable(input); // 5e
-    expect(screen.queryByText(/Removed from the init/)).toBeNull();
-    unreadable(input); // 5e-
-    Object.defineProperty(input, "validity", { value: { badInput: false }, configurable: true });
-    type(input, "5e-3");
-    expect(input.value).toBe("5e-3");
-    expect(screen.queryByText(/Removed from the init/)).toBeNull();
+    for (const text of ["5", "5e", "5e-", "5e-3"]) {
+      type(input, text);
+      expect(input.value).toBe(text);
+      expect(screen.queryByText(/Removed from the init/)).toBeNull();
+    }
     expect(screen.queryByText("Use a number like 0.5 or 2e-3.")).toBeNull();
+  });
+
+  it("keeps an emptied box empty when the draft already changed the number, so the next digit is the first", () => {
+    render(<Typing f={{ ...alpha, min: null, max: null, edit_as: "number", type: "dataset", current: "0.5", default: 0.5 }} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    type(input, "0.3");
+    expect(input.value).toBe("0.3");
+    type(input, "");
+    expect(input.value).toBe("");
+    type(input, "1");
+    expect(input.value).toBe("1");
+  });
+
+  it("keeps the box empty after Backspace to nothing on a number the draft changed (a key the snapshot has)", () => {
+    render(<Typing f={{ ...alpha, min: null, max: null }} />);
+    const input = screen.getByLabelText("Soil moisture drying coefficient") as HTMLInputElement;
+    type(input, "0.3");
+    type(input, "");
+    expect(input.value).toBe("");
+    type(input, "7");
+    expect(input.value).toBe("7");
   });
 });
 
 describe("an int field", () => {
-  it("steps by 1", () => {
+  it("is typed as a whole number", () => {
     row(field("Spinup.Loops"));
     const input = screen.getByLabelText("Spin-up loops") as HTMLInputElement;
-    expect(input.type).toBe("number");
-    expect(input.step).toBe("1");
-    expect(input.min).toBe("0");
+    expect(input.type).toBe("text");
+    expect(input.inputMode).toBe("numeric");
   });
 });
 
@@ -321,7 +340,7 @@ describe("a dataset field that WBM also accepts as a constant number (edit_as nu
   it("is a number input, empty while the snapshot has a path, with a note about the constant", () => {
     row(beta());
     const input = screen.getByLabelText("Groundwater baseflow coefficient") as HTMLInputElement;
-    expect(input.type).toBe("number");
+    expect(input.type).toBe("text");
     expect(input.value).toBe("");
     expect(screen.queryByText("Read-only")).toBeNull();
     // the snapshot's value is shown as the path text
@@ -350,13 +369,13 @@ describe("a dataset field that WBM also accepts as a constant number (edit_as nu
 
   it("stays read-only when the backend says editable is false (its module is off)", () => {
     row({ ...beta(), editable: false });
-    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByText("Read-only")).toBeTruthy();
   });
 
   it("is not a number field without edit_as: a dataset stays read-only", () => {
     row({ ...beta(), edit_as: null });
-    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
 
@@ -364,7 +383,7 @@ describe("a field the wizard does not change", () => {
   it("shows the snapshot's value as text and has no input", () => {
     row(field("wbmParam.RhRt2"));
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     // a lock with the words for a screen reader, not a pill
     const lock = screen.getByText("Read-only");
     expect(lock.className).toContain("sr-only");
@@ -394,7 +413,7 @@ describe("a field the wizard does not change", () => {
   it("shows every other non-scalar type the same way, and a missing value as Not set", () => {
     for (const type of ["dataset", "file", "list", "column", "block", "flag"] as const) {
       const { unmount } = row({ ...field("wbmParam.RhRt2"), type, current: type === "flag" ? null : `${type}-value` });
-      expect(screen.queryByRole("spinbutton")).toBeNull();
+      expect(screen.queryByRole("textbox")).toBeNull();
       expect(screen.getByText(type === "flag" ? "Not set" : `${type}-value`, { selector: "code" })).toBeTruthy();
       unmount();
     }
@@ -402,7 +421,7 @@ describe("a field the wizard does not change", () => {
 
   it("is read-only when the tree says editable is false, whatever its type", () => {
     row({ ...field("wbmParam.alpha"), editable: false });
-    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
 

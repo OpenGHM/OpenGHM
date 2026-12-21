@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, Lock, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +19,7 @@ import {
   hasCandidates,
   withLeadingZero,
   numberProblem,
+  customValueProblem,
   UNREADABLE_NUMBER,
   isColumnField,
   isChanged,
@@ -62,49 +63,90 @@ export interface DateRange {
 
 const CONTROL_INPUT = "h-10 rounded-lg font-mono md:text-sm";
 
-/** A number, or an integer (`step` 1: the browser flags a fraction). `min` and
- *  `max` are the tree's; the unit sits inside the box, at its right end. */
-function NumberControl({ field, id, value, describedBy, invalid, onChange, placeholder }: FieldControlProps) {
-  const unit = field.unit;
-  // What the person typed, while it still stands for `value`. The draft keeps no key for a number equal to the
-  // snapshot's, and shows the snapshot's text then: typing 0.5001 over 0.5 passes through 0.50, which would be put back
-  // as 0.5 (the next digit making 0.51). An emptied box on a field that shows WBM's default would fill itself again the
-  // same way. So the text typed stays while `value` is the same number (or the box is empty), and goes once the value is another.
+/**
+ * The box a number is typed in: a text box that keeps what was typed, as typed. A browser number box would hand over
+ * `15` for `1,5` and `10` for `1_0`, and nothing for `NaN`; here the text goes on as it is, and what is not a number
+ * is refused beside the box (`numberProblem`), as the backend would.
+ *
+ * The text typed stays while `value` stands for it. The draft keeps no key for a number equal to the snapshot's (or to
+ * WBM's default), and shows that value then: typing 0.5001 over 0.5 passes through 0.50, which would be put back as 0.5
+ * (the next digit making 0.51). An emptied box would fill itself again the same way (a constant's key is dropped when
+ * it is emptied, a number's default shows). So the text typed stays while `value` is the same number, or the box is
+ * empty, or the change of `value` is the one this typing made; it goes when a reset or an undo brings another value.
+ */
+export function NumberBox({
+  id,
+  value,
+  onChange,
+  className,
+  style,
+  integer = false,
+  invalid,
+  describedBy,
+  placeholder,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  className?: string;
+  style?: React.CSSProperties;
+  integer?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+  placeholder?: string;
+}) {
   const [typed, setTyped] = useState<string | null>(null);
+  // Set by this box's own typing, for the render that carries its effect on `value`.
+  const [own, setOwn] = useState(false);
   // A new `value` from outside (a reset, an undo) drops a typed text that no longer stands for it; adjusted while
   // rendering, the way React documents for state that follows a prop.
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
     setSeen(value);
-    if (typed !== null && typed !== value && value !== UNREADABLE_NUMBER && !sameNumberText(typed, value)) setTyped(null);
+    if (!own && typed !== null && typed !== value && !sameNumberText(typed, value)) setTyped(null);
   }
-  const shown = typed !== null && (typed === "" || sameNumberText(typed, value)) ? typed : value;
+  useEffect(() => {
+    if (own) setOwn(false);
+  }, [own]);
+  const shown = typed !== null && (own || typed === "" || typed === value || sameNumberText(typed, value)) ? typed : value;
+  return (
+    <Input
+      id={id}
+      type="text"
+      inputMode={integer ? "numeric" : "decimal"}
+      autoComplete="off"
+      spellCheck={false}
+      placeholder={placeholder}
+      value={shown === UNREADABLE_NUMBER ? "" : shown}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      style={style}
+      className={className}
+      onChange={(e) => {
+        const text = withLeadingZero(e.target.value);
+        setTyped(text);
+        setOwn(true);
+        onChange(text);
+      }}
+    />
+  );
+}
+
+/** A number, or an integer (`step` 1: the box says a fraction is not one). The unit sits inside the box, at its right end. */
+function NumberControl({ field, id, value, describedBy, invalid, onChange, placeholder }: FieldControlProps) {
+  const unit = field.unit;
   return (
     <div className="relative min-w-0 flex-1">
-      <Input
+      <NumberBox
         id={id}
-        type="number"
-        inputMode={field.type === "int" ? "numeric" : "decimal"}
-        step={field.type === "int" ? 1 : "any"}
+        value={value}
+        onChange={onChange}
+        integer={field.type === "int"}
+        invalid={invalid}
+        describedBy={describedBy}
         placeholder={field.edit_as === "number" ? "Constant" : placeholder}
-        min={field.min ?? undefined}
-        max={field.max ?? undefined}
-        value={shown}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
         style={unit ? { paddingRight: `calc(${unit.length}ch + 1.75rem)` } : undefined}
-        className={cn(
-          CONTROL_INPUT,
-          unit && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        )}
-        onChange={(e) => {
-          // Text the browser cannot read as a number (`5e`, `1e400`) comes as "" too, and is not "empty": it is an
-          // error, and the box keeps what was typed.
-          const unreadable = e.target.value === "" && e.target.validity.badInput;
-          const text = unreadable ? UNREADABLE_NUMBER : withLeadingZero(e.target.value);
-          setTyped(unreadable ? "" : text);
-          onChange(text);
-        }}
+        className={CONTROL_INPUT}
       />
       {unit && (
         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[14px] text-muted-foreground">
@@ -682,7 +724,8 @@ export function ParamFieldRow({
   // A dataset only a copy can use (WBM 23.9.0 refuses the file itself) is chosen with its copy.
   const repair = field.candidates?.find((c) => c.value === own)?.repair ?? null;
   // What the backend would say of a number the draft changed, said at once, beside the box.
-  const error = backendError ?? (valueChanged && editable && !pickable ? numberProblem(field, own) : null);
+  const error =
+    backendError ?? (valueChanged && editable && !pickable ? (numberProblem(field, own) ?? customValueProblem(own)) : null);
   const hasRange = field.min !== null || field.max !== null;
   const numeric = editable && !pickable && (valueType(field) === "number" || field.type === "int");
   const calibration = numeric ? field.calibration : null;

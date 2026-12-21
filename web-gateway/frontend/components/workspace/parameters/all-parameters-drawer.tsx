@@ -2,15 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Lock, RotateCcw } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { FieldControl } from "@/components/workspace/model-parameters/registry";
+import { FieldControl, NumberBox } from "@/components/workspace/model-parameters/registry";
 import { scopeOf, type ShowEnv } from "@/components/workspace/model-parameters/show-env";
 import { SettingDrawer } from "@/components/workspace/setting-drawer";
 import { cn } from "@/lib/utils";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { drawerParameters } from "@/lib/workspace/parameter-list";
 import { describeShowIf, showIfHolds } from "@/lib/workspace/show-if";
-import { UNREADABLE_NUMBER, changedNumberProblems, isEditableField, resetPath, setFieldValue, valueType, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
+import { changedNumberProblems, isEditableField, resetPath, setFieldValue, valueType, type CustomParams, type ModelParameters, type ParamField } from "@/lib/workspace/model-parameters";
 
 /** The id of the "All parameters" button, which the drawer gives focus back to. */
 export const ALL_PARAMETERS_ID = "all-parameters";
@@ -113,17 +112,13 @@ function Control({ field, id, value, invalid, onChange }: { field: ParamField; i
   if ((type === "number" || type === "int") && field.edit_as == null) {
     return (
       <span className="flex items-center justify-end gap-2">
-        <Input
+        <NumberBox
           id={id}
-          type="number"
-          inputMode={type === "int" ? "numeric" : "decimal"}
-          step={type === "int" ? 1 : "any"}
-          min={field.min ?? undefined}
-          max={field.max ?? undefined}
-          value={value === UNREADABLE_NUMBER ? "" : value}
-          aria-invalid={invalid || undefined}
-          className="h-9 w-[110px] rounded-lg [appearance:textfield] text-right font-mono md:text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          onChange={(e) => onChange(e.target.value === "" && e.target.validity.badInput ? UNREADABLE_NUMBER : e.target.value)}
+          integer={type === "int"}
+          value={value}
+          invalid={invalid}
+          className="h-9 w-[110px] rounded-lg text-right font-mono md:text-sm"
+          onChange={onChange}
         />
         {field.unit && <span className="text-[13px] text-muted-foreground">{field.unit}</span>}
       </span>

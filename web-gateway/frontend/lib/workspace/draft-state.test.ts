@@ -128,6 +128,25 @@ describe("canonical", () => {
   });
 });
 
+describe("buildDraftPatch: a value WBM cannot read", () => {
+  it("leaves out the key with non-ASCII text and still saves the other changes, naming custom as withheld", () => {
+    const job = draft();
+    const local = edited(job, { params: { custom_params: { "wbmParam.alpha": "7", Comment: "café ☃ ok" } } });
+    const { patch, withheld, errors } = buildDraftPatch(local, job, FOUND);
+    expect(patch?.parameters?.custom_params).toEqual({ "wbmParam.alpha": "7" });
+    expect(withheld).toContain("custom");
+    expect(errors.custom).toMatch(/ASCII/);
+  });
+
+  it("sends nothing when the unreadable text is the only change", () => {
+    const job = draft();
+    const local = edited(job, { params: { custom_params: { Comment: "café" } } });
+    const result = buildDraftPatch(local, job, FOUND);
+    expect(result.patch).toBeNull();
+    expect(result.withheld).toContain("custom");
+  });
+});
+
 describe("buildDraftPatch: nothing to save", () => {
   it("is null for a draft as it was opened", () => {
     const job = draft();
