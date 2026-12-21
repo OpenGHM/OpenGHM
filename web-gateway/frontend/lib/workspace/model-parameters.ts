@@ -254,12 +254,15 @@ const shortNumber = (x: number): string => String(Number(x.toPrecision(6)));
 export function numberProblem(field: ParamField, text: string | null | undefined): string | null {
   const constant = field.edit_as === "number";
   if (text == null || (!constant && field.type !== "number" && field.type !== "int")) return null;
-  // The text as it was typed: a space around the number is not one WBM reads, so it is refused, not trimmed away.
-  const t = text;
-  if (t.trim() === "") return null;
-  // A dataset edited as a constant also holds a dataset path once one is chosen: only text that is meant as a number
-  // (or that the browser could not read as one) is judged, with the bounds the backend applies to the constant.
-  if (constant && t !== UNREADABLE_NUMBER && !NUMBER_TEXT.test(t)) return null;
+  // A space around the number is not part of it (a pasted " 7 "): the number is what is between them.
+  const t = text.trim();
+  if (t === "") return null;
+  // A dataset edited as a constant also holds a dataset path once one is chosen (one of the field's datasets, or the
+  // snapshot's own): that is not judged. Any other text is a constant the person typed, and has to be a number.
+  if (constant && t !== UNREADABLE_NUMBER && !NUMBER_TEXT.test(t)) {
+    const dataset = t === field.current || (field.candidates ?? []).some((c) => c.value === t) || (!hasCandidates(field) && t.includes("/"));
+    if (dataset) return null;
+  }
   const whole = field.type === "int";
   if (!(whole ? INT_TEXT : NUMBER_TEXT).test(t)) return whole ? "Use a whole number." : "Use a number like 0.5 or 2e-3.";
   const n = Number(t);
@@ -562,9 +565,11 @@ function orNull(custom: CustomParams): CustomParams | null {
 export function setFieldValue(
   custom: CustomParams | null,
   field: ParamField,
-  value: string
+  typed: string
 ): CustomParams | null {
   const next = { ...custom };
+  // A number is kept without the spaces around it (a pasted " 7 "): WBM and the backend read the number alone.
+  const value = valueType(field) === "number" || field.type === "int" ? typed.trim() : typed;
   // An emptied constant is the dataset back, an emptied choice is no choice: nothing to change.
   const emptied = (field.edit_as === "number" || hasCandidates(field)) && value.trim() === "";
   // A key the snapshot does not set runs with WBM's default: the default typed is not a change either. (A required

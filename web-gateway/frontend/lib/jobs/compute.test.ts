@@ -451,7 +451,7 @@ describe("the estimate (ADR 0048)", () => {
 
   it("says how the time came about", () => {
     expect(estimateBasisLabel(ESTIMATE)).toBe("measured for this model snapshot");
-    expect(estimateBasisLabel({ ...ESTIMATE, basis: "scaled_network" })).toBe("scaled to the chosen river network");
+    expect(estimateBasisLabel({ ...ESTIMATE, basis: "scaled_network" })).toBe("raised for a larger river network, never below the snapshot's measured run");
     expect(estimateBasisLabel({ ...ESTIMATE, basis: "network_not_estimated" })).toBe(
       "the chosen river network's cost is not estimated"
     );

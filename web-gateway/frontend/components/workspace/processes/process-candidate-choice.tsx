@@ -7,7 +7,7 @@ import { CandidateCard, ConstantCard, GridChip, GridMark } from "@/components/wo
 import { addsNote } from "@/lib/workspace/dataset-choices";
 import { candidateRefs, gridMarks, refKey, type GridContext } from "@/lib/workspace/dataset-coverage";
 import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
-import type { ParamField } from "@/lib/workspace/model-parameters";
+import { numberProblem, type ParamField } from "@/lib/workspace/model-parameters";
 
 /**
  * The choice of a dataset (or file) for a field while a process is added. Closed, it shows what is chosen on one small
@@ -186,6 +186,7 @@ export function CandidateChoice({
           text={constant && listed === false ? value : ""}
           label={label}
           unit={field.unit}
+          problem={constant && value.trim() !== "" ? numberProblem(field, value) : null}
           onSelect={() => {
             setConstantOn(true);
             if (!constant) onChange("");

@@ -8,7 +8,7 @@ import type { PublishedAnswerState } from "@/lib/workspace/use-published-answer"
 
 afterEach(cleanup);
 
-const FIGURES: RunFigures = { cores: 1, recommended: true, time: "9 min 15 s", slurm: "13 min 52 s", cache: "Cached" };
+const FIGURES: RunFigures = { checking: false, cores: 1, recommended: true, time: "9 min 15 s", slurm: "13 min 52 s", cache: "Cached" };
 const READY: DraftChecksState = { status: "ready", errors: [], warnings: [], filesChecked: true, compute: null };
 const ANSWER: PublishedAnswer = {
   answered: true,
@@ -172,5 +172,14 @@ describe("RunPanel: saving and the name", () => {
   it("switches Change cores off while a submit is under way", () => {
     panel({ disabled: true });
     expect(screen.getByRole("button", { name: "Change cores" }).matches(":disabled")).toBe(true);
+  });
+});
+
+describe("RunPanel while the checks are asked again", () => {
+  it("says Checking instead of a core count that is only the recommendation", () => {
+    panel({ checks: { status: "loading" }, figures: { ...FIGURES, checking: true, cores: null, recommended: false, time: "Checking…" } });
+    expect(row("Cores").textContent).toContain("Checking…");
+    expect(row("Cores").textContent).not.toContain("recommended");
+    expect(row("Estimated time").textContent).toContain("Checking…");
   });
 });

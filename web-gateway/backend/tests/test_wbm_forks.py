@@ -33,7 +33,7 @@ from test_job_checks import (  # noqa: F401  (fixtures shared with the checks te
     two_year_series,
 )
 from test_wbm_cross_rules import snapshot_of
-from test_wbm_switch_on import v2_links_every_input  # noqa: F401  (autouse: Glaciers can be switched on, the repaired datasets have data)
+from test_wbm_switch_on import crops_stand_in_for_fraction_fields, v2_links_every_input  # noqa: F401  (autouse: Glaciers can be switched on, the repaired datasets have data and stand in for fraction fields)
 from s3_fake import MODEL_INPUTS
 
 PRECIP = "MT_Precip.Primary"

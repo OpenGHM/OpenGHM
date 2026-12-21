@@ -55,3 +55,13 @@ describe("CandidateChoice: grids of the datasets", () => {
     expect(screen.queryByText("30 arc-sec")).toBeNull();
   });
 });
+
+describe("CandidateChoice: a constant", () => {
+  it("says under the box what is wrong with a constant out of the field's bounds", () => {
+    const depth = fakeParamField("rootingDepth", { type: "dataset", edit_as: "number", min: 0, max: 100000, unit: "mm", candidates: [] });
+    render(<CandidateChoice field={depth} label="Rooting depth" value="-5" onChange={vi.fn()} />);
+    const open = screen.queryByRole("button", { name: /dataset for/ });
+    if (open) fireEvent.click(open);
+    expect(screen.getByText("Must be between 0 and 100000.")).toBeTruthy();
+  });
+});

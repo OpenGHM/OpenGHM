@@ -34,6 +34,15 @@ describe("sectionBadges", () => {
     expect(sectionBadges({ ...base, tree, custom: { Glaciers: "" } }).processes).toBeUndefined();
   });
 
+  it("counts the processes an output variable turns on too, as many as the Processes section lists", () => {
+    const tree = {
+      ...fakeModelParameters(),
+      derived_modules: [{ key: "water_age", name: "Water age", doc: null, on_if: { output_match: "^streamAge$" } }],
+    };
+    expect(sectionBadges({ ...base, tree }).processes).toEqual({ text: "1 on", tone: "info" });
+    expect(sectionBadges({ ...base, tree, variables: ["streamAge"] }).processes).toEqual({ text: "2 on", tone: "info" });
+  });
+
   it("marks the routing method the draft changes on Where and when, and says nothing of it from a code version", () => {
     const tree = fakeModelParameters();
     tree.groups.push({

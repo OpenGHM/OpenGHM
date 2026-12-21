@@ -231,7 +231,7 @@ export function DatasetForkPanel({
                 {key === "Var_Scale" && canMultiply && (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <Label htmlFor={factorId} className="text-[13px] font-normal text-muted-foreground">
-                      Multiply the original Var_Scale by
+                      Or set Var_Scale to the original times
                     </Label>
                     <Input
                       id={factorId}

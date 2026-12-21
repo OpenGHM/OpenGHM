@@ -689,7 +689,10 @@ def offered_candidates(node: Node, choices: Choices | None) -> list[Candidate]:
         return [c for c in choices.every() if fits(node, c) and unit_fits(node.unit, c)]
     if node.fit != "unit":
         return []
-    return choices.for_unit(node.unit, (lambda c: fits(node, c)) if is_marked(node) else None)
+    # A marked field is offered only the datasets of its mark, the linked inputs' too: a snapshot that links crop
+    # fractions does not offer them as impervious surfaces because they share the unit.
+    found = choices.for_unit(node.unit, (lambda c: fits(node, c)) if is_marked(node) else None)
+    return [c for c in found if fits(node, c)] if is_marked(node) else found
 
 
 def chosen_by_label(node: Node) -> bool:

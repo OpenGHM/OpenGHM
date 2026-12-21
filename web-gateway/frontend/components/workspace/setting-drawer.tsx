@@ -16,10 +16,11 @@ import { cn } from "@/lib/utils";
 import { useSectionHelp } from "@/components/workspace/wizard-help-context";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 
-/** Inputs whose Enter belongs to something else than "apply": a choice box, a checkbox, a button-like input. */
-const NOT_A_TEXT_ENTRY = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color", "image"]);
+/** Inputs whose Enter belongs to something else than "apply": a checkbox, a button-like input. A radio is not one: Enter
+ *  does nothing there (the arrows move, Space chooses), so in a list of choices it applies, as in a form. */
+const NOT_A_TEXT_ENTRY = new Set(["checkbox", "button", "submit", "reset", "file", "range", "color", "image"]);
 
-/** Whether an Enter in this key event is the person finishing a value typed in a plain input: not in a textarea, a
+/** Whether an Enter in this key event is the person finishing a value typed in a plain input or settled on a radio: not in a textarea, a
  *  select, a button or a combobox, not while an input method is composing, not one another handler already took. */
 export function isApplyingEnter(event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "target" | "nativeEvent">): boolean {
   if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent?.isComposing) return false;

@@ -76,6 +76,19 @@ def v2_links_every_input(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def crops_stand_in_for_fraction_fields(monkeypatch):
+    """The fraction datasets of the test inputs (the two repaired ones among them) are all these tests have to try the
+    repair, the disabled reasons and the copies on, so they stand in for the glacier area and impervious ones: those
+    fields are offered them whatever their category mark. (Which dataset a mark is offered is tests/test_wbm_optional_subcategory.py's.)"""
+    real = tree.fits
+
+    def fits(node, candidate):
+        return real(node, candidate) or (node.subcategory in ("Impervious surfaces", "Glacier area") and candidate.unit == "fraction")
+
+    monkeypatch.setattr(tree, "fits", fits)
+
+
+@pytest.fixture(autouse=True)
 def non_ascii_mirca(bucket):
     """`mirca_cropAreaFraction.init` as it was first published, with a non-ASCII byte in its citation
     (the published one has since been made ASCII), so that the repair of a non-ASCII byte by a copy

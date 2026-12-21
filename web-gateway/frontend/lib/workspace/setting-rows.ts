@@ -71,8 +71,10 @@ export const MAX_SPINUP_LOOPS = 50;
  * count a meaning, so it is refused rather than guessed).
  */
 export function fieldsProblem(path: string, value: string | null): string | null {
-  if (path !== "Spinup.Loops" || value === null || value.trim() === "") return null;
-  const n = Number(value);
+  if (path !== "Spinup.Loops" || value === null) return null;
+  // an emptied box is no count: the spin-up would silently be off, so it is asked for (0 says "no spin-up")
+  if (value.trim() === "") return "Enter the number of spin-up loops, or 0 for no spin-up.";
+  const n = Number(value.trim());
   if (!Number.isFinite(n)) return null;
   if (n < 0) return "The number of spin-up loops cannot be negative. Use 0 for no spin-up.";
   return n > MAX_SPINUP_LOOPS ? `At most ${MAX_SPINUP_LOOPS} spin-up loops: each repeats the whole spin-up period before the run.` : null;
@@ -84,7 +86,7 @@ export function fieldsProblem(path: string, value: string | null): string | null
  * off (no loops) or whose dates are not both set is left to the other checks.
  */
 export function spinupOrderProblem(read: (path: string) => string | null): string | null {
-  const loops = Number(read("Spinup.Loops") ?? "0");
+  const loops = Number((read("Spinup.Loops") ?? "0").trim() || "0");
   if (!Number.isFinite(loops) || loops <= 0) return null;
   const [start, end] = [read("Spinup.Start")?.trim() ?? "", read("Spinup.End")?.trim() ?? ""];
   const date = /^\d{4}-\d{2}-\d{2}/;
@@ -100,7 +102,7 @@ const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" 
  */
 export function summarizeFields(id: string, read: (path: string) => string | null): { value: string; meta: string } {
   if (id !== "spinup") return { value: "", meta: "" };
-  const loops = Number(read("Spinup.Loops") ?? "0");
+  const loops = Number((read("Spinup.Loops") ?? "0").trim() || "0");
   const meta = "Settles soil moisture and groundwater before the run starts";
   if (fieldsProblem("Spinup.Loops", read("Spinup.Loops")) !== null) return { value: "Invalid number of loops", meta };
   if (!Number.isFinite(loops) || loops <= 0) return { value: "No spin-up", meta };

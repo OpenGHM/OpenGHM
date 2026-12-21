@@ -6,6 +6,8 @@ import { SLOT_HINTS } from "@/lib/workspace/code-basis";
 import { NETWORK_PATH, snapshotDatasetName, type DatasetRow } from "@/lib/workspace/dataset-choices";
 import { coverageYears, describeCoverageMeta, regionName, rowName, type Period } from "@/lib/workspace/data-view";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
+import { coverageMark, judgesCoverage, refKey, type DatasetRef } from "@/lib/workspace/dataset-coverage";
+import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
 import { forkSummary, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import { isFileField, type ParamField } from "@/lib/workspace/model-parameters";
 
@@ -38,6 +40,7 @@ export function DatasetSettingRow({
   warning,
   note,
   fork = null,
+  network = null,
   onPick,
   onReset,
 }: {
@@ -55,9 +58,15 @@ export function DatasetSettingRow({
   /** The draft's own copy of the dataset the field reads (Edit dataset): the row is changed by it even when it
    *  reads the snapshot's dataset, and says what the copy sets. */
   fork?: DatasetFork | null;
+  /** The draft's river network: a dataset that covers less of it than it needs says so on the row once chosen. */
+  network?: DatasetRef | null;
   onPick: () => void;
   onReset: () => void;
 }) {
+  const candidateOf = row?.candidate ?? null;
+  const ref = candidateOf?.model_input && candidateOf.disabled === null ? { model_input_id: candidateOf.model_input.id, value: candidateOf.value } : null;
+  const infos = useDatasetCoverage(network, ref ? [ref] : [], judgesCoverage(field));
+  const covered = ref ? coverageMark(infos[refKey(ref)]?.state) : null;
   if (!row) {
     // a draft from a code version also marks what the checklist says it still lacks
     const required = field.required === true || (fromCode && error !== undefined);
@@ -98,7 +107,7 @@ export function DatasetSettingRow({
       meta={constant ? "A constant: one value everywhere" : describeCoverageMeta(candidate, field.unit)}
       was={row.changed && !fromCode ? wasName : null}
       changed={changed}
-      warning={warning ?? (row.orphan ? `${candidate?.model_input?.name ?? "The dataset's model input"} is no longer one of this run's model inputs. Choose another dataset for it.` : null)}
+      warning={warning ?? covered ?? (row.orphan ? `${candidate?.model_input?.name ?? "The dataset's model input"} is no longer one of this run's model inputs. Choose another dataset for it.` : null)}
       note={note}
       error={error}
       onReset={changed ? onReset : null}

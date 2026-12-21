@@ -113,6 +113,22 @@ describe("the drawer of a setting", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
+  it("applies on Enter on a radio of a list of choices, and leaves the arrow keys to the list", () => {
+    const onApply = vi.fn();
+    render(
+      <SettingDrawer title="Pick" returnTo="row-1" onApply={onApply} onClose={() => {}}>
+        <div role="radiogroup" aria-label="Choice">
+          <input type="radio" name="c" aria-label="One" defaultChecked />
+          <input type="radio" name="c" aria-label="Two" />
+        </div>
+      </SettingDrawer>
+    );
+    fireEvent.keyDown(screen.getByLabelText("One"), { key: "ArrowDown" });
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByLabelText("One"), { key: "Enter" });
+    expect(onApply).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves Enter on a button alone", () => {
     const onApply = vi.fn();
     render(<Harness onApply={onApply} />);

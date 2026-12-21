@@ -551,15 +551,53 @@ describe("numberProblem", () => {
     expect(numberProblem(constant, "/wbm/data_init/soil/awc.init")).toBeNull();
     expect(numberProblem(f({ type: "dataset", edit_as: "number" }), "-5")).toBeNull();
   });
+
+  it("judges text typed beside a field's datasets as a constant: anything but a number or one of them is refused", () => {
+    const pick = f({
+      type: "dataset",
+      edit_as: "number",
+      min: 0,
+      max: 1,
+      current: "/wbm/data_init/a.init",
+      candidates: [{ value: "/wbm/data_init/b.init", name: "B" }] as ParamField["candidates"],
+    });
+    for (const text of ["abc", "1,5", "0x1", "NaN"]) expect(numberProblem(pick, text), text).toBe("Use a number like 0.5 or 2e-3.");
+    expect(numberProblem(pick, "1e400")).toBe("The number is too large.");
+    expect(numberProblem(pick, "2")).toBe("Must be between 0 and 1.");
+    expect(numberProblem(pick, " 0.5 ")).toBeNull();
+    expect(numberProblem(pick, "/wbm/data_init/b.init")).toBeNull();
+    expect(numberProblem(pick, "/wbm/data_init/a.init")).toBeNull();
+  });
+
+  it("refuses a constant that is not a number for a field with no datasets listed, but not a path", () => {
+    const bare = f({ type: "dataset", edit_as: "number", min: 0 });
+    expect(numberProblem(bare, "abc")).toBe("Use a number like 0.5 or 2e-3.");
+    expect(numberProblem(bare, "/wbm/data_init/soil/root.init")).toBeNull();
+  });
+
+  it("writes a number without the spaces around it", () => {
+    const alpha = f({ type: "number" });
+    expect(setFieldValue(null, { ...alpha, path: "wbmParam.alpha", current: "5" }, "  3  ")).toEqual({ "wbmParam.alpha": "3" });
+    expect(setFieldValue(null, { ...alpha, path: "wbmParam.alpha", current: "5" }, " 5 ")).toBeNull();
+    expect(setFieldValue(null, { ...alpha, path: "x.name", type: "string", current: "a" }, " b ")).toEqual({ "x.name": " b " });
+  });
 });
 
 describe("text typed for a number", () => {
   const alpha = field("wbmParam.alpha");
-  it("refuses what the backend refuses, as it was typed (no trimming, no rewriting)", () => {
-    for (const text of ["1,5", "0x10", "1_0", "NaN", "Infinity", "5e", " 4 ", "４"]) {
+  it("refuses what the backend refuses, as it was typed (no rewriting)", () => {
+    for (const text of ["1,5", "0x10", "1_0", "NaN", "Infinity", "5e", "４"]) {
       expect(numberProblem(alpha, text), text).toBe("Use a number like 0.5 or 2e-3.");
     }
     expect(numberProblem(alpha, "1e-2")).toBeNull();
+  });
+  it("reads a number without the spaces around it", () => {
+    for (const text of [" 4 ", "  3  ", "\t7\n"]) expect(numberProblem(alpha, text), text).toBeNull();
+    expect(numberProblem({ ...alpha, min: 0, min_exclusive: true }, " 0 ")).toBe("Must be greater than 0.");
+    expect(numberProblem(alpha, " 1e400 ")).toBe("The number is too large.");
+  });
+  it("says why 1e400 is refused", () => {
+    expect(numberProblem(alpha, "1e400")).toBe("The number is too large.");
   });
   it("says text WBM cannot read (not ASCII) is refused, for any value", () => {
     expect(customValueProblem("café ☃ ok")).toMatch(/ASCII/);

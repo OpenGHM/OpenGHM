@@ -41,6 +41,11 @@ describe("the spin-up as one line", () => {
     expect(fieldsProblem("Spinup.Loops", "50")).toBeNull();
     expect(fieldsProblem("Spinup.Loops", "51")).toMatch(/At most 50 spin-up loops/);
     expect(fieldsProblem("Spinup.Loops", "99999999999")).toMatch(/At most 50/);
+    expect(fieldsProblem("Spinup.Loops", " 3 ")).toBeNull();
+    // an emptied box is no count, not "no spin-up"
+    expect(fieldsProblem("Spinup.Loops", "")).toMatch(/Enter the number of spin-up loops/);
+    expect(fieldsProblem("Spinup.Loops", "  ")).toMatch(/Enter the number/);
+    expect(fieldsProblem("Spinup.Loops", null)).toBeNull();
     expect(fieldsProblem("Spinup.Start", "-1")).toBeNull();
     expect(summarizeFields("spinup", read({ "Spinup.Loops": "-1" })).value).toBe("Invalid number of loops");
   });

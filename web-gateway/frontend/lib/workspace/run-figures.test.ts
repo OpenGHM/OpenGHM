@@ -46,6 +46,17 @@ describe("runFigures", () => {
     expect(f.time).not.toBe("Not known");
   });
 
+  it("shows no recommended cores or time while the checks are asked again, but the draft's own cores", () => {
+    const checking = runFigures(local(null), ctx, recommended, { status: "loading" });
+    expect(checking.cores).toBeNull();
+    expect(checking.recommended).toBe(false);
+    expect(checking.checking).toBe(true);
+    expect(checking.time).toBe("Checking…");
+    const own = runFigures(local(5), ctx, recommended, { status: "loading" });
+    expect(own.cores).toBe(5);
+    expect(own.checking).toBe(false);
+  });
+
   it("is the draft's own cores when it sets them", () => {
     const f = runFigures(local(5), ctx, recommended, { status: "none" });
     expect(f.cores).toBe(5);

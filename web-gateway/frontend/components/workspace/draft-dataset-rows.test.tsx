@@ -139,7 +139,7 @@ describe("the region: the river network row", () => {
       estimate: { basis: "scaled_network" } as ComputeEstimate,
     });
     expect(screen.queryByText(/not estimated yet/)).toBeNull();
-    expect(screen.getByText(/run time and cores are scaled to this river network/)).toBeTruthy();
+    expect(screen.getByText(/run time and cores are raised when this river network is larger/)).toBeTruthy();
   });
 
   it("chooses the basin IDs and a crop file on their own rows, with radio cards, a file with the file it pairs with", () => {

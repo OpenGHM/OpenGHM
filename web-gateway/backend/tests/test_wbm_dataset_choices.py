@@ -320,12 +320,13 @@ SWITCH_ON_KEYS = {
 }
 
 
-def test_a_module_the_snapshot_has_off_is_offered_the_switch_on_candidates_only(
+def test_a_module_marked_impervious_surfaces_is_not_offered_the_linked_crop_fractions(
     v2_links_crops, api, snapshots, catalogue
 ):
+    """The crop fractions share Impervious's unit and are linked, but they are not impervious surfaces: with none in
+    the repository the module has no dataset candidates (it can still be switched on with a constant)."""
     module = served(api, snapshots, "v2")["Impervious"]
-    assert module["state"] == "off" and module["switch_on"] is True
-    assert module["candidates"] and set(module["candidates"][0]) == SWITCH_ON_KEYS
+    assert module["state"] == "off" and module["candidates"] is None
 
 
 # ---- saving a choice --------------------------------------------------------------------------

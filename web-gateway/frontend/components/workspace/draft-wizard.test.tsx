@@ -980,6 +980,18 @@ describe("Ctrl/Cmd+S", () => {
     expect(updateDraft).not.toHaveBeenCalled();
   });
 
+  it("says why nothing was saved when a field cannot be (cores 0), as the disabled button does", async () => {
+    wizard({ step: "review" });
+    fireEvent.change(screen.getByLabelText("Cores"), { target: { value: "0" } });
+    await settle();
+    expect(saveButtons()[0].disabled).toBe(true);
+    toast.error.mockClear();
+    expect(keydown({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(String(toast.error.mock.calls[0][0])).toContain("Fix the settings that can't be saved first");
+    expect(updateDraft).not.toHaveBeenCalled();
+  });
+
   it("is only the plain chord: Ctrl+Shift+S, Alt and a bare S are left alone", () => {
     wizard({ step: "review" });
     type("Colorado");

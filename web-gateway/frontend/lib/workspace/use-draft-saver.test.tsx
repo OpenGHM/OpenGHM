@@ -270,7 +270,7 @@ describe("flush", () => {
 
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith("job-1", { about: { name: "Run" } });
-    expect(flushed).toEqual({ ok: true, job: server.current, withheld: [] });
+    expect(flushed).toEqual({ ok: true, job: server.current, withheld: [], customKeys: [] });
     expect(result.current.state).toEqual({ kind: "saved", at: server.current.updated_at });
     expect(result.current.unsaved).toBe(false);
     await wait(60_000);
@@ -318,7 +318,7 @@ describe("flush", () => {
     const { result } = setup();
     const flushed = await save(result);
     expect(update).not.toHaveBeenCalled();
-    expect(flushed).toEqual({ ok: true, job: JOB, withheld: [] });
+    expect(flushed).toEqual({ ok: true, job: JOB, withheld: [], customKeys: [] });
   });
 
   it("an edit made while it is out is sent by the same flush, from the answer as the new baseline", async () => {

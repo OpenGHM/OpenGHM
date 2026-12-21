@@ -736,7 +736,7 @@ export function ParamFieldRow({
   const repair = field.candidates?.find((c) => c.value === own)?.repair ?? null;
   // What the backend would say of a number the draft changed, said at once, beside the box.
   const error =
-    backendError ?? (valueChanged && editable && !pickable ? (numberProblem(field, own) ?? customValueProblem(own)) : null);
+    backendError ?? (valueChanged && editable && (!pickable || field.edit_as === "number") ? (numberProblem(field, own) ?? customValueProblem(own)) : null);
   const hasRange = field.min !== null || field.max !== null;
   const numeric = editable && !pickable && (valueType(field) === "number" || field.type === "int");
   const calibration = numeric ? field.calibration : null;

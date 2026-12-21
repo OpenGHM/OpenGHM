@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Droplets, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { canonicalForks, forkPaths, withoutForks, type DatasetFork } from "@/lib/workspace/dataset-forks";
@@ -14,6 +14,8 @@ import {
 /** What an applied preset keeps, to put the modules back: what was set of them (and of their copies),
  *  the output variables it removed, and which of them were opened (switched on, nothing chosen yet). */
 interface Applied {
+  /** The modules it switched off, with the output variables each one's switch-off required. */
+  modules: { path: string; name: string; outputs: string[] }[];
   names: string[];
   paths: string[];
   custom: CustomParams;
@@ -61,6 +63,7 @@ export function NaturalFlowPreset({
     const paths = mods.flatMap(pathsBelow);
     const below = new Set(paths);
     setApplied({
+      modules: mods.map((mod) => ({ path: mod.path, name: mod.name, outputs: mod.unlocks_outputs ?? [] })),
       names: mods.map((mod) => mod.name),
       paths,
       custom: Object.fromEntries(Object.entries(custom ?? {}).filter(([path]) => below.has(path))),
@@ -89,6 +92,31 @@ export function NaturalFlowPreset({
     setApplied(null);
     setAsking(false);
   };
+
+  // A process switched back on by its own row (its Undo) is no longer switched off by the baseline: its outputs come
+  // back with it, and the note names only what is still off.
+  const onAgain = applied ? applied.modules.filter((m) => mods.some((mod) => mod.path === m.path)) : [];
+  useEffect(() => {
+    if (!applied || onAgain.length === 0) return;
+    const back = new Set(onAgain.flatMap((m) => m.outputs));
+    const restore = applied.removedVariables.filter((name) => back.has(name) && !(variables ?? []).includes(name));
+    const left = applied.modules.filter((m) => !onAgain.includes(m));
+    const kept = new Set(left.flatMap((m) => m.outputs));
+    if (canRemove && restore.length > 0) {
+      onApply(custom, forks as DatasetFork[] | null, [...(variables ?? []), ...restore]);
+    }
+    setApplied(
+      left.length === 0
+        ? null
+        : {
+            ...applied,
+            modules: left,
+            names: left.map((m) => m.name),
+            removedVariables: applied.removedVariables.filter((name) => kept.has(name)),
+          },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onAgain.map((m) => m.path).join("|")]);
 
   if (mods.length === 0 && !applied) return null;
 

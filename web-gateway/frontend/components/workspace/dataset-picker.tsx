@@ -41,7 +41,7 @@ import {
   type Period,
 } from "@/lib/workspace/data-view";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
-import { isFileField, withLeadingZero, type DatasetCandidate, type ParamField } from "@/lib/workspace/model-parameters";
+import { isFileField, numberProblem, withLeadingZero, type DatasetCandidate, type ParamField } from "@/lib/workspace/model-parameters";
 
 /** What the staged choice is: one of the listed datasets, or a constant typed for a field that takes a number. */
 type Choice = { kind: "dataset"; value: string } | { kind: "constant"; text: string };
@@ -192,7 +192,8 @@ function PickerBody({
   const chosen = choice.kind === "dataset" ? choice.value : choice.text.trim();
   const candidate = (field.candidates ?? []).find((c) => c.value === chosen) ?? null;
   const dirty = reset || forkEdit.edited || chosen !== value;
-  const ready = choice.kind === "constant" ? isNumber(choice.text) : chosen !== "";
+  const constantProblem = choice.kind === "constant" ? numberProblem(field, choice.text) : null;
+  const ready = choice.kind === "constant" ? isNumber(choice.text) && constantProblem === null : chosen !== "";
   // The copy shown is the one of the dataset selected: a copy belongs to the dataset it was made of.
   const stagedFork = forkEdit.edited ? forkEdit.fork : fork;
   const shownFork = stagedFork !== null && stagedFork.original === chosen ? stagedFork : null;
@@ -290,6 +291,7 @@ function PickerBody({
             text={choice.kind === "constant" ? choice.text : ""}
             label={field.label}
             unit={field.unit}
+            problem={choice.kind === "constant" && choice.text.trim() !== "" ? constantProblem : null}
             onSelect={() => select({ kind: "constant", text: "" })}
             onType={(text) => select({ kind: "constant", text })}
           />
@@ -461,6 +463,7 @@ export function ConstantCard({
   text,
   label,
   unit,
+  problem = null,
   onSelect,
   onType,
 }: {
@@ -469,6 +472,8 @@ export function ConstantCard({
   text: string;
   label: string;
   unit: string | null;
+  /** What is wrong with the typed number (its bounds), shown under the box. */
+  problem?: string | null;
   onSelect: () => void;
   onType: (text: string) => void;
 }) {
@@ -502,8 +507,15 @@ export function ConstantCard({
           value={text}
           className="h-10 rounded-lg font-mono md:text-sm"
           onFocus={() => !selected && onSelect()}
+          aria-invalid={problem !== null || undefined}
+          aria-describedby={problem ? `${id}-problem` : undefined}
           onChange={(e) => onType(withLeadingZero(e.target.value))}
         />
+        {problem && (
+          <p id={`${id}-problem`} className="text-[13px] text-destructive">
+            {problem}
+          </p>
+        )}
       </div>
     </div>
   );

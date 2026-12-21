@@ -17,6 +17,9 @@ export interface RunFigures {
   cores: number | null;
   /** The cores come from the snapshot's recommendation (the draft sets none, and nothing was measured). */
   recommended: boolean;
+  /** The checks are being asked again: the snapshot's recommendation is not what the run will ask for, so the figures
+   *  that would come from it (the cores, the time) are not shown until the answer is in. The draft's own cores are. */
+  checking: boolean;
   /** The estimated run time, as `describeDuration` writes it, or "Not known". */
   time: string;
   /** What SLURM is asked for as the time: the measured estimate's walltime. Null without a measured estimate. */
@@ -42,14 +45,20 @@ export function runFigures(
   const measured = checks.status === "ready" ? checks.compute : null;
   const fallback = estimatedRunSeconds(recommended, postProcessing);
   const cached = spoolForDisplay(spool);
+  const checking = checks.status === "loading";
+  // asked again: the recommendation is only a guess until the measured estimate answers (it may say 4 where it says 8)
+  const guessed = checking && compute.coresSource === "snapshot";
   return {
-    cores: measured ? measured.cores : compute.cores,
-    recommended: !measured && compute.coresSource === "snapshot" && compute.cores !== null,
+    checking: guessed,
+    cores: measured ? measured.cores : guessed ? null : compute.cores,
+    recommended: !measured && !guessed && compute.coresSource === "snapshot" && compute.cores !== null,
     time: measured
       ? describeEstimateWithCache(measured, cached).time
-      : fallback !== null
-        ? describeDuration(fallback)
-        : "Not known",
+      : guessed
+        ? "Checking…"
+        : fallback !== null
+          ? describeDuration(fallback)
+          : "Not known",
     slurm: measured ? describeDuration(measured.walltime_seconds) : null,
     cache:
       cached === "pending"

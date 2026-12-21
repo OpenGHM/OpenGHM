@@ -16,7 +16,7 @@ import { fromJob } from "@/lib/workspace/draft-state";
 import type { HelpStep } from "@/lib/workspace/wizard-help";
 
 // The Edit dataset panel reads the original dataset through a server action, which needs no network here.
-vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn() }));
+vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn(), fetchDatasetCoverage: vi.fn(async () => ({ ok: false })) }));
 
 afterEach(() => {
   cleanup();

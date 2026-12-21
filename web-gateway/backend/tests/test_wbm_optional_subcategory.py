@@ -171,3 +171,11 @@ def test_open_water_evaporation_is_offered_exactly_when_the_catalogue_holds_a_fi
     # and back
     db.model_inputs.docs[CLIMATE] = build_envelope(published("7571ae79"))
     assert served(api, version="26.10.0", ids=[])["openWaterEvap"]["switch_on"] is True
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_linked_dataset_of_another_subcategory_is_not_offered_to_a_marked_module(version):
+    """The snapshot's own crop fractions share Impervious's unit but are not impervious surfaces."""
+    crop = Candidate("/wbm/data/crop.init", "crop", "crop", "", "fraction", subcategory="Crops", category="Crops", linked=True)
+    node = tree.resolve(version).fields["Impervious"]
+    assert tree.offered_candidates(node, Choices((crop,), (), ())) == []

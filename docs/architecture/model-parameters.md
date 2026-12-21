@@ -539,7 +539,9 @@ checked against `images/wbm-tools-lite/wbm/model/wbm.pl` and `RIMS/WBM.pm`
 | Key | Bound | Reason |
 |---|---|---|
 | `Routing.velocity` | at least 0 | A speed. WBM divides the reach length by it (`$flowCoeff = 1/(1 + $dL*3600/$flowSpeed/$dt)`), so 0 is allowed here but stops routing |
-| `rootingDepth` | at least 0 | A depth. WBM multiplies it by the available-water fraction and clips the product at 0 (`awCap`, "Must be positive"), so a negative value was silently the same as 0 |
+| `rootingDepth` | 0 to 100000 mm | A depth. WBM multiplies it by the available-water fraction and clips the product at 0 (`awCap`, "Must be positive"), so a negative value was silently the same as 0. The upper end (100 m, past the deepest roots recorded) only stops a typo such as 1e9 mm; no document gives one |
+| `Irrigation.IrrSearchDist`, `Reservoirs.search_dist`, `DIN.WWTP.search_dist` | at least 0 | A distance in km, floored to whole cells (`wbm.pl`); the irrigation search runs only for a distance above 0, so a negative value silently searched nothing |
+| `Irrigation.ricePaddyDepth` | at least 0 | A depth in mm: `ricePaddyDepth * riceMask - storage` is the flooding needed, so a negative depth drains the paddy |
 | `wbmParam.endorheicBuffer` | at least 0 | A distance in km; WBM takes it down to whole cells, at least one, so a negative value only hid an error |
 | `wbmParam.groundWatBETA` | at least 0 | A release rate: `baseFlow = storage * beta` is taken out of groundwater, so a negative value would add water from nothing. No upper bound: see below |
 | `DIN.luSub`, `DIN.luAgr` | 0 to 1 | Land-use fractions; WBM multiplies them by 100 to percent (`wbm.pl`, DIN block) |

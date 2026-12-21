@@ -150,7 +150,7 @@ describe("buildDraftPatch: a value WBM cannot read", () => {
 describe("buildDraftPatch: nothing to save", () => {
   it("is null for a draft as it was opened", () => {
     const job = draft();
-    expect(buildDraftPatch(fromJob(job), job, FOUND)).toEqual({ patch: null, withheld: [], errors: {} });
+    expect(buildDraftPatch(fromJob(job), job, FOUND)).toEqual({ patch: null, withheld: [], errors: {}, customKeys: [] });
   });
 
   it("is null when the only difference is how it is written", () => {
@@ -501,6 +501,8 @@ describe("buildDraftPatch: custom parameters the server refused", () => {
     });
     expect(out.withheld).toEqual(["custom"]);
     expect(out.errors).toEqual({ custom: "Some model parameters are not valid." });
+    // which keys were left out, for the toast that names them
+    expect(out.customKeys).toEqual(["wbmParam.alpha"]);
   });
 
   it("puts the saved value of a refused key back, so an edit of a saved key is not half sent", () => {

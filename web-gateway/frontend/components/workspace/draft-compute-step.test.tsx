@@ -377,7 +377,7 @@ describe("DraftComputeStep: the estimate of the snapshot's measured run (ADR 004
 
   it("says a time scaled to the chosen river network", () => {
     compute({ checks: ready({ ...ESTIMATE, basis: "scaled_network" }) });
-    expect(tile("Estimated time").textContent).toContain("4 h 30 minScaled to the chosen river network");
+    expect(tile("Estimated time").textContent).toContain("4 h 30 minRaised for a larger river network, never below the snapshot's measured run");
   });
 
   it("says when the chosen river network's cost is not estimated", () => {

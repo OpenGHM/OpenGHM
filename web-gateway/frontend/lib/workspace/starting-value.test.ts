@@ -21,4 +21,8 @@ describe("startingValue", () => {
     const field = fakeParamField("soilAWCapacity", { candidates: [cand("a")] });
     expect(startingValue(field, "120")).toBe("120");
   });
+  it("keeps a constant the draft holds over the snapshot's dataset it replaced", () => {
+    const field = fakeParamField("rootingDepth", { edit_as: "number", candidates: [cand("a"), cand("/soil/root.init", true)] });
+    expect(startingValue(field, "1000")).toBe("1000");
+  });
 });

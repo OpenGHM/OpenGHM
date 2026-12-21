@@ -3,7 +3,8 @@ import { PERIOD_REQUIRED, PERIOD_OUTSIDE, REQUIRED_INPUT, START_NOT_ALIGNED } fr
 import { customAnchor } from "@/lib/workspace/draft-checks";
 import { SETTINGS_SECTIONS, sectionOfStep, type Anchor, type SectionId } from "@/lib/workspace/draft-wizard";
 import { placeByPath } from "@/lib/workspace/placement";
-import { allModules, moduleIsOn, type CustomParams, type ModelParameters } from "@/lib/workspace/model-parameters";
+import { processEntries } from "@/lib/workspace/process-list";
+import { allModules, type CustomParams, type ModelParameters } from "@/lib/workspace/model-parameters";
 
 /** What a section's link in the page's navigation says beside its name. `attention` is something to do. */
 export interface SectionBadge {
@@ -13,9 +14,10 @@ export interface SectionBadge {
 
 const PERIOD_RULES: readonly string[] = [PERIOD_REQUIRED, START_NOT_ALIGNED, PERIOD_OUTSIDE];
 
-/** The processes (modules) that are on, wherever the tree puts them, for the "N on" of Processes. */
-function processesOn(tree: ModelParameters, custom: CustomParams | null | undefined): number {
-  return allModules(tree.groups).filter((mod) => moduleIsOn(mod, custom)).length;
+/** The processes that are on, as the Processes section lists them: the modules of the tree that are on, wherever it
+ *  puts them, and the processes the draft's output variables turn on (source water tracking), for the "N on". */
+function processesOn(tree: ModelParameters, custom: CustomParams | null | undefined, variables: readonly string[]): number {
+  return processEntries(tree, custom ?? null, variables).filter((entry) => entry.state === "on").length;
 }
 
 /**
@@ -37,6 +39,7 @@ export function sectionBadges({
   cores,
   problemSteps = [],
   periodChanged = false,
+  variables = [],
 }: {
   tree: ModelParameters | null;
   custom: CustomParams | null | undefined;
@@ -48,6 +51,8 @@ export function sectionBadges({
   problemSteps?: readonly Anchor[];
   /** The run period differs from the snapshot's (`draftChanges(...).run`): it counts as one change of When. */
   periodChanged?: boolean;
+  /** The draft's output variables: some turn processes on, which the Processes section lists and counts. */
+  variables?: readonly string[];
 }): Partial<Record<SectionId, SectionBadge>> {
   const badges: Partial<Record<SectionId, SectionBadge>> = {};
   if (isCode) {
@@ -66,7 +71,7 @@ export function sectionBadges({
     }
   }
   if (tree && !badges.processes) {
-    const on = processesOn(tree, custom);
+    const on = processesOn(tree, custom, variables);
     const places = custom ? placeByPath(tree) : null;
     const switches = new Set(allModules(tree.groups).map((mod) => mod.path));
     // the settings of processes are changed in this section; from a WBM code version they are just set

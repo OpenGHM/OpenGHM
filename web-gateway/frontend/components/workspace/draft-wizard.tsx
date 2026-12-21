@@ -39,7 +39,7 @@ import {
 } from "@/lib/workspace/draft-state";
 import {
   DRAFT_STEPS,
-  FIELD_LABELS,
+  describeWithheld,
   FIELD_STEP,
   SETTINGS_SECTIONS,
   isLegacyStep,
@@ -590,8 +590,9 @@ function WizardBody({
         cores: figures.cores,
         problemSteps,
         periodChanged: changes.run.some((r) => r.field === "start"),
+        variables: local.parameters.variables,
       }),
-    [tree, local.parameters.custom_params, checks, isCode, figures.cores, problemSteps, changes.run]
+    [tree, local.parameters.custom_params, local.parameters.variables, checks, isCode, figures.cores, problemSteps, changes.run]
   );
 
   // ── Saving, and leaving ───────────────────────────────────────────────────
@@ -661,7 +662,11 @@ function WizardBody({
     }
     if (!result.ok) return false;
     if (result.withheld.length > 0) {
-      toast.error(`These settings weren't saved: ${result.withheld.map((f) => FIELD_LABELS[f]).join(", ")}.`);
+      const index = tree ? indexByPath(tree) : null;
+      toast.error(describeWithheld(result.withheld, result.customKeys, (key) => {
+          const node = index?.get(key);
+          return node && "label" in node ? node.label : (node?.name ?? null);
+        }));
       return false;
     }
     toast.success("Snapshot draft saved");
@@ -696,7 +701,13 @@ function WizardBody({
     />
   );
   const saveNow = () => {
-    if (saveDisabled || saving) return;
+    if (saving) return;
+    if (saveDisabled) {
+      // the shortcut gives the reason the disabled button gives, and for a setting that cannot be saved, which one
+      if (!isNew && state.kind === "refused") toast.error(`${saveReason}: ${state.message}`);
+      else if (saveReason && savedKind !== "saved") toast.error(saveReason);
+      return;
+    }
     if (isNew) void saveAndGo(null);
     else void saveStored();
   };

@@ -173,7 +173,9 @@ export function RunPanel({
             )}
           </PanelRow>
           <PanelRow label="Cores">
-            {figures.cores === null && essentialsLeft && essentialsLeft.length > 0 ? (
+            {figures.checking ? (
+              <span className="text-muted-foreground">Checking…</span>
+            ) : figures.cores === null && essentialsLeft && essentialsLeft.length > 0 ? (
               <span className="text-muted-foreground">Recommended after the essentials</span>
             ) : (
               <>

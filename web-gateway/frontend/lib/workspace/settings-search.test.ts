@@ -139,11 +139,15 @@ describe("searching", () => {
     expect(searchSettings(index, "drying zzzz").shown).toBe(0);
   });
 
-  it("groups by section in the page's order, naming each", () => {
+  it("groups by section in the page's order when their best matches are alike, naming each", () => {
     const { groups } = searchSettings(index, "a");
     const order = SETTINGS_SECTIONS.map((s) => s.id as string);
     const seen = groups.map((g) => order.indexOf(g.section));
-    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(new Set(seen).size).toBe(seen.length);
+    // every search entry here is one kind of match in one section, so the order of the sections is the page's
+    const alike = searchSettings(index.filter((e) => e.label.toLowerCase().startsWith("a")), "a").groups;
+    const alikeSeen = alike.map((g) => order.indexOf(g.section));
+    expect(alikeSeen).toEqual([...alikeSeen].sort((a, b) => a - b));
     for (const g of groups) expect(g.label).toBe(SETTINGS_SECTIONS.find((s) => s.id === g.section)?.label);
   });
 
@@ -240,5 +244,17 @@ describe("what a pick does", () => {
     expect(resolveTarget(more, STATE).kind).toBe("reveal");
     const section = buildSearchIndex(null).find((e) => e.kind === "section")!;
     expect(resolveTarget(section, STATE)).toEqual({ kind: "section" });
+  });
+
+  it("lists the section of a name match before an earlier section that only mentions the words", () => {
+    const entry = (id: string, label: string, section: SearchEntry["section"], haystack: string): SearchEntry => ({
+      id, label, keys: [id], kind: "setting", section, anchor: SETTINGS_SECTIONS[0].anchor, target: { kind: "more", path: id, advanced: false }, haystack,
+    });
+    const index = [
+      entry("LandCover", "Land cover aggregation", SETTINGS_SECTIONS[0].id, "land cover aggregation read together with irrigation"),
+      entry("Irrigation", "Irrigated Crops", "processes", "irrigated crops irrigation"),
+    ];
+    const { groups } = searchSettings(index, "irrig");
+    expect(groups.map((g) => g.entries[0].label)).toEqual(["Irrigated Crops", "Land cover aggregation"]);
   });
 });

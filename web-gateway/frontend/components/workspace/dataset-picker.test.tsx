@@ -315,6 +315,13 @@ describe("DatasetPicker: a field that takes a constant", () => {
     expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("refuses a constant outside the field's bounds, with the message under the box", () => {
+    picker({ field: { ...depth("/wbm/data/soil/root_depth.init"), min: 0, max: 100000 }, value: "/wbm/data/soil/root_depth.init", listed: [] });
+    fireEvent.change(screen.getByLabelText("Rooting depth, a constant"), { target: { value: "1000000000" } });
+    expect(screen.getByText(/^Must be between 0 and /)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("offers no constant for a field that takes only a dataset", () => {
     picker();
     expect(screen.queryByRole("radio", { name: "A constant" })).toBeNull();

@@ -9,6 +9,7 @@ import {
   newCodeWizardPath,
   newFromBasis,
   FIELD_LABELS,
+  describeWithheld,
   FIRST_STEP,
   FIELD_STEP,
   STEP_LABELS,
@@ -215,5 +216,15 @@ describe("the order of the steps", () => {
       "/workspace/new/code/wbm/23.9.0?step=region_period"
     );
     expect(newFromBasis({ kind: "snapshot", id: "abc" }).href).toBe("/workspace/new/abc?step=region_period");
+  });
+});
+
+describe("describeWithheld", () => {
+  it("names the fields, and the model parameters that were left out by their labels", () => {
+    expect(describeWithheld(["cores"])).toBe("These settings weren't saved: Cores.");
+    expect(describeWithheld(["cores", "custom"], ["Irrigation.ExtraCoeff", "Irrigation.IrrSearchDist"], (k) => (k === "Irrigation.ExtraCoeff" ? "Withdrawal factor outside aquifers" : null))).toBe(
+      "These settings weren't saved: Cores, Model parameters (Withdrawal factor outside aquifers, Irrigation.IrrSearchDist)."
+    );
+    expect(describeWithheld(["custom"])).toBe("These settings weren't saved: Model parameters.");
   });
 });

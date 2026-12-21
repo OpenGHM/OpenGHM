@@ -219,3 +219,21 @@ export const FIELD_LABELS: Record<DraftField, string> = {
   name: "Name",
   description: "Description",
 };
+
+/**
+ * The toast for a save that left settings out: "These settings weren't saved: Cores, Model parameters (Withdrawal
+ * factor outside aquifers, Stream search distance)." The model parameters are named by the label the tree gives
+ * each key (the key itself where the tree is not known).
+ */
+export function describeWithheld(
+  withheld: readonly DraftField[],
+  customKeys: readonly string[] = [],
+  labelOf: (key: string) => string | null = () => null
+): string {
+  const names = withheld.map((field) => {
+    if (field !== "custom" || customKeys.length === 0) return FIELD_LABELS[field];
+    const labels = [...new Set(customKeys.map((key) => labelOf(key) ?? key))];
+    return `${FIELD_LABELS[field]} (${labels.join(", ")})`;
+  });
+  return `These settings weren't saved: ${names.join(", ")}.`;
+}

@@ -35,7 +35,7 @@ export function ForeignDraft() {
               or publish it.
             </p>
             <Button asChild size="lg" className="mt-2">
-              <Link href="/admin/jobs">Back to simulations</Link>
+              <Link href="/admin/jobs">Back to the admin Simulations list</Link>
             </Button>
           </Card>
         </section>

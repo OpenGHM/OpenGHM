@@ -9,6 +9,7 @@ import type { ShowEnv } from "@/components/workspace/model-parameters/show-env";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 import { forkAt, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import { NETWORK_PATH, chooseChange, isMarked, resetChange, type DatasetRow } from "@/lib/workspace/dataset-choices";
+import { networkRef } from "@/lib/workspace/dataset-coverage";
 import type { Period } from "@/lib/workspace/data-view";
 import { STEP_ROWS, summarizeFields, type RowPart, type RowSpec } from "@/lib/workspace/setting-rows";
 import {
@@ -19,6 +20,12 @@ import {
   type ModelParameters,
   type ParamField,
 } from "@/lib/workspace/model-parameters";
+
+/** The draft's river network as the coverage check asks for it, from the row of the Network field. */
+function networkOf(rows: ReadonlyMap<string, DatasetRow>) {
+  const row = rows.get(NETWORK_PATH);
+  return row ? networkRef(row.value ?? "", row.field.candidates) : null;
+}
 
 /** What the rows of a section are drawn from: the section's own state, as the parameter tree section holds it. */
 export interface RowsContext {
@@ -124,6 +131,7 @@ export function stepRowItems(ctx: RowsContext): ReactNode[] {
           error={ctx.errors[field.path]}
           note={field.path === NETWORK_PATH ? ctx.datasets.networkNote : null}
           fork={forkAt(ctx.forks, field.path)}
+          network={networkOf(ctx.datasets.rows)}
           onPick={() => ctx.datasets.pick(field)}
           onReset={() => ctx.datasets.reset(field)}
         />

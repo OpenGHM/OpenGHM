@@ -190,7 +190,7 @@ describe("the Edit dataset panel", () => {
 });
 
 describe("the multiplier of Var_Scale", () => {
-  const multiplier = () => screen.getByLabelText("Multiply the original Var_Scale by") as HTMLInputElement;
+  const multiplier = () => screen.getByLabelText("Or set Var_Scale to the original times") as HTMLInputElement;
   const open = async () => {
     const view = panel();
     fireEvent.click(screen.getByRole("button", { name: /Edit dataset/ }));
@@ -214,14 +214,14 @@ describe("the multiplier of Var_Scale", () => {
     panel();
     fireEvent.click(screen.getByRole("button", { name: /Edit dataset/ }));
     await waitFor(() => expect(screen.getByRole("status")).toBeTruthy());
-    expect(screen.queryByLabelText("Multiply the original Var_Scale by")).toBeNull();
+    expect(screen.queryByLabelText("Or set Var_Scale to the original times")).toBeNull();
     cleanup();
     fetchMock.mockResolvedValue(ok({ ...INIT, Var_Scale: "" }));
     forgetDatasetInits();
     panel();
     fireEvent.click(screen.getByRole("button", { name: /Edit dataset/ }));
     await waitFor(() => expect(within(screen.getByRole("group")).getAllByText("not set").length).toBeGreaterThan(0));
-    expect(screen.queryByLabelText("Multiply the original Var_Scale by")).toBeNull();
+    expect(screen.queryByLabelText("Or set Var_Scale to the original times")).toBeNull();
   });
 
   it("sets Var_Scale to the original times what is typed, without float noise: 86400 x 1.1 is 95040", async () => {
@@ -344,9 +344,9 @@ describe("Units and the multiplier of a copy", () => {
   it("says text in the multiplier is not a number, and does not make it a Var_Scale of 0", async () => {
     const { onChange } = panel({ fork: { path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "95040" } } });
     await waitFor(() => expect(screen.getByText("86400")).toBeTruthy());
-    fireEvent.change(screen.getByLabelText(/Multiply the original Var_Scale by/), { target: { value: "abc" } });
+    fireEvent.change(screen.getByLabelText(/Or set Var_Scale to the original times/), { target: { value: "abc" } });
     expect(screen.getAllByText("Use a number like 1.1 or 2e-3.").length).toBeGreaterThan(0);
-    expect(screen.getByLabelText(/Multiply the original/).getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText(/Or set Var_Scale to the original/).getAttribute("aria-invalid")).toBe("true");
     expect(onChange).not.toHaveBeenCalled();
   });
 });

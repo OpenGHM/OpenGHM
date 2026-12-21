@@ -13,7 +13,11 @@ VERSIONS = ["22.1.1", "23.9.0", "26.10.0"]
 #: path -> (low, high); None is no bound on that side.
 BOUNDS = {
     "Routing.velocity": (0, None),
-    "rootingDepth": (0, None),
+    "rootingDepth": (0, 100000),
+    "Irrigation.IrrSearchDist": (0, None),
+    "Irrigation.ricePaddyDepth": (0, None),
+    "Reservoirs.search_dist": (0, None),
+    "DIN.WWTP.search_dist": (0, None),
     "wbmParam.endorheicBuffer": (0, None),
     "wbmParam.groundWatBETA": (0, None),
     "DIN.luSub": (0, 1),
@@ -40,8 +44,8 @@ def test_a_value_beyond_the_bound_is_refused_and_the_edge_is_accepted(path):
     assert validate._check_number(node, str(low + 1 if high is None else high)) is None
     assert validate._check_number(node, "-0.1") is not None
     if high is not None:
-        assert validate._check_number(node, "1.5") is not None
-        assert validate._check_number(node, "1.0001") is not None
+        assert validate._check_number(node, str(high * 1.5)) is not None
+        assert validate._check_number(node, str(high * 1.0001)) is not None
 
 
 def test_a_save_with_a_negative_value_gets_one_message_at_the_key():

@@ -876,7 +876,7 @@ describe("DraftSubmitCard: the estimate of the snapshot's measured run (ADR 0048
     await openDialog();
     const text = dialog().textContent ?? "";
     expect(text).toContain("3 (for about 7.6 GB of memory)");
-    expect(text).toContain("4 h 30 min (scaled to the chosen river network)");
+    expect(text).toContain("4 h 30 min (raised for a larger river network, never below the snapshot's measured run)");
     expect(text).toContain("Asks SLURM for 6 h 45 min; the run goes on in more than one job.");
     expect(text).not.toContain("model snapshot's recommendation");
   });
@@ -886,7 +886,7 @@ describe("DraftSubmitCard: the estimate of the snapshot's measured run (ADR 0048
     card({ estimate: { ...ESTIMATE, estimated_seconds_again: 9000 } });
     await openDialog();
     const text = dialog().textContent ?? "";
-    expect(text).toContain("2 h 30 min – 4 h 30 min (scaled to the chosen river network)");
+    expect(text).toContain("2 h 30 min – 4 h 30 min (raised for a larger river network, never below the snapshot's measured run)");
     expect(text).toContain("Asks SLURM for 6 h 45 min; the run goes on in more than one job.");
   });
 });

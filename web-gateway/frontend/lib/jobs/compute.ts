@@ -374,7 +374,7 @@ export function estimateBasisLabel(estimate: ComputeEstimate): string {
     case "measured":
       return "measured for this model snapshot";
     case "scaled_network":
-      return "scaled to the chosen river network";
+      return "raised for a larger river network, never below the snapshot's measured run";
     case "cells":
       // A draft that starts from a WBM code version: no run was measured (ADR 0050 section 5).
       return `estimated${estimate.cells ? ` from ${estimate.cells.toLocaleString("en-US")} cells` : ""}, not measured`;

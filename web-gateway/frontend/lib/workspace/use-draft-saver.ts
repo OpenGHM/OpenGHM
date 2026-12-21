@@ -45,7 +45,7 @@ export type SaveState =
   | { kind: "suspended" };
 
 export type FlushResult =
-  | { ok: true; job: Job; withheld: DraftField[] }
+  | { ok: true; job: Job; withheld: DraftField[]; /** The init keys of the model parameters that were left out. */ customKeys?: string[] }
   | { ok: false };
 
 interface UseDraftSaver {
@@ -310,13 +310,13 @@ function createSaver(initialSaved: Job, initialLatest: Latest) {
       const ok = await ensureDrain();
       const engine = host.engine();
       if (!ok || engine.suspended || engine.halt) return { ok: false };
-      const { patch, withheld } = diff();
+      const { patch, withheld, customKeys } = diff();
       const { localKey } = host.latest();
       const stalled =
         patch !== null &&
         engine.stall?.localKey === localKey &&
         engine.stall.patchKey === fingerprint(patch);
-      if (!patch || stalled) return { ok: true, job: engine.saved, withheld };
+      if (!patch || stalled) return { ok: true, job: engine.saved, withheld, customKeys };
       // Edited while this was running: that is part of this save too.
     }
   }

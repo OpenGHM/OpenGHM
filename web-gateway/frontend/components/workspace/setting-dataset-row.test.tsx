@@ -1,11 +1,20 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DatasetSettingRow, firstSentence } from "@/components/workspace/setting-dataset-row";
 import { datasetRows, type DatasetRow } from "@/lib/workspace/dataset-choices";
 import { CLIMATE_A, PRECIP_A_WIDE, PRECIP_B, fakeChoice, fakeChoiceTree, fakeDataTree, fakeParamField } from "@/lib/workspace/fixtures";
 import type { CustomParams, ParamField } from "@/lib/workspace/model-parameters";
 
-afterEach(cleanup);
+vi.mock("@/lib/repository/actions", () => ({ fetchDatasetInit: vi.fn(), fetchDatasetCoverage: vi.fn() }));
+
+import { fetchDatasetCoverage } from "@/lib/repository/actions";
+import { forgetDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
+
+beforeEach(() => forgetDatasetCoverage());
+afterEach(() => {
+  cleanup();
+  vi.mocked(fetchDatasetCoverage).mockReset();
+});
 
 const tree = fakeChoiceTree();
 const fieldOf = (path: string, from = tree): ParamField => {
@@ -173,5 +182,16 @@ describe("a dataset row whose title another candidate has too", () => {
     const row = datasetRows(twin, null, [CLIMATE_A.id]).find((r) => r.field.path === "MT_Precip.Primary");
     render(<ul><DatasetSettingRow title="Precipitation" field={field} row={row} fromCode={false} onPick={vi.fn()} onReset={vi.fn()} /></ul>);
     expect(screen.getByText(row!.value.split("/").pop()!)).toBeTruthy();
+  });
+});
+
+describe("a dataset row against the draft's river network", () => {
+  it("keeps the caveat of a dataset that covers a smaller area than the network once it is chosen", async () => {
+    vi.mocked(fetchDatasetCoverage).mockImplementation(async (_n, datasets) => ({
+      ok: true,
+      data: { network_known: true, datasets: datasets.map((d) => ({ ...d, state: "smaller" as const, share: null })) },
+    }));
+    show({ network: { model_input_id: "c".repeat(64), value: "/wbm/data/network/05min_flwdir.tif" } });
+    await waitFor(() => expect(screen.getByText("Covers a smaller area than this network")).toBeTruthy());
   });
 });

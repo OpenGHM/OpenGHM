@@ -124,6 +124,9 @@ interface DraftPatch {
   withheld: DraftField[];
   /** What the server said about a withheld field, for the field to show. */
   errors: Partial<Record<DraftField, string>>;
+  /** The init keys of `custom_params` left out of the patch (refused by the server, or not writable): what a message
+   *  about "Model parameters" can name. */
+  customKeys: string[];
 }
 
 // ─── Canonical form ──────────────────────────────────────────────────────────
@@ -336,6 +339,7 @@ export function buildDraftPatch(
     .filter(([, value]) => customValueProblem(value) !== null)
     .map(([key]) => key);
   const refusedKeys = [...new Set([...unwritable, ...refusedCustomKeys(refusals, want.parameters)])];
+  const customKeys = refusedKeys;
   if (refusedKeys.length > 0) {
     const custom = { ...want.parameters.custom_params };
     let forks = want.parameters.forks ?? [];
@@ -389,6 +393,7 @@ export function buildDraftPatch(
     patch: Object.keys(patch).length > 0 ? patch : null,
     withheld: DRAFT_FIELDS.filter((field) => withheld.has(field)),
     errors,
+    customKeys,
   };
 }
 

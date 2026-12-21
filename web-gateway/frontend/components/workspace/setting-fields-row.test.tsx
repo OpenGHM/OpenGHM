@@ -47,3 +47,60 @@ describe("the fields drawer's Apply", () => {
     expect(onApply).toHaveBeenCalledWith({ "Spinup.Loops": "3" });
   });
 });
+
+describe("the fields drawer on text that is not a number", () => {
+  const alpha = allFields(fakeModelParameters().groups).find((f) => f.path === "wbmParam.alpha")!;
+  // a dataset a person may also give a number (Irrigation.ExtraCoeff, infiltrFrac, groundWatBETA, RhRt2)
+  const either: ParamField = {
+    ...alpha,
+    path: "Irrigation.ExtraCoeff",
+    label: "Withdrawal factor outside aquifers",
+    type: "dataset",
+    edit_as: "number",
+    min: 0,
+    max: 1,
+    min_exclusive: false,
+    current: "/wbm/data_init/a.init",
+    candidates: null,
+  };
+
+  it("holds Apply and says why for text in the number box of a dataset-or-number field", () => {
+    const onApply = drawer(either);
+    const box = screen.getByLabelText(/Withdrawal factor outside aquifers/);
+    const apply = screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement;
+    for (const text of ["abc", "1,5"]) {
+      fireEvent.change(box, { target: { value: text } });
+      expect(screen.getByText("Use a number like 0.5 or 2e-3."), text).toBeTruthy();
+      expect(apply.disabled, text).toBe(true);
+    }
+    fireEvent.change(box, { target: { value: "3" } });
+    expect(screen.getByText("Must be between 0 and 1.")).toBeTruthy();
+    expect(apply.disabled).toBe(true);
+    fireEvent.change(box, { target: { value: " 0.5 " } });
+    expect(apply.disabled).toBe(false);
+    fireEvent.click(apply);
+    expect(onApply).toHaveBeenCalledWith({ "Irrigation.ExtraCoeff": "0.5" });
+  });
+
+  it("says a number too large to hold is, and keeps Apply off", () => {
+    drawer({ ...alpha, current: "5", min: 0, min_exclusive: true });
+    fireEvent.change(screen.getByLabelText("Soil moisture drying coefficient"), { target: { value: "1e400" } });
+    expect(screen.getByText("The number is too large.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("takes a number with spaces around it as the number", () => {
+    const onApply = drawer({ ...alpha, current: "5", min: 0, min_exclusive: true });
+    fireEvent.change(screen.getByLabelText("Soil moisture drying coefficient"), { target: { value: "  3  " } });
+    expect(screen.queryByText(/Use a number/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onApply).toHaveBeenCalledWith({ "wbmParam.alpha": "3" });
+  });
+
+  it("holds Apply for an emptied spin-up loops box, with a message", () => {
+    drawer({ ...loops, current: "1", min: 0, max: 5 });
+    fireEvent.change(screen.getByLabelText("Spin-up loops"), { target: { value: "" } });
+    expect(screen.getByText("Enter the number of spin-up loops, or 0 for no spin-up.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

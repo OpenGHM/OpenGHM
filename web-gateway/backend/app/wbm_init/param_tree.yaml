@@ -408,7 +408,7 @@ tree:
                   doc: "Available water capacity, a data .init or raster. A constant aborts WBM." }
               - { key: field_capacity, wbm: FieldCap, subcategory: "Soil field capacity", label: "Field capacity", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp", rule: "FieldCap and WiltingPoint must not both be numbers" }
               - { key: wilting_point, wbm: WiltingPoint, subcategory: "Soil wilting point", label: "Wilting point", type: dataset, unit: fraction, accepts: [init, number, raster], required_if: "input_form == fc_wp", show_if: "input_form == fc_wp" }
-          - { key: rooting_depth, wbm: rootingDepth, subcategory: "Root depth", label: "Rooting depth", type: dataset, tier: basic, unit: mm, min: 0, accepts: [init, number, raster], required: true,
+          - { key: rooting_depth, wbm: rootingDepth, subcategory: "Root depth", label: "Rooting depth", type: dataset, tier: basic, unit: mm, min: 0, max: 100000, accepts: [init, number, raster], required: true,
               doc: "Rooting depth. A constant works." }
           - group: soil_runoff
             label: "Soil moisture and runoff"
@@ -655,7 +655,7 @@ tree:
                       doc: "Share of irrigation demand meant for surface water: shallow groundwater supplies the rest first, then the river. If absent, Order is used. Cannot be a time series." }
                   - { key: order, wbm: Irrigation.Order, label: "Source priority", type: enum, editable: true, default: 1, options: {0: "Groundwater first", 1: "Surface water first"}, show_if: "not sw_gw_ratio",
                       doc: "Which source irrigation takes from first: 0 groundwater, 1 stream. WBM uses it as a number, so it applies only when SW_GW_ratio is absent." }
-                  - { key: search_dist, wbm: Irrigation.IrrSearchDist, label: "Stream search distance", type: number, editable: true, default: 100, unit: km, aliases: [Irrigation.SearchDist],
+                  - { key: search_dist, wbm: Irrigation.IrrSearchDist, label: "Stream search distance", type: number, editable: true, default: 100, unit: km, min: 0, aliases: [Irrigation.SearchDist],
                       doc: "Search distance for stream water. The old key SearchDist is an alias that wins when the init has it." }
                   - { key: extra_coeff, wbm: Irrigation.ExtraCoeff, label: "Withdrawal factor outside aquifers", type: dataset, default: 1.0, range: [0, 1], accepts: [init, number, raster],
                       doc: "Unsustainable groundwater withdrawal factor outside aquifers. Cannot be a time series." }
@@ -690,7 +690,7 @@ tree:
               - group: rice
                 label: "Rice paddies"
                 children:
-                  - { key: paddy_depth, wbm: Irrigation.ricePaddyDepth, label: "Paddy depth", type: number, editable: true, default: 50, unit: mm }
+                  - { key: paddy_depth, wbm: Irrigation.ricePaddyDepth, label: "Paddy depth", type: number, editable: true, default: 50, unit: mm, min: 0 }
                   - { key: percolation, wbm: Irrigation.ricePercolation, subcategory: "Rice percolation rate", label: "Paddy percolation rate", type: dataset, default: 5, unit: mm/day, accepts: [init, number, raster] }
               - group: area_growth
                 label: "Area growth"
@@ -786,7 +786,7 @@ tree:
                       doc: "A missing value defaults to 0 on WBM 23.9.0 only." }
                   - { key: end_year, wbm: Reservoirs.EndYear, label: "End year column", type: column }
                   - { key: purpose, wbm: Reservoirs.Purpose, label: "Purpose column", type: column }
-              - { key: search_dist, wbm: Reservoirs.search_dist, label: "Search distance", type: number, editable: true, default: 5, unit: km,
+              - { key: search_dist, wbm: Reservoirs.search_dist, label: "Search distance", type: number, editable: true, default: 5, unit: km, min: 0,
                   doc: "Search distance for matching upstream area to the network." }
               - { key: search_tolerance, wbm: Reservoirs.search_tolerance, label: "Catchment area tolerance", type: number, editable: true, default: 0.4,
                   doc: "Tolerance to catchment area mismatch." }
@@ -997,7 +997,7 @@ tree:
                   - { key: ref_year, wbm: DIN.WWTP.refYear, label: "Population reference year", type: int, editable: true,
                       doc: "A year, not a column name. The population served in the plant file is taken as that of this year: plant loads are scaled each day by the population density relative to this year, between 0.25 and 4 times." }
                   - { key: per_capita_n, wbm: DIN.WWTP.perCapitaNLoad, label: "Per-capita nitrogen load", type: number, editable: true, default: 0.019, unit: kg/person/day }
-                  - { key: search_dist, wbm: DIN.WWTP.search_dist, label: "Search distance", type: number, editable: true, default: 5, unit: km }
+                  - { key: search_dist, wbm: DIN.WWTP.search_dist, label: "Search distance", type: number, editable: true, default: 5, unit: km, min: 0 }
       - group: output_files
         label: "Output files"
         children:

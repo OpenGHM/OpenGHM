@@ -201,7 +201,7 @@ export const NETWORK_CODE_NOTE =
 
 /** The note under a changed river network when the estimate is scaled to it. */
 export const NETWORK_SCALED_NOTE =
-  "The run time and cores are scaled to this river network. The run builds a spool for it on its first run.";
+  "The run time and cores are raised when this river network is larger than the snapshot's and kept at the snapshot's measured values when it is smaller. The run builds a spool for it on its first run.";
 
 /**
  * Choose a file for a file field (ADR 0047): `value` is written, and so is the file of the field it is
@@ -626,6 +626,8 @@ export const listDiffers = (base: readonly string[], list: readonly string[]): b
 export function startingValue(field: ParamField, value: string): string {
   const candidates = field.candidates ?? [];
   if (candidates.some((c) => c.value === value)) return value;
+  // a constant the draft holds is the current choice, not the snapshot's dataset it replaced
+  if (field.edit_as === "number" && value.trim() !== "" && Number.isFinite(Number(value))) return value;
   const now = candidates.find((c) => c.current === true);
   if (now) return now.value;
   if (value === "" && field.default !== null && field.default !== undefined) {

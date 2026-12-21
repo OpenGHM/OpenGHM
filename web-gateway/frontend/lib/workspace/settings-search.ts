@@ -233,7 +233,7 @@ export interface SearchGroup {
 export const MAX_RESULTS = 40;
 
 /**
- * What a query finds, grouped by section in the page's order and best first within a group. A query is words, each of
+ * What a query finds, grouped by section (the section with the best match first, then the page's order) and best first within a group. A query is words, each of
  * which must appear in the entry; nothing is found for an empty one. `more` says how many matches the limit left out.
  */
 export function searchSettings(
@@ -249,12 +249,16 @@ export function searchSettings(
   });
   scored.sort((a, b) => a.s - b.s || a.entry.label.localeCompare(b.entry.label));
   const kept = scored.slice(0, MAX_RESULTS);
-  const groups: SearchGroup[] = [];
+  const groups: (SearchGroup & { best: number })[] = [];
   for (const sec of SETTINGS_SECTIONS) {
-    const entries = kept.filter((k) => k.entry.section === sec.id).map((k) => k.entry);
-    if (entries.length > 0) groups.push({ section: sec.id, label: sec.label, entries });
+    const inSection = kept.filter((k) => k.entry.section === sec.id);
+    if (inSection.length > 0) {
+      groups.push({ section: sec.id, label: sec.label, entries: inSection.map((k) => k.entry), best: inSection[0].s });
+    }
   }
-  return { groups, shown: kept.length, more: scored.length - kept.length };
+  // a section whose best match is a name match is listed before one that only mentions the words; ties keep the page's order
+  groups.sort((a, b) => a.best - b.best);
+  return { groups: groups.map(({ best: _best, ...group }) => group), shown: kept.length, more: scored.length - kept.length };
 }
 
 /** What a pick does, given what the page shows now. */

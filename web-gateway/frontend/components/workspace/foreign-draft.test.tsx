@@ -28,6 +28,6 @@ describe("ForeignDraft", () => {
 
   it("links back to the admin simulations list", () => {
     render(<ForeignDraft />);
-    expect(screen.getByRole("link", { name: "Back to simulations" }).getAttribute("href")).toBe("/admin/jobs");
+    expect(screen.getByRole("link", { name: "Back to the admin Simulations list" }).getAttribute("href")).toBe("/admin/jobs");
   });
 });
