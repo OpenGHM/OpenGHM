@@ -24,6 +24,11 @@ function row(title: string) {
 }
 
 describe("PublicationsSection", () => {
+  it("keeps a type pill on one line, whatever its word", () => {
+    render(<PublicationsSection publications={[PUBS[1]]} />);
+    expect(screen.getByText("Software").className).toContain("whitespace-nowrap");
+  });
+
   it("shows year, type pill, title, authors and venue for each publication", () => {
     render(<PublicationsSection publications={PUBS} />);
     const r = within(row("Water balance model (WBM) v.1.0.0"));

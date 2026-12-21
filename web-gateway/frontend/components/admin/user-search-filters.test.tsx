@@ -124,3 +124,19 @@ describe("the awaiting-approval filter", () => {
     expect(replace).toHaveBeenCalledWith("/admin/users?");
   });
 });
+
+describe("the All status pill", () => {
+  it("clears the awaiting-approval filter, and is not shown as pressed while it is on", () => {
+    search.value = "role=user&awaiting_approval=true";
+    render(<UserSearchFilters role="user" awaitingApproval />);
+    const all = screen.getByRole("button", { name: "All" });
+    expect(all.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(all);
+    expect(replace).toHaveBeenCalledWith("/admin/users?role=user");
+  });
+
+  it("is pressed with no status and no awaiting-approval filter", () => {
+    render(<UserSearchFilters />);
+    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});

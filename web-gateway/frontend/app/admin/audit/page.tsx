@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AdminPage } from "@/components/admin/admin-page";
 import { InlineError } from "@/components/admin/admin-states";
@@ -7,7 +8,7 @@ import { AuditLogTable } from "@/components/admin/audit-log-table";
 import { Person } from "@/components/admin/person";
 import { ServerPagination } from "@/components/shared/server-pagination";
 import { fetchAuditLog, fetchUserLabels } from "@/lib/admin/actions";
-import { auditHref, parseDay } from "@/lib/admin/audit-href";
+import { auditHref, hasInvalidDay, parseDay } from "@/lib/admin/audit-href";
 import { loadOrSignIn } from "@/lib/admin/load";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import type { AuditFilters, AuditLogListResponse } from "@/lib/admin/types";
@@ -39,10 +40,20 @@ export default async function AdminAuditPage({
     date_to: parseDay(firstParam(params.date_to)),
   };
 
+  // A day that is not a day would be ignored without a word: go to the address without it.
+  if (hasInvalidDay(firstParam(params.date_from)) || hasInvalidDay(firstParam(params.date_to))) {
+    redirect(auditHref("/admin/audit", filters, page));
+  }
+  const reversed = Boolean(filters.date_from && filters.date_to && filters.date_from > filters.date_to);
+
   const auditResult = await loadOrSignIn(pathWithQuery("/admin/audit", params), () =>
     fetchAuditLog(page, filters)
   );
   const auditLog = auditResult ?? EMPTY_AUDIT;
+  // A page past the last one (a stale link, a narrower filter): go to the last page, as the jobs list does.
+  if (auditResult !== null && auditLog.items.length === 0 && page > auditLog.total_pages) {
+    redirect(auditHref("/admin/audit", filters, auditLog.total_pages));
+  }
   // One call names every actor and every target that is a user, and the actor filtered to.
   const people = await fetchUserLabels([
     ...auditLog.items.flatMap((e) => [e.actor_id, ...(e.target_id ? [e.target_id] : [])]),
@@ -61,6 +72,13 @@ export default async function AdminAuditPage({
             Clear
           </Link>
         </div>
+      )}
+
+      {reversed && (
+        <p role="alert" className="text-sm text-status-failed">
+          The date range is reversed: From ({filters.date_from}) is after To ({filters.date_to}), so nothing can match.
+          Swap the two dates.
+        </p>
       )}
 
       <Card>

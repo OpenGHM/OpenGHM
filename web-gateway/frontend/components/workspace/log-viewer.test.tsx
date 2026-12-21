@@ -375,6 +375,14 @@ describe("LogViewer reading", () => {
     expect(box().textContent).toContain("stdout");
   });
 
+  it("offers nothing to copy or download when Anvil could not be reached for any log", async () => {
+    fetchJobLog.mockResolvedValue({ ok: false, reason: "error", message: "Anvil could not be reached.", code: "anvil_unreachable" });
+    render(viewer("COMPLETED"));
+    for (let i = 0; i < 4; i++) await tick(0);
+    expect((screen.getByRole("button", { name: "Copy logs text" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Download a log" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("says (no output yet) for a missing file while the job runs", async () => {
     fetchJobLog.mockResolvedValue(chunk({ exists: false }));
     render(viewer("RUNNING"));

@@ -92,7 +92,11 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
       }),
     [states, status, view.files, view.failure, job, earlierJobs, slurmJobId, sharedNotice]
   );
-  const text = box.kind === "rows" ? rowsToText(box.rows) : "";
+  // Only a real log line is worth copying: a box of separators and "could not be read" notes is not a log.
+  const hasLogLines = box.kind === "rows" && box.rows.some((row) => row.kind === "line");
+  const text = box.kind === "rows" && hasLogLines ? rowsToText(box.rows) : "";
+  const canDownload = (stream: LogStream) => preview || (states[stream].exists);
+  const anyDownload = LOG_SOURCES.some(({ stream }) => canDownload(stream));
 
   const [downloading, setDownloading] = useState(false);
   const [downloadExpired, setDownloadExpired] = useState(false);
@@ -189,7 +193,7 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={downloading}
+                disabled={downloading || !anyDownload}
                 aria-label="Download a log"
                 className="min-h-10 shrink-0 gap-1.5 rounded-[9px] border-0 bg-muted px-3 text-[13.5px] font-semibold text-foreground shadow-none hover:bg-secondary hover:text-primary sm:min-h-8"
               >
@@ -205,7 +209,7 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
               {LOG_SOURCES.map(({ stream }) => (
                 <DropdownMenuItem
                   key={stream}
-                  disabled={!preview && !states[stream].exists}
+                  disabled={!canDownload(stream)}
                   onSelect={() => void download(stream)}
                   className="min-h-10 sm:min-h-8"
                 >

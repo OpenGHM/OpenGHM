@@ -25,6 +25,7 @@ import {
   parsePageSize,
   parseStatusFilter,
   parseSort,
+  parseSearch,
   tabForStatus,
   type ListSort,
 } from "@/lib/jobs/filters";
@@ -48,6 +49,7 @@ export default async function WorkspacePage({
   const statusFilter = parseStatusFilter(first(params.status));
   const pageSize = parsePageSize(first(params.size));
   const sort = parseSort(first(params.sort));
+  const q = parseSearch(first(params.q));
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -58,7 +60,7 @@ export default async function WorkspacePage({
             ready, and the link that was clicked shows a spinner if that
             takes a while. The skeleton is only for the first load. */}
         <Suspense fallback={<DraftListSkeleton />}>
-          <DraftList here={here} page={page} statusFilter={statusFilter} pageSize={pageSize} sort={sort} />
+          <DraftList here={here} page={page} statusFilter={statusFilter} pageSize={pageSize} sort={sort} q={q} />
         </Suspense>
       </PageBody>
       <Footer />
@@ -77,15 +79,17 @@ async function DraftList({
   statusFilter,
   pageSize,
   sort,
+  q,
 }: {
   here: string;
   page: number;
   statusFilter: string | undefined;
   pageSize: number;
   sort: ListSort;
+  q: string | undefined;
 }) {
   const [data, stats, storage] = await Promise.allSettled([
-    fetchJobs(page, statusFilter, undefined, { pageSize, sort }),
+    fetchJobs(page, statusFilter, undefined, { pageSize, sort, q }),
     fetchJobStats(),
     fetchRunStorage(),
   ]);
@@ -101,7 +105,7 @@ async function DraftList({
   const statsData = stats.status === "fulfilled" ? stats.value : null;
   const tab = tabForStatus(statusFilter);
   // What a click on a tab or a page keeps: the page size and the order.
-  const view = { size: pageSize, sort };
+  const view = { size: pageSize, sort, q };
   const otherSort: ListSort = sort === "updated" ? "created" : "updated";
 
   // The last row of the last page was just deleted: the page is gone, the
@@ -113,17 +117,17 @@ async function DraftList({
   const hasRows = !!jobData && jobData.items.length > 0;
 
   return (
-    <DraftSearchProvider>
+    <DraftSearchProvider applied={q ?? ""}>
       <RunStorageUsage storage={storage.status === "fulfilled" ? storage.value : null} />
       <ListToolbar>
         <DraftListTabs active={tab} stats={statsData} view={view} />
-        {hasRows && (
+        {(hasRows || q) && (
           <div className="flex min-w-0 items-center gap-2 lg:shrink-0">
             <DraftSearchInput className="flex-1 lg:w-72 lg:flex-none xl:w-[26rem]" />
             {/* The backend orders by when a draft last changed or when it was
                 made; the link switches between the two and keeps the filter. */}
             <Link
-              href={listHref(statusFilter, 1, { size: pageSize, sort: otherSort })}
+              href={listHref(statusFilter, 1, { size: pageSize, sort: otherSort, q })}
               title={`Sorted by ${SORT_LABEL[sort].toLowerCase()}; sort by ${SORT_LABEL[otherSort].toLowerCase()} instead`}
               className="relative flex h-[42px] shrink-0 items-center gap-2 rounded-xl bg-muted px-3.5 text-[13.5px] font-semibold text-foreground outline-none transition-colors hover:bg-secondary hover:text-secondary-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
@@ -157,8 +161,14 @@ async function DraftList({
           dashed
           className="mt-4 shadow-card"
           icon={<Play />}
-          title={tab ? tab.empty.title : "No snapshot drafts found"}
-          hint={tab ? tab.empty.hint : "This filter matches nothing. Pick one of the tabs above."}
+          title={q ? <>No snapshot draft matches &ldquo;{q}&rdquo;</> : tab ? tab.empty.title : "No snapshot drafts found"}
+          hint={
+            q
+              ? "Every page was searched. Check the spelling, or clear the search."
+              : tab
+                ? tab.empty.hint
+                : "This filter matches nothing. Pick one of the tabs above."
+          }
         >
           <Button asChild size="sm" className="min-h-10 sm:min-h-8">
             <Link href="/workspace/new">
@@ -166,6 +176,11 @@ async function DraftList({
               New snapshot
             </Link>
           </Button>
+          {q && (
+            <Button asChild size="sm" variant="ghost" className="min-h-10 sm:min-h-8">
+              <Link href={listHref(statusFilter, 1, { size: pageSize, sort })}>Clear search</Link>
+            </Button>
+          )}
           {statusFilter && (
             <Button asChild size="sm" variant="ghost" className="min-h-10 sm:min-h-8">
               <Link href={listHref(undefined, 1, view)}>Show all snapshot drafts</Link>
@@ -174,10 +189,7 @@ async function DraftList({
         </ListEmptyCard>
       ) : (
         <div className="mt-4 flex flex-col gap-3.5">
-          <DraftTable
-            jobs={jobData.items}
-            moreThanOnePage={jobData.total_pages > 1}
-          />
+          <DraftTable jobs={jobData.items} />
 
           {/* The pager is there whenever the rows per page could be changed. */}
           {jobData.total_count > PAGE_SIZES[0] && (
@@ -188,6 +200,7 @@ async function DraftList({
               pageSize={pageSize}
               status={statusFilter}
               sort={sort}
+              q={q}
             />
           )}
         </div>

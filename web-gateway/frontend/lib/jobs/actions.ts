@@ -293,7 +293,7 @@ export async function fetchJobs(
   page: number = 1,
   status?: string,
   userId?: string,
-  options: { pageSize?: number; sort?: "updated" | "created" } = {}
+  options: { pageSize?: number; sort?: "updated" | "created"; q?: string } = {}
 ): Promise<JobListResponse> {
   const client = await getApiClient();
   // `sort=updated` is the backend's default; stated so the list does not
@@ -305,6 +305,7 @@ export async function fetchJobs(
   };
   if (status) params.status = status;
   if (userId) params.user_id = userId;
+  if (options.q) params.q = options.q;
   const res = await client.get<JobListResponse>("/api/v1/jobs", { params });
   return res.data;
 }

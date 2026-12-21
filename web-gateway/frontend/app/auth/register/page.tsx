@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { firstParam } from "@/lib/url-params";
+import { redirectIfSignedIn } from "@/lib/signed-in-redirect";
 import { RegisterForm } from "./register-form";
 
 export const metadata: Metadata = {
@@ -22,6 +24,11 @@ export const dynamic = "force-dynamic";
  * renders no captcha and the backend skips verification. See
  * ops/docs/reference/external-services.md (private).
  */
-export default function RegisterPage() {
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  await redirectIfSignedIn(firstParam((await searchParams).callbackUrl));
   return <RegisterForm siteKey={process.env.RECAPTCHA_SITE_KEY ?? ""} />;
 }

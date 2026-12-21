@@ -96,9 +96,9 @@ export function PublicationsSection({ publications }: { publications: Publicatio
             const mine = copied?.id === p.id ? copied : null;
             return (
               <li key={p.id} className="flex flex-wrap gap-x-6 gap-y-3 border-t border-border py-[22px] first:border-t-0">
-                <div className="flex flex-[0_0_76px] flex-col gap-2">
+                <div className="flex min-w-[76px] flex-none flex-col gap-2">
                   <span className="font-mono text-xl font-medium">{p.year}</span>
-                  <span className={cn("flex w-fit items-center gap-1.5 rounded-full px-2 py-[3px] text-[11.5px] font-semibold", style.pill)}>
+                  <span className={cn("flex w-fit items-center gap-1.5 rounded-full px-2 whitespace-nowrap py-[3px] text-[11.5px] font-semibold", style.pill)}>
                     <span aria-hidden="true" className={cn("size-1.5 rounded-[2px]", style.dot)} />
                     {PUBLICATION_TYPE_LABEL[p.type]}
                   </span>

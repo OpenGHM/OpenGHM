@@ -103,24 +103,24 @@ function PublishedOrStatus({ job }: { job: Job }) {
  * scrolls sideways.
  *
  * The row is one link by way of its name's stretched `::after`, with Delete
- * above it. It filters on what the list's search box says
- * (`DraftSearchProvider`), over the rows it is given. A client component,
+ * above it. It shows the rows the backend found for the list's search
+ * (`DraftSearchProvider`), and narrows them as you type until the new search is answered. A client component,
  * because it owns the sign-in banner that a row's Delete shows when the session
  * has ended, and reads the search box.
  */
 export function DraftTable({
   jobs,
-  moreThanOnePage = false,
 }: {
   jobs: Job[];
-  /** The list continues on other pages; a search says it only looked at this one. */
-  moreThanOnePage?: boolean;
 }) {
   const [sessionExpired, setSessionExpired] = useState(false);
   const expire = () => setSessionExpired(true);
-  const { query, setQuery } = useDraftSearch();
+  const { query, setQuery, applied } = useDraftSearch();
 
-  const rows = jobs.filter((job) => matchesQuery(`${displayName(job)} ${job.sim_id ?? ""}`, query));
+  // The backend has searched every page for `applied`; its rows are shown as they came. While the box
+  // says something newer, the table narrows them as you type, until that search is answered.
+  const rows =
+    query.trim() === applied ? jobs : jobs.filter((job) => matchesQuery(`${displayName(job)} ${job.sim_id ?? ""}`, query));
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -130,9 +130,7 @@ export function DraftTable({
         <ListEmptyCard
           icon={<Search />}
           title={<>No snapshot draft matches &ldquo;{query.trim()}&rdquo;</>}
-          hint={
-            moreThanOnePage ? "Only the snapshot drafts on this page were searched." : "Check the spelling, or clear the search."
-          }
+          hint="Check the spelling, or clear the search."
         >
           <button
             type="button"

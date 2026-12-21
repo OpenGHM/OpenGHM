@@ -97,3 +97,16 @@ describe("saving the profile", () => {
     expect(updateSession).not.toHaveBeenCalled();
   });
 });
+
+describe("the profile edit form", () => {
+  it("is cancelled by Escape, restoring what was there", () => {
+    render(<AccountCard profile={profile} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+    const name = screen.getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "Grace" } });
+    fireEvent.keyDown(name, { key: "Escape" });
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ada");
+  });
+});

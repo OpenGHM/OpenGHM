@@ -137,3 +137,24 @@ def test_stats_of_nothing_are_zero(client, db, owner_headers):
     assert client.get("/api/v1/jobs/stats", headers=owner_headers).json() == {
         "total": 0, "running": 0, "completed": 0, "failed": 0, "draft": 0, "cancelled": 0,
     }
+
+
+def test_list_searches_every_page_by_name(client, db, owner_headers):
+    for i in range(12):
+        _seed(db, f"j{i}", OWNER, "DRAFT", created=i, updated=i)
+    db.jobs.docs["j0"]["about"] = {"name": "CONUS (tutorial) run"}
+    db.jobs.docs["j1"]["slug"] = "conus-other"
+    db.jobs.docs["j2"]["sim_id"] = "sim-20261201-Conus9"
+
+    # j0 is the oldest, so on page 2 of the plain list; the search finds it on page 1.
+    assert "j0" not in _ids(client.get("/api/v1/jobs?page_size=10", headers=owner_headers))
+    found = client.get("/api/v1/jobs?page_size=10&q=conus", headers=owner_headers)
+    assert sorted(_ids(found)) == ["j0", "j1", "j2"]
+    assert found.json()["total_count"] == 3
+    # what is typed is text, not a pattern
+    assert _ids(client.get("/api/v1/jobs?q=(tutorial)", headers=owner_headers)) == ["j0"]
+    assert _ids(client.get("/api/v1/jobs?q=.*", headers=owner_headers)) == []
+    # and it is still the caller's own jobs
+    db.jobs.docs["x"] = make_job("x", OTHER, "DRAFT")
+    db.jobs.docs["x"]["slug"] = "conus-theirs"
+    assert "x" not in _ids(client.get("/api/v1/jobs?q=conus", headers=owner_headers))

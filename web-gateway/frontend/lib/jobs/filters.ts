@@ -111,6 +111,17 @@ export const DEFAULT_SORT: ListSort = "updated";
 export interface ListView {
   size?: number;
   sort?: ListSort;
+  /** What the search box asked for; the backend looks through every page for it. */
+  q?: string;
+}
+
+/** The longest search the backend takes (`GET /jobs?q=`). */
+export const MAX_SEARCH_LENGTH = 200;
+
+/** The `?q=` value as a search: trimmed, undefined when empty. */
+export function parseSearch(value: string | undefined): string | undefined {
+  const wanted = value?.trim().slice(0, MAX_SEARCH_LENGTH);
+  return wanted || undefined;
 }
 
 /** The `?size=` value as a page size: one of `PAGE_SIZES`, else the default. */
@@ -132,6 +143,7 @@ export function listHref(status: string | undefined, page = 1, view: ListView = 
   if (page > 1) params.set("page", String(page));
   if (view.size && view.size !== DEFAULT_PAGE_SIZE) params.set("size", String(view.size));
   if (view.sort && view.sort !== DEFAULT_SORT) params.set("sort", view.sort);
+  if (view.q) params.set("q", view.q);
   const query = params.toString();
   return query ? `/workspace?${query}` : "/workspace";
 }

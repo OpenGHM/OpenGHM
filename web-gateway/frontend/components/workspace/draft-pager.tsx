@@ -25,6 +25,7 @@ export function DraftPager({
   pageSize,
   status,
   sort,
+  q,
 }: {
   page: number;
   totalPages: number;
@@ -32,8 +33,9 @@ export function DraftPager({
   pageSize: number;
   status: string | undefined;
   sort: ListSort;
+  q?: string;
 }) {
-  const href = (p: number, size = pageSize) => listHref(status, p, { size, sort });
+  const href = (p: number, size = pageSize) => listHref(status, p, { size, sort, q });
   const first = (page - 1) * pageSize + 1;
   const last = Math.min(page * pageSize, totalCount);
 

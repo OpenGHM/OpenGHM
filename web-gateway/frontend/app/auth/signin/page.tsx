@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { AuthShell } from "@/components/auth/auth-shell";
+import { firstParam } from "@/lib/url-params";
+import { redirectIfSignedIn } from "@/lib/signed-in-redirect";
 import { SignInForm } from "./signin-form";
 
 export const metadata: Metadata = {
@@ -21,7 +23,12 @@ const DEV_ACCOUNTS = [
   { label: "User", email: "user@openghm.dev", password: "user123" },
 ];
 
-export default function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  await redirectIfSignedIn(firstParam((await searchParams).callbackUrl));
   const devAccounts = process.env.NODE_ENV === "development" ? DEV_ACCOUNTS : [];
 
   return (

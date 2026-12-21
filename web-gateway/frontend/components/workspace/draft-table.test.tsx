@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Job } from "@/lib/jobs/types";
 import { fakePublish } from "@/lib/workspace/fixtures";
 
 vi.mock("@/lib/jobs/actions", () => ({ cancelJob: vi.fn(), deleteDraft: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), search: { value: "" } }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: nav.replace }),
   usePathname: () => "/workspace",
+  useSearchParams: () => new URLSearchParams(nav.search.value),
 }));
 
 import {
@@ -16,7 +18,11 @@ import {
 } from "@/components/workspace/draft-search";
 import { DraftTable } from "@/components/workspace/draft-table";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  nav.replace.mockClear();
+  nav.search.value = "";
+});
 
 function job(id: string, status: Job["status"], over: Partial<Job> = {}): Job {
   return {
@@ -252,11 +258,11 @@ describe("the snapshot draft list", () => {
 });
 
 describe("the list's search", () => {
-  function setup(jobs: Job[], moreThanOnePage = false) {
+  function setup(jobs: Job[]) {
     return render(
       <DraftSearchProvider>
         <DraftSearchInput />
-        <DraftTable jobs={jobs} moreThanOnePage={moreThanOnePage} />
+        <DraftTable jobs={jobs} />
       </DraftSearchProvider>
     );
   }
@@ -281,10 +287,38 @@ describe("the list's search", () => {
     expect(items()).toHaveLength(1);
   });
 
-  it("says it looked only at this page when the list has more pages", () => {
-    setup([job("a", "COMPLETED")], true);
-    type("zzz");
-    expect(screen.getByText("Only the snapshot drafts on this page were searched.")).toBeTruthy();
+  it("asks the backend, which searches every page, after a pause, and starts again from page 1", () => {
+    vi.useFakeTimers();
+    nav.search.value = "status=FAILED&page=3";
+    setup([job("a", "COMPLETED")]);
+    type("conus");
+    expect(nav.replace).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(400));
+    expect(nav.replace).toHaveBeenCalledWith("/workspace?status=FAILED&q=conus");
+    vi.useRealTimers();
+  });
+
+  it("goes back to the whole list at once when the box is emptied", () => {
+    nav.search.value = "q=conus";
+    render(
+      <DraftSearchProvider applied="conus">
+        <DraftSearchInput />
+        <DraftTable jobs={[job("a", "COMPLETED")]} />
+      </DraftSearchProvider>
+    );
+    type("");
+    expect(nav.replace).toHaveBeenCalledWith("/workspace");
+  });
+
+  it("shows the rows the backend found as they came, even when the name shown differs from the text found", () => {
+    nav.search.value = "q=old-slug";
+    render(
+      <DraftSearchProvider applied="old-slug">
+        <DraftSearchInput />
+        <DraftTable jobs={[job("a", "COMPLETED", { about: { name: "Renamed" }, slug: "old-slug" })]} />
+      </DraftSearchProvider>
+    );
+    expect(items()).toHaveLength(1);
   });
 
   it("clears on Escape", () => {

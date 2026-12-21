@@ -261,6 +261,19 @@ describe("an opened sampling", () => {
     await waitFor(() => expect(api.fetchPointSamplingResult).toHaveBeenCalled());
   });
 
+  it("shows a busy state on the download button that was clicked until the answer arrives", async () => {
+    await open(sampling({ state: "done", result: doneResult }));
+    let release: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (release = resolve))));
+    const button = await screen.findByRole("button", { name: "series.csv" });
+    fireEvent.click(button);
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("true"));
+    expect(screen.getByRole("button", { name: "points.csv" }).getAttribute("aria-busy")).toBe("false");
+    release(new Response("{}", { status: 502 }));
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("false"));
+    vi.unstubAllGlobals();
+  });
+
   it("says why a result could not be read and still lists the points", async () => {
     api.fetchPointSamplingResult.mockResolvedValue({ ok: false, reason: "error", status: 413, code: "result_too_large", message: "raw" });
     await open(sampling({ state: "done", result: doneResult }));

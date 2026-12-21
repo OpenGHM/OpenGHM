@@ -103,6 +103,7 @@ export function PointSamplingDetail({
   pollMs?: number;
 }) {
   const [busy, setBusy] = useState<"cancel" | "delete" | "download" | null>(null);
+  const [downloadingFile, setDownloadingFile] = useState<PointSamplingFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mounted = useRef(true);
@@ -140,6 +141,7 @@ export function PointSamplingDetail({
     if (busy) return;
     setError(null);
     setBusy("download");
+    setDownloadingFile(file);
     try {
       const url = `/api/jobs/${encodeURIComponent(sampling.job_id)}/point-sampling/${encodeURIComponent(sampling.id)}/download?file=${file}`;
       const response = await fetch(url);
@@ -161,7 +163,10 @@ export function PointSamplingDetail({
     } catch {
       setError(`Could not download ${file}. Try again in a moment.`);
     } finally {
-      if (mounted.current) setBusy(null);
+      if (mounted.current) {
+        setBusy(null);
+        setDownloadingFile(null);
+      }
     }
   };
 
@@ -242,8 +247,8 @@ export function PointSamplingDetail({
             <ul className="flex flex-wrap gap-2">
               {FILES.map(({ file, what }) => (
                 <li key={file}>
-                  <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void download(file)} title={`Download ${what}`}>
-                    <Download aria-hidden="true" />
+                  <Button type="button" variant="outline" size="sm" disabled={busy !== null} aria-busy={downloadingFile === file} onClick={() => void download(file)} title={`Download ${what}`}>
+                    {downloadingFile === file ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
                     {file}
                   </Button>
                 </li>

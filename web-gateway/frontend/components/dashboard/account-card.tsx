@@ -129,7 +129,13 @@ export function AccountCard({
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
           {editing ? (
-            <div className="space-y-3">
+            <div
+              className="space-y-3"
+              onKeyDown={(e) => {
+                // Escape is Cancel, as it is in the dialogs; not while a save is on its way.
+                if (e.key === "Escape" && !pending) handleCancelProfile();
+              }}
+            >
               <div className="space-y-1.5">
                 <Label htmlFor="account-name">Name</Label>
                 <Input

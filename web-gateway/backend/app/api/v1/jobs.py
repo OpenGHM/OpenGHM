@@ -8,6 +8,7 @@ import logging
 import math
 import posixpath
 import random
+import re
 import string
 import uuid
 from datetime import datetime, timezone
@@ -2978,9 +2979,24 @@ async def list_jobs(
     user_id: str | None = Query(
         None, description='Owner filter; "*" = all users (requires job:view:any)'
     ),
+    q: str | None = Query(
+        None,
+        max_length=200,
+        description="Search over every page: a case-insensitive part of the draft's name, slug, "
+        "run id or snapshot title",
+    ),
 ):
     db = get_db()
     query: dict = _job_scope_query(user, user_id)
+    needle = (q or "").strip()
+    if needle:
+        pattern = {"$regex": re.escape(needle), "$options": "i"}
+        query["$or"] = [
+            {"about.name": pattern},
+            {"slug": pattern},
+            {"sim_id": pattern},
+            {"dataset_title": pattern},
+        ]
     upper = (status_filter or "").strip().upper()
     if upper:
         if upper == "ACTIVE":

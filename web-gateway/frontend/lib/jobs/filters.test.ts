@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PAGE_SIZE, adminJobsHref, listHref, parsePageSize, parseSort, parseStatusFilter } from "@/lib/jobs/filters";
+import { DEFAULT_PAGE_SIZE, adminJobsHref, listHref, parsePageSize, parseSearch, parseSort, parseStatusFilter } from "@/lib/jobs/filters";
 
 describe("the list's URL", () => {
   it("has no query for the first page of the default list", () => {
@@ -50,5 +50,19 @@ describe("adminJobsHref", () => {
     expect(adminJobsHref(undefined, undefined)).toBe("/admin/jobs");
     expect(adminJobsHref("FAILED", "u1", 7)).toBe("/admin/jobs?status=FAILED&user_id=u1&page=7");
     expect(adminJobsHref("FAILED", undefined, 1)).toBe("/admin/jobs?status=FAILED");
+  });
+});
+
+describe("the list's search", () => {
+  it("is in the address when there is one, and nowhere when there is not", () => {
+    expect(listHref("FAILED", 2, { q: "conus" })).toBe("/workspace?status=FAILED&page=2&q=conus");
+    expect(listHref(undefined, 1, { q: undefined })).toBe("/workspace");
+  });
+
+  it("is trimmed, and empty is none", () => {
+    expect(parseSearch("  conus ")).toBe("conus");
+    expect(parseSearch("   ")).toBeUndefined();
+    expect(parseSearch(undefined)).toBeUndefined();
+    expect(parseSearch("x".repeat(500))).toHaveLength(200);
   });
 });

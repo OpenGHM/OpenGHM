@@ -116,8 +116,11 @@ export function UserSearchFilters({
           <FilterPill
             key={tab.label}
             label={tab.label}
-            isActive={status === tab.value || (!status && tab.value === undefined)}
-            onClick={() => pushParams({ is_active: tab.value })}
+            // "All" is every status: it is not what is shown while the list is narrowed to people awaiting approval.
+            isActive={tab.value === undefined ? !status && !awaitingApproval : status === tab.value}
+            onClick={() =>
+              pushParams(tab.value === undefined ? { is_active: undefined, awaiting_approval: undefined } : { is_active: tab.value })
+            }
           />
         ))}
         <span className="mx-1 hidden h-4 w-px bg-border sm:block" aria-hidden="true" />

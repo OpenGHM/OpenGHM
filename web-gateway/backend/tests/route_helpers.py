@@ -113,6 +113,10 @@ def _targets(doc: dict, key: str, array_filters: list[dict] | None) -> list[tupl
 
 def _matches(doc: dict, query: dict) -> bool:
     for key, cond in query.items():
+        if key == "$or":
+            if not any(_matches(doc, branch) for branch in cond):
+                return False
+            continue
         found = _lookup(doc, key)
         value = None if found is _ABSENT else found
         cond = bson_roundtrip(cond)
@@ -138,8 +142,11 @@ def _matches(doc: dict, query: dict) -> bool:
                     ok = isinstance(value, list) and any(
                         isinstance(e, dict) and _matches(e, arg) for e in value
                     )
+                elif op == "$options":
+                    continue  # read with `$regex`
                 elif op == "$regex":
-                    ok = isinstance(value, str) and re.search(arg, value) is not None
+                    flags = re.IGNORECASE if "i" in cond.get("$options", "") else 0
+                    ok = isinstance(value, str) and re.search(arg, value, flags) is not None
                 else:
                     raise NotImplementedError(f"fake Mongo: unsupported operator {op}")
                 if not ok:

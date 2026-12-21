@@ -128,6 +128,7 @@ describe("the simulations page", () => {
 
 describe("the audit log page", () => {
   it("passes the actor, the category and the days to the backend", async () => {
+    m.fetchAuditLog.mockResolvedValue({ items: [], total_count: 30, page: 2, total_pages: 3 });
     render(
       await AdminAuditPage({
         searchParams: q({ page: "2", category: "job", actor_id: "u1", date_from: "2026-10-01", date_to: "2026-10-03" }),
@@ -138,11 +139,23 @@ describe("the audit log page", () => {
     });
   });
 
-  it("ignores a day that is not one, instead of failing on the backend's 422", async () => {
-    render(await AdminAuditPage({ searchParams: q({ date_from: "tomorrow", date_to: "" }) }));
-    expect(m.fetchAuditLog).toHaveBeenCalledWith(1, {
-      category: undefined, actor_id: undefined, date_from: undefined, date_to: undefined,
-    });
+  it("drops a day that is not one from the address, instead of ignoring it or failing on the backend's 422", async () => {
+    await expect(AdminAuditPage({ searchParams: q({ date_from: "tomorrow", date_to: "2026-10-03" }) })).rejects.toThrow(
+      "redirect:/admin/audit?date_to=2026-10-03"
+    );
+    expect(m.fetchAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("goes to the last page when the page asked for is past it", async () => {
+    m.fetchAuditLog.mockResolvedValue({ items: [], total_count: 87, page: 9999, total_pages: 5 });
+    await expect(AdminAuditPage({ searchParams: q({ page: "9999", category: "job" }) })).rejects.toThrow(
+      "redirect:/admin/audit?category=job&page=5"
+    );
+  });
+
+  it("says when the date range is reversed", async () => {
+    render(await AdminAuditPage({ searchParams: q({ date_from: "2026-10-05", date_to: "2026-10-01" }) }));
+    expect(screen.getByRole("alert").textContent).toMatch(/range is reversed/);
   });
 
   it("names the actor the log is narrowed to, with a way to clear it", async () => {

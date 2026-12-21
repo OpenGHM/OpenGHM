@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, StringConstraints, create_model, field_validator
 
+from app.core.public_text import public_reason
 from app.models.generated.snapshot import OpenGHMCitationBlock
 from app.models.partial import _partial_model
 from app.models.text import BIDI_CONTROLS
@@ -433,6 +434,11 @@ class SubmitError(BaseModel):
     message: str
     at: datetime
 
+    @field_validator("message")
+    @classmethod
+    def _public_message(cls, value: str) -> str:
+        return public_reason(value) or value
+
 
 class JobFailure(BaseModel):
     """The verdict on a job that did not complete, or was cancelled: the cause,
@@ -443,6 +449,11 @@ class JobFailure(BaseModel):
     phase: str | None = None
     message: str
     excerpt: str | None = None
+
+    @field_validator("message")
+    @classmethod
+    def _public_message(cls, value: str) -> str:
+        return public_reason(value) or value
     #: A finer reason within the cause, for the causes that have one: `timeout`
     #: carries `no_new_state` (the job saved no state to continue from) or
     #: `job_limit` (the simulation used all the jobs it may) when it was judged
@@ -1038,6 +1049,7 @@ class JobResponse(JobVerdictFields, JobRunFields):
     slurm_job_name: str = ""
     status: JobStatus
     status_reason: str | None = None
+    _public_status_reason = field_validator("status_reason")(public_reason)
     parameters: JobParameters
     slurm_config: SlurmConfig
     _read_parameters = field_validator("parameters", mode="before")(read_stored_parameters)
@@ -1108,6 +1120,7 @@ class JobStatusResponse(JobVerdictFields, JobRunFields):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     status_reason: str | None = None
+    _public_status_reason = field_validator("status_reason")(public_reason)
     work_dir: str | None = None
     #: What the run started from: a snapshot or a WBM code version (ADR 0050), as `JobResponse.basis`.
     basis: JobBasis | None = None
