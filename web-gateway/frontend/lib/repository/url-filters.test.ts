@@ -205,3 +205,15 @@ describe("the snapshot picker's filters (every group of the definition but the f
     expect(parsePickerFilters(new URLSearchParams("keyword=hydrology")).keyword).toEqual(["hydrology"]);
   });
 });
+
+describe("the search text of a link", () => {
+  it("drops control characters (?q=%00)", () => {
+    expect(parseCatalogueFilters(new URLSearchParams("q=%00")).searchQuery).toBe("");
+    expect(parseCatalogueFilters(new URLSearchParams("q=a%00b%0Ac")).searchQuery).toBe("abc");
+  });
+
+  it("cuts a very long search to the limit", () => {
+    const q = parseCatalogueFilters(new URLSearchParams(`q=${"a".repeat(5000)}`)).searchQuery;
+    expect(q).toHaveLength(200);
+  });
+});

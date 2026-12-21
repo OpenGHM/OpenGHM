@@ -129,7 +129,10 @@ export function TreeBrowserTable({
                     {f.name}
                   </a>
                 ) : (
-                  <span className="inline-flex items-center gap-2 font-mono text-[13px] break-all text-foreground">
+                  <span
+                    title={f.previewable ? undefined : "No preview for this file. Use its download button."}
+                    className="inline-flex items-center gap-2 font-mono text-[13px] break-all text-foreground"
+                  >
                     <FileIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     {f.name}
                   </span>

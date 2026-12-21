@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { publicSiteUrl } from "@/lib/public-url";
 import { getDataset, getModelInput } from "@/lib/repository/detail-data";
 import { fetchDatasetLinks, fetchWbmCode } from "@/lib/repository/actions";
+import { formatUtcLongDate } from "@/lib/repository/dates";
 import { startsNewDraft } from "@/lib/repository/wbm-code";
 import { PageBody } from "@/components/layout/page-hero";
 import { Footer } from "@/components/landing/footer";
@@ -208,11 +209,7 @@ export default async function DatasetDetailPage({
                 { label: "License", value: about.license, href: dataset.licenseUrl },
                 {
                   label: "Generated At",
-                  value: new Date(dataset.generatedAt).toLocaleDateString("en-US", {
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                  }),
+                  value: formatUtcLongDate(dataset.generatedAt),
                 },
                 {
                   label: "Model inputs",

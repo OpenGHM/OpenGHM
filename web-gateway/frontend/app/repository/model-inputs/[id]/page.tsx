@@ -23,7 +23,7 @@ import { ModelInputDownload } from "@/components/repository/download-card";
 import { DownloadUnavailable } from "@/components/repository/download-unavailable";
 import { ModelInputDatasetsTable } from "@/components/repository/model-input-datasets-table";
 import { ModelInputSources } from "@/components/repository/model-input-sources";
-import { formatLongDate } from "@/lib/workspace/time";
+import { formatUtcLongDate } from "@/lib/repository/dates";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -151,7 +151,7 @@ export default async function ModelInputDetailPage({
               rows={[
                 { label: "Category", value: category },
                 { label: "License", value: about.license, href: modelInput.licenseUrl },
-                { label: "Published", value: formatLongDate(about.datePublished) },
+                { label: "Published", value: formatUtcLongDate(about.datePublished) },
                 { label: "Temporal Coverage", value: temporalLabel, mono: true },
                 { label: "Slug", value: modelInput.slug, mono: true },
               ]}

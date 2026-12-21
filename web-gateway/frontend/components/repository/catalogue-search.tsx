@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MAX_SEARCH_LENGTH, sanitizeSearchQuery } from "@/lib/repository/catalogue";
 
 interface CatalogueSearchState {
   query: string;
@@ -80,7 +81,8 @@ export function CatalogueSearch() {
         aria-label="Search the repository"
         placeholder="Search titles, descriptions, keywords…"
         value={query}
-        onChange={(e) => onQueryChange(e.target.value)}
+        maxLength={MAX_SEARCH_LENGTH}
+        onChange={(e) => onQueryChange(sanitizeSearchQuery(e.target.value))}
         onKeyDown={(e) => {
           if (e.key === "Escape") e.currentTarget.blur();
         }}

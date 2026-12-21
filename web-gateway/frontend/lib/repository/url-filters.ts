@@ -15,6 +15,7 @@ import {
   CATALOGUE_FACET_KEYS,
   EMPTY_CATALOGUE_FILTERS,
   pickerFilterKeys,
+  sanitizeSearchQuery,
 } from "./catalogue";
 import { parseDecimalParam, parsePageNumber, parseUintParam } from "../url-params";
 import { regionFromNumbers } from "./region";
@@ -76,7 +77,7 @@ function allValues(params: URLSearchParams, key: string): string[] {
 export function parseCatalogueFilters(params: URLSearchParams): CatalogueFilterState {
   const state: CatalogueFilterState = {
     ...EMPTY_CATALOGUE_FILTERS,
-    searchQuery: params.get("q") ?? "",
+    searchQuery: sanitizeSearchQuery(params.get("q") ?? ""),
     yearStart: parseUintParam(params.get("year_start")),
     yearEnd: parseUintParam(params.get("year_end")),
     spatialResMin: parseDecimalParam(params.get("spatial_res_min")),

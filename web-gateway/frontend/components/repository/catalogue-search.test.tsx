@@ -34,6 +34,15 @@ describe("CatalogueSearch", () => {
     expect(document.querySelector("kbd")?.textContent).toBe("/");
   });
 
+  it("takes at most 200 characters and never passes a control character on", () => {
+    const { onQueryChange } = setup();
+    expect(search().maxLength).toBe(200);
+    fireEvent.change(search(), { target: { value: "a\u0000b" } });
+    expect(onQueryChange).toHaveBeenLastCalledWith("ab");
+    fireEvent.change(search(), { target: { value: "z".repeat(300) } });
+    expect(onQueryChange).toHaveBeenLastCalledWith("z".repeat(200));
+  });
+
   it("swaps the hint for a Clear search button once there is text", () => {
     const { onQueryChange } = setup("gpcc");
     expect(document.querySelector("kbd")).toBeNull();

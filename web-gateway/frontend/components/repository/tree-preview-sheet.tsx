@@ -58,7 +58,10 @@ export function TreePreviewSheet({
       <SheetContent className="sm:max-w-2xl">
         <SheetHeader>
           <SheetTitle className="break-all font-mono text-sm">{name}</SheetTitle>
-          <SheetDescription className="break-all font-mono text-xs">{file}</SheetDescription>
+          {/* The path adds nothing when the file sits in the root: the title is already all of it. */}
+          <SheetDescription className={file === name ? "sr-only" : "break-all font-mono text-xs"}>
+            {file === name ? "Preview of the file" : file}
+          </SheetDescription>
         </SheetHeader>
         <SheetBody>
           <PreviewBody

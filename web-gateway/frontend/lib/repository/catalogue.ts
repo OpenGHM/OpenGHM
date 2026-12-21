@@ -380,6 +380,27 @@ export function formatYearRange(start: number | null, end: number | null): strin
   return "";
 }
 
+// ─── The search text ─────────────────────────────────────────────────────────
+
+/**
+ * The longest search the box takes and a link carries. Longer would only make
+ * the request line too big for the server (431) and the chip too big for the
+ * page; no title or keyword is near it.
+ */
+export const MAX_SEARCH_LENGTH = 200;
+
+/** A search as typed or linked: control characters (`%00`) dropped, cut to `MAX_SEARCH_LENGTH`. */
+export function sanitizeSearchQuery(q: string): string {
+  // eslint-disable-next-line no-control-regex
+  return q.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, MAX_SEARCH_LENGTH);
+}
+
+/** Keeps only the selected categories the facets list; none are dropped while the facets hold no category at all. */
+export function knownCategories(selected: string[], facets: CatalogueFacets): string[] {
+  if (selected.length === 0 || !facets?.category?.length) return selected;
+  return selected.filter((v) => facets.category.some((o) => o.value === v));
+}
+
 // ─── Active-filter chips ─────────────────────────────────────────────────────
 
 export interface ActiveFilterChip {
@@ -404,7 +425,8 @@ export function activeFilterChips(
 
   for (const key of CATALOGUE_FACET_KEYS) {
     if (key in fixed) continue;
-    for (const value of filters[key]) {
+    const values = key === "category" ? knownCategories(filters[key], facets) : filters[key];
+    for (const value of values) {
       const option = facets[key].find((o) => o.value === value);
       chips.push({
         id: `${key}:${value}`,

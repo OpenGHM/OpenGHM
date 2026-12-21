@@ -385,6 +385,21 @@ describe("TreeBrowser preview", () => {
   });
 });
 
+describe("TreeBrowser missing ?file=", () => {
+  it("says a file the whole folder lacks is not in the tree, even when the preview route calls it binary", async () => {
+    serve({ "": [ROOT] });
+    vi.mocked(fetchTreePreview).mockResolvedValue(preview({ kind: "binary", text: null }));
+    setup(`${PATHNAME}?file=x.nc`);
+    await screen.findByText("metadata.json");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("This file is not in the tree.")).toBeTruthy();
+    expect(within(dialog).queryByRole("link", { name: "Download" })).toBeNull();
+    // The path is the title already: it is not said twice.
+    expect(within(dialog).getByText("x.nc").className).toContain("font-mono");
+    expect(within(dialog).getAllByText("x.nc").filter((e) => !e.className.includes("sr-only"))).toHaveLength(1);
+  });
+});
+
 describe("TreeBrowser selection", () => {
   const box = (name: string) => screen.getByRole("checkbox", { name });
 

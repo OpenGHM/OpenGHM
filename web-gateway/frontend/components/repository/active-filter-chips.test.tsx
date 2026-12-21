@@ -86,3 +86,18 @@ describe("ActiveFilterChips", () => {
     expect(screen.getByRole("button", { name: /Remove filter/ }).className).toContain("h-10");
   });
 });
+
+describe("ActiveFilterChips long search", () => {
+  it("lets a long search chip shrink and keeps Clear all on one line", () => {
+    const { container } = setup(filters({ searchQuery: "x".repeat(150) }));
+    const li = container.querySelector("li")!;
+    expect(li.className).toContain("min-w-0");
+    expect(li.className).toContain("max-w-full");
+    expect(screen.getByRole("button", { name: "Clear all" }).className).toContain("whitespace-nowrap");
+  });
+
+  it("leaves a category the facets do not list out of the chips", () => {
+    setup(filters({ category: ["nope"] }));
+    expect(screen.queryByRole("button", { name: /Category: nope/ })).toBeNull();
+  });
+});

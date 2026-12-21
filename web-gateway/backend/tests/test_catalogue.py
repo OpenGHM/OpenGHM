@@ -603,6 +603,15 @@ def test_selected_value_with_no_match_is_listed_with_zero(items):
     assert "streamAge" not in {o.value for o in _run(items, tag=["test"]).facets.output}
 
 
+def test_unknown_selected_category_is_not_offered(items):
+    # ?category=nope: no item has it and the closed list lacks it, so it is no 0-count option
+    resp = _run(items, category=["nope"])
+    assert "nope" not in _facet(resp, "category")
+    # a category of the closed list that no item has is still offered with zero
+    resp = _run(items, category=["Glaciers"])
+    assert "Glaciers" in _facet(resp, "category")
+
+
 def test_year_bounds_cover_the_whole_catalogue_not_the_filter(items):
     assert _run(items).facets.yearBounds.model_dump() == {"min": 1980, "max": 2019}
     assert _run(items, q="zeta").facets.yearBounds.model_dump() == {"min": 1980, "max": 2019}

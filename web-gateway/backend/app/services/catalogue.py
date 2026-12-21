@@ -294,6 +294,10 @@ def build_facets(items: list[Item], query: CatalogueQuery) -> CatalogueFacets:
             for value in {v for v, _ in extract(item)}:
                 counts[value] = counts.get(value, 0) + 1
         for value in query.selected.get(facet, ()):
+            # A selected category no item has and the closed list lacks is not offered,
+            # so the gateway can tell it is unknown and drop it (it is not a 0-count option).
+            if facet == "category" and value not in labels[facet] and value not in tops_in_order():
+                continue
             counts.setdefault(value, 0)
         if facet == "type":
             groups[facet] = [

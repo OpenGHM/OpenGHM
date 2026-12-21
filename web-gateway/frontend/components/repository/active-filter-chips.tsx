@@ -24,16 +24,16 @@ export function ActiveFilterChips({
   if (chips.length === 0) return null;
 
   return (
-    <ul aria-label="Active filters" className="flex flex-wrap items-center gap-1.5">
+    <ul aria-label="Active filters" className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {chips.map((chip) => (
-        <li key={chip.id}>
+        <li key={chip.id} className="min-w-0 max-w-full">
           <button
             type="button"
             aria-label={`Remove filter: ${chip.label}`}
             onClick={() => onChange(chip.remove)}
-            className="inline-flex h-10 max-w-full items-center gap-1.5 rounded-full bg-hero pr-2 pl-3 text-[12.5px] font-medium text-white outline-none transition-colors hover:bg-hero/85 focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:h-8"
+            className="inline-flex h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-hero pr-2 pl-3 text-[12.5px] font-medium text-white outline-none transition-colors hover:bg-hero/85 focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none sm:h-8"
           >
-            <span className="truncate">{chip.label}</span>
+            <span className="min-w-0 truncate" title={chip.label}>{chip.label}</span>
             <span
               aria-hidden="true"
               className="grid size-4 shrink-0 place-items-center rounded-full bg-white/15"
@@ -43,11 +43,11 @@ export function ActiveFilterChips({
           </button>
         </li>
       ))}
-      <li>
+      <li className="shrink-0">
         <button
           type="button"
           onClick={onClearAll}
-          className="inline-flex h-10 items-center rounded-md px-2 text-[13px] font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-8"
+          className="inline-flex h-10 items-center whitespace-nowrap rounded-md px-2 text-[13px] font-medium text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-8"
         >
           Clear all
         </button>

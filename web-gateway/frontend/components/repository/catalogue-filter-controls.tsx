@@ -143,7 +143,11 @@ export function FacetCheckboxList({
 }) {
   const [expanded, setExpanded] = useState(false);
 
-  const all = useMemo(() => withSelected(options, selected), [options, selected]);
+  // A category is one of a closed list: a selected one the facets lack is not a row.
+  const all = useMemo(
+    () => (facetKey === "category" && options.length > 0 ? options : withSelected(options, selected)),
+    [facetKey, options, selected]
+  );
   const children = useMemo(() => {
     const byParent = new Map<string, CatalogueFacetOption[]>();
     for (const o of nested?.options ?? []) {

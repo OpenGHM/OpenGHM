@@ -81,6 +81,17 @@ export function TreeBrowser({
   // `binary` for what it will not show.
   const preview = useFilePreview(kind, id, file, open ? open.previewable : true);
 
+  // The whole folder is loaded and does not hold the file: it is not there,
+  // whatever the preview route says of a name it cannot read (`binary` for .nc).
+  const missingFile =
+    file !== null &&
+    !open &&
+    view.status === "ready" &&
+    view.listing.nextCursor === null;
+  const previewView: PreviewView = missingFile
+    ? { status: "error", code: "path_not_found" }
+    : preview.view;
+
   const close = () => {
     const href = treeHref(pathname, folder);
     window.history.pushState(null, "", href);
@@ -175,8 +186,8 @@ export function TreeBrowser({
 
       <TreePreviewSheet
         file={file}
-        url={url}
-        view={preview.view}
+        url={missingFile ? null : url}
+        view={previewView}
         rootHref={rootHref}
         onClose={close}
         onRetry={preview.retry}
