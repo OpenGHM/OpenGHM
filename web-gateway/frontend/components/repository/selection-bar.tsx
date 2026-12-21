@@ -16,7 +16,7 @@ import { CONFIRM_BYTES, limitLabel, selectionS3Command, selectionTotals } from "
 import { S3Command } from "@/components/repository/s3-command";
 import { useDownload } from "@/components/download/download-provider";
 import type { DownloadJob } from "@/lib/download/engine";
-import { archiveRoute } from "@/lib/repository/tree-browse";
+import { archiveRoute, zipName } from "@/lib/repository/tree-browse";
 import { useFileDownload } from "@/components/repository/tree-file-actions";
 import type { FileSource, ListedFile } from "@/lib/repository/types";
 import type { TreeSelection } from "@/components/repository/use-tree-selection";
@@ -50,7 +50,10 @@ export function SelectionBar({
   files,
   selection,
   className,
+  label,
 }: {
+  /** The artifact's name: the ZIP is named for it (with a short id) when given. */
+  label?: string;
   kind: FileSource;
   id: string;
   /** The folder viewed, as in `?path=`: what the names are entries of. */
@@ -76,7 +79,7 @@ export function SelectionBar({
     }
     const job: DownloadJob = {
       title: `${names.length.toLocaleString("en-US")} ${names.length === 1 ? "entry" : "entries"} · ${formatBytes(totals.bytes)} as one ZIP`,
-      filename: `${id}-${names.length === 1 ? names[0].replace(/\/$/, "") : "files"}.zip`,
+      filename: zipName(label, id, names.length === 1 ? names[0].replace(/\/$/, "") : "files"),
       url: archiveRoute(kind, id),
       method: "POST",
       fields: [["folder", folder], ...names.map((name): [string, string] => ["names", name])],

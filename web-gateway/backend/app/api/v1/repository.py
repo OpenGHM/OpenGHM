@@ -66,6 +66,7 @@ from app.services import (
     draft_basis,
     job_script,
     model_parameters,
+    publish,
     published_answer,
     run_start,
     run_storage,
@@ -205,8 +206,22 @@ async def archive_request(request: Request) -> tuple[str, list[str]]:
     return folder, names
 
 
+def _archive_filename(archive_filename: str, artifact_id: str, doc: dict) -> str:
+    """The ZIP's name with the artifact's slug and a short id where the plain
+    archive name has the 64-character id: ``<slug>-<8 of the id>-<stem>.zip``.
+    A document with no usable slug keeps the id."""
+    document = doc.get("document") or {}
+    name = (document.get("about") or {}).get("name")
+    # The page's own title makes the name, the same slug the gateway's front end makes of it.
+    slug = publish.slugify(name, artifact_id) if isinstance(name, str) and name.strip() else document.get("slug")
+    prefix = f"{artifact_id}-"
+    if not isinstance(slug, str) or not slug or not archive_filename.startswith(prefix):
+        return archive_filename
+    return f"{slug}-{artifact_id[:8]}-{archive_filename[len(prefix):]}"
+
+
 async def _browse_archive(
-    kind: tree_browse.Kind, artifact_id: str, request: Request
+    kind: tree_browse.Kind, artifact_id: str, request: Request, doc: dict | None = None
 ) -> StreamingResponse:
     """The entries asked for, of a folder, as a ZIP, streamed. Besides the
     summary's own answers (a missing folder or name is ``path_not_found``, a bad
@@ -244,7 +259,9 @@ async def _browse_archive(
             },
         ) from exc
     headers = {
-        "Content-Disposition": tree_archive.content_disposition(archive.filename),
+        "Content-Disposition": tree_archive.content_disposition(
+            _archive_filename(archive.filename, artifact_id, doc or {})
+        ),
         "Cache-Control": "no-store",
     }
     if archive.length is not None:
@@ -1057,9 +1074,10 @@ async def post_dataset_folder_archive(dataset_id: str, request: Request) -> Stre
     form can carry up to 1000 names; the body is a form or JSON (see
     ``archive_request``). Open."""
     db = get_db()
-    if await db["datasets"].find_one({"_id": dataset_id}) is None:
+    doc = await db["datasets"].find_one({"_id": dataset_id})
+    if doc is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found")
-    return await _browse_archive("snapshots", dataset_id, request)
+    return await _browse_archive("snapshots", dataset_id, request, doc)
 
 
 @router.post("/datasets/{dataset_id}/published-answer")
@@ -1266,9 +1284,10 @@ async def get_model_input_folder_summary(
 async def post_model_input_folder_archive(model_input_id: str, request: Request) -> StreamingResponse:
     """The model-input sibling of ``post_dataset_folder_archive``."""
     db = get_db()
-    if await db["model_inputs"].find_one({"_id": model_input_id}) is None:
+    doc = await db["model_inputs"].find_one({"_id": model_input_id})
+    if doc is None:
         raise HTTPException(status_code=404, detail=f"Model input '{model_input_id}' not found")
-    return await _browse_archive("model-inputs", model_input_id, request)
+    return await _browse_archive("model-inputs", model_input_id, request, doc)
 
 
 @router.post(

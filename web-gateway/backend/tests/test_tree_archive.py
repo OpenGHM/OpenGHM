@@ -1178,3 +1178,18 @@ def test_a_stream_closed_between_pieces_cancels_what_is_in_flight(bucket, reads)
         assert tree_archive._active == 0
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("group", ["datasets", "model-inputs"])
+def test_the_zip_is_named_for_the_slug_and_a_short_id(http, bucket, group):
+    artifact_id = SNAPSHOT_ID if group == "datasets" else MODEL_INPUT_ID
+    kind = "snapshots" if group == "datasets" else "model-inputs"
+    seed_root(bucket, kind, artifact_id)
+    collection = repository_router.get_db()["datasets" if group == "datasets" else "model_inputs"]
+    collection.docs[artifact_id]["document"]["about"] = {"name": "My Snapshot (v2)"}
+    response = select(http, "", ["metadata.json", "wbm_init/"], group=group, artifact_id=artifact_id)
+    assert response.status_code == 200
+    assert (
+        response.headers["content-disposition"]
+        == f'attachment; filename="my-snapshot-v2-{artifact_id[:8]}-files.zip"'
+    )

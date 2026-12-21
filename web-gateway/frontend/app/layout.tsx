@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
+import { SkipLink } from "@/components/layout/skip-link";
 import { DevelopmentNotice } from "@/components/layout/development-notice";
 import { siteFeatures } from "@/lib/features";
 
@@ -35,6 +36,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
+        <SkipLink />
         <DevelopmentNotice />
         <Providers features={siteFeatures()}>{children}</Providers>
       </body>

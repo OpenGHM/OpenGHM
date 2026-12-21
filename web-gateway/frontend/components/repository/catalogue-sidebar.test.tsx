@@ -740,6 +740,27 @@ describe("CatalogueSidebar region", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("flags text that is no number while it is still being typed, but not a lone minus", () => {
+    setupBox();
+    open();
+    fireEvent.focus(field("North"));
+    type("North", "-");
+    expect(screen.queryByText("Enter a number")).toBeNull();
+    type("North", "abc");
+    expect(screen.getByText("Enter a number")).toBeTruthy();
+  });
+
+  it("says a partly filled box is not applied, once the fields are left", () => {
+    const { onChange } = setupBox();
+    open();
+    fireEvent.focus(field("North"));
+    type("North", "45");
+    expect(screen.queryByText("Fill in all four edges to apply the region.")).toBeNull();
+    fireEvent.blur(field("North"));
+    expect(screen.getByText("Fill in all four edges to apply the region.")).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("refuses a south above the north, on South, and applies once it is fixed", () => {
     const { onChange } = setupBox(filters(BOX));
     type("South", "50");

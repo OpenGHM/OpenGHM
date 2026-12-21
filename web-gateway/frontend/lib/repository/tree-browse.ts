@@ -137,3 +137,20 @@ export function treeFailureCode(error: unknown, unavailable: TreeErrorCode): Tre
   if (response?.status === 404) return "not_found";
   return unavailable;
 }
+
+
+/**
+ * The name a ZIP is saved under: `<slug of the artifact's name>-<8 of its id>-<stem>.zip`,
+ * as the backend names it. With no usable name, the whole id stands in.
+ */
+export function zipName(label: string | undefined, id: string, stem: string): string {
+  const slug = (label ?? "")
+    .normalize("NFKD")
+    .replace(/[^\x00-\x7f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[-_.]+|[-_.]+$/g, "")
+    .slice(0, 100);
+  return slug ? `${slug}-${id.slice(0, 8)}-${stem}.zip` : `${id}-${stem}.zip`;
+}

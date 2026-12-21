@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { publicSiteUrl } from "@/lib/public-url";
 import { fetchModelInputLinks } from "@/lib/repository/actions";
-import { getModelInput } from "@/lib/repository/detail-data";
+import { getModelInput, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
 import { PageBody } from "@/components/layout/page-hero";
 import { Footer } from "@/components/landing/footer";
 import { Button } from "@/components/ui/button";
@@ -43,7 +42,7 @@ export default async function ModelInputDetailPage({
     getModelInput(id),
     fetchModelInputLinks(id).catch(() => undefined),
   ]);
-  if (!modelInput) notFound();
+  if (!modelInput) return redirectToOtherKindOrNotFound("model-input", id, "");
 
   const { about, category, coverage, datasets, networks } = modelInput;
   const subcategoryCount = new Set(datasets.map((d) => d.subcategory).filter(Boolean)).size;

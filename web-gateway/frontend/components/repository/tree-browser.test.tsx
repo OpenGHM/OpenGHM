@@ -385,6 +385,34 @@ describe("TreeBrowser preview", () => {
   });
 });
 
+describe("TreeBrowser focus", () => {
+  it("moves focus to the folder's name in the breadcrumb after entering a folder", async () => {
+    serve({
+      "": [ROOT],
+      "wbm_output/": [listing("wbm_output/", { files: [file("wbm_output/a.txt")] })],
+    });
+    setup();
+    const link = await screen.findByRole("link", { name: "wbm_output/" });
+    link.focus();
+    fireEvent.click(link);
+    await screen.findByText("a.txt");
+    await waitFor(() => expect(document.activeElement).toBe(crumbs().getByText("wbm_output")));
+  });
+
+  it("returns focus to the file's row when the preview is closed", async () => {
+    serve({ "": [ROOT] });
+    vi.mocked(fetchTreePreview).mockResolvedValue(preview());
+    setup();
+    const link = await screen.findByRole("link", { name: "metadata.json" });
+    link.focus();
+    fireEvent.click(link);
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "metadata.json" })));
+  });
+});
+
 describe("TreeBrowser missing ?file=", () => {
   it("says a file the whole folder lacks is not in the tree, even when the preview route calls it binary", async () => {
     serve({ "": [ROOT] });

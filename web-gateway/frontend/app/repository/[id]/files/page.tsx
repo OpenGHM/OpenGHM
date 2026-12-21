@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { getDataset } from "@/lib/repository/detail-data";
+import { getDataset, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
 import { PageBody } from "@/components/layout/page-hero";
 import { Footer } from "@/components/landing/footer";
 import { Button } from "@/components/ui/button";
@@ -24,7 +23,7 @@ export default async function DatasetFilesPage({
 }) {
   const { id } = await params;
   const dataset = await getDataset(id);
-  if (!dataset) notFound();
+  if (!dataset) return redirectToOtherKindOrNotFound("snapshot", id, "/files");
   const { name } = dataset.about;
 
   return (

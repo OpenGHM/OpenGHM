@@ -92,6 +92,32 @@ export function TreeBrowser({
     ? { status: "error", code: "path_not_found" }
     : preview.view;
 
+  // Entering a folder swaps the row that held focus for another, and focus
+  // falls to the page. The folder's own name in the breadcrumb takes it.
+  const heading = useRef<HTMLSpanElement | null>(null);
+  const shownFolder = useRef(folder);
+  useEffect(() => {
+    if (shownFolder.current === folder) return;
+    shownFolder.current = folder;
+    const active = document.activeElement;
+    if (!active || active === document.body) heading.current?.focus({ preventScroll: true });
+  }, [folder]);
+
+  // Closing the preview returns focus to the row that opened it (the dialog
+  // has no trigger to return it to, the URL opened it).
+  const lastFile = useRef<string | null>(null);
+  if (file) lastFile.current = file;
+  const focusOpener = () => {
+    const path = lastFile.current;
+    if (!path) return false;
+    const row = Array.from(document.querySelectorAll<HTMLElement>("[data-tree-file]")).find(
+      (el) => el.dataset.treeFile === path,
+    );
+    if (!row) return false;
+    row.focus();
+    return true;
+  };
+
   const close = () => {
     const href = treeHref(pathname, folder);
     window.history.pushState(null, "", href);
@@ -106,6 +132,7 @@ export function TreeBrowser({
               <Crumb
                 href={rootHref}
                 current={folder === ""}
+                currentRef={heading}
                 label={
                   <>
                     <Home className="size-3.5" aria-hidden="true" />
@@ -118,6 +145,7 @@ export function TreeBrowser({
                   key={c.path}
                   href={treeHref(pathname, c.path)}
                   current={c.path === folder}
+                  currentRef={heading}
                   label={c.name}
                   separator
                 />
@@ -142,6 +170,7 @@ export function TreeBrowser({
                   <SelectionBar
                     kind={kind}
                     id={id}
+                    label={name}
                     folder={folder}
                     files={view.listing.files}
                     selection={selection}
@@ -191,6 +220,7 @@ export function TreeBrowser({
         rootHref={rootHref}
         onClose={close}
         onRetry={preview.retry}
+        onCloseFocus={focusOpener}
       />
     </>
   );
@@ -201,9 +231,11 @@ function Crumb({
   current,
   label,
   separator = false,
+  currentRef,
 }: {
   href: string;
   current: boolean;
+  currentRef?: React.Ref<HTMLSpanElement>;
   label: React.ReactNode;
   separator?: boolean;
 }) {
@@ -211,14 +243,19 @@ function Crumb({
     <li className="flex items-center gap-1">
       {separator && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />}
       {current ? (
-        <span aria-current="page" className="inline-flex items-center gap-1 font-medium text-foreground">
+        <span
+          ref={currentRef}
+          tabIndex={-1}
+          aria-current="page"
+          className="inline-flex items-center gap-1 font-medium text-foreground outline-none"
+        >
           {label}
         </span>
       ) : (
         <a
           href={href}
           onClick={pushOnPlainClick(href)}
-          className="inline-flex items-center gap-1 text-primary hover:text-primary-hover hover:underline"
+          className="inline-flex items-center gap-1 rounded text-primary outline-none hover:text-primary-hover hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {label}
         </a>

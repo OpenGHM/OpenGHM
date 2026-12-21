@@ -677,6 +677,13 @@ export function RegionFilter({
   const active = north !== null || south !== null || east !== null || west !== null;
   const errors = regionErrors(text);
   const anyText = REGION_EDGES.some((e) => text[e].trim() !== "");
+  // Some edges typed and some not: the box is not applied, and once the user has left the fields
+  // the form says why (an invalid edge already has its own message).
+  const incomplete =
+    anyText &&
+    focused === null &&
+    Object.keys(errors).length === 0 &&
+    REGION_EDGES.some((e) => text[e].trim() === "");
 
   const edit = (edge: RegionEdge, value: string) => {
     const next = { ...text, [edge]: value };
@@ -707,7 +714,9 @@ export function RegionFilter({
       <div className="grid grid-cols-2 gap-2">
         {REGION_EDGES.map((edge) => {
           const id = `${idBase}-${edge}`;
-          const message = focused === edge ? null : (errors[edge] ?? null);
+          // While typing, "-" or "1." are on the way to a number; text that no number starts with is not.
+          const notNumeric = /[^0-9.+\-\s]/.test(text[edge]);
+          const message = focused === edge && !notNumeric ? null : (errors[edge] ?? null);
           const invalid = errors[edge] !== undefined;
           return (
             <div key={edge} className="min-w-0">
@@ -737,6 +746,11 @@ export function RegionFilter({
           );
         })}
       </div>
+      {incomplete && (
+        <p role="status" className="text-xs text-destructive">
+          Fill in all four edges to apply the region.
+        </p>
+      )}
       <p id={hintId} className="text-xs text-muted-foreground">
         Decimal degrees (EPSG:4326). Matches anything whose coverage overlaps the box, edges
         included. Applies once all four are valid; West above East crosses the antimeridian.

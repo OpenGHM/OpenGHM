@@ -132,3 +132,12 @@ describe("corner cases: paths that need escaping", () => {
     );
   });
 });
+
+describe("zipName", () => {
+  it("names the ZIP for the artifact's slug, a short id and what is in it", async () => {
+    const { zipName } = await import("./tree-browse");
+    expect(zipName("WBM Storage (v2.0.0)", "a1b2c3d4e5f6", "files")).toBe("wbm-storage-v2.0.0-a1b2c3d4-files.zip");
+    expect(zipName(undefined, "a1b2c3d4e5f6", "daily")).toBe("a1b2c3d4e5f6-daily.zip");
+    expect(zipName("日本語", "a1b2c3d4e5f6", "files")).toBe("a1b2c3d4e5f6-files.zip");
+  });
+});

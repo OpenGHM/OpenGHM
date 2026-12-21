@@ -40,6 +40,7 @@ export function TreePreviewSheet({
   rootHref,
   onClose,
   onRetry,
+  onCloseFocus,
 }: {
   /** The open file's path from the tree's root; null closes the sheet. */
   file: string | null;
@@ -49,13 +50,22 @@ export function TreePreviewSheet({
   rootHref: string;
   onClose: () => void;
   onRetry: () => void;
+  /** Where focus goes when the sheet closes; return true when it was put somewhere. */
+  onCloseFocus?: () => boolean;
 }) {
   // A file known to be missing or malformed has nothing to download (an unreachable store may still have it).
   const missing = view.status === "error" && view.code !== "preview_unavailable";
   const name = file ? file.slice(file.lastIndexOf("/") + 1) : "";
   return (
     <Sheet open={file !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="sm:max-w-2xl">
+      <SheetContent
+        className="sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          // The sheet is opened by the URL, not by a trigger, so there is nothing
+          // for the dialog to return focus to: the row that opened it gets it.
+          if (onCloseFocus?.()) event.preventDefault();
+        }}
+      >
         <SheetHeader>
           <SheetTitle className="break-all font-mono text-sm">{name}</SheetTitle>
           {/* The path adds nothing when the file sits in the root: the title is already all of it. */}

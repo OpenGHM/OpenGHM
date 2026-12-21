@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { publicSiteUrl } from "@/lib/public-url";
-import { getDataset, getModelInput } from "@/lib/repository/detail-data";
+import { getDataset, getModelInput, redirectToOtherKindOrNotFound } from "@/lib/repository/detail-data";
 import { fetchDatasetLinks, fetchWbmCode } from "@/lib/repository/actions";
 import { formatUtcLongDate } from "@/lib/repository/dates";
 import { startsNewDraft } from "@/lib/repository/wbm-code";
@@ -48,7 +47,7 @@ export default async function DatasetDetailPage({
 }) {
   const { id } = await params;
   const dataset = await getDataset(id);
-  if (!dataset) notFound();
+  if (!dataset) return redirectToOtherKindOrNotFound("snapshot", id, "");
 
   const { about, simulation, uses, runtime } = dataset;
   // The snapshot links its model inputs by id. Show each one's catalogue name and
