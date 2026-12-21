@@ -224,9 +224,9 @@ export function PointSamplingDetail({
         )}
         {sampling.state === "done" && (
           <p className="font-medium">
+            {/* The headline already says how many points were sampled and how many were outside
+                (`point_sampling.summarise`), so the counts are not said again beside it. */}
             {result?.headline ?? "The point sampling is done."}
-            {result?.counts &&
-              ` ${result.counts.ok} of ${result.counts.asked} points on the network${result.counts.outside > 0 ? `, ${result.counts.outside} outside` : ""}.`}
             {seconds && <span className="font-normal text-muted-foreground"> It took {seconds}.</span>}
           </p>
         )}

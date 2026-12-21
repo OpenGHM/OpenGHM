@@ -53,8 +53,11 @@ export function buildLogBox(input: {
   earlierJobs?: boolean;
   /** SLURM has given the job an id: the gateway's sbatch is over. */
   sent?: boolean;
+  /** The page shows one notice, with one Retry, when Anvil cannot be reached: a stream that
+   *  failed for that reason then says so in a line, without a Retry of its own. */
+  sharedAnvilNotice?: boolean;
 }): LogBox {
-  const { states, status, files, failure, job, earlierJobs = false, sent = true } = input;
+  const { states, status, files, failure, job, earlierJobs = false, sent = true, sharedAnvilNotice = false } = input;
   const all = LOG_SOURCES.map((s) => states[s.stream]);
 
   if (!logsReadable(status) && !earlierJobs && all.every((s) => isEmptyText(s.text))) {
@@ -103,7 +106,9 @@ export function buildLogBox(input: {
     }
     out.push(...rows, ...extra);
     if (rows.length === 0 && extra.length === 0) out.push(...missing(state));
-    if (state.error) {
+    if (state.error && state.unreachable && sharedAnvilNotice) {
+      out.push({ kind: "note", text: `(the ${sourceLabel(stream)} could not be read: Anvil could not be reached)` });
+    } else if (state.error) {
       out.push({
         kind: "note",
         text: `The ${sourceLabel(stream)} could not be read: ${state.error}`,

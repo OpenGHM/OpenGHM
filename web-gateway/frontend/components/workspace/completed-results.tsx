@@ -66,9 +66,9 @@ export function CompletedResults({
       <div className="flex flex-wrap items-center justify-between gap-x-7 gap-y-2.5">
         {output ? (
           <div className="flex gap-7">
-            <Stat value={output.file_count} label="files" />
+            <Stat value={output.file_count} label="files in output" />
             <Stat value={output.nc_count} label=".nc files" />
-            <Stat value={formatBytes(output.total_bytes)} label="total" />
+            <Stat value={formatBytes(output.total_bytes)} label="output size" />
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -81,7 +81,8 @@ export function CompletedResults({
 
       {size && (
         <p className="text-sm text-muted-foreground">
-          On scratch: <span className="font-medium text-foreground">{size}</span>
+          Whole run folder on scratch (output, inputs and logs):{" "}
+          <span className="font-medium text-foreground">{size}</span>
         </p>
       )}
 

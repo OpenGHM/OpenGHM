@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronDown, Download, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CopyButton } from "@/components/workspace/copy-button";
+import { useAnvilReach, useOnAnvilRetry, useReportAnvil } from "@/components/workspace/anvil-reach";
 import { LogBlock, LogSkeleton } from "@/components/workspace/log-block";
 import { useLiveJobContext } from "@/components/workspace/live-job-provider";
 import { SessionExpiredBanner } from "@/components/workspace/session-expired-banner";
@@ -66,9 +67,30 @@ export function LogViewer({ previewLogs }: { previewLogs?: Partial<Record<LogStr
     [previewLogs]
   );
   const states = preview ? previewStates : logs.states;
+  // Anvil not answering is told once by the page's notice, whose Retry reads the logs again.
+  const anvilReach = useAnvilReach();
+  const sharedNotice = anvilReach !== null;
+  const unreachable = !preview && LOG_SOURCES.some(({ stream }) => states[stream].unreachable === true);
+  useReportAnvil("logs", unreachable);
+  const { retry: retryLogs } = logs;
+  useOnAnvilRetry(
+    useCallback(() => {
+      retryLogs();
+    }, [retryLogs])
+  );
   const box = useMemo(
-    () => buildLogBox({ states, status, files: view.files, failure: view.failure, job, earlierJobs, sent: slurmJobId !== null }),
-    [states, status, view.files, view.failure, job, earlierJobs, slurmJobId]
+    () =>
+      buildLogBox({
+        states,
+        status,
+        files: view.files,
+        failure: view.failure,
+        job,
+        earlierJobs,
+        sent: slurmJobId !== null,
+        sharedAnvilNotice: sharedNotice,
+      }),
+    [states, status, view.files, view.failure, job, earlierJobs, slurmJobId, sharedNotice]
   );
   const text = box.kind === "rows" ? rowsToText(box.rows) : "";
 

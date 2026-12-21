@@ -30,8 +30,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("a run's file routes (ADR 0040)", () => {
-  it("answer 401 session_expired without calling the backend when there is no session", async () => {
-    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false });
+  it("answer 401 not_signed_in to a visitor who never signed in", async () => {
+    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false, hadSession: false });
+    vi.stubGlobal("fetch", vi.fn());
+    const res = await list(new Request("http://app.test/x?path=a/"), params());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ code: "not_signed_in", message: "Sign in to see this." });
+  });
+
+  it("answer 401 session_expired without calling the backend when the session's token is dead", async () => {
+    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false, hadSession: true });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     for (const res of [

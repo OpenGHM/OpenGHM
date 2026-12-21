@@ -207,6 +207,7 @@ describe("the words for a refusal", () => {
 
   it("names an unreachable Anvil and falls back for the rest", () => {
     expect(describeProblem(503, { detail: { code: "anvil_unreachable", message: "x" } }).message).toMatch(/Anvil could not be reached/);
+    expect(describeProblem(503, { detail: { code: "anvil_unreachable", message: "x" } })).toMatchObject({ unreachable: true });
     expect(describeProblem(500, null)).toEqual({ kind: "error", message: "The output could not be read. Try again." });
   });
 });
@@ -250,5 +251,12 @@ describe("isOutputInventory", () => {
     for (const bad of [null, [], "x", {}, { ...inventory, variables: {} }, { ...inventory, grid: {} }, { ...inventory, ramps: [1] }, { ...inventory, variables: [{ name: "a" }] }, { ...inventory, resolutions: { yearly: { years: "2000" } } }]) {
       expect(isOutputInventory(bad)).toBe(false);
     }
+  });
+});
+
+describe("stepsFor in years before 100", () => {
+  it("gives year 0 its leap day, not the 365 days of 1900", () => {
+    // Date.UTC would read year 0 as 1900, which has no 29 February.
+    expect(stepsFor("daily", [0]).length).toBe(366);
   });
 });

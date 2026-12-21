@@ -140,6 +140,16 @@ describe("a source with nothing to show", () => {
     expect(rows.filter((r) => r.kind === "note" && r.retry)).toHaveLength(1);
   });
 
+  it("tells an unreachable Anvil in one line, without its own Retry, when the page has the shared notice", () => {
+    const down = { ...INITIAL_STREAM, loaded: true, error: "Anvil could not be reached.", unreachable: true };
+    const shared = buildLogBox({ states: states({ stdout: down, wbm: down, stderr: down }), status: "COMPLETED", files: null, failure: null, sharedAnvilNotice: true });
+    expect(rowsOf(shared).filter((r) => r.kind === "note" && r.retry)).toHaveLength(0);
+    expect(texts(shared)).toContain("(the Job output could not be read: Anvil could not be reached)");
+    // alone (no notice on the page) each stream keeps its Retry
+    const alone = build({ stdout: down, wbm: down, stderr: down });
+    expect(rowsOf(alone).filter((r) => r.kind === "note" && r.retry)).toHaveLength(3);
+  });
+
   it("says one muted line when a read failed and nothing was read", () => {
     const failed = { ...INITIAL_STREAM, loaded: true, error: "Couldn't reach the gateway." };
     const rows = rowsOf(build({ stdout: failed }));

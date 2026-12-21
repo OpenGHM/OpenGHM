@@ -24,7 +24,7 @@ const INITIAL_STATES: LogStates = {
 
 type Action =
   | { type: "chunk"; stream: LogStream; chunk: JobLogChunk }
-  | { type: "error"; stream: LogStream; message: string }
+  | { type: "error"; stream: LogStream; message: string; unreachable?: boolean }
   /** The job shown changed: what was read of its streams is not theirs. */
   | { type: "reset"; streams: readonly LogStream[] };
 
@@ -41,7 +41,7 @@ function reducer(states: LogStates, action: Action): LogStates {
     [action.stream]:
       action.type === "chunk"
         ? applyChunk(current, action.chunk)
-        : { ...current, loaded: true, error: action.message },
+        : { ...current, loaded: true, error: action.message, unreachable: action.unreachable === true },
   };
 }
 
@@ -155,6 +155,7 @@ export function useJobLogs({
               result.reason === "not_found"
                 ? "This simulation no longer exists."
                 : result.message || "Couldn't read the log.",
+            unreachable: result.reason === "error" && result.code === "anvil_unreachable",
           });
           return result.reason === "not_found" ? "stop" : "error";
         }

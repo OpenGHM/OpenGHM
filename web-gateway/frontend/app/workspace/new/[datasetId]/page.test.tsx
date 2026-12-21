@@ -15,6 +15,9 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
+  redirect: (to: string) => {
+    throw new Error(`NEXT_REDIRECT ${to}`);
+  },
 }));
 vi.mock("@/components/landing/header", () => ({ Header: () => <header /> }));
 vi.mock("@/components/landing/footer", () => ({ Footer: () => <footer /> }));
@@ -45,6 +48,16 @@ describe("opening /workspace/new/<snapshot id>", () => {
     expect(screen.getByRole("link", { name: "Choose another model snapshot" }).getAttribute("href")).toBe("/workspace/new/snapshots");
     expect(screen.queryByTestId("wizard")).toBeNull();
     expect(fetchDatasetById).not.toHaveBeenCalled();
+  });
+
+  it("is the app's own not-found for an id that is not valid percent-encoding", async () => {
+    await expect(open("%E0%A4%A")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(previewDraft).not.toHaveBeenCalled();
+  });
+
+  it("sends an upper-case snapshot id to the lower-case address", async () => {
+    const digest = "79c8e00ba8bcef36dc0dd39e7209b92975e0e95893ca8d9d6d55343fcf1e389c";
+    await expect(open(digest.toUpperCase())).rejects.toThrow(`NEXT_REDIRECT /workspace/new/${digest}`);
   });
 
   it("still throws for a failure it has no page for, so the route's error boundary shows it", async () => {

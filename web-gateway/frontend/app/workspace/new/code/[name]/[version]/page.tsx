@@ -11,6 +11,7 @@ import { previewCodeDraft } from "@/lib/jobs/actions";
 import { basisRef } from "@/lib/jobs/basis";
 import { submitBlockedReason } from "@/lib/jobs/compute";
 import { codeContext } from "@/lib/workspace/code-context";
+import { decodeSegment } from "@/lib/workspace/route-param";
 import { newCodeWizardPath, parseAnchor } from "@/lib/workspace/draft-wizard";
 
 export const metadata: Metadata = { title: "New snapshot | OpenGHM" };
@@ -31,7 +32,10 @@ export default async function NewDraftFromCodePage({
   params: Promise<{ name: string; version: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { name, version } = await params;
+  const raw = await params;
+  const name = decodeSegment(raw.name);
+  const version = decodeSegment(raw.version);
+  if (name === null || version === null || name.trim() === "" || version.trim() === "") notFound();
   const query = await searchParams;
   const here = pathWithQuery(newCodeWizardPath(name, version), query);
   const access = await workspaceSession();

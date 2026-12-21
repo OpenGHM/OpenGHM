@@ -24,6 +24,9 @@ export interface StreamState {
   startedMidway: boolean;
   /** The last read failed; the text so far is kept. */
   error: string | null;
+  /** The last read failed because Anvil could not be reached (as opposed to a
+   *  gateway or file problem): the page then says so once, for all its panels. */
+  unreachable?: boolean;
 }
 
 export const INITIAL_STREAM: StreamState = {

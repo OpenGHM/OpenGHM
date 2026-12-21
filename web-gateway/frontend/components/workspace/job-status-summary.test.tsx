@@ -350,7 +350,7 @@ describe("a completed job", () => {
     expect(box.className).toContain("bg-secondary");
     expect(within(box).getByText(job.work_dir!).tagName).toBe("CODE");
     expect(within(box).getByRole("button", { name: "Copy path" }).className).toContain("bg-primary");
-    const files = screen.getByText("files");
+    const files = screen.getByText("files in output");
     expect(files.previousElementSibling?.className).toContain("font-mono");
     expect(files.previousElementSibling?.textContent).toBe(String(job.output!.file_count));
     expect(screen.getByText(/Anvil deletes these files around/).closest("p")?.className).toContain("bg-warning/10");

@@ -1,6 +1,6 @@
 import { BACKEND_URL, getBackendAuth } from "@/lib/api-client";
 import { fetchArchive } from "@/lib/archive-fetch";
-import { proxyRefusal } from "@/lib/repository/output-proxy";
+import { proxyRefusal, signInRefusal } from "@/lib/repository/output-proxy";
 import { readSelection, relay, SELECTION_MESSAGE, UNREACHABLE } from "@/lib/repository/files-proxy";
 
 /**
@@ -29,8 +29,8 @@ function target(id: string, route: Route, from: URLSearchParams): string {
 }
 
 export async function proxyRunFiles(request: Request, id: string, route: Route): Promise<Response> {
-  const { headers, authenticated } = await getBackendAuth();
-  if (!authenticated) return proxyRefusal(401, "session_expired", "Your session has expired. Sign in again.");
+  const { headers, authenticated, hadSession } = await getBackendAuth();
+  if (!authenticated) return signInRefusal(hadSession);
 
   const init: RequestInit = { headers, cache: "no-store", signal: request.signal };
   if (route === "archive") {

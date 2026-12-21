@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import { workspaceSession } from "@/lib/auth-guard";
 import { SignInRequired } from "@/components/workspace/sign-in-required";
@@ -12,6 +12,7 @@ import { submitBlockedReason } from "@/lib/jobs/compute";
 import { fetchDatasetById } from "@/lib/repository/actions";
 import type { Dataset } from "@/lib/repository/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
+import { canonicalId, decodeSegment } from "@/lib/workspace/route-param";
 import { parseAnchor } from "@/lib/workspace/draft-wizard";
 
 export const metadata: Metadata = { title: "New snapshot | OpenGHM" };
@@ -31,8 +32,10 @@ export default async function NewDraftFromSnapshotPage({
   params: Promise<{ datasetId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { datasetId } = await params;
+  const datasetId = decodeSegment((await params).datasetId);
+  if (datasetId === null) notFound();
   const query = await searchParams;
+  if (canonicalId(datasetId) !== datasetId) redirect(pathWithQuery(`/workspace/new/${canonicalId(datasetId)}`, query));
   const here = pathWithQuery(`/workspace/new/${encodeURIComponent(datasetId)}`, query);
   const access = await workspaceSession();
   if ("signedOut" in access) return <SignInRequired reason={access.signedOut} here={here} />;

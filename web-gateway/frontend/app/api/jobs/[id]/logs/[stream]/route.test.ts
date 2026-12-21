@@ -23,8 +23,16 @@ describe("the log download route", () => {
     expect(res.status).toBe(400);
   });
 
-  it("answers 401 session_expired without calling the backend when there is no session", async () => {
-    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false });
+  it("answers 401 not_signed_in to a visitor who never signed in", async () => {
+    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false, hadSession: false });
+    vi.stubGlobal("fetch", vi.fn());
+    const res = await call("wbm");
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ code: "not_signed_in", message: "Sign in to see this." });
+  });
+
+  it("answers 401 session_expired without calling the backend when the session's token is dead", async () => {
+    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false, hadSession: true });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const res = await call("wbm");

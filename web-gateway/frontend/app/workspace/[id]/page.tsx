@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import { currentRole, workspaceSession } from "@/lib/auth-guard";
 import { SignInRequired } from "@/components/workspace/sign-in-required";
@@ -17,13 +17,14 @@ import { runsClimatology, submitBlockedReason } from "@/lib/jobs/compute";
 import { fetchDatasetById } from "@/lib/repository/actions";
 import type { Dataset } from "@/lib/repository/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
+import { canonicalId, decodeSegment } from "@/lib/workspace/route-param";
 import { parseAnchor, recommendedComputeFor } from "@/lib/workspace/draft-wizard";
 
 /** The tab's title: the snapshot draft's name, as the page calls it. A draft that
  *  cannot be read (not signed in, not found) gets the generic one; the page says why. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  const { id } = await params;
-  const result = await getJob(id).catch(() => null);
+  const id = decodeSegment((await params).id);
+  const result = id === null ? null : await getJob(id).catch(() => null);
   return { title: result?.ok ? `${displayName(result.data)} | OpenGHM` : "Snapshot draft | OpenGHM" };
 }
 
@@ -40,8 +41,11 @@ export default async function JobDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { id } = await params;
+  const id = decodeSegment((await params).id);
+  if (id === null) notFound();
   const query = await searchParams;
+  // `3D8B…` names the same run as `3d8b…`: one address, the lower-case one.
+  if (canonicalId(id) !== id) redirect(pathWithQuery(`/workspace/${canonicalId(id)}`, query));
   const here = pathWithQuery(`/workspace/${encodeURIComponent(id)}`, query);
   const access = await workspaceSession();
   if ("signedOut" in access) return <SignInRequired reason={access.signedOut} here={here} />;

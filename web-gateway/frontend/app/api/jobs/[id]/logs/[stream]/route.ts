@@ -40,9 +40,11 @@ export async function GET(
   }
   const job = stream === "wbm" ? null : requested;
 
-  const { headers, authenticated } = await getBackendAuth();
+  const { headers, authenticated, hadSession } = await getBackendAuth();
   if (!authenticated) {
-    return json(401, "session_expired", "Your session has expired. Sign in again.");
+    return hadSession
+      ? json(401, "session_expired", "Your session has expired. Sign in again.")
+      : json(401, "not_signed_in", "Sign in to see this.");
   }
 
   let upstream: Response;

@@ -55,6 +55,8 @@ export { BACKEND_URL };
 export async function getBackendAuth(): Promise<{
   headers: Record<string, string>;
   authenticated: boolean;
+  /** Whether there was a session at all: false for a visitor who never signed in, true for one whose token is dead. */
+  hadSession: boolean;
 }> {
   const session = await auth();
   const headers: Record<string, string> = {};
@@ -75,5 +77,5 @@ export async function getBackendAuth(): Promise<{
     headers["X-Mock-Role"] = session.user.role;
   }
 
-  return { headers, authenticated: Object.keys(headers).length > 0 };
+  return { headers, authenticated: Object.keys(headers).length > 0, hadSession: Boolean(session) };
 }

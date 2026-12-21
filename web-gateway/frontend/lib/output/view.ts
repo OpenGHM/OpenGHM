@@ -157,7 +157,10 @@ function pad(n: number): string {
 }
 
 function daysIn(year: number, month: number): number {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  // setUTCFullYear, not Date.UTC: Date.UTC reads years 0–99 as 1900–1999 (year 0 is leap, 1900 is not).
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, 0);
+  return date.getUTCDate();
 }
 
 /**
@@ -497,7 +500,7 @@ export type OutputProblem =
   | { kind: "missing"; message: string }
   | { kind: "signed-out"; message: string }
   | { kind: "limit"; message: string }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; /** Anvil did not answer (a run's output lives there). */ unreachable?: boolean };
 
 function field(body: unknown, name: "code" | "message"): string | null {
   if (!body || typeof body !== "object") return null;
@@ -537,7 +540,7 @@ export function describeProblem(status: number, body: unknown): OutputProblem {
   if (status === 422) return { kind: "limit", message: message ? capitalise(message) : "The request was refused." };
   switch (code) {
     case "anvil_unreachable":
-      return { kind: "error", message: "Anvil could not be reached to read the output. Try again in a moment." };
+      return { kind: "error", message: "Anvil could not be reached to read the output. Try again in a moment.", unreachable: true };
     case "anvil_not_configured":
       return { kind: "error", message: "This gateway is not set up to read output from Anvil." };
     case "output_busy":

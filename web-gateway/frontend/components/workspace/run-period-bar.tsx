@@ -12,8 +12,10 @@ function dayMs(iso: string): number | null {
   const match = ISO.exec(iso);
   if (!match) return null;
   const [, y, m, d] = match;
-  const ms = Date.UTC(Number(y), Number(m) - 1, Number(d));
-  const date = new Date(ms);
+  // setUTCFullYear, not Date.UTC: Date.UTC reads years 0–99 as 1900–1999.
+  const date = new Date(0);
+  date.setUTCFullYear(Number(y), Number(m) - 1, Number(d));
+  const ms = date.getTime();
   return date.getUTCFullYear() === Number(y) &&
     date.getUTCMonth() === Number(m) - 1 &&
     date.getUTCDate() === Number(d)

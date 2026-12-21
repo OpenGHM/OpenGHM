@@ -50,7 +50,7 @@ const sampling = (over: Partial<PointSampling> = {}): PointSampling => ({
 });
 
 const doneResult = {
-  headline: "Sampled 3 points.",
+  headline: "Sampled 2 of 3 points. 1 was outside the river network.",
   lines: [],
   exit_code: 0,
   counts: { asked: 3, ok: 2, outside: 1 },
@@ -243,7 +243,9 @@ describe("an opened sampling", () => {
 
   it("shows the points in words, the chart with the first points, and the downloads", async () => {
     await open(sampling({ state: "done", result: doneResult }));
-    expect(await screen.findByText(/2 of 3 points on the network, 1 outside/)).toBeTruthy();
+    // said once: the headline carries the counts
+    const headline = await screen.findByText(/Sampled 2 of 3 points\. 1 was outside the river network\./);
+    expect(headline.textContent).not.toMatch(/on the network, 1 outside/);
     expect(screen.getByText("On the network")).toBeTruthy();
     expect(screen.getByText("Outside the model domain or river network (no series)")).toBeTruthy();
     expect(screen.getByText("No data")).toBeTruthy();

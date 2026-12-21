@@ -9,6 +9,7 @@ import { PublishCard } from "@/components/workspace/publish-card";
 import { RunDetailsCard } from "@/components/workspace/run-details-card";
 import { LogViewer } from "@/components/workspace/log-viewer";
 import { LiveJobProvider } from "@/components/workspace/live-job-provider";
+import { AnvilNotice, AnvilReachProvider } from "@/components/workspace/anvil-reach";
 import { AboutSummaryCard } from "@/components/workspace/about-summary-card";
 import type { Recommended } from "@/lib/jobs/compute";
 import type { Job, JobLive, LogStream, PartialAbout } from "@/lib/jobs/types";
@@ -99,18 +100,21 @@ export function JobDetail({
     >
       <JobHeader job={job} preview={preview} />
       <PageBody className="flex-1">
+        <AnvilReachProvider>
         <AsideLayout
           label="Run details"
           below="flow"
           lead={<JobStatusSummary job={job} viewerEmail={viewerEmail} preview={preview} />}
           aside={<RunDetailsCard job={job} recommended={recommended} postProcessing={postProcessing} coverage={coverage} />}
         >
+          <AnvilNotice />
           <RunOutput jobId={job.id} preview={preview} />
           <PointSamplingSection jobId={job.id} preview={preview} />
           <PublishCard job={job} baseAbout={baseAbout} preview={preview} />
           <LogViewer previewLogs={previewLogs} />
           <AboutSummaryCard about={job.about} />
         </AsideLayout>
+        </AnvilReachProvider>
       </PageBody>
     </LiveJobProvider>
     </JobAccessProvider>

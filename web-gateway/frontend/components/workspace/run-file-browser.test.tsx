@@ -5,6 +5,7 @@ const start = vi.hoisted(() => vi.fn());
 vi.mock("@/components/download/download-provider", () => ({ useDownload: () => ({ start, busy: false }) }));
 beforeEach(() => start.mockReset());
 import { RunFileBrowser, RunFiles } from "./run-file-browser";
+import { AnvilNotice, AnvilReachProvider } from "./anvil-reach";
 import type { FolderTotal, RunListing } from "@/lib/repository/types";
 
 const LIMIT = 10 * 1024 ** 3;
@@ -227,5 +228,27 @@ describe("the run's files on the page", () => {
     expect(screen.getByRole("button", { name: "Hide files" }).getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Hide files" }));
     expect(screen.queryByRole("button", { name: "daily/" })).toBeNull();
+  });
+});
+
+describe("on a run page that says an unreachable Anvil once", () => {
+  it("leaves the notice to say it, with the one Retry, and lists again when that is pressed", async () => {
+    let up = false;
+    routes({
+      "/api/jobs/job-1/files?path=": () => (up ? json(ROOT) : refusal(503, "anvil_unreachable", "Anvil could not be reached.")),
+    });
+    render(
+      <AnvilReachProvider>
+        <AnvilNotice />
+        <RunFileBrowser jobId="job-1" />
+      </AnvilReachProvider>
+    );
+    await screen.findByText(/The files could not be listed: Anvil could not be reached/);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
+    up = true;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("wbm_test.log");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });

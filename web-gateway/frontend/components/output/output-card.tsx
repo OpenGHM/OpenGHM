@@ -35,6 +35,7 @@ import { OutputMap } from "./output-map-dynamic";
 import { SeriesChart, saveBlob, saveSvgAsPng } from "./series-chart";
 import { LegendBar, SELECT_CLASS, StyleControls, type Legend } from "./style-controls";
 import { useOutputJson } from "./use-output-json";
+import { useAnvilReach, useOnAnvilRetry, useReportAnvil } from "@/components/workspace/anvil-reach";
 
 interface MapAnswer {
   bbox: OutputBounds;
@@ -60,6 +61,12 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
   const [retry, setRetry] = useState(0);
 
   const inventoryLoad = useOutputJson<OutputInventory>(base, retry);
+  // On a run's page, Anvil being down is told once by the page's notice (`AnvilNotice`), whose
+  // Retry reads the inventory again.
+  const anvilDown = inventoryLoad.problem?.kind === "error" && inventoryLoad.problem.unreachable === true;
+  const anvilReach = useAnvilReach();
+  useReportAnvil("output", anvilDown);
+  useOnAnvilRetry(useCallback(() => setRetry((n) => n + 1), []));
   // An answer of the wrong shape is a problem of the card, not a throw into the route's error boundary.
   const malformed = inventoryLoad.data !== null && !isOutputInventory(inventoryLoad.data);
   const inventory = malformed ? null : inventoryLoad.data;
@@ -141,7 +148,11 @@ export function OutputCard({ source, published }: { source: OutputSourceRef; pub
   if (!inventory) {
     return (
       <DetailSection title="Output">
-        {malformed || inventoryLoad.problem ? (
+        {anvilDown && anvilReach ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            The output could not be read: Anvil could not be reached.
+          </p>
+        ) : malformed || inventoryLoad.problem ? (
           <Problem
             problem={inventoryLoad.problem ?? { kind: "error", message: "The output's inventory could not be read. Try again." }}
             onRetry={() => setRetry((n) => n + 1)}

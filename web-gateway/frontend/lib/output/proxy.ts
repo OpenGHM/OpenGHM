@@ -1,5 +1,5 @@
 import { BACKEND_URL, getBackendAuth } from "@/lib/api-client";
-import { SNAPSHOT_ID, proxyRefusal } from "@/lib/repository/output-proxy";
+import { SNAPSHOT_ID, proxyRefusal, signInRefusal } from "@/lib/repository/output-proxy";
 
 /**
  * The output routes of a run (`/api/jobs/[id]/output...`, its owner only) and of
@@ -31,7 +31,7 @@ export async function proxyOutput(
     if (!SNAPSHOT_ID.test(id)) return proxyRefusal(404, "dataset_not_found", "There is no such snapshot.");
   } else {
     const auth = await getBackendAuth();
-    if (!auth.authenticated) return proxyRefusal(401, "session_expired", "Your session has expired. Sign in again.");
+    if (!auth.authenticated) return signInRefusal(auth.hadSession);
     headers = auth.headers;
   }
 

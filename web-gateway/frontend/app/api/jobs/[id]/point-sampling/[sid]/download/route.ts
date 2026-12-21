@@ -1,5 +1,5 @@
 import { BACKEND_URL, getBackendAuth } from "@/lib/api-client";
-import { proxyRefusal } from "@/lib/repository/output-proxy";
+import { proxyRefusal, signInRefusal } from "@/lib/repository/output-proxy";
 import { relay, UNREACHABLE } from "@/lib/repository/files-proxy";
 
 /**
@@ -20,8 +20,8 @@ export async function GET(
   const file = new URL(request.url).searchParams.get("file") ?? "";
   if (!FILES.has(file)) return proxyRefusal(422, "invalid_file", "Ask for series.csv, points.csv or result.json.");
   if (!ID.test(sid)) return proxyRefusal(404, "point_sampling_not_found", "There is no such point sampling.");
-  const { headers, authenticated } = await getBackendAuth();
-  if (!authenticated) return proxyRefusal(401, "session_expired", "Your session has expired. Sign in again.");
+  const { headers, authenticated, hadSession } = await getBackendAuth();
+  if (!authenticated) return signInRefusal(hadSession);
   try {
     const url = `${BACKEND_URL}/api/v1/jobs/${encodeURIComponent(id)}/point-sampling/${encodeURIComponent(sid)}/download?${new URLSearchParams({ file })}`;
     const upstream = await fetch(url, { headers, cache: "no-store", signal: request.signal });

@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SelectionBar } from "@/components/repository/selection-bar";
 import { TreeBrowserTable } from "@/components/repository/tree-browser-table";
 import { useTreeSelection } from "@/components/repository/use-tree-selection";
+import { useAnvilReach, useOnAnvilRetry, useReportAnvil } from "@/components/workspace/anvil-reach";
 import { limitLabel, ZIP_LIMIT_BYTES } from "@/lib/repository/selection";
 import { folderCrumbs, runListingRoute } from "@/lib/repository/tree-browse";
 import type { ListedFile, RunListing, TreeFolder } from "@/lib/repository/types";
@@ -22,6 +23,8 @@ interface Failure {
   message: string;
   /** Worth asking again: Anvil did not answer, or the gateway could not reach its backend. */
   retryable: boolean;
+  /** Anvil did not answer (`anvil_unreachable`): the run page tells that once, for all its panels. */
+  unreachable?: boolean;
 }
 
 const UNAVAILABLE: Failure = {
@@ -32,10 +35,15 @@ const UNAVAILABLE: Failure = {
 /** The message of a refusal: `{ detail: { message } }` from the backend, `{ message }` from the gateway's own routes. */
 async function failureOf(response: Response): Promise<Failure> {
   try {
-    const body = (await response.json()) as { detail?: { message?: unknown }; message?: unknown };
+    const body = (await response.json()) as {
+      detail?: { message?: unknown; code?: unknown };
+      message?: unknown;
+      code?: unknown;
+    };
     const message = body.detail?.message ?? body.message;
+    const code = body.detail?.code ?? body.code;
     if (typeof message === "string" && message !== "") {
-      return { message, retryable: response.status >= 500 };
+      return { message, retryable: response.status >= 500, unreachable: code === "anvil_unreachable" };
     }
   } catch {
     // not JSON: the generic message below
@@ -136,6 +144,12 @@ export function RunFileBrowser({ jobId }: { jobId: string }) {
   const [folder, setFolder] = useState("");
   const { listing, failure, retry, loadMore, loadingMore, moreFailed } = useRunListing(jobId, folder);
   const selection = useTreeSelection("run", jobId, folder);
+  const anvilReach = useAnvilReach();
+  const anvilDown = failure?.unreachable === true;
+  useReportAnvil("files", anvilDown);
+  useOnAnvilRetry(() => {
+    if (failure?.unreachable) retry();
+  });
   const empty = listing !== null && listing.folders.length === 0 && listing.files.length === 0;
 
   return (
@@ -170,7 +184,12 @@ export function RunFileBrowser({ jobId }: { jobId: string }) {
         </div>
       )}
 
-      {failure && (
+      {failure && failure.unreachable && anvilReach && (
+        <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">
+          The files could not be listed: Anvil could not be reached.
+        </p>
+      )}
+      {failure && !(failure.unreachable && anvilReach) && (
         <div role="alert" className="flex flex-col items-center gap-3 px-4 py-8 text-center">
           <AlertCircle className="size-7 text-warning" aria-hidden="true" />
           <p className="text-sm text-muted-foreground">{failure.message}</p>
