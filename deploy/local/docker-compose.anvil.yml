@@ -18,4 +18,4 @@ services:
       ANVIL_OUTPUT_BASE: /anvil/scratch/x-openghm/simulations
       ANVIL_REMOTE_BASE_DIR: /anvil/scratch/x-openghm/gateway
     volumes:
-      - ${HOME}/.ssh/openghm_anvil_ed25519:/root/.ssh/openghm_anvil_ed25519:ro
+      - ${HOME}/.ssh/openghm_anvil_20261217_ed25519:/root/.ssh/openghm_anvil_ed25519:ro

@@ -117,7 +117,7 @@ accounts, their jobs and their catalogue items, and signs them out.
 
 **Submitting to Anvil from the local stack.** A submit is a real SLURM job on
 Anvil as `x-openghm`, so it needs the gateway's SSH key and the toolkit path
-(`ANVIL_OPENGHM_HOME`). When `~/.ssh/openghm_anvil_ed25519` exists on your
+(`ANVIL_OPENGHM_HOME`). When `~/.ssh/openghm_anvil_20261217_ed25519` exists on your
 machine, `just` adds `deploy/local/docker-compose.anvil.yml` to every compose
 call: it sets the non-secret values the dev cluster uses and mounts that key
 read-only where `web-gateway/backend/.env` says to find it (`ANVIL_SSH_*`
