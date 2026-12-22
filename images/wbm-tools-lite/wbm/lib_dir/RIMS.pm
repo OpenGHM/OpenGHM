@@ -5,7 +5,7 @@
 #      intellectual property of the copyright holder.
 #      Any partial or complete reproduction, redistribution or modification
 #      without approval of the authors is strictly prohibited.
-#      C University of New Hampshire and Water Systems Analysis Group 2008-2023
+#      C University of New Hampshire and Water Systems Analysis Group 2008-2026
 #
 #######################################################################
 #######################################################################
@@ -26,12 +26,18 @@
 #	Apr 2022	Updated make_date_list function for multi-day time series
 #	Jun 2022	Switching from GDAL swig to FFI interface. Added band mapping for dates from file
 #	Jun 2023	Added check_ascii_file function
+#	Oct 2023	Added trimming of leading and trailing white spaces of values in read_table()
+#	Dec 2023	Added option to read fileList from a JSON file
+#	Apr 2024	Added glob() for the wildcards in the data filename
+#	May 2024	Added MT handling of multi-year/month/day files with the range length parameter
+#	Sep 2025	Added checkSum() function
+#	Oct 2025	Smartmatch is replaced with a core function any(). Adjusted GDAL::FFI to v. 0.14
+#	Aug 2026	Added support for reading remote S3 and https files. Cloud spool.
 #
 #	NB 1 - Only significant modifications are indicated in the revision/version history above.
-#	NB 2 - Old significant versions are saved in "old_versions/" folder off development path.
 #
 #	Version-	(YY.M.#)	# Number is zero-based
-my $version =		'23.8.0';	# Version. Note- update version variable below
+my $version =		'26.9.1';	# Version. Note- update version variable below
 #
 #######################################################################
 
@@ -73,7 +79,8 @@ band_mapping rm_duplicate_options split_date get_calendar calendar360_day calend
 calendar365_DaysInMonth calendar360_DaysInMonth calendar365_is_leap calendar360_is_leap
 make_date_list make_file_list make_date_layers jday_hour_min trim_dates chk_date_list band_count
 check_MT_date STD_date check_file_type check_sigma polygon_files dumperror set_default write_csv
-prepare_dir crs_to_Obj transform_point transform_points check_ascii_file
+prepare_dir crs_to_Obj transform_point transform_points check_ascii_file GDAL_FileCheck do_glob
+spool_cloud_file ymd_range_search checkSum get_ref_file rims_cloud
 ) ] );
 
 our @EXPORT_OK = ( @{ $EXPORT_TAGS{'all'} } );
@@ -82,14 +89,17 @@ our @EXPORT    = ( @{ $EXPORT_TAGS{'all'} } );
 #######################################################################
 ######################  Utilities  ####################################
 
-my $conf_file	= abs_path(dirname($0)).'/RIMS.conf';		# Try conf file in the user directory
-   $conf_file	= '/etc/RIMS.conf' unless -e $conf_file;	# Default conf
-my $path	= get_file_path();
+my  $conf_file	= abs_path(dirname($0)).'/RIMS.conf';		# Try conf file in the user directory
+    $conf_file	= '/etc/RIMS.conf' unless -e $conf_file;	# Default conf
+my  $path	= get_file_path();
+our $PATH	= $path;					# Direct access to the RIMS.conf content
 
-use vars qw(*OLDERR);		### A switch to control STDERR output
-open OLDERR, ">&STDERR";	*OLDERR if 0; # Prevent spurious warning
+use vars qw(*NEWERR *OLDERR);	# To avoid silly warning messages from GDAL, such as
+open NEWERR, ">/dev/null";	# "No UNIDATA NC_GLOBAL:Conventions attribute"
+open OLDERR, ">&STDERR";
 
-no if $] >= 5.017011, warnings => 'experimental::smartmatch';
+
+my $GDAL_FFI_VERSION	= $Geo::GDAL::FFI::VERSION;
 
 ######################  Functions  ####################################
 
@@ -198,7 +208,7 @@ sub read_table                  ### Read ascii table (Attributes)
 
 {
   my $file	= shift;	# Skip some number of lines from the file
-  my $options	= shift || 0;	# Options or $skip (backward compartibility)
+  my $options	= shift || 0;	# Options or $skip (backward compatibility)
   my $sep	= shift;	# Separator, e.g. '\s+'
   my $asc	= shift;	# Check file for non-ASCII characters
   my(@data, %field, $records, $skip);
@@ -237,6 +247,7 @@ sub read_table                  ### Read ascii table (Attributes)
 		### Read Header, unless requested do not
   if ($skip == 0) {
     my $line	= shift @lines;
+       $line	=~ s/\s*$//;		# Trim trailing white spaces (common error)
     my @line	= split_csv_line($line,$re);
 
     for (my $i=0; $i<=$#line; $i++) {
@@ -267,7 +278,9 @@ sub split_csv_line
 
   while($line =~ /$re/g) {
     my $value = defined $1 ? $1 : $2;
-    push @cells, (defined $value ? $value : '');
+       $value = defined $value ? $value : '';
+       $value =~ s/^\s+|\s+$//g;	# Trim leading and trailing white spaces
+    push @cells, $value;
   }
   return @cells;
 }
@@ -330,15 +343,23 @@ sub reply
 
 sub write_csv
 {
-  my ($file, $header, $table) = @_;
+  my ($file, $header, $table, $options) = @_;
+  my $comma	= set_default($$options{COMMA},	undef);
+  my $sep	= $comma ? ',' : "\t";
 
   prepare_dir( $file );
   open (FILE,">$file") or die "Couldn't open $file, $!";
-    print FILE join("\t",@$header),"\n";
-    foreach my $row (@$table) {
-      print FILE join("\t",@$row),"\n";
+    foreach my $row ($header, @$table) {
+      map { $_="\"$_\"" if $_ and m/\s/ and !isNumber($_); } @$row if $comma;
+      print FILE join($sep, @$row),"\n";
     }
   close FILE;
+}
+
+sub isNumber		### Private, not exported
+{
+  my $num = shift();
+  return defined($num) ? $num =~ m/^[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+(?:\.\d*)?)?$/ : 0;
 }
 
 #######################################################################
@@ -545,7 +566,7 @@ sub draw_graph
     my @used;
     for (my $i=0; $i<=$x_m_ticks; $i++)				# Draw major X-labels
     {
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
       my $label = sprintf("%04d-%02d-%02d", &$inverse_julian_day(sprintf("%.0f",$x_scale[0]+$x_range/$x_m_ticks*$i)));
   open STDERR, ">&OLDERR";
       next unless $label =~ s/(.+)-01$/$1/;
@@ -563,7 +584,7 @@ sub draw_graph
     D_LOOP:
     for (my $i=0; $i<=$x_m_ticks; $i++)				# Draw X-labels
     {
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
       my @date = &$inverse_julian_day(sprintf("%.0f",$x_scale[0]+$x_range/$x_m_ticks*$i));
   open STDERR, ">&OLDERR";
       my $label = sprintf("%04d-%02d-%02d",@date);
@@ -592,7 +613,7 @@ sub draw_graph
   }
   elsif (($data_x[-1]-$data_x[0]) < 732)
   {
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
     my @end_date = &$inverse_julian_day($data_x[-1]);
     @x_scale = (
 	&$julian_day((&$inverse_julian_day($data_x[0]))[0,1],1),
@@ -605,7 +626,7 @@ sub draw_graph
     my @used;
     for (my $i=0; $i<=$x_ticks; $i++)				# Draw X-labels
     {								# and grid for Years
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
       my $label = sprintf("%04d-%02d",(&$inverse_julian_day(
 	sprintf("%.0f",$x_scale[0]+$x_range/$x_ticks*$i)+10))[0,1]);
   open STDERR, ">&OLDERR";
@@ -621,7 +642,7 @@ sub draw_graph
     M_LOOP:
     for (my $i=0; $i<=$x_ticks; $i++)				# Draw X-labels
     {								# and grid for Months
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
       my @date = &$inverse_julian_day(sprintf("%.0f",$x_scale[0]+$x_range/$x_ticks*$i)+10);
   open STDERR, ">&OLDERR";
       my $label = (scalar(@used)) ? sprintf("%02d",$date[1]) :
@@ -644,7 +665,7 @@ sub draw_graph
   }
   else
   {
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
     @x_scale = (
 	&$julian_day((&$inverse_julian_day($data_x[0]))[0],1,1),
 	&$julian_day((&$inverse_julian_day($data_x[-1]))[0]+1,1,1));
@@ -656,7 +677,7 @@ sub draw_graph
     my $x_posF = 0;
     for (my $i=0; $i<=$x_ticks; $i++)				# Draw X-labels
     {								# and grid
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
       my $label = (&$inverse_julian_day(
 	sprintf("%.0f",$x_scale[0]+$x_range/$x_ticks*$i)+10))[0];
   open STDERR, ">&OLDERR";
@@ -1035,22 +1056,44 @@ sub crs_to_Obj
 
 sub transform_point				# Returns array or array ref
 {
-  my($x,$y) =	map \$_, @{dclone([@_[2,3]])};
-  my $obj   =	Geo::GDAL::FFI::OCTNewCoordinateTransformation(${crs_to_Obj($_[0])}, ${crs_to_Obj($_[1])});
-  my $out   = 	Geo::GDAL::FFI::OCTTransform($obj, 1, $x, $y);
-		Geo::GDAL::FFI::OCTDestroyCoordinateTransformation($obj);
+  my $mthd	= $GDAL_FFI_VERSION > 0.11 ? 1 : 0;	# Metod for OCTTransform arguments - ref to array or number
+  my($x,$y,$z)	= map $mthd ? [$_] : \$_, @{dclone([@_[2,3]])},0;
+  my $obj	= Geo::GDAL::FFI::OCTNewCoordinateTransformation(${crs_to_Obj($_[0])}, ${crs_to_Obj($_[1])});
+  my $out	= Geo::GDAL::FFI::OCTTransform($obj, 1, $x, $y, $z);
+		  Geo::GDAL::FFI::OCTDestroyCoordinateTransformation($obj);
+    ($x,$y)	= $mthd ? ($$x[0],$$y[0]) : ($$x, $$y);
 
-  return wantarray ? ($$x, $$y) : [$$x, $$y];
+  return wantarray ? ($x, $y) : [$x, $y];
 }
 
 sub transform_points
 {
   my($proj_from, $proj_to, $points) = @_;
-  my $Points =	dclone( $points );
-  my $obj    =	Geo::GDAL::FFI::OCTNewCoordinateTransformation(${crs_to_Obj($proj_from)}, ${crs_to_Obj($proj_to)});
-  map		Geo::GDAL::FFI::OCTTransform($obj, 1, \$$_[0], \$$_[1]), @$Points;
-		Geo::GDAL::FFI::OCTDestroyCoordinateTransformation($obj);
+  my $mthd	= $GDAL_FFI_VERSION > 0.1 ? 1 : 0;	# Metod for OCTTransform arguments - ref to array or number
+  my $Points	= dclone( $points );
+  my $obj	= Geo::GDAL::FFI::OCTNewCoordinateTransformation(${crs_to_Obj($proj_from)}, ${crs_to_Obj($proj_to)});
+  map { my($x,$y,$z) = map($mthd ? [$_] : \$_, @$_, 0);
+	Geo::GDAL::FFI::OCTTransform($obj, 1, $x, $y, $z);
+	$_ = $mthd ? [$$x[0],$$y[0]] : [$$x, $$y]; } @$Points;
+	Geo::GDAL::FFI::OCTDestroyCoordinateTransformation($obj);
+
   return wantarray ? @$Points : $Points;	# Returns array or array ref
+}
+
+#######################################################################
+
+sub GDAL_FileCheck
+{			### Check if it is a GDAL readable file
+  my $file  = do_glob(shift);
+  return 1 if $file =~ m/https?:\//i;	# Cloud file
+
+  my $check = (($file =~ m{/vsi|://}) || -e ($file =~ m/:(.+):/ ? $1 : $file)) && eval {
+      open STDERR, ">&NEWERR";
+	$_ = Geo::GDAL::FFI::Open($file);
+      open STDERR, ">&OLDERR";
+  };
+  open STDERR, ">&OLDERR";	# Must be reset after eval, if eval fails.
+  return $check;
 }
 
 ###########	End of Geo::GDAL::FFI functions		###############
@@ -1059,34 +1102,33 @@ sub transform_points
 sub get_netcdf_compression
 {
   my ($file,$var_name,$processing) = @_;
-  my ($scale,$offset,$nodata) = (1,0,undef);
-  return ($scale,$offset,$nodata) unless $file =~ m/\.nc$/i && $var_name;
+      $var_name	= $2 if $file =~ s/^\w+:(.+):(.+)/$1/			  && !$var_name;
+  return wantarray ? (1,0,undef) : [1,0,undef]	unless $file =~ m/\.nc$/i &&  $var_name;
 
-  my $ncobj	= PDL::NetCDF->new ($file, {MODE => O_RDONLY});
-		### Check that variable exists
-  unless ($var_name ~~ @{$ncobj->getvariablenames()}) {
-  (my  $file_s = $file) =~ s/.+:(.+):.+/$1/;
-    die "\nRequested variable \"$var_name\" is not found in the NetCDF file:\n   $file_s\n\tAborting...\n\n";
-  }
+	### Nodata from "Processing" attribute has highest priority
+  my  $nodata	= defined($processing) && $processing =~ m/nodata=([-+e\.\d]+)/i ? $1 : undef;
+
+	### Processing of NetCDF objects in local or remote S3 storage
+      $file	= "NETCDF:$file:$var_name";
+  die "\nRequested file or dataset cannot be opened in RIMS.pm function get_netcdf_compression():\n   $file\n\tAborting...\n\n"
+	unless GDAL_FileCheck($file);
+  open STDERR, ">/dev/null";
+    my $dataset	= Geo::GDAL::FFI::Open($file, {Flags=>['READONLY']});
+  open STDERR, ">&OLDERR";
+  my $band	= $dataset->GetBand(1);
+
 		### Get variable Attributes
-  my %att	= map(($_ => $ncobj->getatt($_,$var_name)), @{$ncobj->getattributenames($var_name)});
-  $ncobj->close();
+     $nodata	= $band->GetNoDataValue unless defined $nodata;
+  my $scale 	= Geo::GDAL::FFI::GDALGetMetadataItem( $$band, 'scale_factor', '' ) // 1;
+  my $offset	= Geo::GDAL::FFI::GDALGetMetadataItem( $$band, 'add_offset',   '' ) // 0;
 
-  $scale  = $att{scale_factor} ->at(0)	if defined $att{scale_factor};
-  $offset = $att{add_offset}   ->at(0)	if defined $att{add_offset};
-		### Find Nodata in the NEtCDF file or from "Processing" attribute
-  if (defined($processing) && $processing =~ m/nodata=([-+e\.\d]+)/i) {
-    $nodata = $1;
-  } else {
-    $nodata = $att{_FillValue}   ->at(0)	if defined $att{_FillValue};
-    $nodata = $att{missing_value}->at(0)	if defined $att{missing_value} && !defined($att{_FillValue});
-    die "\nNodata value 'NaN' defined in the NetCDF metadata for $var_name variable in the NetCDF file:\n".
+		### Check nodata to be valid
+  die "\nNodata value 'NaN' defined in the NetCDF metadata for $var_name variable in the NetCDF file:\n".
         "\t$file\nis not valid.\n\t".
 	"It can be set/forced using:\n\t".
 	"1. NetCDF attribute editor, e.g. \"ncatted  -h -O -a _FillValue,$var_name,m,f,9.96921e+36 FILE\"\n\t".
 	"2. Using \"nodata\" key in \"Processing\" attribute for this dataset in the MT DB\n\tAborting...\n\n"
 		if defined($nodata) && $nodata =~ m/NaN/i;
-  }
 
   die "\nNodata value is not found for $var_name variable in the NetCDF file:\n\t$file\n".
 	"It can be set/forced using:\n\t".
@@ -1094,7 +1136,7 @@ sub get_netcdf_compression
 	"2. Using \"nodata\" key in \"Processing\" attribute for this dataset in the MT DB\n\tAborting...\n\n"
 		unless defined $nodata;
 
-  return ($scale,$offset,$nodata);
+  return wantarray ? ($scale,$offset,$nodata) : [$scale,$offset,$nodata];
 }
 
 #######################################################################
@@ -1163,7 +1205,7 @@ sub band_mapping {
   my ($names, $date, $daytime)	 = @_;
   my ($nc_bands,$ts,$start_date) = ($$names{Bands},$$names{Time_Series},$$names{Start_Date});
       $daytime = [0,0]	unless defined $daytime;
-  return 1 unless $nc_bands;
+      $nc_bands= 1	unless $nc_bands;
 
 		### Get calendar and link calendar functions
   my			   $calendar = get_calendar($names);
@@ -1171,13 +1213,29 @@ sub band_mapping {
 
 		############################################
 
-  my @start_date= split m/-/,$start_date;
+  my @start_date = split m/-/,$start_date;
+		# Change start date case of multi-year/month/day files with the range length parameter
+  if ($$names{File_Path} =~ m/\[/) {
+    $start_date[0] = ymd_range_search($$date[0],$1,$start_date)	if $$names{File_Path} =~ m/_YEAR\[(\d+)\]_/;
+    $start_date[1] = ymd_range_search($$date[1],$1)		if $$names{File_Path} =~ m/_MONTH\[(\d+)\]_/;
+    $start_date[2] = ymd_range_search($$date[2],$1)		if $$names{File_Path} =~ m/_DAY\[(\d+)\]_/;
+    $start_date    = sprintf "%04d-%02d-%02d", @start_date;
+  }
+
     $$date[0]	= 2001 if $ts=~m/clim/ || $nc_bands==365;	# No Leap year
   my $date_str	= sprintf("%04d-%02d-%02d", @$date);
   my $multiDay	= $ts=~m/daily\[/ ? 1 : 0;			# Custom daily dates
 
   my $rec_num = 1;					# Default
 
+	############   JSON file    ############
+  if ($$names{File_Path} =~ m/\.json(;?)$/i) {
+       $date_str	.= 'T'.sprintf("%02d:%02d", @$daytime) if $ts=~m/daily\{(\d+)}/;
+    my($j_dateList,$dateList) = make_date_list($$names{Start_Date},$$names{End_Date},$names);
+    my $fileList	= make_file_list($j_dateList, $names, 1e10, '0_0');
+    my $dateLayer	= make_date_layers($fileList, $dateList);
+    return $$dateLayer{$date_str};
+  }	  
 	############   Dates from file   ############
 	###	NB- Works for one data file only
   my $dates_file = ($ts =~ m/:(\/.+)/) ? $1 : '';
@@ -1450,10 +1508,10 @@ sub make_date_list
 
   while ($j_date[-1] < $j_date_end-0.001)		###  0.001 account for day time accuracy
   {
-    open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+    open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
       my $step =
 	($ts_type =~ m/monthly/) ?       &$days_in(&$inverse_julian_day($j_date[-1])) :
-	($ts_type =~ m/yearly/)  ? 365 + &$is_leap(&$inverse_julian_day($j_date[-1]+365)) :
+	($ts_type =~ m/yearly/)  ? 365 +   is_leap(&$inverse_julian_day($j_date[-1]+365)) :
 	($ts_type =~ m/decadal/) ? 3653  : 1/$time_int;		### Daily
     open STDERR, ">&OLDERR";
 
@@ -1466,7 +1524,7 @@ sub make_date_list
   }
 
   #####   Build list of formatted dates   #####
-  open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+  open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
     my @date = ($time_int==1) ?
 	map(sprintf("%04d-%02d-%02d",		&$inverse_julian_day($_)),		@j_date) :
 	map(sprintf("%04d-%02d-%02dT%02d:%02d",	&$inverse_julian_day($$_[0]),@$_[1,2]), @J_DATE) ;
@@ -1537,12 +1595,40 @@ sub make_file_list
   my			   $calendar = get_calendar($names);
   my $inverse_julian_day = $calendar==360 ? \&calendar360_inverse_day : \&Time::JulianDay::inverse_julian_day;
 
+		### Read fileList from a JSON file
+  if ($file =~ m/\.json$/i) {			# Add this condition? - && !GDAL_FileCheck($file)
+    my($j_dateList,$dateList) = make_date_list($$names{Start_Date},$$names{End_Date},$names);
+    my $fileList = eval(htm_template($file));
+    map check_file_type($$_[0], $$names{Var_Name}), @$fileList;
+    my $listLen  = List::Util::sum(map(scalar(@{$$_[1]}), @$fileList));
+				### Check the fileList to match number of dates
+    die "JSON fileList does not match count of dates in the dateList in 'make_file_list'. Aborting...\n"
+		 unless scalar(@$dateList) == $listLen;
+    return $fileList if scalar(@$dates)    == $listLen;
+
+				### Case of short list of dates, e.g. for gdal_xypoint.pl (i-tool)
+    my $dateLayer	= make_date_layers($fileList, $dateList);
+    my $hourly_flag	= $$names{Time_Series}=~m/daily\{(\d+)}/;
+    my @file_list	= (['',[0]]);
+    foreach my $date (@$dates) {
+      my @daytime	= jday_hour_min($date);
+      my $date_str	= sprintf("%04d-%02d-%02d",&$inverse_julian_day($daytime[0])) .
+	($hourly_flag ? 'T'.sprintf("%02d:%02d", @daytime[1,2]) : '');
+      my($file, $band)	= exists $$dateLayer{$date_str} ? @{$$dateLayer{$date_str}} :
+	die("Date $date_str cannot be found in the fileList. Aborting...\n");
+
+      if ($file eq $file_list[-1][0]) { push @{$file_list[-1][1]},$band; }
+      else			      { push @file_list,[$file,[$band]]; }
+    }
+    shift   @file_list;
+    return \@file_list;
+  }
 				### Make file and band list
   my @file_list = (['',[0]]);
   foreach my $date (@$dates)
   {
     my @daytime	= jday_hour_min($date);
-    open STDERR, ">/dev/null";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
+    open STDERR, ">&NEWERR";	### Warning for "pre-dates British use of Gregorian calendar" < yr.1760
       my @date	=(split_date(sprintf("%04d-%02d-%02d",&$inverse_julian_day($daytime[0])),$$names{Time_Series}),
 			map( sprintf("%02d",$_), @daytime[1,2]));
     open STDERR, ">&OLDERR";
@@ -1553,12 +1639,17 @@ sub make_file_list
     $data_file =~ s/_DAY_/$date[2]/g;
     $data_file =~ s/_HOUR_/$date[3]/g;
     $data_file =~ s/_MIN_/$date[4]/g;
+		# Case of multi-year/month/day files with the range length parameter
+if ($data_file =~ m/\[/) {
+    $data_file =~ s/_YEAR\[(\d+)\]_/ymd_range_search( $date[0],$1,$$names{Start_Date})/ge;
+    $data_file =~ s/_MONTH\[(\d+)\]_/ymd_range_search($date[1],$1)/ge;
+    $data_file =~ s/_DAY\[(\d+)\]_/ymd_range_search(  $date[2],$1)/ge; }
 
     my ($var_name,$pol_ts) = ($$names{Var_Name},0);
     if ($$names{Processing}=~m/polygon/i) {		### Polygon Data Layer Format
       $pol_ts += $var_name =~ s/_YEAR_/$date[0]/g;
       $pol_ts += $var_name =~ s/_MONTH_/$date[1]/g;
-      $pol_ts += $var_name =~ s/_DAY_/$date[2]/g;		### This treats time series in shape files
+      $pol_ts += $var_name =~ s/_DAY_/$date[2]/g;	### This treats time series in shape files
       $pol_ts += $var_name =~ s/_HOUR_/$date[3]/g;
       $pol_ts += $var_name =~ s/_MIN_/$date[4]/g;
     }
@@ -1568,7 +1659,7 @@ sub make_file_list
     $data_file =~ s/ //g;		### Remove spaces from shp_file_list() returns
 
 					### NeetCDF data file name
-    $data_file = "NETCDF:$data_file:$$names{Var_Name}" if $data_file =~ m/\.nc$/i;
+    check_file_type($data_file, $$names{Var_Name});
 
     my $band = $pol_ts ? $var_name : ($$names{Processing}=~m/band=(\d+)/) ? $1 :
 	band_mapping($names, [@date[0..2]], [@date[3,4]]);
@@ -1579,6 +1670,14 @@ sub make_file_list
   shift @file_list;
 
   return \@file_list;
+}
+
+sub ymd_range_search {		### ymd stands for year, month, or day date number
+  my ($ymd,$len,$start_date) = @_;
+
+  my  $ymd_out  = defined($start_date) ? substr($start_date,0,4) : 1;
+      $ymd_out += $len while ($ymd_out+$len-1 < $ymd);
+  return $ymd_out;
 }
 
 #######################################################################
@@ -1617,7 +1716,14 @@ sub chk_date_list
     $file = file_pyramid($$names{File_Path},$scale);
     $scale *= 10;
   }
-
+		### Read fileList from a JSON file
+  if ($file =~ m/\.json$/i) {			# Add this condition? - && !GDAL_FileCheck($file)
+    my $fileList = eval(htm_template($file));
+				### Check the fileList to match number of dates
+    die "JSON fileList does not match count of dates in the dateList in 'chk_date_list'. Aborting...\n"
+	unless scalar(@$dates) == List::Util::sum(map(scalar(@{$$_[1]}), @$fileList));
+    return $j_dates, $dates;
+  }
 				### Make list of actually existing dates
   my ($last_file,$n_bands) = ('',1);
   for (my $i=0; $i<=$#$dates; $i++)
@@ -1630,8 +1736,13 @@ sub chk_date_list
     $data_file =~ s/_YEAR_/$date[0]/g;
     $data_file =~ s/_MONTH_/$date[1]/g;
     $data_file =~ s/_DAY_/$date[2]/g;
+		# Case of multi-year/month/day files with the range length parameter
+if ($data_file =~ m/\[/) {
+    $data_file =~ s/_YEAR\[(\d+)\]_/ymd_range_search( $date[0],$1,$$names{Start_Date})/ge;
+    $data_file =~ s/_MONTH\[(\d+)\]_/ymd_range_search($date[1],$1)/ge;
+    $data_file =~ s/_DAY\[(\d+)\]_/ymd_range_search(  $date[2],$1)/ge; }
 
-    last unless -e $data_file;
+    last unless -e do_glob($data_file);	#   do_glob() replaces wildcards in the filename
     $data_file = shp_file_list($data_file,$point.'_'.$point,$$names{Projection},'epsg:4326')
 	if $data_file =~ m/\.shp$/i;	### Extract single file from shape file list
     $data_file =~ s/ //g;		### Remove spaces from shp_file_list() returns
@@ -1663,7 +1774,7 @@ sub band_count
 {
   my $file = shift;
 
-  open STDERR, ">/dev/null";
+  open STDERR, ">&NEWERR";
     my $dataset = Geo::GDAL::FFI::Open($file, {Flags => ['READONLY']});
   open STDERR, ">&OLDERR";
 
@@ -1754,7 +1865,7 @@ sub check_sigma
   my $file = shift;
 
   if ($file =~ s/(NETCDF:.+:.+)/$1\_sigma/) {
-    open STDERR, ">/dev/null";
+    open STDERR, ">&NEWERR";
       my $dataset = eval { Geo::GDAL::FFI::Open($file, {Flags => ['READONLY']}) };
     open STDERR, ">&OLDERR";
     return defined($dataset) ? 1 : 0;
@@ -1812,7 +1923,133 @@ sub check_ascii_file		### Check ASCII file for non-ASCII characters
 
 #######################################################################
 
-1;
+sub do_glob	###   It replaces wildcards in the filename in place and as a return value
+{
+  return $_[0] if !$_[0] or $_[0] !~  m/\*|\?/;
+  my $is_NC	=  $_[0]	  =~  m/(\w+:)(.+)(:.+)/;
+  my $file_str	=  $is_NC ? $2 : $_[0];
+  my @files	=  glob($file_str);
+     $files[0]	=  $file_str  unless @files;
+  die	"\nWildcards in the filename result in finding more than one file:\n" .
+	"   In:\n\t$_[0]\n" .
+	"   Out:\n\t".join("\n\t", @files)."\n\n" if $#files;
+  $_[0] = $is_NC ? $1.$files[0].$3 : $files[0];
+  return  $_[0];
+}
+
+#######################################################################
+
+sub get_ref_file
+{			### Function to get a reference file in a dataset
+  my $attr	= shift;
+  
+  my $file	= file_pyramid($$attr{File_Path});
+  my @date	= split( m/-/, $$attr{Start_Date});
+     $date[2]	=~ s/T\d{2}.+//;
+     $file	=~ s/_YEAR_/$date[0]/g;
+     $file	=~ s/_MONTH_/$date[1]/g;
+     $file	=~ s/_DAY_/$date[2]/g;
+
+  return $file;
+}
+
+#######################################################################
+
+sub spool_cloud_file
+{
+  my (   $file,   $attr, $sp_dir)  = @_;
+			 $sp_dir //= $$path{cloud_spool_dir};
+  return $file if $file !~ m/https?:\//i;
+  my ($a,$ext)	= $$attr{Processing} =~ m/use_cloud_spool=(\d)\/(\w+)/i ? ($1,$2) : (0,'');
+  my     $user	= $ENV{USER} || 'www-data';
+
+  return $file if $a == 0 || ($a == 1 && $user !~ m/^www-data/);
+  die "\n\nIncomplete attributes in RIMS::spool_cloud_file()...\n\n" unless defined $$attr{Code_Name};
+         $file	=  file_pyramid($file);
+  my ($d,$var)	= $file	=~ s/^(\w+:)(.+)(:.+)$/$2/ ? ($1,$3) : ('','');
+
+	### Find cloud file date string
+  my $count	= 0;
+  my $spl_file	= $sp_dir . $$attr{Code_Name} . "/cloud_file_DATE-STR_.$ext";
+  my $cld_file	= file_pyramid($$attr{File_Path});	$count +=
+     $cld_file	=~ s/_YEAR_/~~~~/;	$count +=
+     $cld_file	=~ s/_MONTH_/~~/;	$count +=
+     $cld_file	=~ s/_DAY_/~~/;		$count +=
+     $cld_file	=~ s/_HOUR_/~~/;	$count +=
+     $cld_file	=~ s/_MIN_/~~/;		$count +=
+     $cld_file	=~ m/(~.+~)/;
+  my $date_str	=  $count ? '_'.substr($file,$-[0],$+[0]-$-[0]) : '';
+     $spl_file	=~ s/_DATE-STR_/$date_str/;
+
+	### Download cloud file to spool
+  prepare_dir($spl_file);
+  unless (-s  $spl_file) {
+     $file	=~ s{^/vsicurl/}{};
+     system("wget -q -T 30 -O $spl_file '$file'");		## Time out (-T) is 30 seconds
+     unless (-s $spl_file) {
+       unlink   $spl_file; 
+       die "\n\nFailed to fetch remote file in RIMS::spool_cloud_file():\n   $file\n\n";
+  } }
+  return $d ? $d.$spl_file.$var : $spl_file;
+}
+
+#######################################################################
+
+sub rims_cloud
+{
+  my($cloudHost, $dataID, $options)  = @_;
+     $cloudHost	= $$path{cloud_host}{$cloudHost} or die "Cloud Host \"$cloudHost\" is not found...\n";
+
+  my $cloudID	= set_default( $$options{cloudID},	$$cloudHost{cloudID_default} );
+  my $format	= set_default( $$options{format},	$$cloudHost{format_default}  );
+  my $cld_spool	= set_default( $$options{cld_spool},	'1/tif'			     );
+
+	### Download attributes
+  my $url	= $$cloudHost{url};
+     $url	=~ s/_DATA-ID_/$dataID/;
+     $url	=~ s/_CLOUD-ID_/$cloudID/;
+  my $url_init	= $url . '&format=init';
+  my $attr_str	= `wget -qO - "$url_init"`;
+  die "\n\nFailed to get attributes for dataID=$dataID and cloudID=$cloudID from UNH cloud data server...\n\n"
+	unless $attr_str;
+
+	### Parse attributes
+  my $attr	= eval $attr_str;	die "Error in RIMS rims_cloud() 'eval':\n   $@" if $@;
+  my $date_str	= get_date_str_from_path(file_pyramid($$attr{File_Path}));
+  $$attr{File_Path}   = "(1e20,1e5):$url&date=$date_str&format=$format;";
+  $$attr{Processing} .= ':'	if $$attr{Processing};
+  $$attr{Processing} .= 'use_cloud_spool='.$cld_spool;
+
+  return $attr;
+}
+
+sub get_date_str_from_path
+{
+  my $path	= shift;
+  my $date_str	= '';
+     $date_str .= $path =~ m/(_YEAR_)/  ?   $1  : '';
+     $date_str .= $path =~ m/(_MONTH_)/ ? "-$1" : '';
+     $date_str .= $path =~ m/(_DAY_)/   ? "-$1" : '';
+     $date_str .= $path =~ m/(_HOUR_)/  ? "T$1" : '';
+     $date_str .= $path =~ m/(_MIN_)/   ? ":$1" : '';
+  return $date_str;
+}
+
+#######################################################################
+
+sub checkSum
+{
+  my  $str	= shift();
+  my  @strArr	= split('',$str);
+  my  $strSum	= 0;
+  map $strSum   += unpack("%W",$strArr[$_]) * $_, 0..$#strArr;
+  return $strSum;
+}
+
+#######################################################################
+
+return 1;
+close NEWERR; close OLDERR;
 
 #######################################################################
 __END__

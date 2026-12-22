@@ -1,6 +1,14 @@
 # Lightweight WBM utilities container
 
-A slim Singularity/Apptainer container that runs the three WBM utility scripts:
+A slim Singularity/Apptainer container that runs the WBM utility scripts, with
+the **WBM code 26.10.0-r1** utilities embedded (`networkTools` 26.6.0, which has
+the `wbm_site_data` job used by point sampling). `wbm/SHA256SUMS` lists every file
+of the embedded tree (`wbm/lib_dir`, `wbm/model`, `wbm/utilities`); the tree is a
+copy of the published code tree 26.10.0-r1, without the `_Inline` directory and
+`RIMS_polygon_keys`. The image always carries the latest published utilities: a
+new WBM code version means a new embedded tree, a new image tag and a new SIF.
+
+The scripts:
 
 - `networkTools`
 - `spatial_aggregation.pl`
@@ -23,6 +31,7 @@ the whole stack come from Debian apt:
 | Need | Source |
 |------|--------|
 | PDL 2.081 (+ GSL, Image2D, NiceSlice, Char, Math) | apt `pdl` |
+| `PDL::Stats::Basic` (26.x RIMS.pm / networkTools) | apt `libpdl-stats-perl` 0.82-3 |
 | `PDL::NetCDF` | apt `libpdl-netcdf-perl` |
 | `Inline::Pdlpp` (networkTools) | apt `libinline-c-perl` + `pdl` |
 | GDAL 3.6.2 lib + CLI | apt `gdal-bin libgdal-dev` |
@@ -51,9 +60,9 @@ same package list as the published SIF.
 
 ```bash
 cd images/wbm-tools-lite
-docker build --platform linux/amd64 -t wbm-lite:latest .
+docker build --platform linux/amd64 -t wbm-tools-lite:26.10.0-r1 .
 docker run --rm --platform linux/amd64 \
-  -v "$PWD/test/incontainer_smoke.sh":/tmp/smoke.sh wbm-lite:latest bash /tmp/smoke.sh
+  -v "$PWD/test/incontainer_smoke.sh":/tmp/smoke.sh wbm-tools-lite:26.10.0-r1 bash /tmp/smoke.sh
 ```
 
 ## Deploy to Anvil (build the SIF without root)
@@ -63,9 +72,10 @@ work. Building a SIF **from a docker archive** needs no fakeroot (it only assemb
 a squashfs from existing layers):
 
 ```bash
-./deploy_to_anvil.sh
+IMG=wbm-tools-lite:26.10.0-r1 ./deploy_to_anvil.sh
 # docker save -> scp -> apptainer build docker-archive://… on the login node
-# => /home/x-openghm/apps/wbm/lite/wbm_tools_lite.sif
+# => /home/x-openghm/apps/wbm/lite/wbm_tools_lite_26.10.0-r1.sif
+# SIF=<remote path> writes it elsewhere; the older wbm_tools_lite.sif is not touched
 ```
 
 ## Run
@@ -73,7 +83,7 @@ a squashfs from existing layers):
 Code is embedded; bind only real I/O:
 
 ```bash
-SIF=/home/x-openghm/apps/wbm/lite/wbm_tools_lite.sif
+SIF=/home/x-openghm/apps/wbm/lite/wbm_tools_lite_26.10.0-r1.sif
 singularity exec -c -e \
   -B /path/to/data:/data \
   -B /path/to/work:/work \
@@ -124,7 +134,7 @@ wbm-tools-lite/
 │   ├── preclip_test.init
 │   ├── test_lite.slurm
 │   └── data/05min_flwdir.tif
-└── wbm/                        # embedded WBM source (model + utilities + RIMS)
+└── wbm/                        # embedded WBM 26.10.0-r1 (lib_dir, model, utilities, SHA256SUMS)
 ```
 
 ## Notes / not carried over

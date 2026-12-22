@@ -21,11 +21,21 @@
 #	Sep 2021	Added RIMS::WBM
 #	Nov 2021	Added network distance to mouth calculations
 #	Dec 2021	Added Job # 9 to set endorheic mouth flow direction to -1
-#	Jan 2022	Added Job # 10-11 to calculate landcover upstream percent and average in each network pixel
-#	Apr 2022	Added qgis style file for the flow direction shape file group
+#	Jan 2022	Added Job # 10-11 to calculate landcover upstream percent and average in each network pixel.
+#	Apr 2022	Added qgis style file for the flow direction shape file group.
 #	Aug 2022	Transition to GDAL FFI interface.
+#	Oct 2023	New job sequence and change of init file format.
+#	Mar 2024	Added 5 new jobs for snow bands, elev averages, watershed regions, etc.
+#	Nov 2024	Added New job to fix network circularity. Other fixes relevant to epsg:3408.
+#	Dec 2024	Added New job for downstream transect. Added options for transect jobs, CT table, etc.
+#	Apr 2025	Added New jobs for upstream accumulate and inverse accumulate product; "zeroMouthDir" option.
+#	Mar 2026	Added Two postprocessing options for downFlowLength and allFlowLength.
+#	May 2026	Added New job to check/fix network crossings
 #
-#	Version:	23.8.0
+#	Version-		(YY.M.#)	# Number is zero-based
+use constant THIS_VERSION =>	'26.6.0';	# If this month is not listed in the notes above-
+
+# pulled by BG from WSAG bitbucket on 11/23/2026 commit id: dfe9ea8
 #
 #######################################################################
 
@@ -38,6 +48,7 @@ use File::Temp;
 use FileHandle;
 use List::Util;
 use Math::Trig qw/pi/;
+use Parallel::ForkManager;
 use PDL;
 use PDL::Image2D;
 use PDL::IO::FlexRaw;
@@ -49,9 +60,14 @@ use Storable qw/dclone/;
 use warnings;
 use RIMS;		### WSAG UNH module set
 use RIMS::WBM;
+use RIMS::DataSet;
 
 STDOUT->autoflush(1);				# Disable buffering
 
+use vars qw(*NEWERR *OLDERR);
+open NEWERR, ">/dev/null";
+open OLDERR, ">&STDERR";
+		
 set_autopthread_targ(4);	# Number of CPU threads
 set_autopthread_size(1);	# Piddle size lower limit (in Meg) for multi-threading
 
@@ -71,157 +87,24 @@ my %runIO		= read_init($input_file);
    $runIO{Net_proj}	= 'epsg:4326'	unless $runIO{Net_proj};
    $runIO{Net_projForce}= 0		unless $runIO{Net_projForce};
    $runIO{basinID_file}	= ''		unless $runIO{basinID_file};
+   $runIO{basinAtt_file}= ''		unless $runIO{basinAtt_file};
    $runIO{gdal_transl}	= get_file_path()->{gdal_translate};
 
-my $file_ntwk		= $runIO{Net_file}	? $runIO{Net_file} : '';
-my $file_bIDs		= $runIO{basinID_file}	? $runIO{basinID_file} : '';
-my $file_upArea		= $runIO{upArea_file}	? $runIO{upArea_file}  : '';
-my $flag_msk		= $runIO{stnMask}	? $runIO{stnMask}  : 0;
+my $file_ntwk		= $runIO{Net_file}	? $runIO{Net_file}	: '';
+my $file_bIDs		= $runIO{basinID_file}	? $runIO{basinID_file}	: '';
+my $file_bAtt		= $runIO{basinAtt_file}	? $runIO{basinAtt_file}	: '';
+my $file_upArea		= $runIO{upArea_file}	? $runIO{upArea_file}	: '';
+my $flag_msk		= $runIO{stnMask}	? $runIO{stnMask}	: 0;
 my $flag_preclip	= 0;
 my $area_opt		= {FORCE => $runIO{Net_projForce}};
 
-open STDOUT, '>/dev/null' unless $verbose;
-my $CT_header	= ['ToCell','ToCellX','ToCellY','X','Y','StreamOrder','Lon','Lat','SubbasinArea','DistanceToMouth'];
-
-#######################################################################
-#############   Job # 1 - Build Cell Table   ##########################
-
-if ($runIO{cell_table}) {
-  print	"\n\tCell Table job. The network to process:\n";
-  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
-  print	"$file_ntwk\n\n";
-
-		### Setting defaults for output flags
-  my $flag_csv	= set_default($runIO{cell_table}{CT_csv},		0);
-  my $flag_dat	= set_default($runIO{cell_table}{CT_dat},		0);
-  my $flag_IDs	= set_default($runIO{cell_table}{basinIDs},		0);
-  my $flag_sOd	= set_default($runIO{cell_table}{streamOrder},		0);
-  my $flag_mDs	= set_default($runIO{cell_table}{mouthDistance},	0);
-  my $flag_upA	= set_default($runIO{cell_table}{upstrArea},		0);
-  my $flag_shp	= set_default($runIO{cell_table}{Net_shape},		0);
-  my $flag_EnR	= set_default($runIO{cell_table}{endorheic},		0);
-  my $info_EnR	= set_default($runIO{cell_table}{endorheic_csv},	0);
-  my $bffr_EnR	= set_default($runIO{cell_table}{endorheicBuffer},	0);
-  my $segm_EnR	= set_default($runIO{cell_table}{segmentation},		0);
-  my $upAreaFmt	= set_default($runIO{cell_table}{upstrAreaFmt},	   '%.1f');
-  my $oceanMsk	= set_default($runIO{cell_table}{oceanMask_file},      '');
-
-		### Making file names
-  my $file_ctbl	= $runIO{cell_table}{output_file} || $file_ntwk;
-     $file_ctbl			=~ s/\.\w+$/.dat/;
- (my $file_ctab	= $file_ctbl)	=~ s/\.\w+$/.csv/;
- (my $file_sOdr	= $file_ctbl)	=~ s/\.\w+$/_strmOrder.asc/;
- (my $file_mDst	= $file_ctbl)	=~ s/\.\w+$/_mouthDist.asc/;
- (my $file_upAr	= $file_ctbl)	=~ s/\.\w+$/_upstrArea.asc/;
- (my $file_IDs	= $file_ctbl)	=~ s/\.\w+$/_IDs.asc/;
- (my $file_EnR	= $file_ctbl)	=~ s/\.\w+$/_EnR.asc/;	# IDs  of endorheic basins
- (my $file_EnRs	= $file_ctbl)	=~ s/\.\w+$/_EnR.csv/;	# Info of endorheic basins
- (my $file_msk	= $file_ctbl)	=~ s/\.\w+$/_msk.asc/;	# Network mask file
-  if($file_upArea) {
-     die "\nUpstream area file does not exist :\n   $file_upArea\nAborthing...\n\n" unless -e $file_upArea;
-     $file_upAr	= $file_upArea;
-     $flag_upA	= 0; }
-  my $shape_dir	= dirname($file_ctbl).'/Network_shape_files/';
- (my $file_shp	= $shape_dir .	basename(   $file_ctbl))=~s/\.\w+$//;
-     prepare_dir( $file_ctbl);	prepare_dir($file_shp)	if $flag_shp;
-
-		### Read Network data
-  print "Reading flow directon data...\n";
-  my @time		= (Benchmark->new);
-  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
-  my $flowDir		= $$extent{mask};
-  my($colTo,$rowTo)	= flow_to($flowDir);		# Modifies $flowDir too
-  my $basinID		= $file_bIDs ?
-	read_GDAL($extent, {'Projection'=>$runIO{Net_proj}}, 0, $file_bIDs, 1, -9999) : 0;
-  my $mask		= $flowDir->isgood	if $flag_msk;
-  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-
-		### Check curcularity of the Network
-  printf "Checking curcularity of the Network (%d cells)...\n",$flowDir->ngood;
-  check_circularityC($flowDir, $$extent{gTransform});			# C-coded version
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-
-		### Calculate upstream area
-  print((-e $file_upArea?'Reading':'Calculating')," upstream area...\n");
-  my $cell_area	= cell_area(lonLat($extent),$extent,$area_opt);
-  my $up_area	= -e $file_upArea ? read_raster($file_upAr) : byte($flowDir)->upstrAccumAll($cell_area);
-  die "\nUpstream area data in the file provided:\n   $file_upArea\ndoes not match network grid. Aborting...\n\n"
-	if $up_area->dim(0)!=$cell_area->dim(0) || $up_area->dim(1)!=$cell_area->dim(1);
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-
-		### Build Cell table
-  print "Shaping Cell Table...\n";
-  my ($area,$cell_pdl) = cell_table($up_area,$flowDir,$colTo,$rowTo);
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-  
- 		### Calculate Stream Order
-  print 'Calculating stream order... ';
-  my  $strmOrder = $cell_pdl->streamOrder($colTo,$rowTo);
-  printf "Max value = %d\n", $strmOrder->max;
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-
- 		### Calculate Distance to mouth
-  print 'Calculating distance to mouth... ';
-  my  $mDist	= $flowDir->mouthDistance(lonLat($extent));
-  printf "Max distance = %.1f km\n", $mDist->max;
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-
-		### Build basin IDs
-  unless (ref($basinID)) {
-  print "Building basin IDs...\n";
-    $basinID	= byte($flowDir)->basinIDs($cell_pdl);
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2])); }
-
-		### Build endorheic basin IDs
-  my ($basinEnR, $hdr_EnR, $list_EnR);
-  if ($flag_EnR || $info_EnR) {		# Skip, if not needed (may take a long time to compute)
-    my $buffer	= floor($bffr_EnR/sqrt($cell_area))->lclip(1)->long;
-    my $ocean	= $oceanMsk ? read_GDAL($extent, {}, 0, $oceanMsk, 1, 1) : zeroes($basinID->dims);
-    my $land	= (($ocean==0) & ($basinID>0))->setvaltobad(0)->long;
-    print "Building endorheic basin IDs...";
-    $basinEnR	= endorheic_basins($basinID, $flowDir, $buffer, $segm_EnR, $land);
-    printf " %.2f %% of the Network cells are %d endorheic basins.\n",
-		100*($basinEnR->ngood/$basinID->ngood), $basinEnR->uniq->dim(0);
-    if ($info_EnR) {
-      $hdr_EnR	= [qw(basin_ID mouth_Lon mouth_Lat mouth_Col mouth_Row n_pixels area)];
-      $list_EnR	= info_EnR($extent, $basinEnR, $flowDir, $up_area); }
-    push @time, Benchmark->new;
-    printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-  }
-
-		### Save data to files
-  print "Finishing and saving output files for this job...\n";
-  write_CT_csv(	  $file_ctab,$CT_header,$extent, $area,$cell_pdl,$strmOrder,$mDist)	if $flag_csv;
-  write_shape(	  $file_shp, $CT_header,$extent, $area,$cell_pdl,$strmOrder,$basinID)	if $flag_shp;
-  write_gridascii($file_sOdr,$strmOrder,$extent, {FORMAT => '%d'})			if $flag_sOd;
-  write_gridascii($file_mDst,$mDist,    $extent, {FORMAT => '%.3f'})			if $flag_mDs;
-  write_gridascii($file_upAr,$up_area,	$extent, {FORMAT => $upAreaFmt})		if $flag_upA;
-  write_gridascii($file_IDs, $basinID,	$extent, {FORMAT => '%d'})			if $flag_IDs;
-  write_gridascii($file_EnR, $basinEnR,	$extent, {FORMAT => '%d'})			if $flag_EnR;
-  write_gridascii($file_msk, $mask,	$extent, {FORMAT => '%d'})			if $flag_msk;
-  writeflex(	  $file_ctbl,$up_area,	$area,    $cell_pdl)				if $flag_dat;
-  write_csv(	  $file_EnRs,$hdr_EnR,  $list_EnR)					if $info_EnR;
-  push @time, Benchmark->new;
-  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
-  print "\n\tCell Table job is Done! Output files:\n";
-  map { print "   $$_[0]\n" if $$_[1]; } [$file_ctab,$flag_csv], [$file_ctbl,$flag_dat], [$file_sOdr, $flag_sOd],
-		[$file_mDst, $flag_mDs], [$file_upAr,$flag_upA], [$file_IDs,$flag_IDs ], [$file_EnR, $flag_EnR],
-		[$file_EnRs, $info_EnR],
-	map(["$file_shp.$_",$flag_shp],   qw(geojson shp kml));
-
-  print $separator if $runIO{preclip} || $runIO{subset} || $runIO{combine} || $runIO{subtract};
+if($file_upArea) {
+  die "\nUpstream area file does not exist :\n   $file_upArea\nAborthing...\n\n" unless -e $file_upArea;
 }
+open STDOUT, '>/dev/null' unless $verbose;
 
 #######################################################################
-#############   Job # 2 - Build Network Preclip   #####################
+#############   Job # 1 - Build Network Preclip   #####################
 
 if ($runIO{preclip}) {
   print	"\n\tNetwork pre-clipping job. Master network to process:\n";
@@ -254,8 +137,8 @@ if ($runIO{preclip}) {
 }
 
 #######################################################################
-#############   Job # 3 - Build Network Subset   ######################
-JOB_3: {					# This block is needed to use "last" function to quit out of it
+#############   Job # 2 - Build Network Subset   ######################
+
 if ($runIO{subset}) {
   print	"\n\tNetwork subsetting job. Master network to process:\n";
   die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
@@ -263,33 +146,12 @@ if ($runIO{subset}) {
 
 		### Setting defaults for output flags
   my $flag_trim	= set_default($runIO{subset}{trim_nodata},	0);
-  my $flag_CTa	= set_default($runIO{subset}{CT_csv},		0);
-  my $flag_CTb	= set_default($runIO{subset}{CT_dat},		0);
-  my $flag_IDs	= set_default($runIO{subset}{basinIDs},		0);
-  my $flag_sOd	= set_default($runIO{subset}{streamOrder},	0);
-  my $flag_mDs	= set_default($runIO{subset}{mouthDistance},	0);
-  my $flag_upA	= set_default($runIO{subset}{upstrArea},	0);
-  my $flag_EnR	= set_default($runIO{subset}{endorheic},	0);
-  my $info_EnR	= set_default($runIO{subset}{endorheic_csv},	0);
-  my $bffr_EnR	= set_default($runIO{subset}{endorheicBuffer},	0);
-  my $segm_EnR	= set_default($runIO{subset}{segmentation},	0);
-  my $upAreaFmt	= set_default($runIO{subset}{upstrAreaFmt},'%.1f');
-  my $oceanMsk	= set_default($runIO{subset}{oceanMask_file},  '');
 
 		### Making file names
   my $file_Net	= $runIO{subset}{output_file} || $file_ntwk;
      $file_Net eq $file_ntwk ?
 		  $file_Net	=~ s/\.\w+$/_Subset.asc/ :
 		  $file_Net	=~ s/\.\w+$/.asc/;
- (my $file_ctab	= $file_Net)	=~ s/\.\w+$/.csv/;
- (my $file_ctbl	= $file_Net)	=~ s/\.\w+$/.dat/;
- (my $file_sOdr	= $file_ctbl)	=~ s/\.\w+$/_strmOrder.asc/;
- (my $file_mDst	= $file_ctbl)	=~ s/\.\w+$/_mouthDist.asc/;
- (my $file_upAr	= $file_Net)	=~ s/\.\w+$/_upstrArea.asc/;
- (my $file_IDs	= $file_Net)	=~ s/\.\w+$/_IDs.asc/;
- (my $file_EnR	= $file_Net)	=~ s/\.\w+$/_EnR.asc/;	# IDs  of internal basins
- (my $file_EnRs	= $file_ctbl)	=~ s/\.\w+$/_EnR.csv/;	# Info of endorheic basins
- (my $file_msk	= $file_Net)	=~ s/\.\w+$/_msk.asc/;	# Network mask file
   prepare_dir(	  $file_Net);
 
 		### Read Network data
@@ -306,16 +168,17 @@ if ($runIO{subset}) {
   push @time, Benchmark->new;
   printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
 
-		### Check curcularity of the Network
-  printf "Checking curcularity of the Network (%d cells)...\n",$flowDir->ngood;
+		### Check circularity of the Network
+  printf "Checking circularity of the Network (%d cells)...\n",$flowDir->ngood;
   check_circularityC($flowDir, $$extent{gTransform});			# C-coded version
   push @time, Benchmark->new;
   printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
 
 		### Calculate upstream area
-  print((-e $file_upAr?'Reading':'Calculating')," upstream area...\n");
+  print((-e $file_upArea?'Reading':'Calculating')," upstream area...\n");
   my $cell_area	= cell_area(lonLat($extent),$extent,$area_opt);
-  my $up_area	= -e $file_upAr ? read_raster($file_upAr) : byte($flowDir)->upstrAccumAll($cell_area);
+  my $up_area	= -e $file_upArea ? read_GDAL($extent, {'Projection'=>$runIO{Net_proj}}, 0, $file_upArea, 1, -9999) :
+				    byte($flowDir)->upstrAccumAll($cell_area);
   push @time, Benchmark->new;
   printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
 
@@ -358,14 +221,15 @@ if ($runIO{subset}) {
     $mask($box[0]:$box[2],$box[3]:$box[1]) .= 1;
 
 		### Inscribe
-    my  $inscribe = set_default($runIO{subset}{rectangle}{inscribe},	0);
+    my  $inscribe	= set_default($runIO{subset}{rectangle}{inscribe},	0);
+    my  $continuous	= set_default($runIO{subset}{rectangle}{continuous},	0);
     if (ref($inscribe) eq 'HASH') {
       ($mask, $basinNet, $bsnIDNet) = inscribe_upstream($mask, $flowDir, $basinID, $up_area, $extent, $inscribe);
       unless (defined $mask)	{ print "   No full basins found for this network subset...\n\n"; last; }
     }
     else {	### Superscribe or full basin inscribe
       printf "  Using %s method.\n\n", $inscribe ? 'inscribe' : 'superscribe';
-      $ID	= find_IDs($mask, $basinID, $inscribe);
+      $ID	= find_IDs($mask, $basinID, $inscribe, $continuous);
       unless ($ID->nelem)	{ print "   No full basins found for this network subset...\n\n"; last; }
     }
   }
@@ -380,7 +244,7 @@ if ($runIO{subset}) {
 	unless -e $runIO{subset}{polygon}{file};
     die "  Missing or wrong input format for polygon IDs- it must be a list (see manual). Aborting...\n\n"
 	unless ref( $runIO{subset}{polygon}{polIDs} ) eq 'ARRAY';
-    die "  Shape file in pyligon subsetting requires key for a masking variable name. Aborting...\n\n"
+    die "  Shape file in polygon subsetting requires key for a masking variable name. Aborting...\n\n"
 	if $runIO{subset}{polygon}{file} =~ m/\.shp$/i && !$runIO{subset}{polygon}{shp_var};
 
     my $proj	= $runIO{subset}{polygon}{proj} ? $runIO{subset}{polygon}{proj} : 'epsg:4326';
@@ -392,14 +256,15 @@ if ($runIO{subset}) {
 	0, $runIO{subset}{polygon}{file}, 1, -9999)->in($runIO{subset}{polygon}{polIDs});
 
 		### Inscribe
-    my  $inscribe = set_default($runIO{subset}{polygon}{inscribe},	0);
+    my  $inscribe	= set_default($runIO{subset}{polygon}{inscribe},	0);
+    my  $continuous	= set_default($runIO{subset}{polygon}{continuous},	0);
     if (ref($inscribe) eq 'HASH') {
       ($mask, $basinNet, $bsnIDNet) = inscribe_upstream($mask, $flowDir, $basinID, $up_area, $extent, $inscribe);
       unless (defined $mask)	{ print "   No full basins found for this network subset...\n\n"; last; }
     }
     else {	### Superscribe or full basin inscribe
       printf "  Using %s method.\n\n", $inscribe ? 'inscribe' : 'superscribe';
-      $ID	= find_IDs($mask, $basinID, $inscribe);
+      $ID	= find_IDs($mask, $basinID, $inscribe, $continuous);
       unless ($ID->nelem)	{ print "   No full basins found for this network subset...\n\n"; last; }
     }
   }
@@ -472,7 +337,6 @@ if ($runIO{subset}) {
 
 		### Subsetting using upstream mask
     $basinNet	= condition($mask, $flowDir, -9999)->setvaltobad(-9999);
-    $bsnIDNet	= condition($mask, $basinID, -9999)->setvaltobad(-9999);
 
     push @time, Benchmark->new;
     printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
@@ -485,57 +349,27 @@ if ($runIO{subset}) {
 
   if (defined $ID) {		# Subset Network by basin IDs
     $basinNet	= condition($basinID->in($ID), $flowDir, -9999)->setvaltobad(-9999);
-    $bsnIDNet	= condition($basinID->in($ID), $basinID, -9999)->setvaltobad(-9999);
   }
 		### Trim subset grids, if requested
   delete $$extent{mask};	# clone does not work with PDL objects
   ($basinNet,$extNet) = trim($basinNet, dclone($extent), $flag_trim, $flag_preclip);
-  ($bsnIDNet,$extNet) = trim($bsnIDNet, dclone($extent), $flag_trim, 0);
-   $$extNet{mask}     =      $basinNet;
-  ($colTo,   $rowTo ) = flow_to($basinNet) if $flag_CTa || $flag_sOd;
-
-		### Make optional output data
-  print "Making optional output data:\n";
-  my($basinEnR, $hdr_EnR, $list_EnR, $stnMask, $cell_csv, $strmOrder, $mDist);
-     $cell_area	= cell_area(lonLat($extNet),$extNet);					   print "   Upstream area...\n";
-     $up_area	= byte($basinNet)->upstrAccumAll($cell_area);		   if($flag_EnR) { print "   Endorheic basins...\n";
-  my $buffer	= floor($bffr_EnR/sqrt($cell_area))->lclip(1)->long;
-  my $ocean	= $oceanMsk ? read_GDAL($extNet, {}, 0, $oceanMsk, 1, 1) : zeroes($bsnIDNet->dims);
-  my $land	= (($ocean==0) & ($bsnIDNet>0))->setvaltobad(0)->long;
-     $basinEnR	= endorheic_basins($bsnIDNet,$basinNet,$buffer,$segm_EnR,$land); if ($info_EnR) {
-     $hdr_EnR	= [qw(basin_ID mouth_Lon mouth_Lat mouth_Col mouth_Row n_pixels area)];
-     $list_EnR	= info_EnR($extNet, $basinEnR, $basinNet, $up_area); } }
-									   if($flag_msk) { print "   Network mask...\n";
-     $stnMask	= $basinNet->isgood; }	if($flag_sOd || $flag_mDs||$flag_CTa||$flag_CTb) { print "   Cell Table...\n";
-    ($area,$cell_pdl) = cell_table($up_area,$basinNet,flow_to($basinNet));
-     $strmOrder	= $cell_pdl->streamOrder($colTo,$rowTo);
-     $mDist	= $basinNet->mouthDistance(lonLat($extNet)); }
 
 		### Save data to files
   print "   Saving output files...\n\n";
-  write_CT_csv(	  $file_ctab,$CT_header,$extNet,$area,$cell_pdl,$strmOrder,$mDist)	if $flag_CTa;
-  writeflex(	  $file_ctbl,$up_area,	$area,        $cell_pdl)			if $flag_CTb;
   write_gridascii($file_Net, $basinNet, $extNet, {FORMAT => '%d'  });
-  write_gridascii($file_sOdr,$strmOrder,$extNet, {FORMAT => '%d'  })			if $flag_sOd;
-  write_gridascii($file_mDst,$mDist,    $extent, {FORMAT => '%.3f'})			if $flag_mDs;
-  write_gridascii($file_IDs, $bsnIDNet, $extNet, {FORMAT => '%d'  })			if $flag_IDs;
-  write_gridascii($file_upAr,$up_area,  $extNet, {FORMAT => $upAreaFmt})		if $flag_upA;
-  write_gridascii($file_EnR, $basinEnR, $extNet, {FORMAT => '%d'  })			if $flag_EnR;
-  write_gridascii($file_msk, $stnMask,  $extNet, {FORMAT => '%d'  })			if $flag_msk;
-  write_csv(	  $file_EnRs,$hdr_EnR,  $list_EnR)					if $info_EnR;
   push @time, Benchmark->new;
   printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
   print "\n\tSubsetting job is Done! Output files:\n";
-  map { print "   $$_[0]\n" if $$_[1]; } ["$file_Net :\t".netwkString($basinNet), 1],
-	[$file_ctab, $flag_CTa], [$file_ctbl, $flag_CTb], [$file_sOdr, $flag_sOd], [$file_mDst, $flag_mDs],
-	[$file_IDs,  $flag_IDs], [$file_upAr, $flag_upA], [$file_EnR,  $flag_EnR], [$file_msk,  $flag_msk],
-	[$file_EnRs, $info_EnR];
+  map { print "   $$_[0]\n" if $$_[1]; } ["$file_Net :\t".netwkString($basinNet), 1];
 
   print $separator if $runIO{combine} || $runIO{subtract};
-}}
+
+  $file_ntwk	= $file_Net;		# Carryover network  file
+  $file_upArea	= '';
+}
 
 #######################################################################
-#############   Job # 4 - Combining list of Networks   ################
+#############   Job # 3 - Combining list of Networks   ################
 
 if ($runIO{combine}) {
   print	"\n\tNetwork combine job. Sub-networks to combine:\n";
@@ -591,10 +425,12 @@ if ($runIO{combine}) {
 	[$file_msk,$flag_msk];
 
   print $separator if $runIO{subtract};
+
+  $file_ntwk	= $file_out;		# Carryover network file
 }
 
 #######################################################################
-#############   Job # 5 - Subtracting list of Networks   ##############
+#############   Job # 4 - Subtracting list of Networks   ##############
 
 if ($runIO{subtract}) {
   print	"\n\tNetwork subtract job. Sub-networks to subtract:\n";
@@ -646,10 +482,12 @@ if ($runIO{subtract}) {
   print  "\n\tSubtract job is Done!  Output files:\n";
   map {  print "   $$_[0]\n" if $$_[1]; } ["$file_out :\t".netwkString($network->setvaltobad(-9999)), 1],
 	[$file_msk,$flag_msk];
+
+  $file_ntwk	= $file_out;		# Carryover network file
 }
 
 #######################################################################
-#############   Job # 6 - Copy basin attributes      ##################
+#############   Job # 5 - Copy basin attributes      ##################
 
 if ($runIO{copy_attrib}) {
   print	"\n\tCopy basin ID attributes job:\n";
@@ -710,13 +548,18 @@ if ($runIO{copy_attrib}) {
 
 
 #######################################################################
-#############   Job # 7 - Merge endorheic basins    ###################
+#############   Job # 6 - Merge endorheic basins    ###################
 
 if ($runIO{merge_endorheic}) {
   print	"\n\tMerge endorheic basins job:\n";
 
 	### Set defaults
-  my $method	= set_default($runIO{merge_endorheic}{search_method},	0);
+  my $flag_EnR	= set_default($runIO{merge_endorheic}{endorheic_ID},	  0);
+  my $bffr_EnR	= set_default($runIO{merge_endorheic}{endorheicBuffer},	  0);
+  my $segm_EnR	= set_default($runIO{merge_endorheic}{segmentation},	  0);
+  my $oceanMsk	= set_default($runIO{merge_endorheic}{oceanMask_file},	 '');
+
+  my $method	= set_default($runIO{merge_endorheic}{search_method},	  0);
   my $max_dist	= set_default($runIO{merge_endorheic}{max_distance},	1e6);	# No limit
   my $max_delta	= set_default($runIO{merge_endorheic}{max_elev_delta},	1e6);	# No limit
   my $max_area	= set_default($runIO{merge_endorheic}{max_area},	1e9);	# No limit
@@ -735,12 +578,30 @@ if ($runIO{merge_endorheic}) {
   my $flowDir	= $$extent{mask};
   my $cell_area	= cell_area(lonLat($extent),$extent); 
   my $basinID	= read_raster($runIO{merge_endorheic}{basin_ID_file});
-  my $endorhID	= read_raster($runIO{merge_endorheic}{endorh_ID_file});	# Endorheic basin IDs only in this file
   my $up_area	=-read_raster($runIO{merge_endorheic}{uparea_file});	# Must negate to use min method
   my $stnElev	= read_raster($runIO{merge_endorheic}{elev_file});
   my $subElev	= $mthd_out ? $up_area : $stnElev;
   print "Done...\n";
 
+		### Build/read endorheic basin IDs
+  my  $endorhID;
+      $flag_EnR	= 1 unless $runIO{merge_endorheic}{endorh_ID_file};
+  if ($flag_EnR) {		# Skip, if not needed (may take a long time to compute)
+    print "   Note: endorheic_ID flag is set to idetify endorheic basins.\n".
+	  "         It will cause the endorh_ID_file data (if any) to be ignored.\n";
+    print "   Building endorheic basin IDs...";
+    my @time	= (Benchmark->new);
+    my $buffer	= floor($bffr_EnR/sqrt($cell_area))->lclip(1)->long;
+    my $ocean	= $oceanMsk ? read_GDAL($extent, {}, 0, $oceanMsk, 1, 1) : zeroes($basinID->dims);
+    my $land	= (($ocean==0) & ($basinID>0))->setvaltobad(0)->long;
+    $endorhID	= endorheic_basins($basinID, $flowDir, $buffer, $segm_EnR, $land);
+    printf " %.2f %% of the Network cells are %d endorheic basins.\n",
+		100.0*$endorhID->ngood/$basinID->ngood, $endorhID->uniq->dim(0);
+    push @time, Benchmark->new;
+    printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+  } else {
+    $endorhID	= read_raster($runIO{merge_endorheic}{endorh_ID_file});
+  }
 	### Initializations
   my $dir	= byte([32,64,128],[16,0,1],[8,4,2]);
   my @direction	= ([0,1,1,0,-1,-1,-1,0,1],[0,0,1,1,1,0,-1,-1,-1]);
@@ -848,8 +709,8 @@ if ($runIO{merge_endorheic}) {
   my $file_out	= $runIO{merge_endorheic}{output_file};
  (my $file_upAr	= $file_out)	=~ s/\.\w+$/_upstrArea.asc/;
  (my $file_IDs	= $file_out)	=~ s/\.\w+$/_IDs.asc/;
- (my $file_EnR	= $file_out)	=~ s/\.\w+$/_EnR.asc/;	# IDs  of endorheic basins
- (my $file_EnRs	= $file_out)	=~ s/\.\w+$/_EnR.csv/;	# Info of endorheic basins
+ (my $file_EnR	= $file_out)	=~ s/\.\w+$/_IDs_EnR.asc/;		# IDs  of endorheic basins
+ (my $file_EnRs	= $file_out)	=~ s/\.\w+$/_IDs_EnR.csv/;		# Info of endorheic basins
   write_gridascii($file_out, $flowDir->short,	$extent, {FORMAT => '%d'  });
   write_gridascii($file_upAr,$up_area,		$extent, {FORMAT => $upAreaFmt});
   write_gridascii($file_IDs, $basinID,		$extent, {FORMAT => '%d'  });
@@ -858,14 +719,16 @@ if ($runIO{merge_endorheic}) {
   print  "\n\tMerge endorheic basins job is Done!\n";
   printf "   Merged %d endorheic basins. Skipped (area/dist/wrap/elev): (%d/%d/%d/%d)\n", @result;
   printf "   Result summary:   %.2f %% of the Network cells are %d endorheic basins.\n",
-		100*($endorhID->ngood/$basinID->ngood), $endorhID->uniq->dim(0);
+		100.0*$endorhID->ngood/$basinID->ngood, $endorhID->uniq->dim(0);
   print  "   Output files (Note- Basin IDs are retained):\n";
   map {  print "     $$_[0]\n" if $$_[1]; } [$file_out, 1], [$file_upAr, 1], [$file_IDs, 1], [$file_EnR, 1],
 	[$file_EnRs, $info_EnR];
+
+  $file_ntwk	= $file_out;		# Carryover network file
 }
 
 #######################################################################
-#############   Job # 8 - Upstream area match       ###################
+#############   Job # 7 - Upstream area match       ###################
 
 if ($runIO{upstream_match}) {
   print	"\n\tUpstream area match job:\n";
@@ -909,7 +772,7 @@ if ($runIO{upstream_match}) {
 
 	### Save resulted data
   my @result	= map [ $ID[$_], $lon[$_], $lat[$_], $area[$_],
-    map(sprintf($c_round,$_+0.5*$$extent{cellsize}), ApplyGeoTransform($$extent{gTransform},@{$search[$_][0]})),
+    map(sprintf($c_round,$_), ApplyGeoTransform($$extent{gTransform},$search[$_][0][0]+0.5,$search[$_][0][1]+0.5)),
 	sprintf("%.2f", $search[$_][1]),
 	sprintf("%.2f", sqrt(($colRow[$_][0]-$search[$_][0][0])**2 + ($colRow[$_][1]-$search[$_][0][1])**2))], 0 .. $#data;
   write_csv($runIO{upstream_match}{output_file}, \@header, \@result);
@@ -917,7 +780,7 @@ if ($runIO{upstream_match}) {
 }
 
 #######################################################################
-#############   Job # 9 - Set endorheic mouth flow direction to -1  ###
+#############   Job # 8 - Set endorheic mouth flow direction to -1  ###
 
 if ($runIO{endorheic_dir}) {
   print	"\n\tEndorheic mouth flow direction job:\n";
@@ -953,7 +816,7 @@ if ($runIO{endorheic_dir}) {
 }
 
 #######################################################################
-#############   Job # 10 - Calculate landcover upstream percent     ###
+#############   Job # 9 - Calculate landcover upstream percent     ###
 
 if ($runIO{upstream_percent}) {
   print	"\n\tUpstream Percent job:\n";
@@ -997,7 +860,7 @@ if ($runIO{upstream_percent}) {
   push @time, Benchmark->new;
   printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
 
-	### Save resulted network
+	### Save resulted data
   print  "\n\tUpstream Percent job job is Done! Output files:\n";
   foreach my $suffix (sort keys %data) {
    (my $file	= $file_Net) =~ s/\.\w+$/_$suffix.asc/;
@@ -1007,7 +870,7 @@ if ($runIO{upstream_percent}) {
 }
 
 #######################################################################
-#############   Job # 11 - Calculate upstream average     #############
+#############   Job # 10 - Calculate upstream average     #############
 
 if ($runIO{upstream_average}) {
   print	"\n\tUpstream Average job:\n";
@@ -1040,17 +903,1545 @@ if ($runIO{upstream_average}) {
   push @time, Benchmark->new;
   printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
 
-	### Save resulted network
+	### Save resulted data
   print  "\n\tUpstream Average job job is Done! Output file:\n";
   write_gridascii($file_Net, $data_out, $extent, {FORMAT => $round});
   print  "   $file_Net\n";
 }
 
 #######################################################################
+#############   Job # 11 - Calculate upstream accumulate  #############
+
+if ($runIO{upstream_accumulate}) {
+  print	"\n\tUpstream Accumulate job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+  print	"$file_ntwk\n\n";
+
+		### Setting defaults for output flags
+  my $data_file_proj	= set_default($runIO{upstream_accumulate}{data_file_proj}, 'epsg:4326');
+  my $round		= set_default($runIO{upstream_accumulate}{output_Fmt},		'%.2f');
+
+		### Making file names
+  my $file_Net	= $runIO{upstream_accumulate}{output_file} || $file_ntwk;
+     $file_Net eq $file_ntwk ?
+		  $file_Net	=~ s/\.\w+$/_upstr_acc.asc/ :
+		  $file_Net	=~ s/\.\w+$/.asc/;
+  my $data_file	= $runIO{upstream_accumulate}{data_file};
+  prepare_dir($file_Net);
+
+		### Read Network data
+  print "Reading flow directon and endorheic mask data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  my $data		= read_GDAL($extent, {'Projection'=>$data_file_proj}, 1, $data_file, 1, 0); # bilinear resample
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+
+		### Calculations
+  my $data_out	= byte($flowDir)->upstrAccumAll($data);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+	### Save resulted data
+  print  "\n\tUpstream Accumulate job job is Done! Output file:\n";
+  write_gridascii($file_Net, $data_out, $extent, {FORMAT => $round});
+  print  "   $file_Net\n";
+}
+
+#######################################################################
+#############   Job # 12 - Calculate Inverse accumulate product   #####
+
+if ($runIO{upstream_product}) {
+  print	"\n\tUpstream Product job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+  print	"$file_ntwk\n\n";
+
+		### Setting defaults for output flags
+  my $data_file_proj	= set_default($runIO{upstream_product}{data_file_proj}, 'epsg:4326');
+  my $round		= set_default($runIO{upstream_product}{output_Fmt},	     '%.2f');
+
+		### Making file names
+  my $file_Net	= $runIO{upstream_product}{output_file} || $file_ntwk;
+     $file_Net eq $file_ntwk ?
+		  $file_Net	=~ s/\.\w+$/_upstr_prod.asc/ :
+		  $file_Net	=~ s/\.\w+$/.asc/;
+  my $data_file	= $runIO{upstream_product}{data_file};
+  my $data_band = set_default($runIO{upstream_product}{data_band},1);
+  prepare_dir($file_Net);
+
+		### Read Network data
+  print "Reading flow directon and endorheic mask data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  my $data		= read_GDAL($extent, {'Projection'=>$data_file_proj}, 1, $data_file, $data_band, 0); # bilinear resample
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+
+		### Calculations
+  my $data_out	= byte($flowDir)->upstrAccumProd($data);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+	### Save resulted data
+  print  "\n\tUpstream Accumulate Product job job is Done! Output file:\n";
+  write_gridascii($file_Net, $data_out, $extent, {FORMAT => $round});
+  print  "   $file_Net\n";
+}
+
+#######################################################################
+#############   Job # 12.1 - Calculate Inverse accumulate minimum #####
+
+if ($runIO{upstream_minimum}) {
+  print	"\n\tUpstream Minimum job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+  print	"$file_ntwk\n\n";
+
+		### Setting defaults for output flags
+  my $data_file_proj	= set_default($runIO{upstream_minimum}{data_file_proj}, 'epsg:4326');
+  my $round		= set_default($runIO{upstream_minimum}{output_Fmt},	     '%.2f');
+
+		### Making file names
+  my $file_Net	= $runIO{upstream_minimum}{output_file} || $file_ntwk;
+     $file_Net eq $file_ntwk ?
+		  $file_Net	=~ s/\.\w+$/_upstr_prod.asc/ :
+		  $file_Net	=~ s/\.\w+$/.asc/;
+  my $data_file	= $runIO{upstream_minimum}{data_file};
+  my $data_band = set_default($runIO{upstream_minimum}{data_band},1);
+  prepare_dir($file_Net);
+
+		### Read Network data
+  print "Reading flow directon and endorheic mask data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  my $data		= read_GDAL($extent, {'Projection'=>$data_file_proj}, 1, $data_file, $data_band, 0); # bilinear resample
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+
+		### Calculations
+  my $data_out	= byte($flowDir)->upstrAccumMinimum($data);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+	### Save resulted data
+  print  "\n\tUpstream Accumulate Minimum job is Done! Output file:\n";
+  write_gridascii($file_Net, $data_out, $extent, {FORMAT => $round});
+  print  "   $file_Net\n";
+}
+
+#######################################################################
+#############   Job # 13 - Calculate network slope        #############
+
+if ($runIO{network_slope}) {
+  print	"\n\tNetwork Slope job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+  print	"$file_ntwk\n\n";
+
+		### Setting defaults for output flags
+  my $data_file_proj	= set_default($runIO{network_slope}{data_file_proj}, 'epsg:4326');
+  my $round		= set_default($runIO{network_slope}{output_Fmt},	  '%.6f');
+
+		### Making file names
+  my $file_Net	= $runIO{network_slope}{output_file} || $file_ntwk;
+     $file_Net eq $file_ntwk ?
+		  $file_Net	=~ s/\.\w+$/_NetSlope.asc/ :
+		  $file_Net	=~ s/\.\w+$/.asc/;
+  my $data_file	= $runIO{network_slope}{netElev_file};
+  prepare_dir($file_Net);
+
+		### Read Network data
+  print "Reading flow directon and network elevation data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  my $data_extent	= get_extent($data_file, $data_file_proj,{MASK=>0});
+  die "\n\nMismatch in Network and \"netElev_file\" dataset spatial resolutions (required). Aborting...\n\n"
+	if abs($$extent{cellsizeX} - $$data_extent{cellsizeX}) > 0.0001 * $$data_extent{cellsizeX} ||
+	   abs($$extent{cellsizeY} - $$data_extent{cellsizeY}) > 0.0001 * $$data_extent{cellsizeY};
+
+  my $data		= read_GDAL($extent, {'Projection'=>$data_file_proj}, 0, $data_file, 1, 0); # near resample
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+
+		### Calculations
+  my $data_out	= $flowDir->networkSlope($data, lonLat($extent));
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+	### Save resulted slopes
+  print  "\n\tNetwork Slope job is Done! Output file:\n";
+  write_gridascii($file_Net, $data_out, $extent, {FORMAT => $round});
+  print  "   $file_Net\n";
+}
+
+#######################################################################
+#############   Job # 14 - Point data extractor           #############
+
+if ($runIO{site_data}) {
+  print	"\n\tPoint data extractor job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+  print	"$file_ntwk\n\n";
+
+		### Setting defaults for output flags
+  my $data_file_proj	= set_default($runIO{site_data}{data_file_proj}, 'epsg:4326');
+  my $round		= set_default($runIO{site_data}{output_Fmt},	      '%.2f');
+  my $colRowFlag	= set_default($runIO{site_data}{colRow_flag},	          0 );
+  my $snap_distance	= set_default($runIO{site_data}{snap_distance},	         10 );	# Snap distance, km
+
+		### Making file names
+  my $pnt_File	= $runIO{site_data}{sites_file};
+  my $data_file	= $runIO{site_data}{data_file};
+  my $file_out	= $runIO{site_data}{output_file} || $pnt_File;
+     $file_out eq $pnt_File ?
+		  $file_out	=~ s/\.\w+$/_data.csv/ :
+		  $file_out	=~ s/\.\w+$/.csv/;
+  prepare_dir($file_out);
+
+		### Sites file header names
+  my $pnt_ID	= $runIO{site_data}{site_ID}	or die "Site ID column header is required. Aborting...\n";
+  my $pnt_X	= $runIO{site_data}{site_X}	or die "Site X (Longitude) column header is required. Aborting...\n";
+  my $pnt_Y	= $runIO{site_data}{site_Y}	or die "Site Y (Latitude) column header is required. Aborting...\n";
+  my @pnt_cName	=($pnt_X,  $pnt_Y);
+
+		### Read Network data
+  print "Reading flow directon and network elevation data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $cell_area		= cell_area(lonLat($extent),$extent); 
+  my $flowDir		= $$extent{mask};
+  my $up_area		= unpdl_data((-e $file_upArea ? read_raster($file_upArea) :
+	byte($flowDir)->upstrAccumAll($cell_area))->setbadtoval(-9999));
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+		### Read Input data
+  my $data		= read_GDAL($extent, {'Projection'=>$data_file_proj}, 0, $data_file, 1, 0); # near resample
+
+		### Read Sites data
+  my($hc, @sites)	= read_table($pnt_File);
+  my @c_Cols		= map $$hc{$_}, @pnt_cName;
+		### This assumes that projections of sites and data are the same
+  my @colRow_init	= $colRowFlag ? map			      [@$_[@c_Cols]  ],@sites:
+		  map[map(int, ApplyGeoTransform($$extent{igTransform},@$_[@c_Cols]))],@sites;
+  my @c_ID_init		= map $$_[$$hc{$pnt_ID}], @sites;
+		###  Check/remove sites that are outside of the network extent
+  my (@colRow, @coord, @c_ID);
+  for (my $i=0; $i<=$#c_ID_init; $i++) {
+    if ($colRow_init[$i][0] >= 0 && $colRow_init[$i][0] < $$extent{ncols} &&
+	$colRow_init[$i][1] >= 0 && $colRow_init[$i][1] < $$extent{nrows} &&
+	$$extent{mask}->($colRow_init[$i][0],$colRow_init[$i][1])->isgood) {
+      push @colRow,	 $colRow_init[$i];
+      push @coord,	 $colRowFlag ?
+		[ApplyGeoTransform($$extent{gTransform}, $colRow_init[$i][0]+0.5,$colRow_init[$i][1]+0.5)] :
+		[@{$sites[$i]}[@c_Cols]];
+      push @c_ID,	 $c_ID_init[$i]; }
+    else { print "   Site \"$c_ID_init[$i]\" is removed (outside of WBM domain)\n"; }
+  }
+  die "\n   No sites to extract are in the WBM spatial domain. Aborting...\n" unless @colRow;
+		### Search/snap to highest upstream area within search distance
+  my $distance		= floor($snap_distance / sqrt($cell_area))->long;
+  my @colRow_snap	= map((search_3x3($up_area, $_, 1e8, $distance->at(@$_),1))[0],	@colRow);
+  my @coord_snap	= map [ApplyGeoTransform($$extent{gTransform}, $$_[0]+0.5,$$_[1]+0.5)],	@colRow_snap;
+  my @snap_distance	= map  sprintf("%.1f", arcLength(@{$coord[$_]}, @{$coord_snap[$_]})),	0 .. $#colRow;
+
+		### Extract the data
+# my @data_out	= map $data->at(@$_), @colRow_snap;
+  my $data_out	=[map[$c_ID[$_],@{$coord[$_]},@{$coord_snap[$_]},$snap_distance[$_],
+		  sprintf($round, $data->at(@{$colRow_snap[$_]}))], 0 .. $#colRow];
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+	### Save resulted data
+  my $hdr_out	= [qw(Site_ID Lon Lat Snap_Lon Snap_Lat Snap_Dist Data)];
+  print  "\n\tPoint data extractor job job is Done! Output file:\n";
+  write_csv( $file_out, $hdr_out, $data_out );
+  print  "   $file_out\n";
+}
+
+#######################################################################
+#############   Job # 15 - WBM site/point data extractor	  #####
+
+if ($runIO{wbm_site_data}) {
+  print	"\n\tWBM site/point data extractor job:\n";
+
+		### Setting job parameters
+  my %run_IO		= %{$runIO{wbm_site_data}};
+  my $var_names		= $run_IO{var_names}	or die "\nVariable Name is required. Aborting...\n\n";
+  my $input_dir		= $run_IO{WBM_dir}	or die "\nWBM directory path is required. Aborting...\n\n";
+     $input_dir		=~ s/\/$//;
+  my $files_out		= $run_IO{files_out}	 || '';
+  my $fileB_out		= $run_IO{file_base_out} || '';
+  my $pnt_File		= $run_IO{points_file}	or die "\nSampling points file is required. Aborting...\n\n";
+  my $pnt_ID		= $run_IO{points_ID}	or die "\nPoints ID column header is required. Aborting...\n\n";
+  my $pnt_X		= $run_IO{points_X}	or die "\nPoints X (Longitude) column header is required. Aborting...\n\n";
+  my $pnt_Y		= $run_IO{points_Y}	or die "\nPoints Y (Latitude) column header is required. Aborting...\n\n";
+  my @pnt_cName		=($pnt_X,  $pnt_Y);
+  my $file_upArea	= $input_dir.'/cell_area/upstream_area.asc';
+
+		### Optional parameters
+  my $MT_file		= $run_IO{MT_file}	if exists $run_IO{MT_file} && $run_IO{MT_file};
+  my $colRowFlag	= set_default($run_IO{colRow_flag},	0);	# Use actual (col,row) instead of (Lon,Lat)
+  my $start_date	= set_default($run_IO{start_date},	0);	# Use this start date
+  my $end_date		= set_default($run_IO{end_date},	0);	# Use this end   date
+  my $append		= set_default($run_IO{output_append},	0);	# Append input columns to the output
+  my $transpose		= $append ? 1 :					# Force transpose, if 'append' is used
+			set_default($run_IO{output_transp},	0);	# Transpose output- Dates to be columns
+  my $round		= set_default($run_IO{output_round},    '');	# Output rounding string
+  my $snap_dist		= set_default($run_IO{snap_distance},	0);	# Snap distance, km
+
+  my $var_count		= 0;
+  my($extent,$cell_area,$up_area);
+  my(@colRow_snap, @coord_snap, @snap_distance, @colRow, @c_ID);
+
+		### Initialization of output file names
+  my @vars	= split(m/\s+/, $var_names);
+  my @files	= split(m/\s+/, $files_out);
+  unless (scalar(@vars) == scalar(@files)) {
+    die "\nNumber of output file names and variables do not match. Aborting...\n\n" if scalar(@files) > 0;
+    die "\nOutput file names or basename are required. Aborting...\n\n"		  unless $fileB_out;
+    @files	= map $fileB_out."_$_.csv", @vars;
+  }
+  my $file_snap	= dirname($files[0]).'/'.fileparse($pnt_File,qw(.csv .txt)).'_snap.csv';
+
+	#################################################
+	##################     Read Input Data        ###
+
+  $MT_file	= $MT_file ? "$input_dir/$MT_file" : <$input_dir/*.MT.csv>;
+  die "\nWBM input directory does not exist...\n\n" unless -e $input_dir;
+  die "\nNo MT file in the input directory...\n\n"  unless -e $MT_file;
+
+  foreach my $var_name (@vars) {
+    my $dataset_ID		= get_datasetID($MT_file, $var_name);
+    my $dataAttr		= attrib($dataset_ID, $MT_file);
+      $$dataAttr{Start_Date}	= $start_date	if $start_date;
+      $$dataAttr{End_Date}	= $end_date	if $end_date;
+      $$dataAttr{Round}		= $round	if $round;
+    my $dataSet	= new RIMS::DataSet($dataAttr);				# Safer to use the last file becasue
+    unless ($var_count) {
+      $extent		= get_extent($dataSet->{fileList}[-1][0], $$dataAttr{Proj}); # first file can be padded with nodata
+      $cell_area	= cell_area(lonLat($extent),$extent)	if $snap_dist; 
+      $up_area		= read_raster($file_upArea)		if $snap_dist;
+    }
+
+    my($hc, @coord)	= read_table($pnt_File);
+    my @c_Cols		= map $$hc{$_}, @pnt_cName;
+		### This assumes that projections of points and WBM data are the same
+    my @colRow_init	= $colRowFlag ? map				      [@$_[@c_Cols]  ],@coord:
+			  map[map(int, ApplyGeoTransform($$extent{igTransform},@$_[@c_Cols]))],@coord;
+    my @c_ID_init	= map $$_[$$hc{$pnt_ID}], @coord;
+
+	#######################################################################
+	#########  Check/remove points that are outside of the WBM extent  ####
+
+    unless($var_count) {
+      for (my $i=0; $i<=$#c_ID_init; $i++) {
+	if ($colRow_init[$i][0] >= 0 && $colRow_init[$i][0] < $$extent{ncols} &&
+	    $colRow_init[$i][1] >= 0 && $colRow_init[$i][1] < $$extent{nrows} &&
+	    $$extent{mask}->($colRow_init[$i][0],$colRow_init[$i][1])->isgood) {
+	  push @colRow,	$colRow_init[$i];
+	  push @c_ID,	$c_ID_init[$i]; }
+	else { print "   Point \"$c_ID_init[$i]\" is removed (outside of WBM domain)\n"; }
+      }
+      die "\n   No points to extract are in the WBM spatial domain. Aborting...\n" unless @colRow;
+
+	########################################################################
+	#####	Search/snap to highest upstream area within search distance  ###
+
+      if ( $snap_dist) {
+	my $distance	= floor($snap_dist / sqrt($cell_area))->long;
+	@colRow_snap	= map((search_3x3($up_area, $_, 1e8, $distance->at(@$_),1))[0],	@colRow);
+	@coord_snap	= map [ApplyGeoTransform($$extent{gTransform}, $$_[0]+0.5,$$_[1]+0.5)],	@colRow_snap;
+	@snap_distance	= map  sprintf("%.1f", arcLength(@{$coord[$_]}[@c_Cols], @{$coord_snap[$_]})), 0 .. $#colRow;
+      } else {
+	@colRow_snap	= @colRow;
+      }
+    }
+
+	##################################################
+	##################     Extract Point Data      ###
+
+    my $data = get_xypoint_data($dataSet, \@c_ID, \@colRow_snap);
+
+		### Save data to file
+    my $file_out = $files[$var_count];
+    prepare_dir($file_out) unless $var_count;
+
+    open (FILE,">$file_out") or die "Couldn't open $file_out, $!";
+    if ($transpose) {
+      my $orig_header	= $append ? join("\t", sort({$$hc{$a} <=> $$hc{$b}} keys(%$hc))) : 'ID';
+      print FILE join("\t", $orig_header, @{$dataSet->{dateList}}), "\n";	# Print Header line
+      my $id = shift @c_ID;
+      foreach my $rec (@coord) {
+	last if !defined($id);
+	next if $id ne $$rec[$$hc{$pnt_ID}];
+	print FILE join("\t", ($append ? @$rec : $id), map(format_data($_,$dataAttr),@{$$data{$id}})), "\n";
+	$id = shift @c_ID;
+    } }
+    else {
+      print FILE join("\t",'Date',@c_ID), "\n";				# Print Header line
+      for (my $j=0; $j<scalar(@{$$data{$c_ID[0]}}); $j++) {		# Print Data
+	print FILE join("\t", $dataSet->{dateList}[$j], map(format_data($$data{$_}[$j],$dataAttr),@c_ID)), "\n";
+      }
+    }
+    close FILE;
+
+	### Save resulted data
+    if ($snap_dist && !$var_count) {
+      my $hdr_out	= [qw(Site_ID Lon Lat Snap_Lon Snap_Lat Snap_Dist)];
+      my $data_out	= [map [$c_ID[$_],@{$coord[$_]}[@c_Cols],@{$coord_snap[$_]},$snap_distance[$_]], 0 .. $#colRow];
+      write_csv( $file_snap, $hdr_out, $data_out );
+    } $var_count++;
+
+	#############################################
+    print "\nDone - $var_name\n";
+    print "   Output files:\n";
+    print "     $file_out\n\n";
+  } print "     $file_snap\n\n" if $snap_dist;
+}
+
+#######################################################################
+#############   Job # 16 - WBM elevation/snow bands generator     #####
+
+if ($runIO{wbm_elev_bands}) {
+  print	"\n\tWBM elevation/snow bands job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+  print	"$file_ntwk\n\n";
+
+		### Setting default parameters
+  my $DEM_file	= set_default($runIO{wbm_elev_bands}{DEM_file},				# DEM file
+	'/net/nfs/ipswich/raid/atlas/data/elevation/nasa_500m/srtm_ramp2.world.86400x43200.vrt');
+  my $ALT_file	= set_default($runIO{wbm_elev_bands}{DEM_Patch_file},	 $DEM_file);	# ALT DEM file
+  my $range	= set_default($runIO{wbm_elev_bands}{bands_range},	[0, 5000]);	# Elevation histogram range in meters
+  my $step	= set_default($runIO{wbm_elev_bands}{band_size},	 250);		# Elevation histogram bin size
+  my $BIGPDL	= set_default($runIO{wbm_elev_bands}{set_BIGPDL},	 0);
+  my $forks	= set_default($runIO{wbm_elev_bands}{n_forks},		 24);
+  my $pm	= new Parallel::ForkManager($forks);		# Parallel Processing object
+  my $nBands	= ($$range[1] - $$range[0]) / $step;		# Number of elevation/snow bands
+  $PDL::BIGPDL	= 1 if $BIGPDL;					# Set, if requested
+
+		### Read Network data
+  print "Reading flow directon data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Initialization of the output data
+  my $bands	= zeroes(double,$$extent{ncols},$$extent{nrows},$nBands)->copybad($$extent{mask});
+  my $elAvg	= zeroes(double,$$extent{ncols},$$extent{nrows})	->copybad($$extent{mask});
+  my $nTiles	= $$extent{mask}->ngood;
+  my $count	= 0;
+
+	###############################################################
+	##########     Build Elevation Bands     ######################
+
+		### Find sections for forks
+  my $nStep	= int $nTiles/$forks;
+  my $cSum	= $elAvg->isgood->mv(1,0)->sumover;
+  my @span	=  map [0,1], 1..$forks;
+  for (my $i=0; $i<$forks-1; $i++) {
+    $span[$i  ][1]++ while $cSum(0:$span[$i][1])->sum < $nStep*($i+1);
+    $span[$i+1][0] = $span[$i][1] + 1;
+    $span[$i+1][1] = $span[$i][1] + 2;
+  }
+    $span[  -1][1] = $$extent{ncols} - 1;
+
+		### Make temporary file basename
+  my $tmp_obj	= new File::Temp(TEMPLATE => 'file'.('X' x 10), DIR => '/dev/shm');
+  my $file	= $tmp_obj->filename;
+
+		### Processing!!!
+  for (my $i=0; $i<$forks; $i++) {
+    $pm->start and next;			### Run fork processes
+
+    my($l,$r)	= @{$span[$i]};
+    my $f_Bands	= "$file.fork-$i.bands.dat";
+    my $f_elAvg	= "$file.fork-$i.elAvg.dat";
+    my $n	= $elAvg($l:$r,)->ngood;
+    my $count	= 0;
+    my $time	= time();
+
+    for (my $col=$l; $col<=$r; $col++) {
+      for (my $row=0; $row<$$extent{nrows}; $row++) {
+
+	next unless $$extent{mask}->($col,$row)->isgood;
+	my @ulCorner	= ApplyGeoTransform($$extent{gTransform}, $col  ,$row  );
+	my @lrCorner	= ApplyGeoTransform($$extent{gTransform}, $col+1,$row+1);
+
+	my $tile	= read_tile($DEM_file,[@ulCorner,@lrCorner]);
+	my $nPix	= $tile->nelem;
+	if ($nPix == 1) {			### Read Alternative Elevation dataset
+	  $tile		= read_tile($ALT_file,[@ulCorner,@lrCorner]);
+	  $nPix		= $tile->nelem;
+	}
+	my $hist	= $tile->hist(@$range, $step)->setvaltobad(0)->double;
+
+	$bands(($col),($row),) .= $hist / $nPix;
+	$elAvg( $col , $row)   .= $tile->flat->average;
+
+		  ### Check bad tiles
+	my $sum = $bands(($col),($row),)->sum;
+	die sprintf("Bad tile sum (%.6f)-\n\tulCorner= %.1f %.1f\n\tlrCorner= %.1f %.1f\n",$sum,@ulCorner,@lrCorner)
+	  if abs($sum - 1) > 1e-6;
+	printf "\nFailed tile (gdal_translate):\n   ulCorner= %.1f %.1f\n   lrCorner= %.1f %.1f\n",@ulCorner,@lrCorner
+	  if $nPix==1;
+		    ### Report Progress
+	if (!(++$count % 100)) {
+	  printf "\r\tDone= %d ($n) in f=%2d; Time for last 100= %d:%d:%02d ",
+		  $count, $i+1, time_used($time,time());
+	  $time = time();
+	}
+      }
+    }
+    writeflex($f_Bands, $bands);
+    writeflex($f_elAvg, $elAvg);
+    $pm->finish;
+  }
+  $pm->wait_all_children;
+
+	###############################################################
+	##########     Merge forks output     #########################
+
+  for (my $i=0; $i<$forks; $i++) {
+    my($l,$r)	= @{$span[$i]};
+    my $f_Bands	= "$file.fork-$i.bands.dat";
+    my $f_elAvg	= "$file.fork-$i.elAvg.dat";
+
+    my $bandsS	= readflex($f_Bands);
+    my $elAvgS	= readflex($f_elAvg);
+    $bands($l:$r,) .= $bandsS($l:$r,);
+    $elAvg($l:$r,) .= $elAvgS($l:$r,);
+
+    unlink <$f_Bands*>, <$f_elAvg*>;
+  }
+	### Save resulted band data
+ (my $fileBase = $file_ntwk) =~ s/\.\w+$//;
+  writeflex("$fileBase.elvBands.dat", $bands);
+  writeflex("$fileBase.elvAverg.dat", $elAvg);
+  writeMeta("$fileBase.elvBands.txt", @$range,$step);
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+  print  "\n\tElevation/snow bands job is Done! Output files:\n";
+  print  "   $fileBase.elvBands.dat\n";
+  print  "   $fileBase.elvAverg.dat\n";
+  print  "   $fileBase.elvBands.txt\n";
+}
+
+#######################################################################
+#############   Job # 17 - Grid elevation averages (each grid cell)  ##
+
+if ($runIO{grid_elevation_avg}) {		### Note: "Net_file" is not needed for this job
+  print	"\n\tGrid average elevation job:\n";
+  require PDL::Stats::Basic;		# Presently (March 23, 2024) installed on yukon and magma
+
+		### Setting default parameters
+  my $DEM_file	= set_default($runIO{grid_elevation_avg}{DEM_file},				# DEM file
+	'/net/nfs/ipswich/raid/atlas/data/elevation/nasa_500m/srtm_ramp2.world.86400x43200.vrt');
+  my $ALT_file	= set_default($runIO{grid_elevation_avg}{DEM_Patch_file},$DEM_file);		# ALT DEM file
+  my $Edr_file	= set_default($runIO{grid_elevation_avg}{edr_mask_file}, 0 );
+  my $write_dat	= set_default($runIO{grid_elevation_avg}{write_dat},	 0 );
+  my $rm_nodata	= set_default($runIO{grid_elevation_avg}{rm_nodata},	 1 );
+  my $flip_lat	= set_default($runIO{grid_elevation_avg}{flip_lat},	 0 );
+  my $shift_pm	= set_default($runIO{grid_elevation_avg}{shift_pm},	 0 );
+  my $forks	= set_default($runIO{grid_elevation_avg}{n_forks},	 24);
+  my $pm	= new Parallel::ForkManager($forks);		# Parallel Processing object
+  my $pct	= 0; # 0.1;					# 0- turns off percentile cutoffs
+  my $do_GT	= $runIO{Net_proj} ne 'epsg:4326';
+  my $MT_file	= get_file_path->{names_file};
+
+		### Set output directory
+  die "\n\"outputFile_base =>\" entry is required for this job. Aborting...\n\n" unless
+	exists($runIO{grid_elevation_avg}{outputFile_base}) and $runIO{grid_elevation_avg}{outputFile_base};
+  my $fileOutBase	= $runIO{grid_elevation_avg}{outputFile_base};
+
+		### Determine the grid file
+  my $dataSet	= (exists($runIO{grid_elevation_avg}{MT_ID}) and $runIO{grid_elevation_avg}{MT_ID}) ?
+			new RIMS::DataSet(attrib($runIO{grid_elevation_avg}{MT_ID},$MT_file)) : 0;
+  my $grid_file	=  $dataSet ?	$dataSet->{fileList}[0][0] :
+		  (exists($runIO{grid_elevation_avg}{grid_file}) and $runIO{grid_elevation_avg}{grid_file}) ?
+				$runIO{grid_elevation_avg}{grid_file} :
+		   die("\nFailed to determine the grid file. Aborting...\n\n");
+
+		### Overwrite shift_pm from the DataSet, if using the MT_ID alternative
+  if ($dataSet) { $shift_pm = $dataSet->{MT_attrib}{Processing} =~ m/pm0/i ? 1 : 0; }
+
+		### Read grid data
+  print "Reading grid parameters from file:\n";
+  print "   $grid_file\n";
+  my @time	= (Benchmark->new);
+  my $junk	= `/usr/local/bin/gdal_translate -of VRT -b 1 $grid_file        /dev/shm/junk.vrt`;
+     $junk	= `/net/nfs/merrimack/web/earthatlas/cgi-bin/shift_pm.pl        /dev/shm/junk.vrt`	if $shift_pm;
+  $grid_file	= '/dev/shm/junk.vrt';
+
+  my $extent		= get_extent($grid_file, $runIO{Net_proj});
+     $$extent{mask}->setbadtoval(0) if $rm_nodata;
+  my $elAvg	= zeroes(double,$$extent{ncols},$$extent{nrows})->copybad($$extent{mask});
+  my $elStd	= $elAvg->copy;
+  my $elMin	= $elAvg->copy;
+  my $elMax	= $elAvg->copy;
+  my $nTiles	= $$extent{mask}->ngood;
+
+  my @pct		= ($pct, 1-$pct);
+  my $suffx	=  $pct ? sprintf(".pct_%02d_%02d",map($_*100,@pct))  : '';
+  my $endrhcMsk	=  $Edr_file ? read_raster($Edr_file) : $$extent{mask};
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+	###############################################################
+	##########     Build Elevation Average     ####################
+
+		### Find sections for forks
+  my $nStep	= int $nTiles/$forks;
+  my $cSum	= $elAvg->isgood->mv(1,0)->sumover;
+  my @span	= map [0,1], 1..$forks;
+  for (my $i=0; $i<$forks-1; $i++) {
+    $span[$i  ][1]++ while $cSum(0:$span[$i][1])->sum < $nStep*($i+1);
+    $span[$i+1][0] = $span[$i][1] + 1;
+    $span[$i+1][1] = $span[$i][1] + 2;
+  }
+    $span[  -1][1] = $$extent{ncols} - 1;
+
+		### Make temporary file basename
+  my $file	= (new File::Temp(TEMPLATE => 'file'.('X' x 10), DIR => '/dev/shm'))->filename;
+
+  for (my $i=0; $i<$forks; $i++) {
+    $pm->start and next;			### Run fork processes
+
+    my($l,$r)	= @{$span[$i]};
+    my $fAvg	= "$file.Avg.fork-$i.dat";
+    my $fStd	= "$file.Std.fork-$i.dat";
+    my $fMin	= "$file.Min.fork-$i.dat";
+    my $fMax	= "$file.Max.fork-$i.dat";
+    my $n	= $elAvg($l:$r,)->ngood;
+    my $count	= 0;
+    my $time	= time();
+
+    for (my $col=$l; $col<=$r; $col++) {
+      for (my $row=0; $row<$$extent{nrows}; $row++) {
+	next unless $$extent{mask}->($col,$row)->isgood;
+	my @ulCorner = ApplyGeoTransform($$extent{gTransform}, $col  ,$row  );
+	my @lrCorner = ApplyGeoTransform($$extent{gTransform}, $col+1,$row+1);
+	if ($do_GT) {							# Swap lat
+	   @ulCorner	= transform_point($runIO{Net_proj},'epsg:4326', @ulCorner);
+	   @lrCorner	= transform_point($runIO{Net_proj},'epsg:4326', @lrCorner);
+	   if ($flip_lat) {
+	     my $lat_dn	= $ulCorner[1];
+	     $ulCorner[1]	= $lrCorner[1]; $lrCorner[1] = $lat_dn; }
+	}
+	my $tile = read_tile($DEM_file,[@ulCorner,@lrCorner])->double;
+	my $nPix = $tile->nelem;
+	if ($nPix == 1) {			### Read Alternative Elevation dataset
+	   $tile = read_tile($ALT_file,[@ulCorner,@lrCorner])->double;
+	   $nPix = $tile->nelem;
+	}
+		### Make adjustments to the data			# Percentile cutoff
+	$tile = $tile->where(($tile >= $tile->pct($pct[0])) & ($tile <= $tile->pct($pct[1]))) if $pct;
+	$tile = $tile->lclip(0) unless $endrhcMsk->($col,$row)->isgood;	# Set min elevation for exorheic basins
+
+	$elAvg($col, $row) .= $tile->flat->average;
+	$elStd($col, $row) .= $tile->flat->stdv;
+	$elMin($col, $row) .= $tile->flat->min;
+	$elMax($col, $row) .= $tile->flat->max;
+
+		  ### Check bad tiles
+	printf "\nFailed tile (gdal_translate):\n   ulCorner= %.4f %.4f\n   lrCorner= %.4f %.4f\n",@ulCorner,@lrCorner
+	  if $nPix==1;
+		  ### Report Progress
+	if (!(++$count % 100)) {
+	  printf "\r\tDone= %d ($n) in f=%2d; Time for last 100= %d:%d:%02d ",
+		$count, $i+1, time_used($time,time());
+	  $time = time();
+	}
+      }
+    }
+    writeflex($fAvg, $elAvg);
+    writeflex($fStd, $elStd);
+    writeflex($fMin, $elMin);
+    writeflex($fMax, $elMax);
+    $pm->finish;
+  }
+  $pm->wait_all_children;
+
+	###############################################################
+	##########     Merge forks output     #########################
+
+  for (my $i=0; $i<$forks; $i++) {
+    my($l,$r) = @{$span[$i]};
+    my $fAvg  = "$file.Avg.fork-$i.dat";
+    my $fStd  = "$file.Std.fork-$i.dat";
+    my $fMin  = "$file.Min.fork-$i.dat";
+    my $fMax  = "$file.Max.fork-$i.dat";
+
+    my $elAvgS	  = readflex($fAvg);
+    my $elStdS	  = readflex($fStd);
+    my $elMinS	  = readflex($fMin);
+    my $elMaxS	  = readflex($fMax);
+    $elAvg($l:$r,) .= $elAvgS($l:$r,);
+    $elStd($l:$r,) .= $elStdS($l:$r,);
+    $elMin($l:$r,) .= $elMinS($l:$r,);
+    $elMax($l:$r,) .= $elMaxS($l:$r,);
+
+    unlink		 $fAvg, $fStd, $fMin, $fMax ;
+    unlink map($_.'.hdr',$fAvg, $fStd, $fMin, $fMax);
+  }
+	### Save resulted elevation data
+  prepare_dir($fileOutBase);
+  if ($write_dat) {
+  writeflex(			"$fileOutBase$suffx.elvAverg.dat", $elAvg);
+  writeflex(			"$fileOutBase$suffx.elvStDev.dat", $elStd);
+  writeflex(			"$fileOutBase$suffx.elvMin.dat",   $elMin);
+  writeflex(			"$fileOutBase$suffx.elvMax.dat",   $elMax); }
+  write_tif($extent, 'Float64',	"$fileOutBase$suffx.elvAverg.tif", $elAvg);
+  write_tif($extent, 'Float64',	"$fileOutBase$suffx.elvStDev.tif", $elStd);
+  write_tif($extent, 'Float64',	"$fileOutBase$suffx.elvMin.tif",   $elMin);
+  write_tif($extent, 'Float64',	"$fileOutBase$suffx.elvMax.tif",   $elMax);
+  unlink $grid_file if $grid_file eq '/dev/shm/junk.vrt';
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+  print  "\n\tGrid average elevation job is Done! Output files:\n";
+  if ($write_dat) {
+  print  "   $fileOutBase$suffx.elvAverg.dat\n";
+  print  "   $fileOutBase$suffx.elvStDev.dat\n";
+  print  "   $fileOutBase$suffx.elvMin.dat\n";
+  print  "   $fileOutBase$suffx.elvMax.dat\n"; }
+  print  "   $fileOutBase$suffx.elvAverg.tif\n";
+  print  "   $fileOutBase$suffx.elvStDev.tif\n";
+  print  "   $fileOutBase$suffx.elvMin.tif\n";
+  print  "   $fileOutBase$suffx.elvMax.tif\n";
+}
+
+#######################################################################
+#############   Job # 18 - Watershed regions		###############
+
+if ($runIO{watershed_regions}) {
+  print	"\n\tWatershed regions job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+ (my $ntwk_base	= basename($file_ntwk)) =~ s/\.\w+$//;
+
+		### Set IO file paths
+ (my $CT_file	= $file_ntwk) =~ s/\.\w+$/.csv/;		# Cell Table file
+ (my $file_UpAr	= $file_ntwk) =~ s/\.\w+$/_upstrArea.asc/;	# Upstream area file
+ (my $file_ID	= $file_ntwk) =~ s/\.\w+$/_IDs.asc/;		# Basin IDs file
+ (my $file_attr	= $file_ntwk) =~ s/\.\w+$/_IDs.csv/;		# Basin ID attributes file
+ (my $file_EnR	= $file_ntwk) =~ s/\.\w+$/_IDs_EnR.asc/;	# Basin IDs of endorheic basins
+ (my $file_mth	= $file_ntwk) =~ s/\.\w+$/_Mouth_ID.csv/;	# Mouth ID attributes file
+  map { die("\n   Required network associated file is missing:\n\t$_\n   Aborting...\n\n") unless -e $_ }
+	$CT_file, $file_UpAr, $file_ID, $file_attr, $file_EnR, $file_mth;
+
+		### Read input parameters
+  my $base_out	= set_default($runIO{watershed_regions}{outputFile_base},	undef);
+  my $ntwk_name	= set_default($runIO{watershed_regions}{network_name},		undef);
+  my $threshold	= set_default($runIO{watershed_regions}{threshold},		undef);
+  my $SB_frag	= set_default($runIO{watershed_regions}{SB_size}	,	undef);
+  my $upsTrsDir	= set_default($runIO{watershed_regions}{upsTransectDir},
+	{get_conf}->{spool_dir} . $ntwk_base . '/upstream_transect');
+  map { die("\nRequired input for \"$_\" is missing. Aborting...\n\n") unless defined }
+	qw(outputFile_base network_name threshold SB_size);
+
+		### Read Input Data and some initializations 
+  my @time	= (Benchmark->new);
+  print "\nReading input data...\n";
+  my $extent	= get_extent($file_ntwk, $runIO{Net_proj});
+  my $network	= $$extent{mask};
+  my $basinID	= read_GDAL($extent,{'Projection'=>$runIO{Net_proj}},0,$file_ID, 1,-9999);
+  my $upstrArea	= read_raster($file_UpAr);
+  my $mask_EnR	= read_raster($file_EnR);
+  my $cellArea	= cell_area(lonLat($extent), $extent);			# Cell area in km^2
+  my($ma,@mouth)= read_table($file_mth);
+
+  my ($CT_hdr, @cellTable)	= read_table($CT_file);			# Cell table pre-processing
+  my ($cell_ind, $cellFrom_ind)	= cellTable_flow($CT_hdr,\@cellTable);
+
+	### Initializations
+  prepare_dir( $base_out );
+  prepare_dir( $upsTrsDir.'/file');
+  map { $$_[$$ma{Endorheic}] = $mask_EnR($$_[$$ma{X}],$$_[$$ma{Y}])->isgood ? 1:0; } @mouth;	# Check for outlet type
+  my %mouth	= map(($mouth[$_][$$ma{BasinID}] => $_), 0 .. $#mouth);
+  my $regions	= zeroes(long,$$extent{ncols},$$extent{nrows})->copybad($$extent{mask});
+  my $regID	= 0;
+  my %regName;
+
+  push @time, Benchmark->new;
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($network);
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+	########################################################
+	########     First Cut with Coastal Regions     ########
+	########################################################
+		
+  print "\nProcessing initial step...\n";
+  my @todoList;
+  my @count	= (0,0,0,0);
+  my %seaDone;
+
+  foreach my $rec (@mouth) {
+		### Check for missing, but required data
+    unless (isNumber($$rec[$$ma{SeaBasinCode}])) {
+      $$rec[$$ma{SeaBasinCode}]	= 0;
+      $$rec[$$ma{SeaBasinName}]	= 'N/A';
+    }
+		### Define short var names
+    my $id	= $$rec[$$ma{BasinID}];
+    my $area	= $$rec[$$ma{BasinArea}];
+    my $seaCode	= $$rec[$$ma{SeaBasinCode}];
+    my($x, $y)	=($$rec[$$ma{X}], $$rec[$$ma{Y}]);
+    my $SB_tile	= int($$rec[$$ma{MouthLon}]/$SB_frag)*$SB_frag."_".int($$rec[$$ma{MouthLat}]/$SB_frag)*$SB_frag if $SB_frag;
+
+	########################################################
+	### Coastal sea-basin regions (plus small endorheic watersheds)
+    if ($area < $$threshold[0]) {
+      my $numb;
+      $seaCode	.=$$rec[$$ma{Endorheic}]	? '-endo' : '_exo';
+      $seaCode	.=$SB_tile		if $SB_frag;
+		### Naming of Sea-basin regions
+      if (exists $seaDone{$seaCode}) {
+	$numb =  $seaDone{$seaCode};
+      }
+      else {
+	$regName{++$regID}{Name} =
+		($$rec[$$ma{SeaBasinCode}]? '' : 'Unmatched ') .
+		($$rec[$$ma{Endorheic}]	  ? 'Endorheic ' : 'Coastal ') . "sea basin of $$rec[$$ma{SeaBasinName}]" .
+		($SB_frag		  ? " \(Tile $SB_tile)" : '' );
+        $regName{  $regID}{Numb} = 1;
+        $seaDone{$seaCode}	 = $regID;
+        $numb			 = $regID;
+        $count[0]++ if !$$rec[$$ma{Endorheic}];
+        $count[1]++ if  $$rec[$$ma{Endorheic}];
+      }
+      $regName{$numb}{Area}	+= $area;
+
+      $regions	+= ($basinID == $id)->long * $numb;
+      push @{$regName{$numb}{xyOut}}, [$x, $y];
+    }
+
+	########################################################
+	### Coastal regions within size range
+    elsif ($area < $$threshold[1]) {
+      my $suffix		= $$rec[$$ma{Endorheic}] ? 'endorheic' : 'coastal';
+      $regName{++$regID}{Name}	= $$rec[$$ma{BasinName}].", whole $suffix watershed";
+      $regName{  $regID}{Numb}	= 1;
+      $regName{  $regID}{Area}	= $area;
+      $count[2]++;
+
+      $regions	+= ($basinID == $id)->long * $regID;
+      push @{$regName{$regID}{xyOut}}, [$x, $y];
+    }
+
+	########################################################
+	### Large watersheds for  processing in the next step
+    else {
+      push @todoList, [$x, $y];
+      $count[3]++;
+    }
+  }
+
+  print "\tCoastal         regions = $count[0]\n";
+  print "\tEndorheric      regions = $count[1]\n";
+  print "\tWhole watershed regions = $count[2]\n";
+  print "\tLarge watersheds to do  = $count[3]\n";
+
+	########################################################
+	########     Processing Large Watersheds     ###########
+	########################################################
+  my $stepCount = 0;
+  my %basinReg;
+
+  while (@todoList) {
+    my @todoListNew;
+    printf "Processing step # %d: %d large (sub)watersheds...\n", ++$stepCount, scalar(@todoList);
+    my $todoCount	= 0;
+
+    foreach my $colRow (@todoList) {
+      printf "   (Sub)watershed %d of (%d):\n", ++$todoCount, scalar(@todoList);
+	 @count		= (0,0,0);
+      my $upstrFile	= $upsTrsDir. "colRow_$$colRow[0]_$$colRow[1].csv";
+      my $upstreamMask	= $network->upstreamMask(@$colRow);
+      my $upArea	= $upstrArea * $upstreamMask;
+      my $bsnID		= $basinID->at(@$colRow);
+      my $subNetwork	= $network * $upstreamMask;
+
+	### Build transect
+      my $transectFile	= $upsTrsDir . "/colRow_$$colRow[0]\_$$colRow[1].csv";
+      unless (-e $transectFile) {
+        my $upstr_len	= stream_transect($transectFile,$CT_hdr, \@cellTable,$cell_ind,$cellFrom_ind,$$colRow[0],$$colRow[1]);
+        die "\nFailed to build upstream transect for ($$colRow[0],$$colRow[1])\n\n" unless -e $transectFile;
+      }
+      my($hdr, @upstrTable) = read_table($transectFile);
+	### Transect cell indices
+      my $indTrs	= pdl(map([$$_[$$hdr{X}],$$_[$$hdr{Y}]], @upstrTable));
+
+	### Mask out main stem of the river
+      $upArea->indexND($indTrs)	.= 0;
+	### Search tributaries of needed size
+      do {
+	my @mouthInd	= unflat($network->dims, $upArea->flat->maximum_ind);
+	my $area		= $upstrArea->at(@mouthInd);
+
+	###############################################################
+	### Large watersheds for  processing in the next loop
+
+	if ($area >= $$threshold[1]) {
+	  my $tributary   = $network->upstreamMask(@mouthInd);
+	     $upArea     *=!$tributary;
+	     $subNetwork *=!$tributary;
+
+	  push @todoListNew, \@mouthInd;
+	  $count[2]++;
+	}
+
+	###############################################################
+	### Tributary regions within size range
+
+	elsif ($area >= $$threshold[0]) {
+	  $basinReg{ $bsnID}++;
+	  $regName{++$regID}{Name}	= $mouth[$mouth{$bsnID}][$$ma{BasinName}].', whole tributary';
+	  $regName{  $regID}{Numb}	= $basinReg{$bsnID};
+	  $regName{  $regID}{Area}	= $area;
+
+	  my $tributary   = $network->upstreamMask(@mouthInd);
+	     $upArea     *=!$tributary;
+	     $subNetwork *=!$tributary;
+	     $regions    += $tributary->long * $regID;
+	  push @{$regName{$regID}{xyOut}}, \@mouthInd;
+	  $count[1]++;
+	}
+      } while($upArea->max > $$threshold[0]);
+
+	###############################################################
+	### Regions along main stem, but outside of large tributaries
+
+      my($trRow,$trRowPrev) = (0, 0);
+      my $nowMask	= $subNetwork->upstreamMask($upstrTable[0][$$hdr{X}], $upstrTable[0][$$hdr{Y}]);
+      my $nowArea	=($cellArea * $nowMask)->sum;
+
+      while ($nowArea	> $$threshold[1]) {
+	my $startMask	= $nowMask->copy;
+	my $startArea	= $nowArea;
+
+		### Search for the region of right size
+	do {		  $trRow++;
+	  $nowMask	= $subNetwork->upstreamMask($upstrTable[$trRow][$$hdr{X}], $upstrTable[$trRow][$$hdr{Y}]);
+	  $nowArea	=($cellArea * $nowMask)->sum;
+	} while ($startArea-$nowArea < $$threshold[0]);
+
+	$basinReg{ $bsnID}++;
+	$regName{++$regID}{Name} = $mouth[$mouth{$bsnID}][$$ma{BasinName}].', main-stem section';
+	$regName{  $regID}{Numb} = $basinReg{$bsnID};
+	$regName{  $regID}{Area} =($cellArea * ($startMask - $nowMask))->sum;
+
+	$regions    += ($startMask - $nowMask)->long * $regID;
+	push @{$regName{$regID}{xyOut}}, [$upstrTable[$trRowPrev][$$hdr{X}], $upstrTable[$trRowPrev][$$hdr{Y}]];
+	$trRowPrev   =  $trRow;
+	$count[0]++;
+      }
+		### Last upstream region
+      $basinReg{ $bsnID}++;
+      $regName{++$regID}{Name}	= $mouth[$mouth{$bsnID}][$$ma{BasinName}].', last upstream section';
+      $regName{  $regID}{Numb}	= $basinReg{$bsnID};
+      $regName{  $regID}{Area}	= $nowArea;
+
+      $regions += $nowMask->long * $regID;
+      push @{$regName{$regID}{xyOut}},[$upstrTable[$trRowPrev][$$hdr{X}], $upstrTable[$trRowPrev][$$hdr{Y}]];
+      $count[0]++;
+
+      print "\tMain stem       regions = $count[0]\n";
+      print "\tWhole tributary regions = $count[1]\n";
+      print "\tLarge tributaries to do = $count[2]\n";
+    }
+    @todoList = @todoListNew;
+  }
+
+	########################################################
+	#######     Find Downstream Region ID       ############
+	########################################################
+
+  foreach my $regID (keys %regName) {
+    my $downID	= $regions->at(flowto($network,@{$regName{$regID}{xyOut}[0]}));
+    $regName{$regID}{downstrReg} = ($downID eq 'BAD' || $downID == $regID) ? '' : $downID;
+    push @{$regName{$downID}{xyIn}}, $regName{$regID}{xyOut}[0] if $regName{$regID}{downstrReg};
+  }
+
+	########################################################
+	#############     Save Data and Attributes
+
+		### Output files
+  my $regionFile	= $base_out.'.asc';
+  my $regAttFile	= $base_out.'.csv';
+  my $mapInitFile	= $base_out.'.init';
+
+  write_gridascii($regionFile,  $regions, $extent, {FORMAT => '%d'});
+  WR_write_attrib($regAttFile, \%regName);
+  WR_write_init(  $mapInitFile, basename($base_out), $threshold, $ntwk_name, scalar(keys(%regName)));
+
+	########################################################
+
+  push @time, Benchmark->new;
+  printf "\n   %s\n",timestr(timediff($time[-1], $time[-2]));
+
+  print  "\n\tWatershed regions job is Done ($regID regions)! Output files:\n";
+  print  "   $regionFile\n";
+  print  "   $regAttFile\n";
+  print  "   $mapInitFile\n";
+}
+
+#######################################################################
+#############   Job # 19 - River mouth locations	###############
+
+if ($runIO{river_mouth_attr}) {
+  print	"\n\tRiver mouth locations job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+
+		### Set IO file paths
+ (my $CT_file	= $file_ntwk) =~ s/\.\w+$/.csv/;		# Cell Table file
+ (my $file_ID	= $file_ntwk) =~ s/\.\w+$/_IDs.asc/;		# Basin IDs file
+ (my $file_attr	= $file_ntwk) =~ s/\.\w+$/_IDs.csv/;		# Basin ID attributes file
+ (my $file_EnR	= $file_ntwk) =~ s/\.\w+$/_IDs_EnR.asc/;	# Basin IDs of endorheic basins
+ (my $file_mth	= $file_ntwk) =~ s/\.\w+$/_Mouth_ID.csv/;	# Output file
+  my $MT_file	= get_file_path->{names_file};
+
+		### Read Network and other input data
+  print "Reading flow directon data...\n";
+  my @time	= (Benchmark->new);
+  my $extent	= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir	= $$extent{mask};
+  my $basinID	= read_GDAL($extent,{'Projection'=>$runIO{Net_proj}},0,$file_ID, 1,-9999);
+  my $basinEnR	= read_GDAL($extent,{'Projection'=>$runIO{Net_proj}},0,$file_EnR,1,-9999)->setvaltobad(-9999);
+		### Read network CT and Basin Attributes
+  my($hr, @CT)		= read_table( $CT_file   );
+  my($f,  @basinAttr)	= read_table( $file_attr );
+  my %basinName		= map(($$_[$$f{ID}]=>$$_[$$f{Name}]),@basinAttr);
+		### Read Sea Basin grid and attributes
+  my $seamaskID	= set_default($runIO{river_mouth_attr}{seamask_ID}, 'seamask_207');
+  my $SB_dataAtt= attrib($seamaskID, $MT_file, 'Seabasin dataset');
+  my @SB_attPars= split m/:/, $$SB_dataAtt{Data_Attrib};
+  my $SB_ID	= read_Layer($extent,{},$seamaskID,$MT_file,{RESAMPLE=>0,PATCH_VALUE=>0,KEY=>'Seabasin dataset'});
+  my %SeaBsn	= read_table_hash($SB_attPars[2],$SB_attPars[0]);
+  my $sbn	= $SB_attPars[1]; $SeaBsn{0}{$sbn} = 'N/A';
+		### Report reading time of input data
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Build river mouth data
+  my @mth_table;
+  foreach my $rec (reverse @CT) {
+    next if $$rec[$$hr{ToCell}];
+    my($x,$y)	= ($$rec[$$hr{X}], $$rec[$$hr{Y}]);
+    my $ID	= $basinID->at($x, $y);
+    my $SB	= $SB_ID->at($x, $y);
+       $SB	= $SB_ID->range([$x-2,$y-2],5,'truncate')->max unless $SB;
+    push @mth_table, [
+	$ID,						# BasinID
+	$basinName{$ID},				# BasinName
+	$$rec[$$hr{Lon}],				# MouthLon
+	$$rec[$$hr{Lat}],				# MouthLat
+	$x, $y,						# X and Y
+	sprintf("%.2f", $$rec[$$hr{SubbasinArea}]),	# BasinArea
+							# Endorheic
+	defined $basinEnR ? $basinEnR($x,$y)->isgood->list : $basinID->range([$x-1,$y-1],3,'truncate')->ngood==9?0:1,
+	$SB,						# SeaBasinCode
+	$SeaBsn{$SB}{$sbn}];				# SeaBasinName
+  }
+		### Save output to file
+  my @header = qw(BasinID BasinName MouthLon MouthLat X Y BasinArea Endorheic SeaBasinCode SeaBasinName);
+  write_csv($file_mth,\@header,\@mth_table);
+  print "\n\tDone- $file_mth\n" if $verbose;
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+  print  "\n\tRiver mouth locations job is Done! Output file:\n";
+  print  "   $file_mth\n";
+}
+
+#######################################################################
+#############   Job # 20 - Upstream transect		###############
+
+if ($runIO{upstream_transect}) {
+  print	"\n\tUpstream transect job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+ (my $ntwk_base	= basename($file_ntwk)) =~ s/\.\w+$//;
+
+		### Read input parameters
+  my $col	= set_default($runIO{upstream_transect}{col},	undef);
+  my $row	= set_default($runIO{upstream_transect}{row},	undef);
+  my $delta	= set_default($runIO{upstream_transect}{delta},	   -1);
+  my $lon	= set_default($runIO{upstream_transect}{lon},	undef)	if !defined($col) && !defined($row);
+  my $lat	= set_default($runIO{upstream_transect}{lat},	undef)	if !defined($col) && !defined($row);
+  my $area_flag	= set_default($runIO{upstream_transect}{area},	    1);
+  my $add_data	= set_default($runIO{upstream_transect}{data},	undef);
+    $$add_data{extent}	= get_extent($file_ntwk,$runIO{Net_proj})	if  defined($add_data);
+
+		### Check inputs
+  my $ColRowFlg	= defined($col) && defined($row);
+  my $LonLatFlg	= defined($lon) && defined($lat);
+  die "Required inputs for this job are missing. Aborting...\n\n" if !$ColRowFlg && !$LonLatFlg;
+  my $lonStart	= $ColRowFlg ? $col : $lon;
+  my $latStart	= $ColRowFlg ? $row : $lat;
+
+		### Set IO file paths
+ (my $CT_file	= $file_ntwk) =~ s/\.\w+$/.csv/;		# Cell Table file
+		### Setting defaults for the output
+  my $outputFile= set_default($runIO{upstream_transect}{output_file},		0);
+  my $outputDir	= $outputFile ? dirname($outputFile) : {get_conf}->{spool_dir} . $ntwk_base . '/upstream_transect';
+     prepare_dir( $outputFile );
+
+		### Read Input Data
+  my @time	= (Benchmark->new);
+  print "Reading input data...\n";
+  my ($hdr, @cellTable)		= read_table($CT_file);
+  my ($cell_ind, $cellFrom_ind)	= cellTable_flow($hdr,\@cellTable);
+     ($lonStart, $latStart)	= colRow_search( $hdr,\@cellTable,$lonStart,$latStart,$delta) if $delta >= 0;
+		### Check for starting grid cell to be valid entry
+  die "\nGrid cell with input (COL/ROW) = ($lonStart,$latStart) does not exist or outside of the Network.\n\t" .
+      "Use [-s DELTA] option to search for it by Lon/Lat.\n\t\tAborting...\n\n"
+	if $delta == -1 && !exists($$cell_ind{$lonStart.'_'.$latStart});
+  $outputFile = $outputDir . "/colRow_$lonStart\_$latStart.csv" unless $outputFile;
+
+	###############################################################
+	###	Build upstream transect		#######################
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+  print "Processing the upsteam transect...\n";
+  my $trsct_len	= stream_transect($outputFile, $hdr, \@cellTable, $cell_ind, $cellFrom_ind, $lonStart, $latStart,
+			{DIR=>'upstream',AREA=>$area_flag,DATA=>$add_data});
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+  print  "\n\tUpstream transect job is Done! Output file ($trsct_len segments):\n";
+  print  "   $outputFile\n";
+}
+
+#######################################################################
+#############   Job # 21 - Downstream transect		###############
+
+if ($runIO{downstream_transect}) {
+  print	"\n\tDownstream transect job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+ (my $ntwk_base	= basename($file_ntwk)) =~ s/\.\w+$//;
+
+		### Read input parameters
+  my $col	= set_default($runIO{downstream_transect}{col},	  undef);
+  my $row	= set_default($runIO{downstream_transect}{row},	  undef);
+  my $delta	= set_default($runIO{downstream_transect}{delta},    -1);
+  my $lon	= set_default($runIO{downstream_transect}{lon},	  undef) if !defined($col) && !defined($row);;
+  my $lat	= set_default($runIO{downstream_transect}{lat},	  undef) if !defined($col) && !defined($row);;
+  my $area_flag	= set_default($runIO{downstream_transect}{area},      0);
+  my $add_data	= set_default($runIO{downstream_transect}{data},  undef);
+    $$add_data{extent}	= get_extent($file_ntwk,$runIO{Net_proj})	 if  defined($add_data);
+
+		### Check inputs
+  my $ColRowFlg	= defined($col) && defined($row);
+  my $LonLatFlg	= defined($lon) && defined($lat);
+  die "Required inputs for this job are missing. Aborting...\n\n" if !$ColRowFlg && !$LonLatFlg;
+  my $lonStart	= $ColRowFlg ? $col : $lon;
+  my $latStart	= $ColRowFlg ? $row : $lat;
+
+		### Set IO file paths
+ (my $CT_file	= $file_ntwk) =~ s/\.\w+$/.csv/;		# Cell Table file
+		### Setting defaults for the output
+  my $outputFile= set_default($runIO{downstream_transect}{output_file},		0);
+  my $outputDir	= $outputFile ? dirname($outputFile) : {get_conf}->{spool_dir} . $ntwk_base . '/downstream_transect';
+     prepare_dir( $outputFile );
+
+		### Read Input Data
+  my @time	= (Benchmark->new);
+  print "Reading input data...\n";
+  my ($hdr, @cellTable)		= read_table($CT_file);
+  my ($cell_ind, $cellFrom_ind)	= cellTable_flow($hdr,\@cellTable);
+     ($lonStart, $latStart)	= colRow_search( $hdr,\@cellTable,$lonStart,$latStart,$delta) if $delta >= 0;
+		### Check for starting grid cell to be valid entry
+  die "\nGrid cell with input (COL/ROW) = ($lonStart,$latStart) does not exist or outside of the Network.\n\t" .
+      "Use [-s DELTA] option to search for it by Lon/Lat.\n\t\tAborting...\n\n"
+	if $delta == -1 && !exists($$cell_ind{$lonStart.'_'.$latStart});
+  $outputFile = $outputDir . "/colRow_$lonStart\_$latStart.csv" unless $outputFile;
+
+	###############################################################
+	###	Build downstream transect		#######################
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+  print "Processing the downstream transect...\n";
+  my $trsct_len	= stream_transect($outputFile, $hdr, \@cellTable, $cell_ind, $cellFrom_ind, $lonStart, $latStart,
+			{DIR=>'downstream',AREA=>$area_flag,DATA=>$add_data});
+
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+  print  "\n\tDownstream transect job is Done! Output file ($trsct_len segments):\n";
+  print  "   $outputFile\n";
+}
+
+#######################################################################
+#############   Job # 22 - Fix circularity		###############
+
+if ($runIO{fix_circularity}) {
+  print	"\n\tFix Circularity job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+ (my $ntwk_base	= basename($file_ntwk)) =~ s/\.\w+$//;
+
+		### Read input parameters
+  die "\n   Required match network file path is missing or wrong. Aborting...\n\n"
+	unless -e		$runIO{fix_circularity}{match_net_file};
+  die "\n   Required flow direction for nodata in match network is missing or wrong. Aborting...\n\n"
+	unless    		$runIO{fix_circularity}{match_nodata_dir}=~m/^(0|1|2|4|8|16|32|64|128)$/;
+  my $match_ndt	=		$runIO{fix_circularity}{match_nodata_dir};
+  my $match_net	=		$runIO{fix_circularity}{match_net_file};
+  my $match_proj= set_default(	$runIO{fix_circularity}{match_network_proj}, 'epsg:4326');
+
+		### Read Network data
+  print "Reading flow directon data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  my($colTo,$rowTo)	= flow_to($flowDir);		# Modifies $flowDir too - DO NOT REMOVE!
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+
+		### Read Match Network data
+  print "Reading match flow directon data...\n";
+  my $extent_match	= get_extent($match_net, $match_proj,{MASK=>0});
+  open STDERR, ">&NEWERR";
+	my $rasterBand	= Geo::GDAL::FFI::Open( $match_net, {Flags => ['READONLY']} )->GetBand(1);
+	my $nodata	= byte($rasterBand->GetNoDataValue)->at(0);
+  open STDERR, ">&OLDERR";
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Check circularity of the Network
+  printf "Checking circularity of the Network (%d cells)...\n",$flowDir->ngood;
+  my @direction	= ([0,1,1,0,-1,-1,-1,0,1],[0,0,1,1,1,0,-1,-1,-1]);
+  my %log2		= (0=>0,1=>1,2=>2,4=>3,8=>4,16=>5,32=>6,64=>7,128=>8);
+  my   ($check, $count) = (1,0);
+  while($check) {
+    my ($circX, $circY)	= $flowDir->checkCircularity();
+    if ($circX != -1) {
+	### Find circularity route
+      my @route		=([$circX, $circY, $flowDir->at($circX, $circY)]);
+      do {
+	my $dir		= $log2{$flowDir->at($route[-1][0],$route[-1][1])};
+	push @route, [$route[-1][0]+$direction[0][$dir], $route[-1][1]+$direction[1][$dir], $dir];
+	$route[-1][-1]	= $flowDir->at($route[-1][0],  $route[-1][1]);
+      } until $route[0][0] == $route[-1][0] && $route[0][1] == $route[-1][1];
+
+	### Fix flow direction
+      my ($cir_dir, $fix_dir);
+      my ($blank, $xlen, $ylen) = (' 'x10, length($$extent{ncols}), length($$extent{nrows}));
+      for ( my $i=0; $i<=$#route; $i++ ) {
+           $cir_dir	= $flowDir->at($route[$i][0], $route[$i][1]);
+	my @coord_net	= ApplyGeoTransform($$extent{gTransform},$route[$i][0]+0.5,$route[$i][1]+0.5);
+	my @coord_match	= transform_point($runIO{Net_proj}, $match_proj, @coord_net);
+	my @colRow	= colRow($extent_match, @coord_match);
+	   $fix_dir	= $rasterBand->Read(@colRow, 1, 1)->[0][0];
+	   $fix_dir	= $match_ndt if $fix_dir == $nodata;
+	   $fix_dir	= rotate_dir($fix_dir,\@coord_net,$extent,$extent_match);
+	my($X, $Y)	= ($route[$i][0]+$direction[0][$log2{$fix_dir}],
+			   $route[$i][1]+$direction[1][$log2{$fix_dir}]);
+	   $fix_dir	= 0 if	$X < 0 || $X >= $$extent{ncols} ||	### Out of bounds
+				$Y < 0 || $Y >= $$extent{nrows} ||	### Out of bounds
+				$flowDir->($route[$i][0]+$direction[0][$log2{$fix_dir}],
+					  $route[$i][1]+$direction[1][$log2{$fix_dir}])->isbad;
+	if($fix_dir != $cir_dir) {
+	   $flowDir ->($route[$i][0],$route[$i][1]) .= $fix_dir;
+           printf "\r   %d - [%${xlen}d, %${ylen}d] (%${xlen}d, %${ylen}d) from %3d to %3d ($i)$blank",
+		++$count, $circX, $circY, $route[$i][0], $route[$i][1], $cir_dir, $fix_dir;
+	   last;
+	}
+      }
+      if ($fix_dir == $cir_dir) {
+        $flowDir->($route[0][0],$route[0][1]) .= 0;	# make it to sink
+        printf "\r   %d - [%${xlen}d, %${ylen}d] (%${xlen}d, %${ylen}d) from %3d to   0 (sink)$blank",
+		++$count, $circX, $circY, $circX, $circY, $route[0][2];
+      }
+      # die("Should not happen(?)\n\t",join("\n\t",map(join("\t",@$_),@route)),"\n") if $fix_dir == $cir_dir;
+    } else { $check = 0; }
+    print  "\n" if $count && !$check;
+  }
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Save data to files
+  $file_ntwk	=~s/\.\w+$/_fixedCirc.asc/;
+  $file_ntwk	= $runIO{fix_circularity}{output_file} || $file_ntwk;
+  write_gridascii($file_ntwk,$flowDir,$extent, {FORMAT => '%d'});
+  print  "\n\tFix Circularity job is Done! Output file:\n   $file_ntwk\n";
+}
+
+#######################################################################
+#############   Job # 23 - Check/fix Crossings		###############
+
+if ($runIO{fix_crossings}) {
+  print	"\n\tCheck/fix Crossings job:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+ (my $ntwk_base	= basename($file_ntwk)) =~ s/\.\w+$//;
+
+		### Read input parameters
+  my $file_csv	= set_default($runIO{fix_crossings}{output_csv_file},	0);
+  my $fix	= set_default($runIO{fix_crossings}{fix},		0);
+
+		### Read Network data
+  print "Reading flow directon data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  my($colTo,$rowTo)	= flow_to($flowDir);		# Modifies $flowDir too - DO NOT REMOVE!
+  my $zeroes		= zeroes($$extent{ncols},$$extent{nrows})->copybad($$extent{mask});
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+
+		### Calculate upstream area
+  print((-e $file_upArea?'Reading':'Calculating')," upstream area...\n");
+  my @lonLat	= lonLat($extent);
+  my $cell_area	= cell_area(@lonLat,$extent,$area_opt);
+  my $up_area	= read_raster($file_upArea)	if -e $file_upArea;
+     $up_area //= $fix || $file_csv ? byte($flowDir)->upstrAccumAll($cell_area) : $zeroes;
+
+  die "\nUpstream area data in the file provided:\n   $file_upArea\ndoes not match network grid. Aborting...\n\n"
+	if !$file_csv && ($up_area->dim(0)!=$cell_area->dim(0) || $up_area->dim(1)!=$cell_area->dim(1));
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Check/fix crossings of the Network
+  printf "%s crossings of the Network (%d cells)...\n", $fix?'Checking':'Fixing', $flowDir->ngood;
+  my $flowDirFix	= $flowDir->checkFixCrossFlows($up_area);	# Checking/Fixing
+  
+		### Postprocessing of the crossings check
+  if (any($flowDirFix != $flowDir)) {
+    printf "   N crossings     = %d\n\n",   ($flowDirFix != $flowDir)->sum;
+    if ($file_csv) {
+      my %yN	= (0=>'No', 1=>'Yes');
+      my %dir	= (1=>'E',  2=>'SE', 4=>'S', 8=>'SW', 16=>'W', 32=>'NW', 64=>'N', 128=>'NE');
+      my %hst	= (NEE=>'N', NEN=>'E', SEE=>'S', SES=>'E', SWW=>'S', SWS=>'W', NWW=>'N', NWN=>'W');
+      my %dInd	= (N=>[0,-1], NE=>[1,-1], E=>[1,0], SE=>[1,1], S=>[0,1], SW=>[-1,1], W=>[-1,0], NW=>[-1,-1]);
+
+      open (FILE,">$file_csv") or die "Couldn't open $file_csv, $!";
+      print FILE join(",", qw(No Col Row Lon Lat dir dir_fix dir_to_host up_area up_area_host up_area_down up_area_down_host merge_seg merge_seg_host merged URL)),"\n";
+      my $idx = whichND($flowDirFix != $flowDir);
+      for (my $i=0; $i<$idx->dim(1); $i++) {
+	my ($x, $y)	= $idx(,$i)->list;						# (col,row) of the cell
+	my ($Ln,$Lt)	= map(sprintf("%.4f",$_),					# (lon,lat) of the cell
+			      ApplyGeoTransform($$extent{gTransform},$x+0.5,$y+0.5));
+	my  $dir_down	= $dir{$flowDir   ->at($x,$y)};					# String for the cell direction
+	my  $dir_fix	= $dir{$flowDirFix->at($x,$y)};					# String for the fix direction
+	my  $dir_2_Host	= $hst{$dir{$flowDir->at($x,$y)}. $dir{$flowDirFix->at($x,$y)}};# String for the host cell direction
+	my ($xd,$yd)	=($x+$dInd{$dir_down  }[0], $y+$dInd{$dir_down  }[1]);		# (col,row) of the down cell
+	my ($xf,$yf)	=($x+$dInd{$dir_fix}   [0], $y+$dInd{$dir_fix}   [1]);		# (col,row) of the fix  cell
+	my ($xh,$yh)	=($x+$dInd{$dir_2_Host}[0], $y+$dInd{$dir_2_Host}[1]);		# (col,row) of the host cell
+	my ($d,$D,$m)	= crossDistance($flowDir,$colTo,$rowTo, $x,$y, $xh,$yh);
+	my  $link	= $file_ntwk =~ m/MERIT.*05min/ ?
+		'https://earthatlas.sr.unh.edu/maps/?zoom=10&data_ID=elevation&data_Mthd=bilinear&center=%5B' .
+		$Ln.'%2C'.$Lt.'%5D&overlays=%5B%22ol_OSM%22%2C%22ol_MERIT_rivers%22%5D' : 'N/A';
+	print FILE join(",", $i+1, $x, $y,  $Ln, $Lt, $dir_down, $dir_fix, $dir_2_Host,
+		map(sprintf("%.2f",$_), $up_area->at($x,$y),$up_area->at($xh,$yh),$up_area->at($xd,$yd),$up_area->at($xf,$yf)),
+		$d, $D, $yN{$m}, $link),"\n";
+      }
+    } close FILE;
+  } else {
+    print "   No crossings!\n\n";
+  }
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Save data to files
+  if ($fix) {
+    $file_ntwk	=~s/\.\w+$/_fixedCirc.asc/;
+    $file_ntwk	= $runIO{fix_crossings}{output_file} || $file_ntwk;
+    write_gridascii($file_ntwk,$flowDir,$extent, {FORMAT => '%d'});
+  }
+  printf "\n\t%s Crossings job is Done!\n", $fix?'Fix':'Check';	if ($fix || $file_csv) {
+  print  "\n\t   Output file(s):\n"; }
+  printf "   $file_ntwk\n"					if $fix;
+  printf "   $file_csv\n"					if $file_csv;
+}
+
+#######################################################################
+#############   Job # N - Input/Output network processing   ###########
+
+$runIO{output_processing} = $runIO{cell_table} if exists($runIO{cell_table}) && !exist($runIO{output_processing});
+
+if ($runIO{output_processing}) {
+  print	"\n\tNetwork processing job. The network to process:\n";
+  die	"Network file is not given or does not exists. Aborting...\n\n" unless -e $file_ntwk;
+  print	"$file_ntwk\n\n";
+
+		### Setting defaults for output flags
+  my $flag_csv	= set_default($runIO{output_processing}{CT_csv},		0);
+  my $flag_dat	= set_default($runIO{output_processing}{CT_dat},		0);
+  my $flag_IDs	= set_default($runIO{output_processing}{basinIDs},		0);
+  my $flag_sOd	= set_default($runIO{output_processing}{streamOrder},		0);
+  my $flag_mDs	= set_default($runIO{output_processing}{mouthDistance},		0);
+  my $flag_dDs	= set_default($runIO{output_processing}{downFlowLength},	0);
+  my $flag_aDs	= set_default($runIO{output_processing}{allFlowLength},		0);
+  my $flag_mZd	= set_default($runIO{output_processing}{zeroMouthDir},		0);
+  my $flag_upA	= set_default($runIO{output_processing}{upstrArea},		0);
+  my $flag_shp	= set_default($runIO{output_processing}{Net_shape},		0);
+  my $flag_nss	= set_default($runIO{output_processing}{Net_shape_style},{line_preset=>0,line_color=>[31,120,180,255]});
+  my $flag_SHP	= set_default($runIO{output_processing}{basinID_shape},		0);
+  my $flag_EnR	= set_default($runIO{output_processing}{endorheic},		0);
+  my $info_EnR	= set_default($runIO{output_processing}{endorheic_csv},		0);
+  my $bffr_EnR	= set_default($runIO{output_processing}{endorheicBuffer},	0);
+  my $segm_EnR	= set_default($runIO{output_processing}{segmentation},		0);
+  my $upAreaFmt	= set_default($runIO{output_processing}{upstrAreaFmt},     '%.1f');
+  my $oceanMsk	= set_default($runIO{output_processing}{oceanMask_file},       '');
+  my $CT_opt	= set_default($runIO{output_processing}{CT_option},	        0);
+
+  unless (List::Util::sum($flag_csv,$flag_dat,$flag_IDs,$flag_sOd,$flag_mDs,$flag_dDs,$flag_aDs,$flag_mZd,$flag_upA,$flag_shp,$flag_SHP,$flag_EnR,$info_EnR)) {
+    print "   No output processing files are requested to make...\n\n";
+  } else {
+
+		### Making file names
+  my $file_ctbl	= $runIO{output_processing}{output_file} || $file_ntwk;
+     $file_ctbl			=~ s/\.\w+$/.dat/;
+ (my $file_ctab	= $file_ctbl)	=~ s/\.\w+$/.csv/;
+ (my $file_sOdr	= $file_ctbl)	=~ s/\.\w+$/_strmOrder.asc/;
+ (my $file_mDst	= $file_ctbl)	=~ s/\.\w+$/_mouthDist.asc/;
+ (my $file_dDst	= $file_ctbl)	=~ s/\.\w+$/_nextDist.asc/;
+ (my $file_aDst	= $file_ctbl)	=~ s/\.\w+$/_allDist.asc/;
+ (my $file_mZd	= $file_ctbl)	=~ s/\.\w+$/_mouthDir.asc/;
+ (my $file_upAr	= $file_ctbl)	=~ s/\.\w+$/_upstrArea.asc/;
+ (my $file_IDs	= $file_ctbl)	=~ s/\.\w+$/_IDs.asc/;
+ (my $file_EnR	= $file_ctbl)	=~ s/\.\w+$/_IDs_EnR.asc/;	# IDs  of endorheic basins
+ (my $file_EnRs	= $file_ctbl)	=~ s/\.\w+$/_IDs_EnR.csv/;	# Info of endorheic basins
+ (my $file_msk	= $file_ctbl)	=~ s/\.\w+$/_msk.asc/;	# Network mask file
+  if($file_upArea) {
+     die "\nUpstream area file does not exist :\n   $file_upArea\nAborthing...\n\n" unless -e $file_upArea;
+     $file_upAr	= $file_upArea;
+     $flag_upA	= 0; }
+  my $shape_dir	= dirname($file_ctbl).'/Network_shape_files/';
+  my $shape_DIR	= dirname($file_ctbl).'/BasinID_shape_files/';
+ (my $file_shp	= $shape_dir .	basename(   $file_ctbl))=~s/\.\w+$//;
+ (my $file_SHP	= $shape_DIR .	basename(   $file_IDs ))=~s/\.\w+$//;
+     prepare_dir( $file_ctbl);	prepare_dir($file_shp)	if $flag_shp;
+				prepare_dir($file_SHP)	if $flag_SHP;
+
+		### Read Network data
+  print "Reading flow directon data...\n";
+  my @time		= (Benchmark->new);
+  my $extent		= get_extent($file_ntwk, $runIO{Net_proj});
+  my $flowDir		= $$extent{mask};
+  my($colTo,$rowTo)	= flow_to($flowDir);		# Modifies $flowDir too
+  my $basinID		= $file_bIDs ?
+	read_GDAL($extent, {'Projection'=>$runIO{Net_proj}}, 0, $file_bIDs, 1, -9999)	: 0 ;
+  my %basinAttr		= $file_bAtt ? read_table_hash($file_bAtt, 'ID')		: ();
+  my $mask		= $flowDir->isgood	if $flag_msk;
+  printf "   File \"%s\": %s\n", basename($file_ntwk), netwkString($flowDir);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Check circularity of the Network
+  printf "Checking circularity of the Network (%d cells)...\n",$flowDir->ngood;
+  check_circularityC($flowDir, $$extent{gTransform});			# C-coded version
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+		### Calculate upstream area
+  print((-e $file_upArea?'Reading':'Calculating')," upstream area...\n");
+  my @lonLat	= lonLat($extent);
+  my $cell_area	= cell_area(@lonLat,$extent,$area_opt);
+  my $up_area	= -e $file_upArea ? read_raster($file_upAr) : byte($flowDir)->upstrAccumAll($cell_area);
+  die "\nUpstream area data in the file provided:\n   $file_upArea\ndoes not match network grid. Aborting...\n\n"
+	if $up_area->dim(0)!=$cell_area->dim(0) || $up_area->dim(1)!=$cell_area->dim(1);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+  
+		### Build Cell table
+  print "Shaping Cell Table...\n";
+  my ($area,$cell_pdl)	= cell_table($up_area,$flowDir,$colTo,$rowTo);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+ 		### Calculate Stream Order
+  print 'Calculating stream order... ';
+  my  $strmOrder = $cell_pdl->streamOrder($colTo,$rowTo);
+  printf "Max value = %d\n", $strmOrder->max;
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+ 		### Calculate Distance to mouth
+  print 'Calculating distance to mouth... ';
+  my  $mDist	= $flowDir->mouthDistance(@lonLat, 1);
+  printf "Max distance = %.1f km\n", $mDist->max;
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+
+ 		### Calculate Distance to next cell
+  my $dDist;	if ($flag_dDs) {
+  print "Calculating distance to next cell...\n";
+     $dDist	= $flowDir->mouthDistance(@lonLat, 0);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2])); }
+
+ 		### Calculate sum of all flow segments in a cell
+  my $aDist;	if ($flag_aDs) {
+  print "Calculating sum of all flow segments in a cell...\n";
+     $aDist	= $flowDir->mouthDistance(@lonLat, 2);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2])); }
+
+		### Build basin IDs
+  unless (ref($basinID)) {
+  print "Building basin IDs...\n";
+    $basinID	= byte($flowDir)->basinIDs($cell_pdl);
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2])); }
+
+		### Build endorheic basin IDs
+  my ($basinEnR, $hdr_EnR, $list_EnR);
+  if ($flag_EnR || $info_EnR) {		# Skip, if not needed (may take a long time to compute)
+    my $buffer	= floor($bffr_EnR/sqrt($cell_area))->lclip(1)->long;
+    my $ocean	= $oceanMsk ? read_GDAL($extent, {}, 0, $oceanMsk, 1, 1) : zeroes($basinID->dims);
+    my $land	= (($ocean==0) & ($basinID>0))->setvaltobad(0)->long;
+    print "Building endorheic basin IDs...";
+    $basinEnR	= endorheic_basins($basinID, $flowDir, $buffer, $segm_EnR, $land);
+    printf " %.2f %% of the Network cells are %d endorheic basins.\n",
+		100.0*$basinEnR->ngood/$basinID->ngood, $basinEnR->uniq->dim(0);
+    if ($info_EnR) {
+      $hdr_EnR	= [qw(basin_ID mouth_Lon mouth_Lat mouth_Col mouth_Row n_pixels area)];
+      $list_EnR	= info_EnR($extent, $basinEnR, $flowDir, $up_area); }
+    push @time, Benchmark->new;
+    printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+  }
+		############################
+		###  Save data to files  ###
+  my @CT_data  = ($cell_pdl,$area,$strmOrder,$mDist,$basinID,\%basinAttr,$CT_opt);
+
+  print "Finishing and saving output files for this job...\n";
+  write_CT_csv(	  $file_ctab,@CT_data,  $extent)				if $flag_csv;
+  write_shape_Net($file_shp, @CT_data,  $extent,  $flag_nss )			if $flag_shp;
+  write_shape_IDs($file_SHP, $basinID,  $extent, \%basinAttr)			if $flag_SHP;
+  write_gridascii($file_sOdr,$strmOrder,$extent, {FORMAT => '%d'})		if $flag_sOd;
+  write_gridascii($file_mDst,$mDist,    $extent, {FORMAT => '%.3f'})		if $flag_mDs;
+  write_gridascii($file_dDst,$dDist,    $extent, {FORMAT => '%.3f'})		if $flag_dDs;
+  write_gridascii($file_aDst,$aDist,    $extent, {FORMAT => '%.3f'})		if $flag_aDs;
+  write_gridascii($file_mZd, $flowDir,  $extent, {FORMAT => '%d'})		if $flag_mZd;
+  write_gridascii($file_upAr,$up_area,	$extent, {FORMAT => $upAreaFmt})	if $flag_upA;
+  write_gridascii($file_IDs, $basinID,	$extent, {FORMAT => '%d'})		if $flag_IDs;
+  write_gridascii($file_EnR, $basinEnR,	$extent, {FORMAT => '%d'})		if $flag_EnR;
+  write_gridascii($file_msk, $mask,	$extent, {FORMAT => '%d'})		if $flag_msk;
+  writeflex(	  $file_ctbl,$up_area,	$area,    $cell_pdl)			if $flag_dat;
+  write_csv(	  $file_EnRs,$hdr_EnR,  $list_EnR)				if $info_EnR;
+  push @time, Benchmark->new;
+  printf "\t%s\n",timestr(timediff($time[-1], $time[-2]));
+  print "\n\tOutput Processing job is Done! Output files:\n";
+  map { print "   $$_[0]\n" if $$_[1]; } [$file_ctab,$flag_csv], [$file_ctbl,$flag_dat], [$file_sOdr,$flag_sOd],
+		[$file_mDst, $flag_mDs], [$file_dDst,$flag_dDs], [$file_aDst,$flag_aDs], [$file_mZd, $flag_mZd],
+		[$file_upAr, $flag_upA], [$file_IDs,$flag_IDs ], [$file_EnR, $flag_EnR], [$file_EnRs,$info_EnR],
+	map(["$file_shp.$_",$flag_shp],   qw(geojson shp kml)),
+	map(["$file_SHP.$_",$flag_SHP],   qw(geojson shp kml));
+
+  print $separator if $runIO{preclip} || $runIO{subset} || $runIO{combine} || $runIO{subtract};
+} }
+
+#######################################################################
 #######################################################################
 						# Report Total Time
 printf "\nTime used - %d hours, %d minutes, and %d seconds\n\n",
 	time_used($time_start,time());
+
+close NEWERR; close OLDERR;
 exit;
 
 #######################################################################
@@ -1063,7 +2454,7 @@ sub preclip_rectangle
 	defined $$runIO{preclip}{rectangle}{lonMin} && defined $$runIO{preclip}{rectangle}{lonMax} &&
 	defined $$runIO{preclip}{rectangle}{latMin} && defined $$runIO{preclip}{rectangle}{latMax};
 
-  my $extent	= get_extent($file_in, $$runIO{Net_proj});
+  my $extent	= get_extent($file_in, $$runIO{Net_proj},{MASK=>0});
   my @box	=(colRow($extent, $$runIO{preclip}{rectangle}{lonMin}, $$runIO{preclip}{rectangle}{latMin}),
 		  colRow($extent, $$runIO{preclip}{rectangle}{lonMax}, $$runIO{preclip}{rectangle}{latMax}));
   my @dim	=(0, $$extent{ncols}-1, 0, $$extent{nrows}-1);
@@ -1096,7 +2487,7 @@ sub preclip_polygon
 	unless -e $$runIO{preclip}{polygon}{file};
   die "Missing or wrong input format for preclip polygon ID- it must be numeric. Aborting...\n\n"
 	unless ref( $$runIO{preclip}{polygon}{polIDs} ) eq 'ARRAY';
-  die "Shape file in preclip_pyligon requires key for a masking variable name. Aborting...\n\n"
+  die "Shape file in preclip_polygon requires key for a masking variable name. Aborting...\n\n"
 	if $$runIO{preclip}{polygon}{file} =~ m/\.shp$/i && !$$runIO{preclip}{polygon}{shp_var};
 
   my  $proj	= $$runIO{preclip}{polygon}{proj} ? $$runIO{preclip}{polygon}{proj} : 'epsg:4326';
@@ -1142,7 +2533,7 @@ sub inscribe_upstream
   my $msk_bnd	= zeroes($network->dims);	# Mask boundary
  map $msk_bnd+=$_,mask_boundary($msk);		# sub "mask_boundary" returns array
      $msk_bnd->where($msk & ($network == 0)) .= 1;	# Add endorheic mouth points
-  my $ID_in	= find_IDs( $msk, $basinID, 1);
+  my $ID_in	= find_IDs( $msk, $basinID, 1, 0);
   my $mask	= $basinID->in($ID_in);
 
   my @direction	= ([0,1,1,0,-1,-1,-1,0,1],[0,0,1,1,1,0,-1,-1,-1]);
@@ -1241,11 +2632,27 @@ sub inscribe_upstream
 
 sub find_IDs
 {
-  my ($mask, $basins, $flag) = @_;
+  my ($mask, $basins, $inscribe, $continuous) = @_;
 
   my  $IDs	= condition($mask, $basins, -9999)->setvaltobad(-9999)->uniq;
   my  $IDs_out	= condition($mask, -9999, $basins)->setvaltobad(-9999)->uniq;
-      $IDs	= setops($IDs,'XOR',setops($IDs,'AND',$IDs_out)) if $flag;
+      $IDs	= setops($IDs,'XOR',setops($IDs,'AND',$IDs_out)) if $inscribe;
+
+		### Add endorheic basins to the superscribe areas, if requested
+  if (!$inscribe && $continuous) {
+    my $MASK	= condition($basins->in($IDs), 0, 1);
+    my $segment	= $MASK->setbadtoval(1)->cc8compt;			# Connected 8-component labeling (segmentation)
+    foreach my $seg ($segment->where($segment > 0)->uniq->list) {
+      my $seg_bnd	= zeroes($segment->dims);			# Mask boundary
+     map $seg_bnd+=$_,    mask_boundary($segment == $seg);		# sub "mask_boundary" returns array
+      my $count		= ($basins > 0)->where($seg_bnd)->sum->at;
+         $count		= 0 unless isNumber($count);
+     if (($seg_bnd > 0)->sum->at == $count) {
+	my $idx	= whichND($segment  == $seg);
+	$IDs = $IDs->append($basins->indexND($idx)->flat);
+    } }
+    $IDs = $IDs->uniq;
+  }
 
   return $IDs;
 }
@@ -1289,6 +2696,24 @@ sub search_3x3		### TODO- rewrite it in PDL
   $bestMatch = exp($bestMatch) if $method;
 
   return [$bestCol,$bestRow],$bestMatch;
+}
+
+#######################################################################
+
+sub arcLength
+		### Great-circle distance between two Lon/Lat points
+		### From: http://en.m.wikipedia.org/wiki/Great-circle_distance
+{
+  my ($L1,$P1,$L2,$P2)	= map $_*pi/180, @_;
+
+  return 0 if $L1==$L2 && $P1==$P2;	# Same location of the two points
+
+  my ($sinP1,  $sinP2,  $cosP1,  $cosP2,   $sinDL,      $cosDL) =
+    (sin($P1),sin($P2),cos($P1),cos($P2), sin($L1-$L2),cos($L1-$L2));
+
+  return 6371 *		# Earth radius in WGS84 (km)
+  	atan2(	sqrt(($cosP2*$sinDL)**2 + ($cosP1*$sinP2-$sinP1*$cosP2*$cosDL)**2),
+		$sinP1*$sinP2 + $cosP1*$cosP2*$cosDL);
 }
 
 #######################################################################
@@ -1340,16 +2765,16 @@ sub endorheic_basins
   my  $basinInt	= zeroes($basinID->dims)->copybad($flowDir);
   my  $segmMask	= zeroes($basinID->dims)->copybad($flowDir);
 
-	### Coastal segmentaiton mask of outlets
+	### Coastal segmentation mask of outlets
   if ($segment) {
     $segmMask  .= $flowDir < 1;				# This is mask of river outlets (mouths)
     my $rim	= $segmMask->isgood->conv2d(ones(3,3),{Boundary => 'Truncate'})->copybad($segmMask) < 9;
     my $segment	= $segmMask->setbadtoval(0)->cc8compt;	# Connected 8-component labeling (segmentation)
-    my $rimPnts	= whichND($rim);			# Must make $rimPnts otherwhise it will cause whichND list warning
+    my $rimPnts	= whichND($rim);			# Must make $rimPnts otherwise it will cause whichND list warning
     $segmMask  .= $segment ->copybad($flowDir)->mask_union($rimPnts); # WARNING: ccNcompt does not handle bad values
   }
 	### Distance to coast filtering
-  my $mouthPnts	= whichND(($flowDir < 1) & (!$segmMask));# Must make $mouthPnts otherwhise it will cause whichND list warning
+  my $mouthPnts	= whichND(($flowDir < 1) & (!$segmMask));# Must make $mouthPnts otherwise it will cause whichND list warning
   $basinInt	= $basinID->mask_endorheic($buffer, $land, $mouthPnts)->setvaltobad(0);
 
   return $basinInt;
@@ -1386,57 +2811,211 @@ sub info_EnR
 
 sub write_CT_csv
 {
-  my ($file, $header, $extent, $area, $cell_pdl, $strmOrder, $mDist) = @_;
-  my ($count,$size) = (0,$area->dim(0));
+  my ($file, $cell_pdl, $area, $strmOrder, $mDist, $basinID, $basinAttr, $CT_opt, $extent) = @_;
   print "\r\tSaving cell table: ";
+		### Preparation
+  my $CT_header	= CT_header($$extent{projection}, $CT_opt);
+  my $CT_data	= CT_data(  $cell_pdl, $area, $strmOrder, $mDist, $basinID, $basinAttr, $CT_opt, $extent);
+  my($count,$N) = (0, $area->dim(0));
 
   open (FILE,">$file") or die "Couldn't open $file, $!";
-    print FILE join("\t",@$header),"\n";	foreach my $row (0 .. $size-1) {
-    print FILE join("\t",
-	$cell_pdl(,$row)->list, $strmOrder->at($cell_pdl(3:4,$row)->list),
-	ApplyGeoTransform($$extent{gTransform},($cell_pdl(3:4,$row)+0.5)->list), $area->at($row),
-	$mDist->at($cell_pdl(3:4,$row)->list)), "\n";
-    print "\r\tSaving cell table: row $count of $size" unless ++$count %1000; }
+    print FILE join("\t",@$CT_header),"\n";			# Print the header
+    foreach my $row (0 .. $N-1) {
+      print FILE join("\t",@{$$CT_data[$row]}),"\n";
+    print "\r\tSaving cell table: row $count of $N" unless ++$count %1000; }
   close FILE;
-  print "\r\tSaving cell table: row $size of $size\n";
+  print   "\r\tSaving cell table: row $N of $N\n";
 }
 
 #######################################################################
 
-sub write_shape
+sub CT_header
 {
-  my ($file, $header, $extent, $area, $cell_pdl, $strmOrder,$basinID) = @_;
-  my ($count,$size,   $cName) = (0,$area->dim(0), basename($file));
-  print "\r   Saving Network ESRI shape files: ";
+  my ($proj, $CT_opt)	= @_;
+  my  $proj_flag	=  $proj =~ m/epsg:(4326|4269)/i;
+  return ['Index','IndexTo','IndexFrom','ToCell','ToCellX','ToCellY','X','Y',
+	  'Lon','Lat', ($proj_flag ? () : ('GeoLon','GeoLat')),
+	  'StreamOrder','SubbasinArea','DistanceToMouth','BasinID','BasinName',
+	  ($CT_opt ? ('GeoLon_LL','GeoLat_LL','GeoLon_UL','GeoLat_UL',
+			   'GeoLon_UR','GeoLat_UR','GeoLon_LR','GeoLat_LR') : ())];
+}
+
+#######################################################################
+
+sub CT_data
+{
+  my($cell_pdl, $area, $strmOrder, $mDist, $basinID, $basinAttr, $CT_opt, $extent ) = @_;
+  return $$extent{CT_data} if exists $$extent{CT_data};		# Reusing it
+  print "\r\tMaking cell table: ";
+
+		### Preparation
+  my(@data,@Center,@llCorner,@ulCorner,@urCorner,@lrCorner,$proj_from,$proj_to);
+  my($count,$N)	= (0,$area->dim(0));
+  my $proj_flag	=  $$extent{projection} =~ m/epsg:(4326|4269)/i;
+  my($ind, $indTo, $indFrom)	= cellTable_flow_pdl($cell_pdl);
+
+		### Calculations
+  foreach my $row (0 .. $N-1) {
+    my @colRow		= $cell_pdl(3:4, $row)->list;
+       @Center		= ApplyGeoTransform($$extent{gTransform}, map($_ + 0.5,	@colRow)); if ($CT_opt) {
+       @ulCorner	= ApplyGeoTransform($$extent{gTransform}, 		@colRow );
+       @lrCorner	= ApplyGeoTransform($$extent{gTransform}, map($_ + 1,	@colRow));
+       @llCorner	=($ulCorner[0], $lrCorner[1]);
+       @urCorner	=($lrCorner[0], $ulCorner[1]);	}
+    my $ID		= $basinID->at(@colRow);
+    my $basinName	= exists $$basinAttr{$ID} ? $$basinAttr{$ID}{Name} : '';
+
+			# Create data
+    push @data, [
+	$$ind[$row], $$indTo[$row], $$indFrom[$row], $cell_pdl(,$row)->list,  
+	@Center, ($proj_flag ? () : (@{transform_point($$extent{projection},'epsg:4326',@Center)})),
+	$strmOrder->at(@colRow), $area->at($row),
+	$mDist->at(    @colRow), $ID, $basinName, (!$CT_opt ? () : !$proj_flag ?
+	map(@$_,@{transform_points($$extent{projection},'epsg:4326',
+		[\@llCorner,\@ulCorner,\@urCorner,\@lrCorner])}) :
+		( @llCorner, @ulCorner, @urCorner, @lrCorner))];
+    print "\r\tMaking cell table: row $count of $N" unless ++$count %1000;
+  } print "\r\tMaking cell table: row $N of $N\n";
+
+  $$extent{CT_data}	= \@data unless exists $$extent{CT_data};	# For reusing it
+  return \@data;
+}
+
+#######################################################################
+
+sub write_shape_Net
+{
+  my ($file, $cell_pdl, $area, $strmOrder, $mDist, $basinID, $basinAttr, $CT_opt, $extent, $style) = @_;
+
+		### Known projections
+  my  $crs = $$extent{projection}=~m/^epsg:4326$/i ?
+	'{ "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } }'	:
+	     $$extent{projection}=~m/^epsg:(\d+)$/i ?
+	'{ "type": "name", "properties": { "name": "urn:ogc:def:crs:EPSG::'.$1.'" } }' :
+	die("\n   Unknown projection for building shape files. Aborting...\n\n");
+
+		### Preparation
+  my ($count, $size, $cName) = (0, $area->dim(0), basename($file));
+  my  $CT_header = CT_header($$extent{projection}, $CT_opt);
+  my  $CT_data	 = CT_data(  $cell_pdl, $area, $strmOrder, $mDist, $basinID, $basinAttr, $CT_opt, $extent);
+		### Re-map some attribute names
+  map {	s/basinID/BASINID/;
+	s/StreamOrder/STORDER/;
+	s/DistanceToMouth/DstToMouth/;		# ESRI field name limit is 10 characters
+	s/^ToCell$/FLOWDIR/;
+	s/SubbasinArea/UPAREA/; } @$CT_header;
+		### Attribute quotes
+  my @quote	= map m/IndexFrom|BasinName/ ? '"' : '', @$CT_header;
+
+	###############################################################
+	print "   Saving Network vector files: ";
 
   open (FILE,">$file.geojson") or die "Couldn't open $file.geojson, $!";
     print FILE <<EOF;		### Header
 {
 "type": "FeatureCollection",
 "name": "$cName",
-"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"crs": $crs,
 "features": [
 EOF
     foreach my $row (reverse(0 .. $size-1)) {
-      my @colRow = $cell_pdl(3:4,$row)->list;
-die sprintf("(%d,%d)\n%s\n%s\n%s\n%s\n",@colRow,$basinID->at(@colRow),$strmOrder->at(@colRow),$cell_pdl->at(0,$row),$area->at($row)) if $basinID->at(@colRow) eq 'BAD' || $strmOrder->at(@colRow) eq 'BAD' || $cell_pdl->at(0,$row) eq 'BAD' || $area->at($row) eq 'BAD';
-      printf FILE "{ \"type\": \"Feature\", \"properties\": { \"NAME\": \"Linestring\", \"ID\": %d, \"BASINID\": %d, \"STORDER\": %d, \"FLOWDIR\": %d, \"UPAREA\": %s }, \"geometry\": { \"type\": \"LineString\", \"coordinates\": [ [ %s, %s ], [ %s, %s ] ] } }%s",
-	++$count, $basinID->at(@colRow), $strmOrder->at(@colRow), $cell_pdl->at(0,$row), $area->at($row),
-    ApplyGeoTransform($$extent{gTransform},($cell_pdl(3:4,$row)+0.5)->list),
-    ApplyGeoTransform($$extent{gTransform},($cell_pdl(1:2,$row)+0.5)->list), ($count==$size?"\n]\n}\n":",\n");
+      my @colRow  = $cell_pdl(3:4,$row)->list;
+      my $att_str = join ', ', map("\"$$CT_header[$_]\": $quote[$_]$$CT_data[$row][$_]$quote[$_]", 0..$#$CT_header);
+      printf FILE "{ \"type\": \"Feature\", \"properties\": { \"NAME\": \"Linestring\", \"ID\": %d, $att_str },
+	\"geometry\": { \"type\": \"LineString\", \"coordinates\": [ [ %s, %s ], [ %s, %s ] ] } }%s", ++$count,
+	ApplyGeoTransform($$extent{gTransform},($cell_pdl(3:4,$row)+0.5)->list),
+	ApplyGeoTransform($$extent{gTransform},($cell_pdl(1:2,$row)+0.5)->list), ($count==$size?"\n]\n}\n":",\n");
       print "\r   Saving GeoJSON: row $count of $size" unless $count % 10000;
     }
   close FILE;
   print "\r   Saving Network GeoJSON: row $size of $size - Done!\n";
-  print   "   Saving Network ESRI Shape File...";
+  print   "   Saving Network ESRI Shape files...";
     system "ogr2ogr -f 'ESRI Shapefile' $file.shp  $file.geojson";
     open (FILE,">$file.qml") or die "Couldn't open $file.qml, $!";	# Save QGIS style file
-      print FILE flowDir_style();
+      print FILE flowDir_style($style);
     close FILE;
   print " Done!\n";
-  print   "   Saving Network KML File...";
+  print   "   Saving Network KML file...";
     system "ogr2ogr -f 'KML' $file.kml $file.geojson";
   print " Done!\n";
+}
+
+#######################################################################
+
+sub write_shape_IDs
+{
+  my ($file, $basinID, $extent, $basinAttr) = @_;
+		### Make tmp file string
+  my $tmp_obj	= new File::Temp(TEMPLATE => 'file'.('X' x 10), DIR => '/dev/shm');
+  my $tmp_file	= $tmp_obj->filename;	# Do not combine with the line above otherwise it will fail in forks
+
+		### Save JSON file
+  print "   Saving Basin ID GeoJSON file...";
+  unlink <$file.*>;
+  write_tif($extent, 'Int32', $tmp_file.'.tif', $basinID, {NODATA=>-9999});
+  system "gdal_polygonize.py -q -8 -f GeoJSON $tmp_file.tif $file.geojson Basin_IDs Basin_ID";
+  unlink $tmp_file.'.tif';
+		### Add attributes to the GeoJSON file
+  if (%$basinAttr) {
+    my @attID	= sort keys %$basinAttr;
+    my @aProp	= sort keys %{$$basinAttr{$attID[0]}};
+    my $templ	= join(', ', map("\"$_\": ".(m/Name/?'"':'').$_.(m/Name/?'"':''), @aProp));
+    my @lines	= split m/\n/, htm_template("$file.geojson");
+    my($N, $n)	=( $basinID->uniq->nelem, 0);
+       $N--	if $basinID->min < 0;
+       print "\n";
+    foreach my $line (@lines) {
+      my $prop	= $line =~ m/("Basin_ID": \d+)/ ? $1 : next;
+      my $ID		= substr($prop, 12);
+      if (exists $$basinAttr{$ID}) {
+	my  $str	= "$prop, $templ";
+	map $str	=~ s/($_.+?)$_/$1$$basinAttr{$ID}{$_}/, @aProp;
+	    $str	=~ s/: N\/A/: -9999/g;
+	    $line	=~ s/$prop/$str/;
+      }     $n++;
+      print "\r      Adding basin attributes: $n of $N" unless $n % 10000;
+    } print "\r      Adding basin attributes: $n of $N";
+    open (FILE,">$file.geojson") or die "Couldn't open $file.geojson, $!";
+    print FILE join("\n", @lines);
+    close FILE;
+  }
+  print " Done!\n";
+		### Save ESRI Shape file
+  print   "   Saving Basin ID ESRI Shape files...";
+    system "ogr2ogr -f 'ESRI Shapefile' $file.shp  $file.geojson 2> /dev/null";
+  print " Done!\n";
+		### Save KML Shape file
+  print   "   Saving Basin ID KML file...";
+    system "ogr2ogr -f 'KML' $file.kml $file.geojson";
+  print " Done!\n";
+}
+
+#######################################################################
+
+sub rotate_dir			# Returns rotated flow direction in the main network
+{
+  my ($dir,			# Flow direction to rotate (from the match network)
+      $coord,			# Location of it in the main  network
+      $extent_from,		# Extent object  of the main  network
+      $extent_to)	= @_;	# Extent object  of the match network
+
+  my  @direction	= ([0,1,1,0,-1,-1,-1,0,1],[0,0,-1,-1,-1,0,1,1,1]);	# y is reversed up
+  my  %log2		= (0=>0,1=>1,2=>2,4=>3,8=>4,16=>5,32=>6,64=>7,128=>8);
+  my  @rev_direction	= ([  0,  64,  4 ],
+			   [  1, 128,  2 ],
+			   [ 16,  32,  8 ]);
+
+		### Rotation of flow direction
+  unless ($$extent_from{projection}=~m/epsg:4326/i || (!$$coord[0] && !$$coord[1])) {
+   my @d	= ($direction[0][$log2{$dir}], $direction[1][$log2{$dir}]);
+   my $angle	= atan2($$coord[0], -$$coord[1]);
+   my($cos,$sin)=(cos($angle), sin($angle));
+
+   my $X	= sprintf("%.0f", $cos*$d[0] - $sin*$d[1]);
+   my $Y	= sprintf("%.0f", $sin*$d[0] + $cos*$d[1]);
+      $dir	= $rev_direction[$X][$Y];
+  }
+  return $dir;			# Rotated flow direction in the main network
 }
 
 #######################################################################
@@ -1445,8 +3024,34 @@ sub netwkString
 {
   my  $network	= shift();
   my ($nCells, $nElem)	= ($network->ngood, $network->nelem);
+
   return sprintf "%d network cells, %.1f %% in (%dx%d) layer, %d basins",
-	$nCells, 100*$nCells/$nElem, $network->dims, ($network==0)->sum;
+	$nCells, 100.0*$nCells/$nElem, $network->dims, ($network==0)->sum;
+}
+
+#######################################################################
+
+sub crossDistance
+{
+  my ($flowDir,$colTo,$rowTo, $x,$y, $xh,$yh) = @_;
+
+  my ($xTo, $yTo, $count, $path, $cInd)  = ($x, $y, 0, '', '');
+  do {
+	($xTo, $yTo) = ($colTo->at($xTo,$yTo),$rowTo->at($xTo,$yTo));
+	 $path	.= join('_',$xTo,$yTo,++$count).';';
+  } while ($flowDir->at($xTo,$yTo));
+  my $endCount = $count;
+
+  ($xTo, $yTo, $count )  = ($xh, $yh, 0);
+  do {
+	($xTo, $yTo) = ($colTo->at($xTo,$yTo),$rowTo->at($xTo,$yTo));
+	 $cInd	= join '_', $xTo,$yTo;
+	 $count++;
+  } while ($flowDir->at( $xTo,$yTo) && $path!~m/$cInd/);
+  my $d	= $path =~ m/$cInd\_(\d+)/ ? $1 : $endCount;
+  my $m	= $path =~ m/$cInd/ ? 1 : 0;
+
+  return $d, $count, $m;
 }
 
 #######################################################################
@@ -1454,12 +3059,15 @@ sub netwkString
 sub usage
 {
   my $app_name = basename($0);
+  my $version  = THIS_VERSION;
   print <<EOF;
 
 Usage:
 	$app_name [-h] [-v] INIT_FILE
 
-This code generates Cell Table and/or Network subset with rules/options given in the init file.
+This code processes given river network for a variety of tasks.
+It takes tasks and options from the input init file.
+Version: $version
 
 Options:
 
@@ -1474,6 +3082,16 @@ EOF
 
 sub flowDir_style
 {
+  my $style_opt = shift;
+  my $style	= set_default($$style_opt{line_preset},	0);
+  my $color	= set_default($$style_opt{line_color},	[31,120,180,255]);
+     $color	= join( ',', @{$color} );
+
+		# Regional extent		# Sub-regional extent		# Local extent
+  my @scale = ([1e8,5e6,1e6,1e4],		[1e8,4e6,1e5,1e3],		[1e6,1e4,5e3,1e3]);
+  my @size  = ([[],[0,1],[0.1,1],[0.2,2]],	[[],[0,1],[0.1,1],[0.2,2]],	[[],[0, 1],[0.1,1],[0.2,2]]);	# Line width
+  my @value = ([[],[2,8],[1,  8],[1,8]  ],	[[],[3,8],[1,  8],[1,8]  ],	[[],[4,10],[2, 10],[1, 10]]);	# Stream order
+
   return <<EOF;
 <!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
 <qgis styleCategories="AllStyleCategories" version="3.10.4-A Coruña" labelsEnabled="0" simplifyAlgorithm="0" simplifyLocal="1" simplifyDrawingTol="1" simplifyMaxScale="1" hasScaleBasedVisibilityFlag="0" readOnly="0" maxScale="-4.65661e-10" minScale="1e+08" simplifyDrawingHints="1">
@@ -1484,10 +3102,10 @@ sub flowDir_style
   </flags>
   <renderer-v2 type="RuleRenderer" forceraster="0" symbollevels="0" enableorderby="0">
     <rules key="{06ab79b2-7593-4533-9986-e692c82e0681}">
-      <rule scalemindenom="100000000" label="far out" filter="STORDER  > 5" symbol="0" scalemaxdenom="200000000" key="{e1554365-90dd-4298-a21e-a31ca11b7cdb}"/>
-      <rule scalemindenom="4000000" label="out" filter="STORDER  > 3" symbol="1" scalemaxdenom="100000000" key="{3fd36f6d-1ba7-4ccc-afcf-0db9096819e5}"/>
-      <rule scalemindenom="100000" label="In-2" filter="STORDER  > 2" symbol="2" scalemaxdenom="4000000" key="{afb83964-b1ce-44d8-9031-10176d65ede1}"/>
-      <rule scalemindenom="1000" label="In-1" symbol="3" scalemaxdenom="1000000" key="{e5f7e5fe-8dbf-4342-b141-87d8508ebf13}"/>
+      <rule scalemindenom="$scale[$style][0]" label="far out" filter="STORDER  > 5" symbol="0" scalemaxdenom="200000000" key="{e1554365-90dd-4298-a21e-a31ca11b7cdb}"/>
+      <rule scalemindenom="$scale[$style][1]" label="out" filter="STORDER  > 3" symbol="1" scalemaxdenom="$scale[$style][0]" key="{3fd36f6d-1ba7-4ccc-afcf-0db9096819e5}"/>
+      <rule scalemindenom="$scale[$style][2]" label="In-2" filter="STORDER  > 2" symbol="2" scalemaxdenom="$scale[$style][1]" key="{afb83964-b1ce-44d8-9031-10176d65ede1}"/>
+      <rule scalemindenom="$scale[$style][3]" label="In-1" symbol="3" scalemaxdenom="$scale[$style][2]" key="{e5f7e5fe-8dbf-4342-b141-87d8508ebf13}"/>
     </rules>
     <symbols>
       <symbol type="line" alpha="1" name="0" clip_to_extent="1" force_rhr="0">
@@ -1498,7 +3116,7 @@ sub flowDir_style
           <prop v="MM" k="customdash_unit"/>
           <prop v="0" k="draw_inside_polygon"/>
           <prop v="bevel" k="joinstyle"/>
-          <prop v="31,120,180,255" k="line_color"/>
+          <prop v="$color" k="line_color"/>
           <prop v="solid" k="line_style"/>
           <prop v="0.26" k="line_width"/>
           <prop v="MM" k="line_width_unit"/>
@@ -1525,7 +3143,7 @@ sub flowDir_style
           <prop v="MM" k="customdash_unit"/>
           <prop v="0" k="draw_inside_polygon"/>
           <prop v="bevel" k="joinstyle"/>
-          <prop v="31,120,180,255" k="line_color"/>
+          <prop v="$color" k="line_color"/>
           <prop v="solid" k="line_style"/>
           <prop v="0.26" k="line_width"/>
           <prop v="MM" k="line_width_unit"/>
@@ -1545,10 +3163,10 @@ sub flowDir_style
                   <Option type="Map" name="transformer">
                     <Option type="Map" name="d">
                       <Option type="double" name="exponent" value="1"/>
-                      <Option type="double" name="maxSize" value="1"/>
-                      <Option type="double" name="maxValue" value="8"/>
-                      <Option type="double" name="minSize" value="0"/>
-                      <Option type="double" name="minValue" value="3"/>
+                      <Option type="double" name="maxSize"  value="$size[ $style][1][1]"/>
+                      <Option type="double" name="maxValue" value="$value[$style][1][1]"/>
+                      <Option type="double" name="minSize"  value="$size[ $style][1][0]"/>
+                      <Option type="double" name="minValue" value="$value[$style][1][0]"/>
                       <Option type="double" name="nullSize" value="0"/>
                       <Option type="int" name="scaleType" value="0"/>
                     </Option>
@@ -1570,7 +3188,7 @@ sub flowDir_style
           <prop v="MM" k="customdash_unit"/>
           <prop v="0" k="draw_inside_polygon"/>
           <prop v="bevel" k="joinstyle"/>
-          <prop v="31,120,180,255" k="line_color"/>
+          <prop v="$color" k="line_color"/>
           <prop v="solid" k="line_style"/>
           <prop v="0.26" k="line_width"/>
           <prop v="MM" k="line_width_unit"/>
@@ -1590,10 +3208,10 @@ sub flowDir_style
                   <Option type="Map" name="transformer">
                     <Option type="Map" name="d">
                       <Option type="double" name="exponent" value="1"/>
-                      <Option type="double" name="maxSize" value="1.2"/>
-                      <Option type="double" name="maxValue" value="8"/>
-                      <Option type="double" name="minSize" value="0.1"/>
-                      <Option type="double" name="minValue" value="1"/>
+                      <Option type="double" name="maxSize"  value="$size[ $style][2][1]"/>
+                      <Option type="double" name="maxValue" value="$value[$style][2][1]"/>
+                      <Option type="double" name="minSize"  value="$size[ $style][2][0]"/>
+                      <Option type="double" name="minValue" value="$value[$style][2][0]"/>
                       <Option type="double" name="nullSize" value="0"/>
                       <Option type="int" name="scaleType" value="0"/>
                     </Option>
@@ -1615,7 +3233,7 @@ sub flowDir_style
           <prop v="MM" k="customdash_unit"/>
           <prop v="0" k="draw_inside_polygon"/>
           <prop v="bevel" k="joinstyle"/>
-          <prop v="31,120,180,255" k="line_color"/>
+          <prop v="$color" k="line_color"/>
           <prop v="solid" k="line_style"/>
           <prop v="0.26" k="line_width"/>
           <prop v="MM" k="line_width_unit"/>
@@ -1635,10 +3253,10 @@ sub flowDir_style
                   <Option type="Map" name="transformer">
                     <Option type="Map" name="d">
                       <Option type="double" name="exponent" value="1"/>
-                      <Option type="double" name="maxSize" value="2"/>
-                      <Option type="double" name="maxValue" value="8"/>
-                      <Option type="double" name="minSize" value="0.2"/>
-                      <Option type="double" name="minValue" value="1"/>
+                      <Option type="double" name="maxSize"  value="$size[ $style][3][1]"/>
+                      <Option type="double" name="maxValue" value="$value[$style][3][1]"/>
+                      <Option type="double" name="minSize"  value="$size[ $style][3][0]"/>
+                      <Option type="double" name="minValue" value="$value[$style][3][0]"/>
                       <Option type="double" name="nullSize" value="0"/>
                       <Option type="int" name="scaleType" value="0"/>
                     </Option>
@@ -1827,6 +3445,420 @@ EOF
 }
 
 #######################################################################
+
+sub read_tile
+{
+  my ($file,$bounds) = @_;
+
+		### File names
+  die "Requested file (in read_GDAL)-\n$file\ndoes not exist...\n" unless -e $file;
+  my $tmp_obj	= new File::Temp(TEMPLATE => 'file'.('X' x 10), DIR => '/dev/shm');
+  my $tmp_file	= $tmp_obj->filename;
+
+		### GDAL strings
+  my $gdal_translate = '/usr/local/bin/gdal_translate';
+  $bounds  = join ' ',@$bounds;
+  my $gdal = "$gdal_translate -q -of VRT $file -projwin $bounds $tmp_file.vrt";
+
+		### Extract tile
+#   warn $gdal;				### In case it fails...
+  open STDERR, ">&NEWERR";
+    my $junk = `$gdal`;		### It does it all
+  open STDERR, ">&OLDERR";
+  return pdl(0) unless -e "$tmp_file.vrt";
+#   die "Failed to extract tile from $file\n" unless -e "$tmp_file.vrt";
+
+		### Read Raster and change units
+  my $pdl = read_raster("$tmp_file.vrt",1,[1,0]);
+  unlink <$tmp_file.*>;
+
+  return $pdl->setbadtoval(0);
+}
+
+#######################################################################
+
+sub writeMeta
+{
+  my ($file,$rMin,$rMax,$step) = @_;
+
+  open (FILE,">$file") or die "Couldn't open $file, $!";
+      print  FILE "Band\tMin\tMax\n";
+    foreach my $i (1..($rMax-$rMin)/$step) {
+      printf FILE "$i\t%d\t%d\n",$step*($i-1),$step*$i;
+    }
+  close FILE;
+}
+
+#######################################################################
+############	Upstream transect Functions	#######################
+
+sub stream_transect
+{
+  my ($file, $hdr, $cellTable, $cell_ind, $cellFrom_ind, $lonStart, $latStart, $options) = @_;
+		### Read options
+  my $direction	= set_default($$options{DIR},	'upstream');
+  my $area_flag	= set_default($$options{AREA},		 1);
+  my $data_add	= set_default($$options{DATA},	     undef);
+
+		### Calculations/Tracking
+  my $get_track	=  $direction =~ m/upstream/i ? \&get_upstream_path : \&get_downstream_path;
+  my @upstream	= &$get_track($hdr, $cellTable, $cell_ind, $cellFrom_ind, $lonStart, $latStart);
+
+		### Put together data for the output table
+  my   $header	= ['Cell','ToCell','X','Y','Lon','Lat','SubbasinArea','Distance'];
+  my  @h_list	= map  $$hdr{$$header[$_]}, 1..6;
+  my  @table	= map [$_,@{$$cellTable[$_]}[@h_list]], @upstream;
+
+  push @{$table[0]}, 0;		### Calculate distance from mouth, in km
+  map push(@{$table[$_]}, $table[$_-1][-1] + arcLength(
+	$$cellTable[$upstream[$_-1]][$$hdr{Lon}],$$cellTable[$upstream[$_-1]][$$hdr{Lat}],
+	$$cellTable[$upstream[$_  ]][$$hdr{Lon}],$$cellTable[$upstream[$_  ]][$$hdr{Lat}])), 1..$#upstream;
+
+  if ($area_flag) {		### Add catchment pixels along the transect
+    push @$header, 'CatchXY';
+    my @upstCatch = get_upstream_ctch($hdr, $cellTable, $cell_ind, $cellFrom_ind, \@upstream);
+    for (my $i=0; $i<=$#upstCatch; $i++) {
+      push @{$table[$i]}, join(';',map(join(':',$$cellTable[$_][$$hdr{X}],$$cellTable[$_][$$hdr{Y}]),@{$upstCatch[$i]}));
+  } }
+		##############################################
+		###  Add data sampling along the transect  ###
+  if ( $data_add) {	# Set defaults
+    my $resample   = set_default($$data_add{resample},            0);
+    my $projection = set_default($$data_add{data_proj}, 'epsg:4326');
+    my $MT_file	   = set_default($$data_add{MT_file},   get_file_path->{names_file} );
+
+			### Case of GDAL file
+    if (GDAL_FileCheck($$data_add{dataset})) {
+      push @$header, 'data';
+      my $data_layer = read_GDAL($$data_add{extent}, {'Projection'=>$projection}, $resample, $$data_add{dataset});
+      foreach my $ref (@table) {
+	push @$ref, $data_layer->at($$ref[2],$$ref[3]);
+      }
+    } else {		### Case of dataset
+      die "\nstart_date input is not in YYYY-MM-DD format\n\n" if defined($$data_add{start_date}) &&
+	$$data_add{start_date} !~ m/\d{4}-\d{2}-\d{2}/;
+      die "\nend_date input is not in YYYY-MM-DD format\n\n"   if defined($$data_add{end_date})   &&
+	$$data_add{end_date}   !~ m/\d{4}-\d{2}-\d{2}/;
+
+		# Set DataSet
+      my $attrib	     = attrib($$data_add{dataset},   $MT_file);
+        $$attrib{Start_Date} = $$data_add{start_date} if defined $$data_add{start_date};
+        $$attrib{End_Date}   = $$data_add{end_date}   if defined $$data_add{end_date};
+      my $dataset	     = new RIMS::DataSet($attrib);
+
+		# Read and populate data
+      foreach my $date (@{$dataset->{dateList}}) {
+	push @$header, 'data'.($dataset->{MT_attrib}{Time_Series} eq 'yearly_clim' ? "_$date" : '');
+	my $data_layer = read_dateLayer($dataset, $date, $$data_add{extent},undef,{RESAMPLE=>$resample});
+	foreach my $ref (@table) {
+	  push @$ref, $data_layer->at($$ref[2],$$ref[3]);
+    } } }
+  }
+		### Write output CSV file with the upstream path
+  write_csv($file, $header, \@table);
+
+  return scalar(@table);
+}
+
+#######################################################################
+		
+sub cellTable_flow
+{
+  my ($h, $table) = @_;
+  my (%ind, %indFrom);
+
+  for (my $i=0; $i<=$#$table; $i++) {
+    my $key = $$table[$i][$$h{X}].'_'.$$table[$i][$$h{Y}];
+	   $ind    {$key} = $i;
+	   $indFrom{$key} = [] unless exists $indFrom{$key};
+    push @{$indFrom{$$table[$i][$$h{ToCellX}].'_'.$$table[$i][$$h{ToCellY}]}}, $i;
+  }
+  return \%ind, \%indFrom;
+}
+
+#######################################################################
+
+sub cellTable_flow_pdl		### Same as above but for cell table (1-based)
+{				### $table is CT PDL object
+  my $table = shift();		### Returns arrays for CT columns 'Index','IndexTo', and 'IndexFrom'
+
+		### Sweep the CT to check cell relations
+  my (%ind, %indFrom);
+  for (my $i=0; $i<$table->dim(1); $i++) {
+    my $key = $table->at(3,$i).'_'.$table->at(4,$i);
+	   $ind    {$key} = $i;
+	   $indFrom{$key} = [] unless exists $indFrom{$key};
+    push @{$indFrom{$table->at(1,$i).'_'.$table->at(2,$i)}}, $i;
+  }
+		### Populate arrays to return
+  my (@ind, @indTo, @indFrom);
+  for (my $i=0; $i<$table->dim(1); $i++) {
+    push  @ind,	    $i+1;
+    push  @indTo,   $ind{$table->at(1,$i).'_'.$table->at(2,$i)} + 1;
+    push  @indFrom, join(';',map($_+1,@{$indFrom{$table->at(3,$i).'_'.$table->at(4,$i)}}));
+  }
+
+  return \@ind, \@indTo, \@indFrom;
+}
+
+#######################################################################
+
+sub colRow_search
+{
+  my ($h, $table, $lon, $lat, $search) =  @_;
+  my ($COL, $ROW, $LON, $LAT, $DIST) = (0, 0, 0, 0, 1e12);
+
+  foreach my $row (@$table) {
+    my $dist = sqrt(($lon-$$row[$$h{Lon}])**2 + ($lat-$$row[$$h{Lat}])**2);
+    if($dist < $DIST) {
+      ($COL,  $ROW) = ($$row[$$h{X}],   $$row[$$h{Y}]);
+      ($LON,  $LAT) = ($$row[$$h{Lon}], $$row[$$h{Lat}]);
+      $DIST = $dist;
+      last if $dist <= $search;
+    }
+  }
+  print "Col/Row match found at ($LON, $LAT).\n";
+
+  return $COL,$ROW;
+}
+
+#######################################################################
+
+sub get_upstream_path
+{
+  my ($h, $table, $ind, $from, $col, $row) = @_;
+  my  @path =        ($$ind{$col.'_'.$row});
+  my  $AREA = $$table[$$ind{$col.'_'.$row}][$$h{SubbasinArea}];
+  my ($areaM, $areaN, $next);
+
+  foreach (0..$#$table) {		### Dummy loop
+    ($areaM, $areaN, $next) = (0, 0, 0);
+    foreach my $i (@{$$from{$col.'_'.$row}}) {
+      next if $i == $path[-1];
+      if ($$table[$i][$$h{SubbasinArea}] >= $areaM) {
+       ($areaN, $next)	= ($areaM, $i);
+	$areaM		= $$table[$i][$$h{SubbasinArea}];
+      }
+    }
+    last if $areaM == $AREA || $areaM == $areaN;
+    push @path, $next;
+    ($col, $row) = ($$table[$next][$$h{X}], $$table[$next][$$h{Y}]);
+    $AREA = $areaM;
+  }
+  return @path;
+}
+
+#######################################################################
+
+sub get_downstream_path
+{
+  my ($h, $table, $ind, $from, $col, $row) = @_;
+  my  @path;
+
+	### Track the stream down to its mouth
+  for (my $i=0; $i<=$#$table; $i++) {
+    next unless $col == $$table[$i][$$h{X}] && $row == $$table[$i][$$h{Y}];
+    $col = $$table[$i][$$h{ToCellX}];
+    $row = $$table[$i][$$h{ToCellY}];
+    push    @path, $i;
+  }
+  return reverse @path;
+}
+
+#######################################################################
+
+sub get_upstream_ctch
+{
+  my ($h, $table, $ind, $from, $path) = @_;
+  my  @catch;
+
+  for (my $i=0; $i<=$#$path; $i++) {
+    my  @list;
+    my  $cell = $$path[$i];
+    my  $next = $i < $#$path ? $$path[$i+1] : -1;
+    my ($col,$row) = ($$table[$cell][$$h{X}], $$table[$cell][$$h{Y}]);
+
+		### Remove own cell and main upstream cell from @list
+    map { push @list,$_ if $_ != $cell && $_ != $next; } @{$$from{$col.'_'.$row}};
+    unshift @list, $cell;	# Add own cell to the front of the list
+
+		### Search for contributing upstream cells
+    my  $pos = 1;		# Stack pointer (position)
+    while ($pos < scalar(@list)) {
+      my ($col,$row) = ($$table[$list[$pos]][$$h{X}], $$table[$list[$pos]][$$h{Y}]);
+      map { push @list,$_ if $_ != $list[$pos]; } @{$$from{$col.'_'.$row}};
+      $pos++;
+    }
+    push @catch, \@list;
+  }
+  return @catch;
+}
+
+#######################################################################
+############	Watershed Regions Functions	#######################
+
+sub unflat
+{
+  my ($dimX, $dimY, $ind) = @_;
+
+  my $y = int($ind / $dimX);
+  my $x =     $ind - $dimX * $y;
+
+  return $x, $y;
+}
+
+#######################################################################
+
+sub flowto
+{
+  my ($dir, $x, $y) = @_;
+  my @direction	= ([0,1,1,0,-1,-1,-1,0,1], [0,0,1,1,1,0,-1,-1,-1]);
+  my %log2	= (-1=>0,0=>0,1=>1,2=>2,4=>3,8=>4,16=>5,32=>6,64=>7,128=>8);
+
+  my $dir_to	= $dir->at($x, $y);
+  my $x_to	= $x + $direction[0][$log2{$dir_to}];
+  my $y_to	= $y + $direction[1][$log2{$dir_to}];
+
+	### Wrap around fix
+     $x_to	= $dir->dim(0)-1	if $x_to == -1;
+     $x_to	= 0			if $x_to == $dir->dim(0);
+     $y_to	= $dir->dim(1)-1	if $y_to == -1;
+     $y_to	= 0			if $y_to == $dir->dim(1);
+
+  return $x_to, $y_to;
+}
+
+#######################################################################
+
+sub WR_write_attrib
+{
+  my ($file, $regName) = @_;
+
+  open (FILE,">$file") or die "Couldn't open $file, $!";
+	### Print Header
+    print FILE "ID	Name	Area_km2	DownstrID	xyIn	xyOut\n";
+	### Print Data
+    foreach my $i (sort {$a <=> $b} keys(%$regName)) {
+     (my $name = $$regName{$i}{Name}) =~ s/GHAAS/Unnamed/;
+      printf FILE "%d\t%s\t%.1f\t%s\t%s\t%s\n", $i,
+	sprintf("%s: Region %d ($i)", $name, $$regName{$i}{Numb}), $$regName{$i}{Area}, $$regName{$i}{downstrReg},
+	join(';',map(join(':',@$_),@{$$regName{$i}{xyIn}} )),
+	join(';',map(join(':',@$_),@{$$regName{$i}{xyOut}}));
+    }
+  close FILE;
+}
+
+#######################################################################
+
+sub WR_write_init
+{
+  my ($file, $ID, $threshold, $stnName, $n_regions) = @_;
+ (my  $gridFile	= $file) =~ s/init$/asc/;
+ (my  $attrFile	= $file) =~ s/init$/csv/;
+  my  $scale	= int($n_regions/500 + 1) * 500;
+  map $_/=1000, @$threshold;
+
+  open (FILE,">$file") or die "Couldn't open $file, $!";
+    print FILE <<EOF;
+{
+Code_Name       => '$ID',
+Data_Cube       => '',
+Project         => '',
+Time_Series     => '',
+Start_Date      => '',
+End_Date        => '',
+Legend_File     => 'Random(1:$scale)',
+Legend_Img      => '',
+Name            => 'Sub-basin IDs ($$threshold[0]k to $$threshold[1]k km2 thresholds) for $stnName',
+Param_Name      => 'ID',
+Var_Name        => '',
+Units           => '',
+Var_Scale       => 1,
+Var_Offset      => 0,
+Orig_Units      => '',
+Bands           => '',
+Shade_factor    => '',
+Shade_Default   => 'hide:0:0',
+Processing      => 'SCALE=0,$scale',
+Projection      => 'epsg:4326',
+Round           => '%d',
+MetadataLink    => '',
+File_Path       => '(1e20,1e5):$gridFile;',
+Data_Attrib     => 'ID:Name:$attrFile',
+Point_Data      => '',
+Polygon_Aggregation     => '',
+DownloadLink    => ''
+}
+EOF
+  close FILE;
+}
+
+#######################################################################
+
+sub get_xypoint_data
+		### Adopted with some changes from gdal_xypoint.pl (RIMS Mapserver)
+{
+  my($dataSet, $ID, $colRow) = @_;
+  my $file_list	=   $dataSet->{fileList};
+  my %names	= %{$dataSet->{MT_attrib}};
+  my %data;
+  die "There is no data files in the dataSet object. Aborting...\n" unless defined $$file_list[0][0];
+
+  print "\n";
+  foreach my $file (@$file_list)
+  {
+    (my $path = $$file[0]) =~ s/.+:(.+):.+/$1/;	### Strip NetCDF extras
+    printf "\r\tReading file: %s", basename($path);
+
+    unless (-e $path)	### In case file does not exist...
+    {
+      for (my $i=0; $i<=$#$ID; $i++) {
+        push @{$data{$$ID[$i]}},((-9999) x scalar(@{$$file[1]}));
+      }
+      next;
+    }
+
+    open STDERR, ">/dev/null";
+      my $dataset = Geo::GDAL::FFI::Open( $$file[0], {Flags => ['READONLY']} );
+    open STDERR, ">&OLDERR";
+
+			### Check number of bands in the data file
+    my $number_of_bands	= Geo::GDAL::FFI::GDALGetRasterCount($$dataset);
+	die "Error- Band missmatch ($number_of_bands < $$file[1][-1])" if $number_of_bands < $$file[1][-1];
+
+    foreach my $band (@{$$file[1]}) {
+      my $rasterBand	= $dataset->GetBand($band);
+      my $DATA		= $rasterBand->Read;
+      for (my $i=0; $i<=$#$ID; $i++) {
+        push @{$data{$$ID[$i]}}, $$DATA[$$colRow[$i][1]][$$colRow[$i][0]];
+  } } }
+  print "\n";
+
+  return \%data;
+}
+
+#######################################################################
+
+sub get_datasetID
+{
+  my ($MT_file, $var)	= @_;
+  my  $app_name	= basename($0);
+  my  $content	= htm_template($MT_file);
+      $content	=~ m/\n(.*?_$var)\t/ or die "Error in get_datasetID() of $app_name. Aborting...\n";
+
+  return $1;
+}
+
+#######################################################################
+
+sub format_data
+{
+  my ($data, $attr)	= @_;
+  return sprintf($$attr{Round}, $data*$$attr{Var_Scale} + $$attr{Var_Offset});
+}
+
+#######################################################################
+#######################################################################
 ###################  PDL::PP Functions  ###############################
 
 __DATA__
@@ -1866,7 +3898,7 @@ pp_addhdr('
 pp_def('upstreamMask', HandleBad => 1,
   Pars => 'byte flowDir(n,m);
     int N(); int M();
-    byte [o] mask(n,m);',
+    short [o] mask(n,m);',
   Code => '
     int ind;
     int n_size = $SIZE(n);    int NN = $N();
@@ -1929,6 +3961,115 @@ pp_def('upstrAccumAll', HandleBad => 1,
     }
 	// Free OS memory
     free(myData);
+    free(myStack);
+');
+
+#######################################################################
+
+pp_def('upstrAccumProd', HandleBad => 1,
+  Pars => 'byte flowDir(n,m); double data(n,m);
+    double [o] upstrAccData(n,m);',
+  Code => '
+    int i, j, MM, NN, MTo, NTo, dir, ind;
+    int n_size = $SIZE(n);
+    int m_size = $SIZE(m);
+    int dirTo[2][9] = { {0,1,1,0,-1,-1,-1,0,1} , {0,0,1,1,1,0,-1,-1,-1} };
+    int    *myStack;	myStack = malloc(n_size*m_size*sizeof *myStack);
+
+	//	Initialization of the output arrays
+    loop(n,m) %{ $upstrAccData() = $data(); %}
+    for (j=0; j<m_size; j++) {
+      for (i=0; i<n_size; i++) {
+	ind = i + j*n_size;
+	myStack[ind] = -1;
+      }
+    }
+
+    for (j=0; j<m_size; j++) {
+      for (i=0; i<n_size; i++) {
+	if ( $ISBAD($flowDir(n=>i,m=>j)) ) { $SETBAD($upstrAccData(n=>i,m=>j)); }
+	if ( $flowDir(n=>i,m=>j) != 0    ) { continue; }
+
+	upstr($P(flowDir),myStack,n_size,m_size,i,j);
+	ind = 0;
+	while (myStack[ind] != -1 && ind < n_size*m_size) {
+	  MM  = myStack[ind] / n_size;
+	  NN  = myStack[ind] - n_size*MM;
+	  myStack[ind++] = -1;					// Reset myStack
+
+		// Find location of downstream pixel
+	  dir = $flowDir(n=>NN,m=>MM) == 0 ? 0 : $flowDir(n=>NN,m=>MM) == 1 ? 1 : $flowDir(n=>NN,m=>MM) == 2 ? 2 :
+		$flowDir(n=>NN,m=>MM) == 4 ? 3 : $flowDir(n=>NN,m=>MM) == 8 ? 4 : $flowDir(n=>NN,m=>MM) ==16 ? 5 :
+		$flowDir(n=>NN,m=>MM) ==32 ? 6 : $flowDir(n=>NN,m=>MM) ==64 ? 7 : $flowDir(n=>NN,m=>MM) ==128? 8 :
+		$flowDir(n=>NN,m=>MM) ==255? 0 : 9;
+	  if ( dir == 0 ) continue;
+	  if ( dir == 9 ) {
+	    printf( "\nUnexpected flow direction = %d in Pdlpp networkSlope(). Aborting...\n\n", $flowDir(n=>NN,m=>MM));
+	    exit(0xFF);		// It is exit with BAD status
+	  }
+		// Accumulate Product
+          NTo = NN + dirTo[0][dir];
+          MTo = MM + dirTo[1][dir];
+	  $upstrAccData(n=>NN,m=>MM) *= $upstrAccData(n=>NTo,m=>MTo);
+	}
+      }
+    }
+	// Free OS memory
+    free(myStack);
+');
+
+
+#######################################################################
+
+pp_def('upstrAccumMinimum', HandleBad => 1,
+  Pars => 'byte flowDir(n,m); double data(n,m);
+    double [o] upstrAccData(n,m);',
+  Code => '
+    int i, j, MM, NN, MTo, NTo, dir, ind;
+    int n_size = $SIZE(n);
+    int m_size = $SIZE(m);
+    int dirTo[2][9] = { {0,1,1,0,-1,-1,-1,0,1} , {0,0,1,1,1,0,-1,-1,-1} };
+    int    *myStack;	myStack = malloc(n_size*m_size*sizeof *myStack);
+
+	//	Initialization of the output arrays
+    loop(n,m) %{ $upstrAccData() = $data(); %}
+    for (j=0; j<m_size; j++) {
+      for (i=0; i<n_size; i++) {
+	ind = i + j*n_size;
+	myStack[ind] = -1;
+      }
+    }
+
+    for (j=0; j<m_size; j++) {
+      for (i=0; i<n_size; i++) {
+	if ( $ISBAD($flowDir(n=>i,m=>j)) ) { $SETBAD($upstrAccData(n=>i,m=>j)); }
+	if ( $flowDir(n=>i,m=>j) != 0    ) { continue; }
+
+	upstr($P(flowDir),myStack,n_size,m_size,i,j);
+	ind = 0;
+	while (myStack[ind] != -1 && ind < n_size*m_size) {
+	  MM  = myStack[ind] / n_size;
+	  NN  = myStack[ind] - n_size*MM;
+	  myStack[ind++] = -1;					// Reset myStack
+
+		// Find location of downstream pixel
+	  dir = $flowDir(n=>NN,m=>MM) == 0 ? 0 : $flowDir(n=>NN,m=>MM) == 1 ? 1 : $flowDir(n=>NN,m=>MM) == 2 ? 2 :
+		$flowDir(n=>NN,m=>MM) == 4 ? 3 : $flowDir(n=>NN,m=>MM) == 8 ? 4 : $flowDir(n=>NN,m=>MM) ==16 ? 5 :
+		$flowDir(n=>NN,m=>MM) ==32 ? 6 : $flowDir(n=>NN,m=>MM) ==64 ? 7 : $flowDir(n=>NN,m=>MM) ==128? 8 :
+		$flowDir(n=>NN,m=>MM) ==255? 0 : 9;
+	  if ( dir == 0 ) continue;
+	  if ( dir == 9 ) {
+	    printf( "\nUnexpected flow direction = %d in Pdlpp networkSlope(). Aborting...\n\n", $flowDir(n=>NN,m=>MM));
+	    exit(0xFF);		// It is exit with BAD status
+	  }
+		// Assign upstream minimum (values expected to decrease monotonically from mouth)
+          NTo = NN + dirTo[0][dir];
+          MTo = MM + dirTo[1][dir];
+	  $upstrAccData(n=>NN,m=>MM) =  $upstrAccData(n=>NTo,m=>MTo) <= $upstrAccData(n=>NN,m=>MM) ? $upstrAccData(n=>NTo,m=>MTo) : $upstrAccData(n=>NN,m=>MM);
+	}
+      }
+    }
+	// Free OS memory
     free(myStack);
 ');
 
@@ -2034,6 +4175,53 @@ pp_def('upstrAverage', HandleBad => 1,
     free(myStack);
 ');
 
+
+#######################################################################
+
+pp_def('networkSlope', HandleBad => 1,
+  Pars => 'byte flowDir(n,m); double data(n,m); double lon(n); double lat(m);
+    double [o] slopeData(n,m);',
+  Code => '
+    int n_size = $SIZE(n);
+    int m_size = $SIZE(m);
+    int NN, MM, NTo, MTo, dir, geo_flag;
+    double dX, dY, avY;
+    double pi	   = 3.14159;
+    double radius  = 6378.1;				// Earth radius, km
+    double degLen  = pi * radius * 1000 / 180;		// Length of 1 rad degree, m
+    int dirTo[2][9] = { {0,1,1,0,-1,-1,-1,0,1} , {0,0,1,1,1,0,-1,-1,-1} };
+
+	////	Initializations
+    loop(n,m) %{ if ($ISBAD($flowDir())) { $SETBAD($slopeData()); }
+		 else { $slopeData() = 0; } %}
+    geo_flag= abs($lat(m=>m_size-1) - $lat(m=>0)) > 200 ? 0 : 1;	// Non-geographic projections assume
+									// meter units and equal area grid cells
+	////	Calculations
+    for (MM=0; MM<m_size; MM++) {
+      for (NN=0; NN<n_size; NN++) {
+	    dir = $flowDir(n=>NN,m=>MM) == 0 ? 0 : $flowDir(n=>NN,m=>MM) == 1 ? 1 : $flowDir(n=>NN,m=>MM) == 2 ? 2 :
+		  $flowDir(n=>NN,m=>MM) == 4 ? 3 : $flowDir(n=>NN,m=>MM) == 8 ? 4 : $flowDir(n=>NN,m=>MM) ==16 ? 5 :
+		  $flowDir(n=>NN,m=>MM) ==32 ? 6 : $flowDir(n=>NN,m=>MM) ==64 ? 7 : $flowDir(n=>NN,m=>MM) ==128? 8 :
+		  $flowDir(n=>NN,m=>MM) ==255? 0 : 9;
+	    if ( dir == 0 ) continue;
+	    if ( dir == 9 ) {
+	      printf( "\nUnexpected flow direction = %d in Pdlpp networkSlope(). Aborting...\n\n", $flowDir(n=>NN,m=>MM));
+	      exit(0xFF);		// It is exit with BAD status
+	    }
+            NTo = NN + dirTo[0][dir];
+            MTo = MM + dirTo[1][dir];
+	    dX  = fabs($lon(n=>NN) - $lon(n=>NTo));
+	    dY  = fabs($lat(m=>MM) - $lat(m=>MTo));
+	    if (geo_flag) {
+	      avY  = ($lat(m=>MM) + $lat(m=>MTo)) / 2;
+	      dX  *= degLen * cos(avY/180 * pi);
+	      dY  *= degLen;
+	    }
+	    $slopeData(n=>NN,m=>MM)=($data(n=>NN,m=>MM) - $data(n=>NTo,m=>MTo)) / sqrt(dX*dX + dY*dY);
+      }
+    }
+');
+
 #######################################################################
 
 pp_def('basinIDs', HandleBad => 1,
@@ -2118,14 +4306,20 @@ pp_def('checkCircularity', HandleBad => 1,
 	yy  = j;
 
 	do {
-	  if (myMask[xx][yy] > 0) break;		// Already checked pixel and flow downstream
+	  if (myMask[xx][yy] > 0) break;	// Already checked pixel and flow downstream
 
 	  myMask[xx][yy] = pix;			// Mark as checked pixel
 	  dir = $flowDir(n=>xx,m=>yy);
+						// Check flow direction to be valid
+	  if (dir!=0 && dir!=1 && dir!=2 && dir!=4 && dir!=8 && dir!=16 && dir!=32 && dir!=64 && dir!=128) {
+	    printf( "\nUnexpected flow direction = %d at [%d,%d] in the network. Aborting...\n\n",dir,xx,yy);
+	    exit(0xFF);		// It is exit with BAD status	    
+	  }
+						// Downstream cell 
 	  xx += from[0][dir];
 	  yy += from[1][dir];
-
-	  if (dir && myMask[xx][yy] == pix) {	// Circularity found!!!
+						// Check circularity
+	  if (dir && myMask[xx][yy] == pix) {		// Circularity found!!!
 	    $indexX() = xx;	$indexY() = yy;
 	    j = m_size;	i = n_size;	break;
 	  }
@@ -2185,15 +4379,16 @@ pp_def('streamOrder', HandleBad => 1,
 
 pp_def('mouthDistance', HandleBad => 1,
   Pars => 'byte flowDir(n,m); double lon(n); double lat(m);
+    int flag();
     double [o] mDist(n,m);',
   Code => '
     int n_size = $SIZE(n);
     int m_size = $SIZE(m);
-    int i, j, ind, NN, MM, NTo, MTo, dir;
-    double dX, dY, avY;
+    int i, j, ind, NN, MM, NTo, MTo, dir, geo_flag;
+    double dX, dX_in, dX_out, dY, dY_in, dY_out, avY;
     double pi	   = 3.14159;
-    double radius  = 6378.1;
-    double degLen  = pi * radius / 180;		// Length of 1 rad degree, km
+    double radius  = 6378.1;				// Earth radius, km
+    double degLen  = pi * radius / 180;			// Length of 1 rad degree, km
     int dirTo[2][9] = { {0,1,1,0,-1,-1,-1,0,1} , {0,0,1,1,1,0,-1,-1,-1} };
     int *myStack;	myStack = malloc(n_size*m_size*sizeof *myStack);
 
@@ -2201,7 +4396,12 @@ pp_def('mouthDistance', HandleBad => 1,
     loop(n,m) %{ if ($ISBAD($flowDir())) { $SETBAD($mDist()); }
 		 else { $mDist() = 0; } %}
     for (ind=0; ind < n_size*m_size; ind++) { myStack[ind] = -1; }
-
+    geo_flag= abs($lat(m=>m_size-1) - $lat(m=>0)) > 200 ? 0 : 1;	// Non-geographic projections assume
+									// meter units and equal area grid cells
+    if ($flag() < 0 || $flag() > 2) {
+      printf( "\nWrong options flag = %d in Pdlpp mouthDistance(). Aborting...\n\n", $flag());
+      exit(0xFF);		// It is exit with BAD status
+    }
 	////	Calculations
     for (j=0; j<m_size; j++) {
       for (i=0; i<n_size; i++) {
@@ -2220,11 +4420,33 @@ pp_def('mouthDistance', HandleBad => 1,
 	    }
             NTo = NN + dirTo[0][dir];
             MTo = MM + dirTo[1][dir];
-	    avY =    ($lat(m=>MM) + $lat(m=>MTo)) / 2;
-	    dX  = fabs($lon(n=>NN) - $lon(n=>NTo)) * degLen * cos(avY/180 * pi);
-	    dY  = fabs($lat(m=>MM) - $lat(m=>MTo)) * degLen;
-	    $mDist(n=>NN,m=>MM) = $mDist(n=>NTo,m=>MTo) + sqrt(dX*dX + dY*dY);
-	    myStack[ind++] = -1;				// Reset myStack
+	    if ($flag() < 2) {
+	      if (geo_flag) {
+		avY =     ($lat(m=>MM) + $lat(m=>MTo)) / 2;
+		dX  = fabs($lon(n=>NN) - $lon(n=>NTo)) * degLen * cos(avY/180 * pi);
+		dY  = fabs($lat(m=>MM) - $lat(m=>MTo)) * degLen;
+	      } else {
+		dX  = fabs($lon(n=>NN) - $lon(n=>NTo)) / 1000;			// Convert to km
+		dY  = fabs($lat(m=>MM) - $lat(m=>MTo)) / 1000;
+	      }
+	      $mDist(n=>NN,m=>MM) = ($flag() ? $mDist(n=>NTo,m=>MTo) : 0) + sqrt(dX*dX + dY*dY);
+	    }
+	    else {
+	      if (geo_flag) {
+		dX_in   = fabs($lon(n=>NN) - $lon(n=>NTo))/2 * degLen * cos($lat(m=>MM) /180 * pi);
+		dY_in   = fabs($lat(m=>MM) - $lat(m=>MTo))/2 * degLen;
+		dX_out  = fabs($lon(n=>NN) - $lon(n=>NTo))/2 * degLen * cos($lat(m=>MTo)/180 * pi);
+		dY_out  = fabs($lat(m=>MM) - $lat(m=>MTo))/2 * degLen;
+	      } else {
+		dX_in   = fabs($lon(n=>NN) - $lon(n=>NTo))/2 / 1000;		// Convert to km
+		dY_in   = fabs($lat(m=>MM) - $lat(m=>MTo))/2 / 1000;
+		dX_out  = dX_in;
+		dY_out  = dY_in;
+	      }
+	      $mDist(n=>NN, m=>MM ) += sqrt(dX_in *dX_in  + dY_in *dY_in );
+	      $mDist(n=>NTo,m=>MTo) += sqrt(dX_out*dX_out + dY_out*dY_out);
+	    }
+	    myStack[ind++] = -1;						// Reset myStack
 	  }
 	}
       }
@@ -2338,6 +4560,77 @@ pp_def('basins_from_list', HandleBad => 1,
 	}
       }
     }
+');
+
+#######################################################################
+
+pp_def('checkFixCrossFlows', HandleBad => 1,
+  Pars => 'byte flowDir_in(n,m); double up_area(n,m);
+    byte [o] flowDir(n,m);',
+  Code => '
+    int i, j, count;
+    double  aCC, aE, aSE, aS, aSW, aW, aNW, aN, aNE;	// Cell area in 3x3 kernel
+    uint8_t pCC, pE, pSE, pS, pSW, pW, pNW, pN, pNE;	// Flow dir  in 3x3 kernel
+    uint8_t dCC, dE, dSE, dS, dSW, dW, dNW, dN, dNE;	// Flow dir  list
+	    dCC=0; dE=1; dSE=2; dS=4; dSW=8; dW=16; dNW=32; dN=64; dNE=128;
+
+	//	Initialization of the output arrays
+    loop(n,m) %{ $flowDir() = $flowDir_in(); %}
+
+	//	Calculations
+    for (j=1; j<$SIZE(m)-1; j++) {			// Rows
+      for (i=1; i<$SIZE(n)-1; i++) {			// Cols
+	if ( $ISBAD($flowDir(n=>i,m=>j)) ) continue;
+
+		// Forward substitution in 3x3 kernel
+	aNW = $up_area(n=>i-1,m=>j-1); aN  = $up_area(n=>i,m=>j-1); aNE = $up_area(n=>i+1,m=>j-1);
+	aW  = $up_area(n=>i-1,m=>j);   aCC = $up_area(n=>i,m=>j);   aE  = $up_area(n=>i+1,m=>j);
+	aSW = $up_area(n=>i-1,m=>j+1); aS  = $up_area(n=>i,m=>j+1); aSE = $up_area(n=>i+1,m=>j+1);
+
+	pNW = $flowDir(n=>i-1,m=>j-1); pN  = $flowDir(n=>i,m=>j-1); pNE = $flowDir(n=>i+1,m=>j-1);
+	pW  = $flowDir(n=>i-1,m=>j);   pCC = $flowDir(n=>i,m=>j);   pE  = $flowDir(n=>i+1,m=>j);
+	pSW = $flowDir(n=>i-1,m=>j+1); pS  = $flowDir(n=>i,m=>j+1); pSE = $flowDir(n=>i+1,m=>j+1);
+	count = 0;
+
+		// Check North-East direction
+	if      ( pCC == dNE && pN == dSE) {			count++;
+	  if (aCC < aN ) { pCC = dE; } else { pN = dE; } }  
+//	  if (aE >= aNE) { pCC = dE; } else { pN = dE; } }
+	else if ( pCC == dNE && pE == dNW) {			count++;
+	  if (aCC < aE ) { pCC = dN; } else { pE = dN; } }
+//	  if (aN >= aNE) { pCC = dN; } else { pE = dN; } }
+
+		// Check South-East direction
+	else if ( pCC == dSE && pE == dSW) {			count++;
+	  if (aCC < aE ) { pCC = dS; } else { pE = dS; } }
+//	  if (aS >= aSE) { pCC = dS; } else { pE = dS; } }
+	else if ( pCC == dSE && pS == dNE) {			count++;
+	  if (aCC < aS ) { pCC = dE; } else { pS = dE; } }
+//	  if (aE >= aSE) { pCC = dE; } else { pS = dE; } }
+
+		// Check South-West direction
+	else if ( pCC == dSW && pS == dNW) {			count++;
+	  if (aCC < aS ) { pCC = dW; } else { pS = dW; } }
+//	  if (aW >= aSW) { pCC = dW; } else { pS = dW; } }
+	else if ( pCC == dSW && pW == dSE) {			count++;
+	  if (aCC < aW ) { pCC = dS; } else { pW = dS; } }
+//	  if (aS >= aSW) { pCC = dS; } else { pW = dS; } }
+
+		// Check North-West direction
+	else if ( pCC == dNW && pN == dSW) {			count++;
+	  if (aCC < aN ) { pCC = dW; } else { pN = dW; } }
+//	  if (aW >= aNW) { pCC = dW; } else { pN = dW; } }
+	else if ( pCC == dNW && pW == dNE) {			count++;
+	  if (aCC < aW ) { pCC = dN; } else { pW = dN; } }
+//	  if (aN >= aNW) { pCC = dN; } else { pW = dN; } }
+
+		// Backward substitution in 3x3 kernel
+	if (count) {
+	  $flowDir(n=>i-1,m=>j-1) = pNW; $flowDir(n=>i,m=>j-1) = pN;  $flowDir(n=>i+1,m=>j-1) = pNE;
+	  $flowDir(n=>i-1,m=>j  ) = pW;  $flowDir(n=>i,m=>j  ) = pCC; $flowDir(n=>i+1,m=>j  ) = pE;
+	  $flowDir(n=>i-1,m=>j+1) = pSW; $flowDir(n=>i,m=>j+1) = pS;  $flowDir(n=>i+1,m=>j+1) = pSE;
+	}
+    } }
 ');
 
 #######################################################################

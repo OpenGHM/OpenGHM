@@ -1,49 +1,74 @@
 #!/usr/bin/perl
 
-	###  Comment:	Example of the input *.init file for network subsetting
+	###  Comment:	Example of the input *.init file for river network processing
 	###
 	###	NB 1- Remove, comment out, or empty all jobs, keys that you do not want to use.
-	###	NB 2- All keys are "optional" or have a default value
-	###	NB 3- Use quotes for file names, and do not change Perl brackets/syntax when changing values
-	###	NB 4- Use hash character "#" to start comment or comment line(s)
+	###	NB 2- All keys are "optional" or have default values meaning that they (corresponding lines)
+	###		can be removed from the actual init file to take default values.
+	###	NB 3- Use quotes for file names, and do not change Perl brackets/syntax when changing values.
+	###	NB 4- Use hash character "#" to start comment or comment line(s).
 
-	###	Compatible version of networkTools utility is:	22.4.0
+	###	Compatible version of networkTools utility is:	26.6.0
 
 {
-  Net_file	=> '/net/nfs/zero/data3/WBM_TrANS/data/flowdirection602.ascii',	# Optional- if running jobs ## 4 or 6
+	### Global input keys
+  Net_file	=> '/net/nfs/zero/data3/WBM_TrANS/data/flowdirection602.asc',	# Optional-   if running jobs ## 4 or 6
+										# Not needed- if running job  # 15
   Net_proj	=> '',	# Optional- Projection of the "Net_file".  Default is "epsg:4326", if omitted
   Net_projForce	=> 0,	# Optional- Force to assume equal area proj. Value is conversion to meters. Default is 0
   basinID_file	=> '',	# Optional- to retain known basin IDs
+  basinAtt_file	=> '',	# Optional- to use for adding attributes to the basin ID vector files. Must match by IDs
   upArea_file	=> '',	# Optional- to use known upstream area data matching the network grid
   stnMask	=> 0,	# Optional- Save mask file of resulting Network (suffix "_msk"). Default is 0
 
-	### Top level jobs (e.g. "cell_table", "preclip", etc.) are done strictly in the following sequence:
-		# 1- cell_table		5- subtract			9 - Endorheic direction
-		# 2- preclip		6- copy_attrib			10- Upstream percent
-		# 3- subset		7- merge_endorheic		11- Upstream average
-		# 4- combine		8- Upstream area match
+	### Top level jobs (e.g. "preclip", "subset", etc.) are done strictly in the following sequence:
+		# 1  - Preclip			2  - Subset			3  - Combine
+		# 4  - Subtract			5  - Copy attributes		6  - Merge Endorheic
+		# 7  - Upstream area match	8  - Endorheic direction	9  - Upstream percent
+		# 10 - Upstream average		11 - Upstream accumulate	12 - Inverse accumulate product
+		# 13 - Network slope		14 - Site/Point data extractor	15 - WBM site/point data extractor
+		# 16 - WBM elev/snow bands	17 - Grid elevation averages	18 - Watershed regions
+		# 19 - River mouth attributes	20 - Upstream transect		21 - Downstream transect
+		# 22 - Fix network circularity	23 - Fix network crossings
+		# N  - Network output processing (last)
 
 	#######################################################################
-	###  Job # 1 : Build cell table (CT), if "cell_table" key is given
-  cell_table	=> {
-	output_file	=> 'test.csv',	# Optional- Same directory and Network file basename, if omitted
-	CT_csv		=> 1,		# Optional- Flag to build text   (CSV) version of the CT.        Default is 0
+	###  Job # N (last) :
+	###	Output river network processing (if any) for the network derivative files.
+	###	It is done to the resulting river network file from all listed jobs in the sequence.
+	###	If no relevant jobs listed, then it will do it for the input network file (Net_file => '...')
+
+  output_processing => {
+	output_file	=> '',		# Optional- Input network file path and basename is used, if omitted.
+					#	    Note- it is recommended to omit it to avoid different file basenames
+					#		  in the network derived output files below.
 	CT_dat		=> 0,		# Optional- Flag to build binary (PDL) version of the CT.        Default is 0
+	CT_csv		=> 0,		# Optional- Flag to build text   (CSV) version of the CT.        Default is 0
+	CT_option	=> 0,		# Optional- Flag to build extended CT_csv/Net_shape attr.	 Default is 0
 	Net_shape	=> 0,		# Optional- Flag to build ESRI shape and GeoJSON files.          Default is 0
+	Net_shape_style	=> {		# Optional-
+	   line_preset	   => 0,	#	    Flag to use styles from Regional (0) to local (2).   Default is 0
+	   line_color	   => [31,120,180,255]}, #  Line color [red,green,blue,opacity]. Default is 	 [31,120,180,255]
+	basinID_shape	=> 0,		# Optional- Flag to build ESRI shape and GeoJSON files.          Default is 0
+					# Optional- Use "basinAtt_file" above to add attributes to it.
 	streamOrder	=> 0,		# Optional- Save stream order file (suffix "_strmOrder").        Default is 0
 	mouthDistance	=> 0,		# Optional- Save distance to mouth, km (suffix "_mouthDist").    Default is 0
-	basinIDs	=> 1,		# Optional- Save basin ID file (suffix "_IDs").                  Default is 0
-	upstrArea	=> 1,		# Optional- Save upstream area (km2) file (suffix "_upstrArea"). Default is 0
+	downFlowLength	=> 0,		# Optional- Save distance to next cell, km (suffix "_nextDist"). Default is 0
+	allFlowLength	=> 0,		# Optional- Save sum of cell segments, km (suffix "_cellDist").  Default is 0
+	zeroMouthDir	=> 0,		# Optional- Save mouth flow dir set to zero(suffix "_mouthDir"). Default is 0
+	basinIDs	=> 0,		# Optional- Save basin ID file (suffix "_IDs").                  Default is 0
+	upstrArea	=> 0,		# Optional- Save upstream area (km2) file (suffix "_upstrArea"). Default is 0
 	upstrAreaFmt	=> '%.1f',	# Optional- Upstream area rounding in output file.               Default is %.1f
-	endorheic	=> 0,		# Optional- Save mask file for endorheic basins (suffix "_EnR"). Default is 0
+	endorheic	=> 0,		# Optional- Save mask file for endorheic basins (suffix "_IDsEnR").  Default is 0
 	endorheic_csv	=> 0,		# Optional- Save csv file for endorheic basins info (suffix "_EnR"). Default is 0
+			### Endorheic basin identification parameters, if "endorheic =>" flag is set:
 	endorheicBuffer	=> 200,		# Optional- Buffer around boundary to exclude endorheic outlets, km. Default is 0
 	segmentation	=> 0,		# Optional- Segmentation  boundary to exclude endorheic outlets. Default is 0
 	oceanMask_file	=> ''		# Optional- Ocean mask file to use to exclude endorheic outlets.
 		   },
 
 	#######################################################################
-	###  Job # 2 : Perform blind pre-clipping of the input network for consequent subsetting or blind use
+	###  Job # 1 : Perform blind pre-clipping of the input network for consequent subsetting or blind use
 
   preclip	=> {
 	output_file	=> 'PRECLIP.asc',	# Optional- Adds suffix "_preClip" to Network file basename, if omitted
@@ -62,25 +87,12 @@
 		   },
 
 	#######################################################################
-	###  Job # 3 : Build subset of the Network
-	###	Note - It uses precliped network file, if Job # 2 (precip) is pervoremed in the same run
+	###  Job # 2 : Build subset of the Network
+	###	Note - It uses pre-clipped network file, if Job # 2 (precip) is performed in the same run
 
   subset	=> {
 	output_file	=> 'SUBSET.asc',# Optional- Adds suffix "_Subset" to Network file basename, if omitted
-	trim_nodata	=> 1,		# Optional- Flag to trim nodata margins.                         Default is 0
-	CT_csv		=> 0,		# Optional- Flag to build text   (CSV) version of the CT.        Default is 0
-	CT_dat		=> 0,		# Optional- Flag to build binary (PDL) version of the CT.        Default is 0
-	streamOrder	=> 0,		# Optional- Save stream order file (suffix "_strmOrder").        Default is 0
-	mouthDistance	=> 0,		# Optional- Save distance to mouth, km (suffix "_mouthDist").    Default is 0
-	basinIDs	=> 1,		# Optional- Save basin ID file.                                  Default is 0
-	upstrArea	=> 1,		# Optional- Save upstream area (km2) file (suffix "_upstrArea"). Default is 0
-	upstrAreaFmt	=> '%.1f',	# Optional- Upstream area rounding in output file.               Default is %.1f
-	endorheic	=> 0,		# Optional- Save mask file for endorheic basins.                 Default is 0
-	endorheic_csv	=> 0,		# Optional- Save csv file for endorheic basins info (suffix "_EnR"). Default is 0
-	endorheicBuffer	=> 200,		# Optional- Buffer around boundary to exclude endorheic outlets, km. Default is 0
-	segmentation	=> 0,		# Optional- Segmentation  boundary to exclude endorheic outlets. Default is 0
-	oceanMask_file	=> '',		# Optional- Ocean mask file to use to exclude endorheic outlets.
-	
+	trim_nodata	=> 0,		# Optional- Flag to trim nodata margins.	Default is 0
 
 	### Priority order of subsetting methods:
 	#   If multiple methods are enabled only the first one from the prioprity list will be used, others ignored-
@@ -94,20 +106,21 @@
 				inscribe=>  0,	# Optional- Flag:  0- superscribe; 1- inscribe. Default is 0.
 				inscribe=>  {	# Alternative special case (not common) to inscribe with full basins and 
 						#	upstream sub-basins with the following criteria:
-				   spillOver	=> 0,		# Optional- Area frac. of sub basins allowed to be outside
-								#	Default is 0 (no spill over). Recommended 0.1
+				   spillOver	=> 1e6,		# Optional- Area frac. of sub basins allowed to be outside
+								#	Value of 0 is for no spill over. Recommended 0.1
 				   continuous	=> 0,		# Optional- Flag for continuous Network. Default is 0
 							# Two options below are not in use when "spillOver" > 0
-				   minUpsteam	=> 0,		# Optional- Minimum sub-basin area (km2). Default is 0
+				   minUpsteam	=> 1e6,		# Optional- Minimum sub-basin area (km2). Default is 1e6
 				   minTributary	=> 1e6		# Optional- Minimum tributary area (km2). Default is 1e6
-				}
-			   },
+				},
+				continuous => 0			# Optional for the superscribe case (inscribe=>0):
+			   },					#	Add endorheic basins to the superscribe areas
 
 	polygon		=> {	file	=> '/net/nfs/ipswich/raid/atlas/data/masks/country_6min.shp',
 				shp_var	=> '',			# Required for shape file above
 				polIDs	=> [233],		# Required- List of IDs of polygons or masks
 				proj	=> 'epsg:4326',		# Optional- File projection. Default is "epsg:4326"
-				inscribe=> 0			# Optional- See it in "rectangle" above
+				inscribe=> 0	# or { ... }	# Optional- See it in "rectangle" above
 			   },
 
 	basinID_List	=> [20, 26],				# List of basin IDs to subset
@@ -119,7 +132,7 @@
 		   },
 
 	#######################################################################
-	###  Job # 4 : Combine a list of Network subsets of the same parent network into a single file
+	###  Job # 3 : Combine a list of Network subsets of the same parent network into a single file
 
   combine	=> {
 	Net_files	=> [	'/net/nfs/zero/home/WBM_TrANS/data/karsub3.asc',
@@ -129,7 +142,7 @@
 		   },
 
 	#######################################################################
-	###  Job # 5 : Subtract a list of Network subsets of the same parent network from it
+	###  Job # 4 : Subtract a list of Network subsets of the same parent network from it
 
 			# Note- preclip job does not apply to this function
   subtract	=> {
@@ -140,7 +153,7 @@
 		   },
 
 	#######################################################################
-	###  Job # 6 : Copy basin ID attributes from one network to another by the overlap method
+	###  Job # 5 : Copy basin ID attributes from one network to another by the overlap method
 
   copy_attrib	=> {
 	src_basin_ID	=> '/net/nfs/zero/data3/WBM_TrANS/data/30min_w_stn-6.04/GloPotSTNetwork604_30min_basinid.asc',
@@ -157,31 +170,38 @@
 	min_overlap	=> 0.6,			# Fraction of overlap area to match
 	min_check_area	=> 5000,		# Min basin area to check matching, km2
 	max_n_basins	=> 10000,		# Maximum number of largest basins to output 
-		# Output file for the destination “dst_basin_ID”
+		# Output file for the destination "dst_basin_ID"
 	output_file	=> 'basin_attr.csv'	# Optional- Adds suffix/ext "_attr.csv" to basinID file basename, if omitted
 		   },
 
 	#######################################################################
-	###  Job # 7 : Fix endorheic basins by connecting them to adjacent catchments
+	###  Job # 6 : Fix endorheic basins by connecting them to adjacent catchments
 
   merge_endorheic => {
+		# Optional- endorheic basin identification from the input network file
+	endorheic_ID	=> 0,		# Optional- Save mask file for endorheic basins (suffix "_EnR"). Default is 0
+			### Endorheic basin identification parameters, if "endorheic_ID =>" flag is set:
+	endorheicBuffer	=> 200,		# Optional- Buffer around boundary to exclude endorheic outlets, km. Default is 0
+	segmentation	=> 0,		# Optional- Segmentation  boundary to exclude endorheic outlets. Default is 0
+	oceanMask_file	=> ''		# Optional- Ocean mask file to use to exclude endorheic outlets.
+
 		# Data source files must match the same grid (proj, resolution, cell size, etc.)
 	output_file	=> '/net/nfs/swift/raid2/data/MERIT/MERIT_Hydro_IHU/05min/05min_flwdir_endrh_0.asc',
 	basin_ID_file	=> '/net/nfs/swift/raid2/data/MERIT/MERIT_Hydro_IHU/05min/MERIT_05min_basinid.asc',	# Input
 	endorh_ID_file	=> '/net/nfs/swift/raid2/data/MERIT/MERIT_Hydro_IHU/05min/05min_flwdir_EnR.asc',	# Input
 	uparea_file	=> '/net/nfs/swift/raid2/data/MERIT/MERIT_Hydro_IHU/05min/05min_uparea.tif',		# Input
-	elev_file	=> '/net/nfs/swift/raid2/data/MERIT/MERIT_Hydro_IHU/05min/05min_elevtn.tif',	# Input- River elevation
+	elev_file	=> '/net/nfs/swift/raid2/data/MERIT/MERIT_Hydro_IHU/05min/05min_elevtn.tif',	# Input- River elev
 	endorheic_csv	=> 0,		# Optional- Save csv file for endorheic basins info (suffix "_EnR"). Default is 0
 	upstrAreaFmt	=> '%.1f',	# Optional- Upstream area rounding in output file. Default is %.1f
 	search_method	=> 0,		# Breakout cell search method: 0- min distance; 1- min elev in max dist;
-	max_distance	=> 0,		# Max outlet distance from basin boundary, pixels
-	max_elev_delta	=> 100,		# Max elevation delta between the breakout cell and outlet, m
-	max_area	=> 1e4,		# Max basing area to allow merging, km2. Default is unlimited.
+	max_distance	=> 1e6,		# Max outlet distance from basin boundary, pixels. Default: no limit, 1e6
+	max_elev_delta	=> 1e6,		# Max elevation delta between the breakout cell and outlet, m. Default: no limit, 1e6
+	max_area	=> 1e9,		# Max basing area to allow merging, km2. Default is unlimited. Default: no limit, 1e9
 	dir_out_method	=> 0		# Breakout dir method: 0- lowest elevation 1- largest upstream area
 		   },
 
 	#######################################################################
-	###  Job # 8 : Upstream area match between observed (sites) and network values
+	###  Job # 7 : Upstream area match between observed (sites) and network values
 
   upstream_match => {
 	output_file	=> 'match.csv',
@@ -197,15 +217,15 @@
 		   },
 
 	#######################################################################
-	###  Job # 9 : Set endorheic mouth flow direction to -1
+	###  Job # 8 : Set endorheic mouth flow direction to -1
 
   endorheic_dir => {
 	output_file	=> 'EnR_dir.asc',	# Optional- Adds suffix "_EnR_dir" to Network file basename, if omitted
 	endorheic_mask	=> '/net/nfs/zero/data3/WBM_TrANS/data/flowdirection602_EnR.asc'
-  }
+  },
 
 	#######################################################################
-	###  Job # 10 : Calculate landcover upstream percent in each network pixel
+	###  Job # 9 : Calculate landcover upstream percent in each network pixel
 
   upstream_percent => {
 	output_file	=> 'upstr_pct.asc',	# Optional- Adds suffix "_upstr_pct" to Network file basename, if omitted
@@ -215,15 +235,218 @@
 	lc_ID_groups	=> [[1,2,3], [4,5]],	# Landcover ID group to use in calculations			# Input
 	percent		=> 1,			# Optional- Flag to output percent (1) or fractions (0). Default is 1
 	output_Fmt	=> '%.2f',		# Optional- Rounding in output file. Default is '%.2f'
-  }
+  },
 
 	#######################################################################
-	###  Job # 11 : Calculate data upstream average in each network pixel
+	###  Job # 10 : Calculate data upstream average in each network pixel
 
   upstream_average => {
 	output_file	=> 'upstr_avg.asc',	# Optional- Adds suffix "_upstr_avg" to Network file basename, if omitted
 	data_file	=> 'my_data.asc',	# Input
 	data_file_proj	=> 'epsg:4326',		# Optional- Projection of the one above. Default is 'epsg:4326'	# Input
 	output_Fmt	=> '%.2f',		# Optional- Rounding in output file. Default is '%.2f'
+  },
+
+	#######################################################################
+	###  Job # 11 : Calculate data upstream accumulate in each network pixel
+
+  upstream_accumulate => {
+	output_file	=> 'upstr_acc.asc',	# Optional- Adds suffix "_upstr_acc" to Network file basename, if omitted
+	data_file	=> 'my_data.asc',	# Input
+	data_file_proj	=> 'epsg:4326',		# Optional- Projection of the one above. Default is 'epsg:4326'	# Input
+	output_Fmt	=> '%.2f',		# Optional- Rounding in output file. Default is '%.2f'
+  },
+
+	#######################################################################
+	###  Job # 12 : Calculate data upstream inverse accumulate product in each network pixel
+
+  upstream_product => {
+	output_file	=> 'upstr_prod.asc',	# Optional- Adds suffix "_upstr_prod" to Network file basename, if omitted
+	data_file	=> 'my_data.asc',	# Input
+	data_file_proj	=> 'epsg:4326',		# Optional- Projection of the one above. Default is 'epsg:4326'	# Input
+	output_Fmt	=> '%.2f',		# Optional- Rounding in output file. Default is '%.2f'
+  },
+
+	#######################################################################
+	###  Job # 13 : Calculate network slope from network elevation data
+
+  network_slope => {
+	output_file	=> 'NetSlope.asc',	# Optional- Adds suffix "_NetSlope" to Network file basename, if omitted
+						#	    Output is tangent - units are "unitless", i.e. m/m.
+	netElev_file	=> 'my_data.asc',	# Input. Note, it must match input network grid. Units in meters
+	data_file_proj	=> 'epsg:4326',		# Optional- Projection of the one above. Default is 'epsg:4326'	# Input
+	output_Fmt	=> '%.6f',		# Optional- Rounding in output file of AAIGrid format. Default is '%.6f'
+  },
+
+	#######################################################################
+	###  Job # 14 : Point data extractor
+
+  site_data => {
+	sites_file	=> 'my_sites.csv',	# Path to the site file with the required header fields:
+	site_ID		=> 'Site_ID',			# Header name for site IDs
+	site_X		=> 'Longitude',			# Header name for Longitude or X
+	site_Y		=> 'Latitude',			# Header name for Latitude  or Y
+	colRow_flag	=> 0,			# Use actual (col,row) instead of (Lon,Lat). Default is 0
+
+	output_file	=> 'my_sites_data.csv',	# Optional- Adds suffix "_data" to the sites file basename, if omitted
+	data_file	=> 'my_data.asc',	# Input data to extract from for each site in the spreadsheet above
+	snap_distance	=> 10,			# Optional- Site to network snapping distance. Default is 0 km
+	data_file_proj	=> 'epsg:4326',		# Optional- Projection of the one above. Default is 'epsg:4326'	# Input
+	output_Fmt	=> '%.2f',		# Optional- Rounding in output file. Default is '%.2f'
+  },
+
+	#######################################################################
+	###  Job # 15 : WBM site/point data extractor
+
+  wbm_site_data => {
+		### Required inputs
+	WBM_dir		=> '/PATH/WBM_RUN_OUTPUT_DIR',		# WBM output directory
+	var_names	=> 'runoff_d discharge_d',		# WBM variable names/IDs in the WBM MT file
+	files_out	=> 'FILE_PATH_1 FILE_PATH_2',		# Output file path for each variable OR 
+	file_base_out	=> '/MY_DIR/output_file_basename',	# Output files basename
+	points_file	=> '/SOME_DIR/points.csv',		# Path to  the points file
+	points_ID	=> 'Point_ID',				# Header name for point IDs
+	points_X	=> 'nc_Longitude',			# Header name for Longitude or X
+	points_Y	=> 'nc_Latitude',			# Header name for Latitude  or Y
+
+		### Optional inputs. All options defaults values are zero
+	MT_file		=> '',			# Optional- name (no path) of the MT file in the WBM_dir
+	colRow_flag	=> 0,			# Use actual (col,row) instead of (Lon,Lat)
+	start_date	=> '2019-06-18',	# Use this start date
+	end_date	=> '2019-06-22',	# Use this end   date
+	output_append	=> 0,			# Append input columns to the output. It forces transpose
+	output_transp	=> 0,			# Transpose output- Dates to be columns
+	output_round	=> '',			# Overwrite default output rounding format string, e.g. "%.2f"
+	snap_distance	=> 0			# Site to network snapping distance. Default is 0 km	
+  },
+
+	#######################################################################
+	###  Job # 16 : WBM elevation/snow bands generator
+
+  wbm_elev_bands => {
+	DEM_file	=> 'my_DEM.vrt',	# Optional- Default is NASA 500 m dataset (best we have):
+		#	   '/net/nfs/ipswich/raid/atlas/data/elevation/nasa_500m/srtm_ramp2.world.86400x43200.vrt'
+	DEM_Patch_file	=> 'my_Patch_DEM.vrt',	# Optional- DEM patch dataset (not needed for the default DEM_file
+	n_forks		=>  24,			# Optional- Default is 24
+	bands_range	=> [0, 5000],		# Optional- Range of all elevation bands (meters). Default is [0, 5000]
+	band_size	=>  250,		# Optional- elevation band size (meters). Default is 250
+	set_BIGPDL	=>  0			# Optional- Set BIGPDL, if needed (i.e. error about the need of BIGBPD)
+  },
+
+	#######################################################################
+	###  Job # 17 : Grid elevation averages (each grid cell) generator
+			### Note: "Net_file" is not needed
+  grid_elevation_avg => {
+	outputFile_base	=> '/my_dir_path/file_basename',	# Required- use of MT_ID for file basename is recommended
+	MT_ID		=> 'MT_ID_or_init_file',		# Required- usually a climate driver to read grid params from
+	grid_file	=> 'NETCDF:my_file.nc:variable',	# Alternative to the one above (any GDAL readable file)
+	flip_lat	=> 0,			# Optional- Flip row (latitude) order of the grid_file. Default is 0 (No)
+	shift_pm	=> 0,			# Optional- Shift prime meridian      of the grid_file. Default is 0 (No)
+	edr_mask_file	=> 'endorheicMaskFile',	# Optional- Endorheic mask file for not clipping min elev to the sea level
+
+		### Input and processing options
+	DEM_file	=> 'my_DEM.vrt',	# Optional- Default is NASA 500 m dataset (best we have):
+			#  '/net/nfs/ipswich/raid/atlas/data/elevation/nasa_500m/srtm_ramp2.world.86400x43200.vrt'
+	DEM_Patch_file	=> 'my_Patch_DEM.vrt',	# Optional- DEM patch dataset (not needed for the default DEM_file
+	n_forks		=>  24			# Optional- Default is 24
+
+		### Output options
+	write_dat	=>  0,			# Optional- Flag to write *.dat output file.		Default is 0 (No)
+	rm_nodata	=>  1			# Optional- Flag to remove nodata from the grid mask.	Default is 1 (Yes)
+  },
+
+	#######################################################################
+	###  Job # 18 : Watershed regions. Note - These network associated files need to be pre-built for this job -
+				###	1. Cell table			# Use "output_processing" job to build it
+				###	2. Upstream area		# Use "output_processing" job to build it
+				###	3. Basin IDs			# Use "output_processing" job to build it
+				###	4. Basin ID attributes		# Use "copy_attrib"       job to build it
+				###	5. Endorheic basin ID mask	# Use "output_processing" job to build it
+				###	6. River mouth attributes	# Use "river_mouth_attr"  job to build it
+  watershed_regions => {
+	outputFile_base	=> '/my_dir_path/merit_5min_50k-500k',	# Required- use of network+range words is recommended
+	network_name	=> '5 min MERIT-Plus, Global',		# Required- Full name for the network (for Mapserver only)
+	threshold	=> [50000, 500000],			# Required- Region area thresholds [Min, Max], km2
+	SB_size		=>  5,					# Required- Split sea basins by tiles of given size, degrees
+
+	upsTransectDir	=> '',		# Optional- Upstream transect dir path. Default is WBM spool area (recommended)
+  },
+
+	#######################################################################
+	###  Job # 19: River mouth attributes. Note - These network associated files need to be pre-built for this job -
+				###	1. Cell table			# Use "output_processing" job to build it
+				###	2. Basin IDs			# Use "output_processing" job to build it
+				###	3. Basin ID attributes		# Use "copy_attrib"       job to build it
+				###	4. Endorheic basin ID mask	# Use "output_processing" job to build it
+  river_mouth_attr => {
+	seamask_ID	=> 'seamask_207'     # Optional- Sea Basin mask (w/attr) MT ID or init file. Default is 'seamask_207'
+	# No other required or optional parameters. Note, output file adds suffix "_Mouth_ID.csv" to network file basename
+  },
+
+	#######################################################################
+	###  Job # 20 : Upstream transect. Note - These network associated files need to be pre-built for this job -
+				###	1. Cell table			# Use "output_processing" job to build it
+  upstream_transect => {
+	output_file	=> '/my_path/colRow_000_000.csv',	# Optional- Makes in in the network spool dir, if omitted
+				### Input for the starting transect point
+	col		=> 100,				# Required- Network grid cell X location (zero based)
+	row		=> 100,				# Required- Network grid cell Y location (zero based)
+	   delta	=> 0,		# Alternative to col/row input above - Search dist to the grid cell center
+	   lon		=> -70.9,	# Alternative to col/row input above - Longitude (degree)
+	   lat		=>  43.1,	# Alternative to col/row input above - Latitude  (degree)
+	area		=> 1,		# Optional- Flag to include upstream area mask to the output. Default is 1
+	data		=> {		# Optional- Data read along the track to add to the output
+	   dataset	=> 'elevation',	#	Dataset ID/Init / GDAL file. Dataset can be a time series.
+	   data_proj	=> 'epsg:4326',	#	Optional- Case of GDAL file. Default is 'epsg:4326'
+	   resample	=> 1,		#	Optional- Resample method.   Default is 1
+	   MT_file	=> 'FILE_PATH',	#	Optional- Case of ID/Init.   Default is Global MT
+	   start_date	=> '2000-01-01',#	Optional- Case of ID/Init.   Default is date from the dataset metadata
+	   end_date	=> '2024-12-31'	#	Optional- Case of ID/Init.   Default is date from the dataset metadata
+	}
+  },
+
+	#######################################################################
+	###  Job # 21 : Downstream transect. Note - These network associated files need to be pre-built for this job -
+				###	1. Cell table			# Use "output_processing" job to build it
+  downstream_transect => {
+	output_file	=> '/my_path/colRow_000_000.csv',	# Optional- Makes in in the network spool dir, if omitted
+				### Input for the starting transect point
+	col		=> 100,				# Required- Network grid cell X location (zero based)
+	row		=> 100,				# Required- Network grid cell Y location (zero based)
+	   delta	=> 0,		# Alternative to col/row input above - Search dist to the grid cell center
+	   lon		=> -70.9,	# Alternative to col/row input above - Longitude (degree)
+	   lat		=>  43.1,	# Alternative to col/row input above - Latitude  (degree)
+	area		=> 0,		# Optional- Flag to include upstream area mask to the output. Default is 0
+	data		=> {		# Optional- Data read along the track to add to the output
+	   dataset	=> 'elevation',	#	Dataset ID/Init or GDAL file. Dataset can be a time series.
+	   data_proj	=> 'epsg:4326',	#	Optional- Projection of the one above. Default is 'epsg:4326'
+	   resample	=> 0,		#	Optional- Resample method.   Default is 0
+	   MT_file	=> 'FILE_PATH',	#	Optional- Default is Global MT
+	   start_date	=> '2000-01-01',#	Optional- Default is date from the dataset metadata
+	   end_date	=> '2024-12-31'	#	Optional- Default is date from the dataset metadata
+	}
+  },
+
+	#######################################################################
+	###  Job # 22 : Fix network circularity using match (secondary) network.
+				###	
+  fix_circularity => {
+	output_file	=> 'fixed_network.asc',	# Optional- Adds suffix "_fixedCirc" to the network file basename, if omitted
+				### Input for the match network
+	match_net_file		=> '/PATH/FILE.asc',	# Required- Match Network to resolve circularity
+	match_nodata_dir	=> 4,			# Required- Flow direction for nodata cells in the match network
+	match_network_proj	=> 'epsg:4326'		# Optional- Match network projection. Default is epsg:4326
+  },
+
+	#######################################################################
+	###  Job # 23 : Fix network crossings.
+				###	
+  fix_crossings => {
+	output_file	=> 'network_fixedCross.asc',	# Optional- Adds suffix "_fixedCross" to the network file basename, if omitted
+	output_csv_file	=> 'network_crossings.csv',	# Optional- Not created, if omitted
+				### Inputs for for checking/fixing network crossings
+	fix		=> 0				# Optional - Default is for do not fix
   }
 }
+
+	#######################################################################

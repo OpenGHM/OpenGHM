@@ -32,10 +32,11 @@ needs_shell = pytest.mark.skipif(_SHA256SUM is None or not shutil.which("find") 
                                  reason="no sha256sum/shasum, find or xargs")
 
 
-def shell_recipe(root: Path) -> str:
-    """The pipeline from ADR 0032, run in ``root``."""
+def shell_recipe(root: Path, *, lib_dir: bool = False) -> str:
+    """The pipeline from ADR 0032, run in ``root``; ``lib_dir`` adds the directory ADR 0051 added."""
     sums = " ".join(_SHA256SUM)
-    cmd = ("find model utilities -type f -not -path '*/_Inline/*' -print0 | LC_ALL=C sort -z "
+    dirs = "model utilities" + (" lib_dir" if lib_dir else "")
+    cmd = (f"find {dirs} -type f -not -path '*/_Inline/*' -print0 | LC_ALL=C sort -z "
            f"| xargs -0 {sums} | {sums}")
     out = subprocess.run(["sh", "-c", cmd], cwd=str(root), stdout=subprocess.PIPE, check=True,
                          universal_newlines=True).stdout
@@ -73,14 +74,14 @@ def test_tree_hash_equals_the_shell_pipeline_on_a_fixture_tree(tree):
 @needs_shell
 @pytest.mark.skipif(not IMAGE_CODE.is_dir(), reason="images/wbm-tools-lite/wbm is not in this checkout")
 def test_tree_hash_equals_the_shell_pipeline_on_the_image_copy():
-    assert code.tree_hash(IMAGE_CODE) == shell_recipe(IMAGE_CODE)
+    assert code.tree_hash(IMAGE_CODE) == shell_recipe(IMAGE_CODE, lib_dir=True)
 
 
 @pytest.mark.skipif(not IMAGE_CODE.is_dir(), reason="images/wbm-tools-lite/wbm is not in this checkout")
-def test_the_v2_example_pins_the_copy_in_the_image_directory():
-    pin = SNAPSHOT_EXAMPLE["uses"]["modelCode"]
-    assert pin["version"] == "23.9.0" and pin["treeHash"].startswith("664c291d7a5b98d5")
-    assert code.tree_hash(IMAGE_CODE) == pin["treeHash"]
+def test_the_image_directory_holds_the_published_26_10_0_r1_tree():
+    # tools-lite embeds the latest WBM utilities (ADR 0060: point sampling runs in it). This is the tree hash the
+    # gateway pins for the published code version 26.10.0-r1 (it is in a run's simulation.json, `code.treeHash`).
+    assert code.tree_hash(IMAGE_CODE) == "22cef02318df2be9b96734ffe9e905742e439c6e9c7f70fbaedc67f098af7372"
 
 
 def test_the_recipe_written_out_by_hand(tmp_path):

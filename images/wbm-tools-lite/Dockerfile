@@ -1,7 +1,9 @@
 # =============================================================================
-# WBM utilities — lightweight container
+# WBM utilities — lightweight container, WBM 26.10.0-r1 utilities
 #
-# Provides exactly the runtime for the three WBM utility scripts:
+# Provides exactly the runtime for the three WBM utility scripts (the embedded
+# tree is WBM code 26.10.0-r1; its networkTools 26.6.0 has the wbm_site_data job
+# that point sampling needs; wbm/SHA256SUMS lists the files):
 #   /wbm/utilities/networkTools
 #   /wbm/utilities/spatial_aggregation.pl
 #   /wbm/utilities/temporal_aggregation.pl
@@ -14,7 +16,7 @@
 #     avoiding the Alien::patchelf -> Alien::Build::Git -> git / cmake chain.
 #   * Dropped entirely: libreoffice, R, nedit/vim, OpenGL (freeglut/libxi/libxmu),
 #     PostgreSQL, mlocate, and the from-source GDAL 3.0.4 / proj 4.9.3 builds.
-#   * WBM source (model + utilities + RIMS) is EMBEDDED, so no code bind mounts.
+#   * WBM source (model + utilities + lib_dir/RIMS) is EMBEDDED, so no code bind mounts.
 # =============================================================================
 
 # Base pinned by digest: the index of `debian:bookworm-slim` as `bookworm-20260518-slim`
@@ -27,7 +29,8 @@
 FROM debian:bookworm-slim@sha256:0104b334637a5f19aa9c983a91b54c89887c0984081f2068983107a6f6c21eeb AS base
 
 LABEL maintainer="openghm"
-LABEL description="Lightweight WBM utilities (networkTools, spatial/temporal aggregation)"
+LABEL description="Lightweight WBM 26.10.0-r1 utilities (networkTools, spatial/temporal aggregation)"
+LABEL wbm_code_version="26.10.0-r1"
 
 ARG DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
@@ -67,6 +70,7 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources \
       libtime-parsedate-perl=2015.103-4 \
       libparallel-forkmanager-perl=2.02-1 \
       libmath-vecstat-perl=0.08-3 \
+      libpdl-stats-perl=0.82-3 \
       libclone-perl=0.46-1 \
       libdevel-checklib-perl=1.16-1 \
       libffi-platypus-perl=2.05-1 \
@@ -81,6 +85,7 @@ COPY extras/Alien_gdal_stub.pm /usr/local/share/perl/5.36.0/Alien/gdal.pm
 RUN cpanm --notest PkgConfig@0.26026 Sort::Versions@1.62 Geo::GDAL::FFI@0.16 || (cat ~/.cpanm/build.log; false)
 
 # --- Embed WBM source --------------------------------------------------------
+COPY wbm/lib_dir   /wbm/lib_dir
 COPY wbm/model     /wbm/model
 COPY wbm/utilities /wbm/utilities
 
@@ -92,9 +97,10 @@ RUN FR=$(perl -MPDL::IO::FlexRaw -e 'print $INC{"PDL/IO/FlexRaw.pm"}') \
     perl -0777 -i -pe 's/(\t*print \$h join\("\\n",\$_->\{Type\},)/\t        \$_->{BadValue} = q{} if \$_->{BadFlag} && !defined(\$_->{BadValue});\n$1/' "$FR" \
  && echo "patched FlexRaw: $FR"
 
-# RIMS.conf is loaded from /etc/RIMS.conf and hardcodes gdal binaries under
-# /usr/local/bin; apt installs them in /usr/bin.
-# RIMS.pm -> /etc/RIMS.conf, RIMS::WBM (WBM.pm) -> /etc/WBM.conf (both fall back
+# RIMS.conf is loaded from /etc/RIMS.conf; the 26.x file already names the gdal
+# binaries under /usr/bin, and the sed only rewrites its remaining /usr/local/bin
+# entry (hillshade, not installed here).
+# RIMS.pm (in /wbm/lib_dir) -> /etc/RIMS.conf, RIMS::WBM (WBM.pm) -> /etc/WBM.conf (both fall back
 # to /etc when not found next to $0; networkTools lives in /wbm/utilities, not
 # /wbm/model, so the symlinks are required).
 RUN ln -sf /wbm/model/RIMS.conf /etc/RIMS.conf \
@@ -105,7 +111,7 @@ RUN ln -sf /wbm/model/RIMS.conf /etc/RIMS.conf \
 # Silence one noisy (non-fatal) FFI::Platypus warning from RIMS.pm transform_point.
 COPY extras/WBMQuiet.pm /wbm/perllib/WBMQuiet.pm
 
-ENV PERL5LIB=/wbm/model:/wbm/perllib
+ENV PERL5LIB=/wbm/lib_dir:/wbm/model:/wbm/perllib
 ENV PERL5OPT=-MWBMQuiet
 ENV PATH=/wbm/model:/wbm/utilities:${PATH}
 ENV GDAL_DATA=/usr/share/gdal

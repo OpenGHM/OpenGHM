@@ -1,0 +1,64 @@
+#!/usr/bin/perl
+
+	###  Comment:	Example of the input *.init file for river network processing
+	###
+	###	NB 1- Remove, comment out, or empty all jobs, keys that you do not want to use.
+	###	NB 2- All keys are "optional" or have default values meaning that they (corresponding lines)
+	###		can be removed from the actual init file to take default values.
+	###	NB 3- Use quotes for file names, and do not change Perl brackets/syntax when changing values.
+	###	NB 4- Use hash character "#" to start comment or comment line(s).
+
+	###	Compatible version of networkTools utility is:	26.6.0
+	
+	### 
+
+{
+	### Global input keys
+  Net_file	=> '',	# Optional-   if running jobs ## 4 or 6
+										# Not needed- if running job  # 15
+  Net_proj	=> '',	# Optional- Projection of the "Net_file".  Default is "epsg:4326", if omitted
+  Net_projForce	=> 0,	# Optional- Force to assume equal area proj. Value is conversion to meters. Default is 0
+  basinID_file	=> '',	# Optional- to retain known basin IDs
+  basinAtt_file	=> '',	# Optional- to use for adding attributes to the basin ID vector files. Must match by IDs
+  upArea_file	=> '',	# Optional- to use known upstream area data matching the network grid
+  stnMask	=> 0,	# Optional- Save mask file of resulting Network (suffix "_msk"). Default is 0
+
+	### Top level jobs (e.g. "preclip", "subset", etc.) are done strictly in the following sequence:
+		# 1  - Preclip			2  - Subset			3  - Combine
+		# 4  - Subtract			5  - Copy attributes		6  - Merge Endorheic
+		# 7  - Upstream area match	8  - Endorheic direction	9  - Upstream percent
+		# 10 - Upstream average		11 - Upstream accumulate	12 - Inverse accumulate product
+		# 13 - Network slope		14 - Site/Point data extractor	15 - WBM site/point data extractor
+		# 16 - WBM elev/snow bands	17 - Grid elevation averages	18 - Watershed regions
+		# 19 - River mouth attributes	20 - Upstream transect		21 - Downstream transect
+		# 22 - Fix network circularity	23 - Fix network crossings
+		# N  - Network output processing (last)
+
+	#######################################################################
+	###  Job # 15 : WBM site/point data extractor
+
+  wbm_site_data => {
+		### Required inputs
+	WBM_dir		=> '/wbm/wbm_output/Wyoming_tracking_Post',		# WBM output directory
+	var_names	=> 'runoff_d',		# WBM variable names/IDs in the WBM MT file
+	files_out	=> '',		# Output file path for each variable OR 
+	file_base_out	=> '/wbm/wbm_output/Wyoming_tracking_Post/pointsample',	# Output files basename
+	points_file	=> '/wbm/data/dams/HydConDams_Global_2021_v2.0.csv',		# Path to  the points file
+	points_ID	=> 'ID',				# Header name for point IDs
+	points_X	=> 'Lon',			# Header name for Longitude or X
+	points_Y	=> 'Lat',			# Header name for Latitude  or Y
+
+		### Optional inputs. All options defaults values are zero
+	MT_file		=> '',			# Optional- name (no path) of the MT file in the WBM_dir
+	colRow_flag	=> 0,			# Use actual (col,row) instead of (Lon,Lat)
+	start_date	=> '2000-01-01',	# Use this start date
+	end_date	=> '2000-12-31',	# Use this end   date
+	output_append	=> 0,			# Append input columns to the output. It forces transpose
+	output_transp	=> 0,			# Transpose output- Dates to be columns
+	output_round	=> '',			# Overwrite default output rounding format string, e.g. "%.2f"
+	snap_distance	=> 0			# Site to network snapping distance. Default is 0 km	
+  },
+
+}
+
+	#######################################################################

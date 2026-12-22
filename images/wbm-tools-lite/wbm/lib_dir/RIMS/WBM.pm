@@ -4,7 +4,7 @@
 #      intellectual property of the copyright holder.
 #      Any partial or complete reproduction, redistribution or modification
 #      without approval of the authors is strictly prohibited.
-#      (C) University of New Hampshire and Water Systems Analysis Group 2008-2023
+#      (C) University of New Hampshire and Water Systems Analysis Group 2008-2026
 #
 #######################################################################
 
@@ -15,10 +15,11 @@
 #	Written by Dr. A. Prusevich (alex.proussevitch@unh.edu)
 #
 #	January, 2011
-#	Last Modified-	See Main model for details.
+#	Last Modified-	In addition to notes in Main model update list.
+#	Dec 2024   Fixed write_nc() function for writing multi-dim datasets (dims > 3).
 #
 #	Version-	(YY.M.#)	# Number is zero-based
-my $version =		'23.9.0';	# Version. Note- update version variable below
+my $version =		'26.9.0';	# Version. Note- update version variable below
 #
 #######################################################################
 
@@ -40,14 +41,15 @@ use PDL::GSL::MROOT;
 use PDL::Image2D;
 use PDL::IO::FlexRaw;
 use PDL::Math;
-use PDL::NetCDF;	$ENV{GDAL_NETCDF_IGNORE_XY_AXIS_NAME_CHECKS} = "YES";	# required for GDAL > 3.0
+use PDL::NetCDF;
 use PDL::NiceSlice;
 use Fcntl;
 use Storable qw/dclone/;
 use Sys::Hostname;
 use Time::JulianDay;
 use Time::DaysInMonth;
-use RIMS qw(get_file_path date_now htm_template read_attrib read_table read_table_hash get_calendar calendar360_day calendar360_DaysInMonth calendar365_DaysInMonth make_date_list check_MT_date set_default prepare_dir crs_to_Obj transform_point get_netcdf_compression check_ascii_file);
+use warnings;
+use RIMS qw(get_file_path date_now htm_template read_attrib read_table read_table_hash write_csv get_calendar calendar360_day calendar360_DaysInMonth calendar365_DaysInMonth make_date_list check_MT_date set_default prepare_dir crs_to_Obj transform_point get_netcdf_compression check_ascii_file GDAL_FileCheck do_glob spool_cloud_file checkSum rims_cloud);
 
 require Exporter;
 
@@ -64,7 +66,7 @@ our @ISA	= qw(Exporter);
 # If you do not need this, moving things directly into @EXPORT or @EXPORT_OK
 # will save memory.
 our %EXPORT_TAGS = ( 'all' => [ qw(
-get_conf copy_path set_err wbm_params wbm_reqParams spinup_param_init dump_init attrib isInitFile check_defaults read_init read_param_str find_done check_PET_str init_DSet isNumber make_runAttr make_list_out make_GW_BW_output make_dataCube uniq_list GDAL_FileCheck isDataSet_TS read_Layer read_dateLayer spoolFile_read read_dateLayers read_climate_bias read_GDAL read_raster get_extent get_geo_transform InvGeoTransform ApplyGeoTransform lonLat cell_area area_layers write_cell_area colRow write_gridascii write_tif write_nc GDAL_test unpdl_data unpdl_scalars flow_to check_circularityC build_cell_table cell_table find_outlets saveEndoMask grid_to_table table_to_grid add_connectivity diversion_yr_total aquifer_summary compBalance_save add_reservoirs muskingum_Mask a_dam_equaton b_dam_equaton B_dam_equaton d_root_solver add_DIN_WWPT springs_init usgs_init update_usgs rehash_stack make_stack gl_scale aquifer_init Aqf_Storage_2_Head Aqf_Well_Storage ModFlow_EFDM condition condition_slice set_to_zero checkZero checkOnes hash_to_arr hash_to_keys arr_to_hash change_meta add_spinup_dates readState fileBaseName time_used post_processing make_build_spool bMarkMap make_URL mask_boundary rm_tmp_files
+get_conf copy_path set_err rmSpool wbm_params wbm_reqParams spinup_param_init dump_init attrib isInitFile check_defaults read_init read_param_str find_done check_PET_str init_DSet isNumber make_runAttr make_list_out make_GW_BW_output make_dataCube uniq_list GDAL_FileCheck isDataSet_TS read_Layer read_dateLayer spoolFile_read read_dateLayers read_climate_bias read_GDAL read_raster read_NetCDF_data get_extent get_geo_transform InvGeoTransform ApplyGeoTransform lonLat cell_area area_layers write_cell_area colRow write_gridascii write_tif write_nc GDAL_test unpdl_data unpdl_scalars flow_to check_circularityC build_cell_table cell_table cell_table_2_csv find_outlets saveEndoMask grid_to_table table_to_grid add_connectivity diversion_yr_total aquifer_summary compBalance_save add_reservoirs muskingum_Mask a_dam_equaton b_dam_equaton B_dam_equaton d_root_solver add_DIN_WWPT springs_init usgs_init update_usgs rehash_stack make_stack glVolume_scale gl_scale aquifer_init Aqf_Storage_2_Head Aqf_Well_Storage ModFlow_EFDM condition condition_slice set_to_zero checkZero checkOnes hash_to_arr hash_to_keys arr_to_hash change_meta add_spinup_dates readState fileBaseName time_used post_processing make_build_spool bMarkMap make_URL mask_boundary rm_tmp_files crop_output_vars copy_spreadsheet
 ) ] );
 
 our @EXPORT_OK = ( @{ $EXPORT_TAGS{'all'} } );
@@ -76,8 +78,6 @@ use vars qw(*NEWERR *OLDERR);	# To avoid silly warning messages from GDAL, such 
 open NEWERR, ">/dev/null";	# "No UNIDATA NC_GLOBAL:Conventions attribute"
 open OLDERR, ">&STDERR";
 
-no if $] >= 5.017011, warnings => 'experimental::smartmatch';
-
 my $conf_file	= abs_path(dirname($0)).'/WBM.conf';		# Try conf file in the user directory
    $conf_file	= '/etc/WBM.conf' unless -e $conf_file;		# Default conf
 my %path	= read_init($conf_file);
@@ -87,11 +87,31 @@ sub get_conf  { return %path; }
 sub copy_path { %path = @_;   }
 sub set_err   { open NEWERR, ">&STDERR" }
 
+$ENV{GDAL_NETCDF_IGNORE_XY_AXIS_NAME_CHECKS} = "YES";	# required for GDAL > 3.0
+$ENV{GDAL_PERL_BINDINGS_OK}	= 1;	# Temporary fix for GDAL < 3.5 where bindings will be replaced with FFI
+my $GDAL_VERSION		= &{sub{$_=$$PATH{gdalinfo}.' --version';$_=qx($_);chomp;return($_)}};
+my $GDAL_VERSION_NUM		= $GDAL_VERSION =~ m/(\d+\.\d+)/ ? $1 :
+	die "\nCannot determine GDAL version in \"WBM.pm\". Aborting...\n\n";
+
 ######################  Functions  ####################################
+
+sub rmSpool
+{
+  my ($runIO, $rmSpool)	= @_;	return unless $rmSpool;
+
+  print "Removing spool sub-directories matching RegEx /$rmSpool/:\n";			my $N = 0;
+  foreach my $dir (grep { -d } glob "$$runIO{spool}*") { if ($dir =~ m/$rmSpool/) {	   $N++;
+    rmtree   $dir;
+    print "   Deleted: $dir\n";
+ }} print "   None: No matches found...\n"	unless $N;
+    print "\n";
+}
+
+#######################################################################
 
 sub wbm_params
 {
-  return [ qw(ID Comment Project MT_Code_Name Spinup Output_vars MT_Precip precipFraction MT_airT Network Projection Routing wbmParam ConnectivityNetwork Reservoirs soilAWCapacity FieldCap WiltingPoint rootingDepth PET MT_windU MT_windV MT_cloudFr MT_humidity MT_albedo airT_yc openWaterEvap Glaciers Aquifers Springs snowBands lapseDownscale DIN Runoff_mask Impervious openWater canopyHt MT_LAI WaterDemand landCollapse LandCover Irrigation WM_mod_precip WM_obs_precip WM_mod_airT WM_obs_airT PostProcessing WaterRights USGS) ];
+  return [ qw(ID Comment Project MT_Code_Name Spinup Output_vars Output_vars_m MT_Precip precipFraction MT_airT Network Projection Routing wbmParam ConnectivityNetwork Reservoirs soilAWCapacity FieldCap WiltingPoint rootingDepth PET MT_windU MT_windV MT_cloudFr MT_humidity MT_albedo airT_yc openWaterEvap Glaciers Aquifers Springs Permafrost snowBands lapseDownscale DIN Runoff_mask Impervious openWater canopyHt MT_LAI WaterDemand landCollapse LandCover Irrigation WM_mod_precip WM_obs_precip WM_mod_airT WM_obs_airT PostProcessing WaterRights USGS) ];
 }
 
 sub wbm_reqParams
@@ -101,12 +121,12 @@ sub wbm_reqParams
 
 sub MT_params
 {
-  return [ qw(Code_Name Data_Cube Project Time_Series Start_Date End_Date Legend_File Legend_Img Name Param_Name Var_Name Units Var_Scale Var_Offset Orig_Units Bands Shade_factor Shade_Default Processing Projection Round MetadataLink File_Path Data_Attrib Point_Data Polygon_Aggregation DownloadLink) ];
+  return [ qw(Code_Name Data_Cube Project Time_Series Start_Date End_Date Legend_File Legend_Img Name Param_Name Var_Name Units Var_Scale Var_Offset Orig_Units Bands Shade_factor Shade_Default Processing Projection Round MetadataLink File_Path Data_Attrib Point_Data Polygon_Aggregation DownloadLink Creator Version Citation Date License AssociatedCode DOI WMS Notes) ];
 }
 
 sub MT_reqParams
 {
-  return [ qw(Code_Name Time_Series Start_Date End_Date Var_Name Bands Projection File_Path) ];
+  return [ qw(Code_Name Time_Series Start_Date End_Date Var_Name Var_Scale Var_Offset Bands Projection File_Path) ];
 }
 
 #######################################################################
@@ -120,7 +140,7 @@ sub spinup_param_init
 	### Read spinup parameters
   my %spinup	= read_param_str($runIO, 'Spinup');
   map { die "\nWrong key \"$_\" in the \"Spinup\" input block. See \"WBM_Usage_and_Input_Reference.xlsx\". Aborting...\n\n"
-		     unless m/^(Start|End|Loops|State_ID|Force_ID_Date|Save_Vars)$/; } keys %spinup;
+		     unless m/^(Start|End|Loops|State_ID|Force_ID_Date|Save_Vars|EnR_state_file)$/; } keys %spinup;
   $spinup{Loops}= 0  unless exists $spinup{Loops} && isNumber($spinup{Loops});	map
  {$spinup{$_}	= '' unless exists $spinup{$_}; } qw(State_ID Start End Force_ID_Date Save_Vars);
  ($spinup{State_ID}, $spinup{Force_ID_Date}) = ('','')	if $noStateID;
@@ -130,6 +150,8 @@ sub spinup_param_init
 		if  $spinup{$_} && $spinup{$_} !~ m/\d{4}-\d{2}-\d{2}/; } qw(Start End Force_ID_Date);
 	die "\nInput Spinup=>Start/End dates are required with Loops > 0. Aborting...\n\n"
 		if  $spinup{Loops} && !($spinup{Start} && $spinup{End});
+	die "\nInput Spinup=>Start is after Spinup=>End date. Aborting...\n\n"
+		if  $spinup{Start} gt $spinup{End};
 	die "\nCommand line -dState and -noStateID flags cannot be used together. Aborting...\n\n"
 		if $noStateID && $dState;
 	die "\nInput Spinup=>State_ID is required with the use of -dState flag. Aborting...\n\n"
@@ -137,7 +159,7 @@ sub spinup_param_init
 	die "\nCannot apply Spinup=>Force_ID_Date to undefined Spinup=>Force_ID state in the input. Aborting...\n\n"
 		if  $spinup{Force_ID_Date} && !$spinup{State_ID};
 	die "\nInput Spinup=>Save_Vars is not valid. Aborting...\n\n"
-		if  $spinup{Save_Vars} && !($spinup{Save_Vars} ~~ @{[1,2]});
+		if  $spinup{Save_Vars} && !(List::Util::any{m/$spinup{Save_Vars}/} @{[1,2]});
 
   return \%spinup;
 }
@@ -171,13 +193,13 @@ sub dump_init
 	$$set{$param} =~ s/\n\s*\n/\n/g;	# Remove empty lines
   } } }
 		### Make parameter string
-  my $str = "{\n";					# Opening barcket of the hash string
+  my $str = "{\n";					# Opening bracket of the hash string
   map { my $q	= isNumber($$set{$_})	? '' : $$set{$_}=~m/^\s*{/ ? '' : "'";
 	my $tab	= length($_) > 7	? '' : "\t";
 	$str   .= sprintf "%s\t$tab=> $q%s$q,\n", $_, $$set{$_}; } @list;
   $str  =~ s/( \w{1,5}) =>/$1\t\t=>/g;
   $str  =~ s/( \w+) =>/$1\t=>/g;
-  $str  =~ s/,\n$/\n}\n/;				# Closing barcket of the hash string
+  $str  =~ s/,\n$/\n}\n/;				# Closing bracket of the hash string
 		### Save parameters to init file
   open (FILE,">$file") or die "Couldn't open $file, $!";
     print FILE $str;
@@ -193,6 +215,9 @@ sub attrib
   die "\nEmpty dataset entry".($key?" for \"$key\"":'').". Aborting...\n\n" unless $id;
 
 		### Read MT attributes
+			### Case of cloud function, e.g rims_cloud()
+  if (!ref($id) && $id =~ m/\w+\(.+\)/) { $id = eval $id; die "Error in RIMS::WBM attrib() 'eval':\n   $@" if $@; }
+			### Case of MT entry or init file
   my $file_flag	= isInitFile($id);
   my %attrib	= (ref($id) eq 'HASH') ? %$id : ($file_flag ? read_init($id) : read_attrib($$MT[0],$id,'Code_Name'));
 
@@ -306,7 +331,7 @@ sub replace_default
   if (-d $dir) {
     opendir( DIR_HANDLE, $dir ) || die "failed to open directory handle to $dir in 'check_defaults' function: $!";
 		#   Add full path     # Exclude *.aux.xml  # Filter only files (not directories)
-      my @files	= map $dir.$_, sort grep(!/\.aux\.xml$/, grep(-f $dir.$_, readdir(DIR_HANDLE)));
+      my @files	= map $dir.$_, sort grep(!/(\.aux\.xml|readme*)$/i, grep(-f $dir.$_, readdir(DIR_HANDLE)));
     closedir DIR_HANDLE;
 		### Process *.init files
     my @init_files = grep m/\.init$/i, @files;
@@ -342,7 +367,7 @@ sub write_MT
 		### Write MT attributes to file
   open (FILE,">>$file") or die "Couldn't open $file, $!";
     print FILE join("\t", @$header ),"\n" unless -s $file;
-    print FILE join("\t",map(exists($$attr{$_}) ? defined($$attr{$_})?$$attr{$_}:$$attr{$_} : '', @$header)),"\n";
+    print FILE join("\t",map(exists($$attr{$_}) ? (defined($$attr{$_})?$$attr{$_}:'') : '', @$header)),"\n";
   close FILE;
 }
 
@@ -356,6 +381,7 @@ sub read_init
   			### Options
   my $check	= set_default( $$options{CHECK_ARR},	undef);
   my $make	= set_default( $$options{MAKE_ARR},	undef);
+  my $skip_err	= set_default( $$options{SKIP_ERR},	undef);
 
   check_ascii_file($file);	# Check file for non-ASCII characters
 
@@ -365,7 +391,10 @@ sub read_init
   my $str =  htm_template($file);
      $str =~ s/=>\s*,/=> '',/g;		# Fix some erroneous hash values
   my $att =  eval $str;
-  die "\nFailed to read attributes in read_init... File =\n   $file\n\n" unless ref($att);
+  unless (ref($att)) {
+    return () if $skip_err;
+    die "\nFailed to read attributes in read_init...\n   File =\n\t$file\n   Error:\n\t$@\n\n" unless ref($att);
+  }
   my %attrib = %{ $att };
 
   #####################################################################
@@ -390,6 +419,9 @@ sub read_param_str
   my ($HASH, $key)	= @_;			# Use of this pair instead of resulting value is done for
   my  $hash_or_file	= $$HASH{$key};		#   better error reporting
   return if !$hash_or_file;
+  die "\nWBM initialization key \"$key\" refers to an empty block statement which is not allowed.\n" .
+	"Suggested solution is (a) removing that key, or (b) make it am empty string, i.e. ($key => '',).\n" .
+	"Aborting...\n\n"	if ref($hash_or_file) eq 'HASH' && !scalar(keys %$hash_or_file);
   return( isInitFile($hash_or_file) ? read_init($hash_or_file) : ref($hash_or_file) eq 'HASH' ? %$hash_or_file :
 	die(	"\nWBM initialization key \"$key\" has wrong format (see WBM documentation).\n",
 		"It is supposed to be a hash block statement or a path to an init file that exists,\nbut it is-\n",
@@ -481,9 +513,10 @@ sub make_runAttr
   if (ref $$runIO{MT_Code_Name}) {
 	### Make MT metadata for runoff using runIO data
     my %MT_param	  = %{ dclone($$runIO{MT_Code_Name}) };	$MT_param{Output_dir} =~ s/\/$//;
-       $MT_param{MT_ID}	  = $$runIO{ID}		unless  defined	$MT_param{MT_ID};
+       $MT_param{MT_ID}	  = $$runIO{ID}		unless	defined	$MT_param{MT_ID};
+       $MT_param{MT_ID}	  = $$runIO{ID}		unless		$MT_param{MT_ID};
        $MT_param{MT_ID}	 .= '_runoff'		unless		$MT_param{MT_ID} =~ m/_runoff$/;
-       $$runIO{Project}	  = 'My project'	unless  defined	$$runIO{Project};
+       $$runIO{Project}	  = 'My project'	unless	defined	$$runIO{Project};
 
     die "\nIllegal value of \"Time_Series\" key \"$MT_param{Time_Series}\" in \"MT_Code_Name block\". Aborting...\n\n"
 	if $MT_param{Time_Series} && $MT_param{Time_Series} !~ m/daily(\{\d+\})*|daily\[([\d,]+)(lastDay)*\]|monthly/;
@@ -543,19 +576,37 @@ sub make_runAttr
 
 #######################################################################
 
-sub make_list_out
+sub make_list_out	### NB - called early in WBM where $$runIO{re}{CROP}, etc. are added
 {
-  my ($runIO)	= @_;
-  my  @list		= grep m/\w+/, split(m/\s+/,$$runIO{Output_vars});	# "grep" removes blank vars
-  my  @wbm_list		= get_wbm_var_list();
-  my  %par		= read_hashes($path{WBM_varAttr});	### Read hashes for WBM output variables
+  my ($runIO, $set)	= @_;
+	      $set    //= 'Output_vars';
+  die "\nUnknown set=\"$set\" in make_list_out(). Aborting...\n\n" if $set!~m/^(Output_vars|Output_vars_d)$/;
 
+		### Make daily output var string
+  if ($set eq 'Output_vars_d') {
+     my @list_m		      = grep m/\w+/, split(m/\s+/, $$runIO{'Output_vars_m'});	# "grep" removes blank vars
+     my @list_all	      = grep m/\w+/, split(m/\s+/, $$runIO{'Output_vars'});
+map{ my $a=$_; $$runIO{$set} .= "$a "	     unless List::Util::any{m/^$a$/} @list_m; } @list_all;
+  }
+		### Processing
+  my @list		= grep m/\w+/, split(m/\s+/,$$runIO{$set});	# "grep" removes blank vars
+  my @wbm_list		= get_wbm_var_list();
+  my %par		= read_hashes($path{WBM_varAttr});	### Read hashes for WBM output variables
+
+		### Make list of compound variable base strings
+  my @tag		= qw(CROP LAND);
+  my $re_str_crp	= sprintf("(%s)\$",join('|',map({$1 if m/^$tag[0](_\w+)/} grep(m/^$tag[0](?!_$tag[1])/,keys(%par)))));
+  my $re_str_crp_lnd	= sprintf("(%s)\$",join('|',map({$1 if  m/$tag[1](_\w+)/} grep(m/^$tag[0]_$tag[1]/,    keys(%par)))));
+  $$runIO{re}{CROP}	= qr($re_str_crp);
+  $$runIO{re}{CROP_LAND}= qr($re_str_crp_lnd);
+
+	########### Checking ###########
   foreach my $var (@list) {
-		### Exceptions for cheking output variables- Do not check these...
-    next if $var =~ m/(_irrigation|_irrDemand|_soilMoistFrac|_PET|_AET|_netIrrigation|_BW_ET|_GW_ET)$/;
+		### Exceptions for checking output variables- Do not check these...
+    next if $var =~ m/$$runIO{re}{CROP}/ || $var =~ m/$$runIO{re}{CROP_LAND}/;
 		### Check list of requested output variables
     die "\nRequested output variable \"$var\" does not exist in the WBM output list. Aborting...\n\n"
-	unless $var ~~ @wbm_list;
+	unless List::Util::any{m/^$var$/} @wbm_list;
 		### Check attributes for the output variables
     die "\nProblem: Variable \"$var\" is not found in the WBM variable table...\n".
 	"Please, add it to-\n\t$path{WBM_varAttr}\n\n" unless exists $par{$var};
@@ -563,8 +614,6 @@ sub make_list_out
 
   return @list;
 }
-
-#######################################################################
 
 sub get_wbm_var_list
 {
@@ -585,18 +634,378 @@ sub get_wbm_var_list
 
 #######################################################################
 
+sub crop_output_vars
+{
+  my ($list_out, $runIO, $runAttr, $tp, $set)  = @_;
+					$set //= 'Output_vars';
+  my  @varADD;
+  return unless List::Util::any{m/^CROP_/} @$list_out;
+
+		### Case of CROP_LAND_*
+  foreach my $var (@{dclone($list_out)}) {
+    next  if $var !~ m/^CROP_LAND_/;
+    $$runIO{$set} =~ s/\s*$var//;
+
+    my @varAdd;
+    foreach my $lnd (qw(irrCrop rfdCrop fallow)) { foreach my $crp (@{$$tp{$lnd}}) {
+     (my $VAR = $var) =~ s/CROP_LAND/$crp\_$lnd/;
+      push @varAdd, $VAR;
+    } }
+    my ($idx)	= grep $var eq $$list_out[$_], 0 .. $#$list_out;	# Find index of the $varOut
+    splice @$list_out, $idx, 1;						# Remove it from the @$list_out
+    push   @$list_out, @varAdd;						# and replace it with its set
+    push   @varADD,    @varAdd;
+  }
+		### Case of CROP_irr_
+  foreach my $var (@{dclone($list_out)}) {
+    next  if $var !~ m/^CROP_irr_/;
+    $$runIO{$set} =~ s/\s*$var//;
+
+    my $base	= substr($var,4);
+    my ($idx)	= grep $var eq $$list_out[$_], 0 .. $#$list_out;	# Find index of the $varOut
+    splice @$list_out, $idx, 1;						# Remove it from the @$list_out
+    my     @varAdd = map  $_.$base, @{$$tp{irrCrop}};			# and replace it with its set
+    push   @$list_out, @varAdd;
+    push   @varADD,    @varAdd;
+  }
+		### Case of CROP_rfd_
+  foreach my $var (@{dclone($list_out)}) {
+    next  if $var !~ m/^CROP_rfd_/;
+    $$runIO{$set} =~ s/\s*$var//;
+
+    my $base	= substr($var,4);
+    my ($idx)	= grep $var eq $$list_out[$_], 0 .. $#$list_out;	# Find index of the $varOut
+    splice @$list_out, $idx, 1;						# Remove it from the @$list_out
+    my     @varAdd = map  $_.$base, @{$$tp{rfdCrop}};			# and replace it with its set
+    push   @$list_out, @varAdd;
+    push   @varADD,    @varAdd;
+  }
+		### Case of CROP_*					# It sould not happen (?)
+  foreach my $var (@{dclone($list_out)}) {
+    next  if $var !~ m/^CROP_/;
+    $$runIO{$set} =~ s/\s*$var//;
+
+    my $base	= substr($var,4);
+    my ($idx)	= grep $var eq $$list_out[$_], 0 .. $#$list_out;	# Find index of the $varOut
+    splice @$list_out, $idx, 1;						# Remove it from the @$list_out
+    my     @varAdd = map  $_.$base, @{$$tp{irrCrop}};			# and replace it with this (???) set
+    push   @$list_out, @varAdd;
+    push   @varADD,    @varAdd;
+  }
+	### Add output variables to the Local MT
+  make_dataCube($runIO, $runAttr, \@varADD)	if $set eq 'Output_vars';
+}
+
+#######################################################################
+
+sub irrEquipArea_MT
+{
+  my ($runIO, $runAttr) = @_;
+
+	### Attributes for irrEquipArea
+  my  $irrEquipArea_attr		=  dclone( $runAttr);
+ map $$irrEquipArea_attr{$_}		=~ s/runoff(_\w)*/irrEquipArea/, keys(%$runAttr);
+     $$irrEquipArea_attr{Code_Name}    .= '_y';
+     $$irrEquipArea_attr{Data_Cube}	= '';
+     $$irrEquipArea_attr{Time_Series}	= 'yearly';
+     $$irrEquipArea_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;	my $start_year	= $1;
+     $$irrEquipArea_attr{End_Date}	=~ s/(\d{4}).+/$1-00-00/;	my $end_year	= $1;
+     $$irrEquipArea_attr{Legend_File}	= 'DarkGreen(0:1)';
+     $$irrEquipArea_attr{Name}		= 'Irrigation Equipped Area, yearly';
+     $$irrEquipArea_attr{Param_Name}	= 'Irrigation Equipped Area';
+     $$irrEquipArea_attr{Var_Name}	= 'irrEquipArea';
+     $$irrEquipArea_attr{Units}		= 'fraction';
+     $$irrEquipArea_attr{Var_Scale}	= 1;
+     $$irrEquipArea_attr{Orig_Units}	= 'fraction';
+     $$irrEquipArea_attr{Round}		= '%.4f';
+     $$irrEquipArea_attr{Bands}		= $end_year - $start_year + 1;
+     $$irrEquipArea_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/irrEquipArea/irrEquipArea.nc;";
+
+  write_MT($$runIO{Output_MT}, $irrEquipArea_attr);
+}
+
+#######################################################################
+
+sub permafrost_MT
+{
+  my ($runIO, $runAttr) = @_;
+
+	### Attributes for permafrost mask
+  my  $pmf_mask_attr			=  dclone( $runAttr);
+ map $$pmf_mask_attr{$_}		=~ s/runoff(_\w)*/permafrost_mask/, keys(%$runAttr);
+     $$pmf_mask_attr{Code_Name}        .= '_y';
+     $$pmf_mask_attr{Data_Cube}		= '';
+     $$pmf_mask_attr{Time_Series}	= 'yearly';
+     $$pmf_mask_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;	my $start_year	= $1;
+     $$pmf_mask_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;	my $end_year	= $1;
+     $$pmf_mask_attr{Legend_File}	= 'DarkBlue(0:1)';
+     $$pmf_mask_attr{Legend_Img}	= 'empty.png';
+     $$pmf_mask_attr{Name}		= 'Permafrost mask, yearly';
+     $$pmf_mask_attr{Param_Name}	= 'Permafrost mask';
+     $$pmf_mask_attr{Var_Name}		= 'permafrost_mask';
+     $$pmf_mask_attr{Units}		= '';
+     $$pmf_mask_attr{Var_Scale}		= 1;
+     $$pmf_mask_attr{Orig_Units}	= '';
+     $$pmf_mask_attr{Round}		= '%d';
+     $$pmf_mask_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_mask_attr{Shade_Default}	= 'hide:0:0';
+     $$pmf_mask_attr{File_Path}		= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_mask_attr);
+
+	### Attributes for permafrost thickness
+  my  $pmf_thick_attr			=  dclone( $runAttr);
+ map $$pmf_thick_attr{$_}		=~ s/runoff(_\w)*/permafrost_thickness/, keys(%$runAttr);
+     $$pmf_thick_attr{Code_Name}       .= '_y';
+     $$pmf_thick_attr{Data_Cube}	= '';
+     $$pmf_thick_attr{Time_Series}	= 'yearly';
+     $$pmf_thick_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_thick_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_thick_attr{Legend_File}	= 'DarkBlue(0:25)';
+     $$pmf_thick_attr{Name}		= 'Permafrost thickness, yearly';
+     $$pmf_thick_attr{Param_Name}	= 'Permafrost thickness';
+     $$pmf_thick_attr{Var_Name}		= 'permafrost_thickness';
+     $$pmf_thick_attr{Units}		= 'm';
+     $$pmf_thick_attr{Var_Scale}	= 1;
+     $$pmf_thick_attr{Orig_Units}	= 'm';
+     $$pmf_thick_attr{Round}		= '%.3f';
+     $$pmf_thick_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_thick_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_thick_attr);
+
+	### Attributes for permafrost depth
+  my  $pmf_depth_attr			=  dclone( $runAttr);
+ map $$pmf_depth_attr{$_}		=~ s/runoff(_\w)*/permafrost_depth/, keys(%$runAttr);
+     $$pmf_depth_attr{Code_Name}       .= '_y';
+     $$pmf_depth_attr{Data_Cube}	= '';
+     $$pmf_depth_attr{Time_Series}	= 'yearly';
+     $$pmf_depth_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_depth_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_depth_attr{Legend_File}	= 'DarkBlue(0:25)';
+     $$pmf_depth_attr{Name}		= 'Depth of permafrost bottom, yearly';
+     $$pmf_depth_attr{Param_Name}	= 'Permafrost depth';
+     $$pmf_depth_attr{Var_Name}		= 'permafrost_depth';
+     $$pmf_depth_attr{Units}		= 'm';
+     $$pmf_depth_attr{Var_Scale}	= 1;
+     $$pmf_depth_attr{Orig_Units}	= 'm';
+     $$pmf_depth_attr{Round}		= '%.3f';
+     $$pmf_depth_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_depth_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_depth_attr);
+
+	### Attributes for permafrost base
+  my  $pmf_base_attr			=  dclone( $runAttr);
+ map $$pmf_base_attr{$_}		=~ s/runoff(_\w)*/permafrost_base/, keys(%$runAttr);
+     $$pmf_base_attr{Code_Name}       .= '_y';
+     $$pmf_base_attr{Data_Cube}	= '';
+     $$pmf_base_attr{Time_Series}	= 'yearly';
+     $$pmf_base_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_base_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_base_attr{Legend_File}	= 'DarkBlue(0:25)';
+     $$pmf_base_attr{Name}		= 'Depth of permafrost base, yearly';
+     $$pmf_base_attr{Param_Name}	= 'Permafrost base';
+     $$pmf_base_attr{Var_Name}		= 'permafrost_base';
+     $$pmf_base_attr{Units}		= 'm';
+     $$pmf_base_attr{Var_Scale}	= 1;
+     $$pmf_base_attr{Orig_Units}	= 'm';
+     $$pmf_base_attr{Round}		= '%.3f';
+     $$pmf_base_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_base_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_base_attr);
+
+	### Attributes for active layer depth
+  my  $acl_depth_attr			=  dclone( $runAttr);
+ map $$acl_depth_attr{$_}		=~ s/runoff(_\w)*/active_layer_depth/, keys(%$runAttr);
+     $$acl_depth_attr{Code_Name}       .= '_y';
+     $$acl_depth_attr{Data_Cube}	= '';
+     $$acl_depth_attr{Time_Series}	= 'yearly';
+     $$acl_depth_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$acl_depth_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$acl_depth_attr{Legend_File}	= 'DarkBlue(0:10)';
+     $$acl_depth_attr{Name}		= 'Active layer depth, yearly';
+     $$acl_depth_attr{Param_Name}	= 'Active layer depth';
+     $$acl_depth_attr{Var_Name}		= 'active_layer_depth';
+     $$acl_depth_attr{Units}		= 'm';
+     $$acl_depth_attr{Var_Scale}	= 1;
+     $$acl_depth_attr{Orig_Units}	= 'm';
+     $$acl_depth_attr{Round}		= '%.3f';
+     $$acl_depth_attr{Bands}		= $end_year - $start_year + 1;
+     $$acl_depth_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $acl_depth_attr);
+
+	### Attributes for active layer jDay
+  my  $acl_jDay_attr			=  dclone( $runAttr);
+ map $$acl_jDay_attr{$_}		=~ s/runoff(_\w)*/active_layer_jDay/, keys(%$runAttr);
+     $$acl_jDay_attr{Code_Name}        .= '_y';
+     $$acl_jDay_attr{Data_Cube}		= '';
+     $$acl_jDay_attr{Time_Series}	= 'yearly';
+     $$acl_jDay_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$acl_jDay_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$acl_jDay_attr{Legend_File}	= 'DarkRed(0:360)';
+     $$acl_jDay_attr{Name}		= 'Active layer day of year, yearly';
+     $$acl_jDay_attr{Param_Name}	= 'Active jDay';
+     $$acl_jDay_attr{Var_Name}		= 'active_layer_jDay';
+     $$acl_jDay_attr{Units}		= 'Jday';
+     $$acl_jDay_attr{Var_Scale}		= 1;
+     $$acl_jDay_attr{Orig_Units}	= 'm';
+     $$acl_jDay_attr{Round}		= '%d';
+     $$acl_jDay_attr{Bands}		= $end_year - $start_year + 1;
+     $$acl_jDay_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $acl_jDay_attr);
+
+	### Attributes for permafrost type
+  my  $pmf_type_attr			=  dclone( $runAttr);
+ map $$pmf_type_attr{$_}		=~ s/runoff(_\w)*/permafrost_type/, keys(%$runAttr);
+     $$pmf_type_attr{Code_Name}        .= '_y';
+     $$pmf_type_attr{Data_Cube}		= '';
+     $$pmf_type_attr{Time_Series}	= 'yearly';
+     $$pmf_type_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_type_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_type_attr{Legend_File}	= 'RainbowBR(1:4)';
+     $$pmf_type_attr{Name}		= 'Permafrost type, yearly';
+     $$pmf_type_attr{Param_Name}	= 'Permafrost type';
+     $$pmf_type_attr{Var_Name}		= 'permafrost_type';
+     $$pmf_type_attr{Units}		= 'class';
+     $$pmf_type_attr{Var_Scale}		= 1;
+     $$pmf_type_attr{Orig_Units}	= 'class';
+     $$pmf_type_attr{Round}		= '%d';
+     $$pmf_type_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_type_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_type_attr);
+}
+
+#######################################################################
+
+sub permafrostGI_MT
+{
+  my ($runIO, $runAttr) = @_;
+
+	### Attributes for permafrost subsidence
+  my  $pmf_subs_attr			=  dclone( $runAttr);
+ map $$pmf_subs_attr{$_}		=~ s/runoff(_\w)*/pmf_subsidence/, keys(%$runAttr);
+     $$pmf_subs_attr{Code_Name}        .= '_y';
+     $$pmf_subs_attr{Data_Cube}		= '';
+     $$pmf_subs_attr{Time_Series}	= 'yearly';
+     $$pmf_subs_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;	my $start_year	= $1;
+     $$pmf_subs_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;	my $end_year	= $1;
+     $$pmf_subs_attr{Legend_File}	= 'DarkRed(0:1)';
+     $$pmf_subs_attr{Name}		= 'Total permafrost subsidence, yearly';
+     $$pmf_subs_attr{Param_Name}	= 'Permafrost subsidence';
+     $$pmf_subs_attr{Var_Name}		= 'pmf_subsidence';
+     $$pmf_subs_attr{Units}		= 'm';
+     $$pmf_subs_attr{Var_Scale}		= 1;
+     $$pmf_subs_attr{Orig_Units}	= 'm';
+     $$pmf_subs_attr{Round}		= '%.3f';
+     $$pmf_subs_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_subs_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_subs_attr);
+
+	### Attributes for permafrost ground ice drain from top
+  my  $pmf_ctop_attr			=  dclone( $runAttr);
+ map $$pmf_ctop_attr{$_}		=~ s/runoff(_\w)*/drain_count_top/, keys(%$runAttr);
+     $$pmf_ctop_attr{Code_Name}        .= '_y';
+     $$pmf_ctop_attr{Data_Cube}		= '';
+     $$pmf_ctop_attr{Time_Series}	= 'yearly';
+     $$pmf_ctop_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_ctop_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_ctop_attr{Legend_File}	= 'RainbowBR(1:3)';
+     $$pmf_ctop_attr{Name}		= 'Annual count of ground ice drain from top, yearly';
+     $$pmf_ctop_attr{Param_Name}	= 'Permafrost drain count';
+     $$pmf_ctop_attr{Var_Name}		= 'drain_count_top';
+     $$pmf_ctop_attr{Units}		= 'count';
+     $$pmf_ctop_attr{Var_Scale}		= 1;
+     $$pmf_ctop_attr{Orig_Units}	= 'count';
+     $$pmf_ctop_attr{Round}		= '%d';
+     $$pmf_ctop_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_ctop_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_ctop_attr);
+
+	### Attributes for permafrost ground ice drain from bottom
+  my  $pmf_cbtm_attr			=  dclone( $runAttr);
+ map $$pmf_cbtm_attr{$_}		=~ s/runoff(_\w)*/drain_count_btm/, keys(%$runAttr);
+     $$pmf_cbtm_attr{Code_Name}        .= '_y';
+     $$pmf_cbtm_attr{Data_Cube}		= '';
+     $$pmf_cbtm_attr{Time_Series}	= 'yearly';
+     $$pmf_cbtm_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_cbtm_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_cbtm_attr{Legend_File}	= 'RainbowBR(1:3)';
+     $$pmf_cbtm_attr{Name}		= 'Annual count of ground ice drain from bottom, yearly';
+     $$pmf_cbtm_attr{Param_Name}	= 'Permafrost drain count';
+     $$pmf_cbtm_attr{Var_Name}		= 'drain_count_btm';
+     $$pmf_cbtm_attr{Units}		= 'count';
+     $$pmf_cbtm_attr{Var_Scale}		= 1;
+     $$pmf_cbtm_attr{Orig_Units}	= 'count';
+     $$pmf_cbtm_attr{Round}		= '%d';
+     $$pmf_cbtm_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_cbtm_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_cbtm_attr);
+
+	### Attributes for permafrost ground ice drain depth from top
+  my  $pmf_dtop_attr			=  dclone( $runAttr);
+ map $$pmf_dtop_attr{$_}		=~ s/runoff(_\w)*/drain_count_top/, keys(%$runAttr);
+     $$pmf_dtop_attr{Code_Name}        .= '_y';
+     $$pmf_dtop_attr{Data_Cube}		= '';
+     $$pmf_dtop_attr{Time_Series}	= 'yearly';
+     $$pmf_dtop_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_dtop_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_dtop_attr{Legend_File}	= 'RainbowBR(0:10)';
+     $$pmf_dtop_attr{Name}		= 'Annual depth of ground ice drain from top, yearly';
+     $$pmf_dtop_attr{Param_Name}	= 'Permafrost drain depth';
+     $$pmf_dtop_attr{Var_Name}		= 'drain_depth_top';
+     $$pmf_dtop_attr{Units}		= 'm';
+     $$pmf_dtop_attr{Var_Scale}		= 1;
+     $$pmf_dtop_attr{Orig_Units}	= 'm';
+     $$pmf_dtop_attr{Round}		= '%d';
+     $$pmf_dtop_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_dtop_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_dtop_attr);
+
+	### Attributes for permafrost ground ice drain depth from bottom
+  my  $pmf_dbtm_attr			=  dclone( $runAttr);
+ map $$pmf_dbtm_attr{$_}		=~ s/runoff(_\w)*/drain_depth_btm/, keys(%$runAttr);
+     $$pmf_dbtm_attr{Code_Name}        .= '_y';
+     $$pmf_dbtm_attr{Data_Cube}		= '';
+     $$pmf_dbtm_attr{Time_Series}	= 'yearly';
+     $$pmf_dbtm_attr{Start_Date}	=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_dbtm_attr{End_Date}		=~ s/(\d{4}).+/$1-00-00/;
+     $$pmf_dbtm_attr{Legend_File}	= 'RainbowBR(0:10)';
+     $$pmf_dbtm_attr{Name}		= 'Annual depth of ground ice drain from bottom, yearly';
+     $$pmf_dbtm_attr{Param_Name}	= 'Permafrost drain depth';
+     $$pmf_dbtm_attr{Var_Name}		= 'drain_depth_btm';
+     $$pmf_dbtm_attr{Units}		= 'm';
+     $$pmf_dbtm_attr{Var_Scale}		= 1;
+     $$pmf_dbtm_attr{Orig_Units}	= 'm';
+     $$pmf_dbtm_attr{Round}		= '%d';
+     $$pmf_dbtm_attr{Bands}		= $end_year - $start_year + 1;
+     $$pmf_dbtm_attr{File_Path}	= "(1e20,1e5):$$runIO{Output_dir}/yearly/permafrost/permafrost.nc;";
+
+  write_MT($$runIO{Output_MT}, $pmf_dbtm_attr);
+}
+
+#######################################################################
+
 sub make_GW_BW_output		### Green/Blue water output aggregations
 {
   my ($sMoistGr, $sMoistGrET, $sMoist, $sMoistET, $landFrac, $list_out) = @_;
   my ($sMoistGR, $sMoistBL,   $GW_ET,  $BW_ET)	= (0,0,0,0);
 
-  if (m/(sMoistGr|sMoistBl)$/ ~~ @$list_out) {
+  if (List::Util::any{m/(sMoistGr|sMoistBl)$/} @$list_out) {
     foreach my $lnd (sort keys %$landFrac) { foreach my $tp (sort keys %{$$landFrac{$lnd}}) {	### ADDED SORT-NEED!
       next if $lnd =~ m/slc/i;		# $lnd keys are supposed to be from %land hash, not from %landFrac
       $sMoistGR	+= $$sMoistGr{$lnd}{$tp} * $$landFrac{$lnd}{$tp};
       $sMoistBL	+=($$sMoist  {$lnd}{$tp} - $$sMoistGr{$lnd}{$tp}) * $$landFrac{$lnd}{$tp};
   }}}
-  if (m/(GW_ET|BW_ET)$/ ~~ @$list_out) {
+  if (List::Util::any{m/(GW_ET|BW_ET)$/} @$list_out) {
     foreach my $lnd (sort keys %$landFrac) { foreach my $tp (sort keys %{$$landFrac{$lnd}}) {	### ADDED SORT-NEED!
       next if $lnd =~ m/slc/i;		# $lnd keys are supposed to be from %land hash, not from %landFrac
       $GW_ET	+= $$sMoistGrET{$lnd}{$tp} * $$landFrac{$lnd}{$tp};
@@ -644,15 +1053,23 @@ sub make_dataCube
      $bands[1]	= 1			if $hourly;
   my @path	= dc_path($$attrib{File_Path},$hourly,$daily,$monthly);
   my %par	= read_hashes($path{WBM_varAttr});	### Read hashes for WBM output variables
-  my $pol_str	= $$runIO{PostProcessing}{Polygon_Aggregation}{IDs}
-	if ref(   $$runIO{PostProcessing}) && ref($$runIO{PostProcessing}{Polygon_Aggregation});
-  my @pol_str	= split m/\s+/,$pol_str if $pol_str;
-  my @pol_ID	= map -e $_ ? read_init($_)->{Code_Name} : $_, @pol_str;
+  my $pol_str	= 'country_6min riverbasinmask_207 ' .	# Required for Web-RIMS TS graph to work
+		 (ref     $$runIO{PostProcessing} &&
+		  ref     $$runIO{PostProcessing}{Polygon_Aggregation} &&
+		  defined $$runIO{PostProcessing}{Polygon_Aggregation}{IDs} ?
+			  $$runIO{PostProcessing}{Polygon_Aggregation}{IDs} : '');
+  my @pol_str	= uniq_list(split m/\s+/, $pol_str);	# Remove duplicates in polygon aggregation list
+  #my @pol_ID	= map -e $_ ? read_init($_)->{Code_Name} : $_, @pol_str;
+  # 2026-11-23 (SZ): help with DeepThought (Claude).  Fix mapping precedence when list includes both IDs (country_6min riverbasinmask_207) AND init files.
+  my @pol_ID = map { -e \$_ ? read_init(\$_)->{Code_Name} : \$_ } @pol_str;
+  my @var_m	= grep(m/\w+/, split(m/\s+/, $$runIO{Output_vars_m}));
 
 		### Process and write to file Magic Table entries
   foreach my $var (defined($varAdd) ? @$varAdd : grep(m/\w+/, split(m/\s+/, $$runIO{Output_vars}))) {
     next if  $var =~ m/Msk$/;					# Skip  Spatial Masks base variables
+    next if  $var =~ m/^CROP_/;					# Skip  Crop base variables
 
+		### Special case handling
     if ($var =~ m/^(\w+Msk)_/) {			### Case of Spatial Masks
       $par{$var}  = dclone($par{$1});				# Clone Spatial Masks base attributes
       my ($id, $name)	= @{$$rnffID[$n++%($#$rnffID+1)]};	# Fill up "Full_name"
@@ -663,14 +1080,30 @@ sub make_dataCube
       $par{$var}	    = dclone($par{$1});			# Clone Spatial Masks base attributes
       $par{$var}{Full_name}.= ", cycle $2";
     }
+    if ($var =~ m/^(\w+)$$runIO{re}{CROP}/) {		### Case of crops
+      my $crop = $1;
+      $par{$var}	    = dclone($par{'CROP'.$2});		# Clone crop base attributes
+      $par{$var}{Full_name} =~ s/_CROP_/$crop/;
+    }
+    if ($var =~ m/^(\w+)$$runIO{re}{CROP_LAND}/) {	### Case of crops and land
+      my  $CROP = $1;
+      my ($crop,$land) = $CROP =~ m/(\w+)_(irrCrop|rfdCrop|fallow)/;
+      $par{$var}	    = dclone($par{'CROP_LAND'.$2});	# Clone crop base attributes
+      $par{$var}{Full_name} =~ s/_CROP_/$crop/;
+      $par{$var}{Full_name} =~ s/_LAND_/$land/;
+    }
+
     die "\nProblem: Variable \"$var\" is not found in the WBM variable table...\n".
 	"Please, add it to-\n\t$path{WBM_varAttr}\n\n" unless exists $par{$var};
 
    (my $data_cube = $$attrib{Data_Cube}) =~ s/runoff$/$var/;
+    my $m_flag	  = List::Util::any{m/^$var$/} @var_m;	### Flag for monthly output var
 
     for (my $i=0; $i<=6; $i++ ) {
-      next if !$hourly  &&  $i==0;		### hourly  WBM data
-      next if  $monthly && ($i==1 || $i==4);	### monthly WBM data
+      my $i_flag  = List::Util::any{m/^$i$/} (0,1,4);	### Flag for monthly output position
+      next if !$hourly  &&  $i==0;			### hourly  WBM data
+      next if  $monthly && ($i==1 || $i==4);		### monthly WBM data
+      next if  $m_flag  &&  $i_flag;			### monthly output variable
       my $ind  = $i==0?0: ($i -1) % 3;
       my %meta = %$attrib;	# Clone it
 
@@ -695,19 +1128,24 @@ sub make_dataCube
       $meta{Processing}		= $$attrib{Processing}	if  $i==1  && $$attrib {Processing};
       $meta{Processing}	       .=($meta   {Processing}  ? ':':'')  .  $par{$var}{Processing};
      ($meta{File_Path}		= $path[$i]) =~ s/_VAR_/$var/;
-      $meta{Polygon_Aggregation}= join ' ',
-	map("$_:$$runIO{Output_dir}/spatial_agg/$meta{Code_Name}.$_.nc;", @pol_ID);
+      $meta{Polygon_Aggregation}= join ' ', map("$_:$$runIO{Output_dir}/spatial_agg/$meta{Code_Name}.$_.nc;", @pol_ID);
+  map $meta{$_}			= $par{$var}{$_}, qw(Creator Version Citation Date License AssociatedCode DOI WMS Notes);
 
 		### Write attributes to MT file
       write_MT($$runIO{Output_MT}, \%meta);
     }
   }
+  irrEquipArea_MT($runIO,$attrib) if !defined($varAdd) && $$runIO{Irrigation};
+  permafrost_MT  ($runIO,$attrib) if !defined($varAdd) && $$runIO{Permafrost};
+  permafrostGI_MT($runIO,$attrib) if !defined($varAdd) && $$runIO{Permafrost} && $$runIO{Permafrost}{grndIce_VIC};
+
 		### Write empty line to MT file to separate output from input
   open (FILE,">>$$runIO{Output_MT}") or die "Couldn't open $$runIO{Output_MT}, $!";
     print FILE "\n",$inVars;
   close FILE;
 		### Write polygon mask attributes to MT file
-  map attrib($_,[$$runIO{Input_MT},$$runIO{Output_MT}]), @pol_str;
+  map s/_ZERO_//, @pol_str;
+  map attrib($_,[$$runIO{Input_MT},$$runIO{Output_MT}]),@pol_str;
 }
 
 sub dc_dates
@@ -768,17 +1206,19 @@ sub uniq_list { my %seen; grep !$seen{$_}++, @_; }
 #######################################################################
 #######################################################################
 
-sub GDAL_FileCheck
-{			### Check if it is a GDAL readable file
-  my $file  = shift;
-  my $check = -e ($file =~ m/:(.+):/ ? $1 : $file) && eval {
-      open STDERR, ">&NEWERR";
-	$_ = Geo::GDAL::FFI::Open($file);
-      open STDERR, ">&OLDERR";
-  };
-  open STDERR, ">&OLDERR";	# Must be reset after eval, if eval fails.
-  return $check;
-}
+# sub GDAL_FileCheck
+# {			### Check if it is a GDAL readable file
+  # my $file  = do_glob(shift);
+  # return 1 if $file =~ m/https?:\//i;	# Cloud file
+
+  # my $check = (($file =~ m{/vsi|://}) || -e ($file =~ m/:(.+):/ ? $1 : $file)) && eval {
+      # open STDERR, ">&NEWERR";
+	# $_ = Geo::GDAL::FFI::Open($file);
+      # open STDERR, ">&OLDERR";
+  # };
+  # open STDERR, ">&OLDERR";	# Must be reset after eval, if eval fails.
+  # return $check;
+# }
 
 #######################################################################
 
@@ -806,7 +1246,9 @@ sub read_Layer
   my $resample	= set_default( $$options{RESAMPLE},	1);	# 1- bi-linear interpolation sampling
   my $patch_val	= set_default( $$options{PATCH_VALUE},	undef);
   my $dSetOpt	= set_default( $$options{DATASET_OPT},	undef);
+  my $skipUndef	= set_default( $$options{SKIP_UNDEF},	undef);	# Skip undef input ($str) and do not report error
   my $inputKey	= set_default( $$options{KEY},		undef);	# Optional input key to report input error
+  return undef	if $skipUndef && !$str;
 
 		### Number
   return $str if isNumber($str);
@@ -851,8 +1293,6 @@ sub read_dateLayer
 	($dataSet->decadal && substr($date,0,3) eq substr($dataSet->{date},0,3)) );
   }
 			### Read date layer
-# $dataSet->{spDelta} = 0;					# DELETE in 2023
-# my $new_spool = 1;						# DELETE in 2023
   my $data;
   if ($spool_dir) {
     my $dir  = $spool_dir.$dataSet->{ID}.($patchFlag ? '_'.$patch_val->{MT_attrib}{Code_Name} : '');
@@ -861,24 +1301,15 @@ sub read_dateLayer
       mkpath($dir,0,0775) or die "Cannot make directory...\n$dir\n";
     }
     if (-e $file) {
-# if ($new_spool) {						# DELETE in 2023
-# printf "Read DATASET ID = %s\n", $dataSet->{ID};		# DELETE in 2023
       $data = spoolFile_read($file, $ext, $dataSet);
-# } else {							# DELETE in 2023
-      # $data = readflex($file);				# DELETE in 2023
-# }								# DELETE in 2023
     } else {
 		######################################
 		### Case of no-Delta spool write
-      if (!$dataSet->{spDelta} || $date =~ m/-01$/) {
+      if (!$dataSet->{spDelta} || $date =~ m/-01$/) {		### NB - Hourly datasets have spDelta set to False
 	$data =	read_GDAL($ext,$dataSet  ->{MT_attrib},$resample,$dataSet  ->dateLayer($date,$DtSrchOpt), $patchFlag ?
 		read_GDAL($ext,$patch_val->{MT_attrib},$resample,$patch_val->dateLayer($date,$DtSrchOpt), $PATCH_val):
 													  $patch_val);
-# if ($new_spool) {						# DELETE in 2023
 	writeflex($file, $data->flat->index($$ext{indx}));
-# } else {							# DELETE in 2023
-	# writeflex($file, $data);	$$ext{spool_writes}++;	# DELETE in 2023
-# }								# DELETE in 2023
       } else {
 		######################################
 		### Case of Delta spool write
@@ -932,7 +1363,9 @@ sub spoolFile_read
 			zeroes($data->type,$$ext{ncols},$$ext{nrows})->copybad($$ext{mask});
 
 	### Case of no-Delta
-  if (!defined($idx)) {
+  if (defined($idx)) {
+    $DATA->flat->index($idx) += $data; }
+  else {
     $DATA->flat->index($$ext{indx}) .= $data;
     return $DATA;
   }
@@ -945,9 +1378,9 @@ sub spoolFile_read
     $DATA->flat->index($$ext{indx}) .= readflex($FILE);
     @date_prev	= (@date[0,1],1);
   }		### Apply Delta to the previous day(s)
-  for (my $day=$date_prev[2]+1; $day<=$date[2]; $day++) {
+  for (my $day=$date_prev[2]+1; $day<=$date[2]-1; $day++) {	# $date[2]-1 is to avoid reading same file again
     $FILE	=~ s/\d{2}\.dat/sprintf("%02d",$day).".dat"/e;
-   ($data,$idx) = readflex($FILE) if $FILE ne $file;	# Avoid reading same file again
+   ($data,$idx) = readflex($FILE);
     $DATA->flat->index($idx) += $data;
   }
 
@@ -1017,10 +1450,15 @@ sub read_climate_bias
 #######################################################################
 
 sub read_GDAL
-
 {
-  my ($extent,$meta,$resample,$file,$b,$patch_value) = @_;
- (my  $file_s = $file)	=~ s/.+:(.+):.+/$1/;
+  my ($extent, $meta, $resample, $file, $b, $patch_value, $options) = @_;
+      $b	=  1	unless $b;
+      $file	= spool_cloud_file($file, $meta);
+ (my  $file_s	= do_glob($file)) =~ s/^\w+:(.+):.+/$1/;
+  my  $http	= $file_s =~ m/https?:\//i;
+
+			### Options
+  my $inputKey	= set_default( $$options{KEY},	undef);	# Optional input key to report input error
 
 		### Set default metadata values, e.g. it can be empty hash
   $$meta{Var_Scale}	= 1		unless $$meta{Var_Scale};
@@ -1029,9 +1467,10 @@ sub read_GDAL
   $$meta{Processing}	= ''		unless $$meta{Processing};
 
 		### Check input file string
-  die "\nNo file path to read is given (in read_GDAL). Aborting...\n\n"			unless length	$file_s;
-  die "\nRequested file (in read_GDAL)-\n  $file_s\ndoes not exist. Aborting...\n\n"	unless -e	$file_s;
-  die "\nRequested file (in read_GDAL)-\n  $file_s\nhas extension of a shape file," .
+  my $key_str	= $inputKey ? ", key = \"$inputKey\"" : '';
+  die "\nNo file path to read is given (in read_GDAL$key_str). Aborting...\n\n"		     unless length      $file_s;
+  die "\nRequested file (in read_GDAL$key_str)-\n  $file_s\ndoes not exist. Aborting...\n\n" unless $http || -e $file_s;
+  die "\nRequested file (in read_GDAL$key_str)-\n  $file_s\nhas extension of a shape file," .
 	" but Processing metadata does not indicate\"polygon\" flag. Aborting...\n\n"
 		if $file_s =~ m/\.shp/i && $$meta{Processing} !~ /polygon/i;
 
@@ -1040,17 +1479,27 @@ sub read_GDAL
   my $tmp_file	= $tmp_obj->filename;	# Do not combine with the line above otherwise it will fail in forks
 
 		### Build extent string
-  my  $extents	= sprintf "%f %f %f %f", $$extent{xllcorner}, $$extent{yllcorner},
+  my $extents	= sprintf "%f %f %f %f", $$extent{xllcorner}, $$extent{yllcorner},
 	$$extent{xllcorner}+$$extent{cellsizeX}*$$extent{ncols},
 	$$extent{yllcorner}+$$extent{cellsizeY}*$$extent{nrows};
+  my $bounds	= "-q -ts $$extent{ncols} $$extent{nrows} -te $extents";
 
-		### Build resample string
+		### Build geotransform option string
+  my $GT	= join(' ', @{$$extent{gTransform}});
+  my $do_add_gt	= $GDAL_VERSION_NUM > 3.4 && $GDAL_VERSION_NUM < 3.8;
+  my $gt_Opt	= $GDAL_VERSION_NUM < 3.8 ? '' : "-a_gt $GT";
+
+		### Build resample string (input argument "$resample" can be number or word)
 		#    0      1       2        3         4       5     6    7   8   9  10 11
   my @resample = qw/near bilinear cubic cubicspline lanczos average mode max min med Q1 Q3/;
+  unless   ( isNumber($resample) ) {
+  my %resample = map(($resample[$_]=>$_), 0..$#resample);	# Invert resample hash
+     $resample =      $resample{lc($resample)}; }
+  my $ot       =     !$resample || $resample==6 ? '' : '-ot Float32 -wt Float32';
 
 		### Populate metadata if not provided in the Magic Table, e.g. case of non-MagicTable files
-  my $varName		= $$meta{Var_Name}   ? $$meta{Var_Name}   : $file =~ m/.+:.+:(.+)/ ? $1 : '';
-  my $processing	= $$meta{Processing} ? $$meta{Processing} : $file =~ m/(.+):.+:.+/ ? $1 : '';
+  my $varName		= $$meta{Var_Name}   ? $$meta{Var_Name}   : $file =~ m/^\w+:.+:(.+)/ ? $1 : '';
+  my $processing	= $$meta{Processing} ? $$meta{Processing} : $file =~ m/(\w+):.+:.+/ ? $1 : '';
 
 		### Get NetCDF data compression and NODATA
   my($netcdf_scale, $netcdf_offset, $netcdf_nodata) =
@@ -1059,25 +1508,31 @@ sub read_GDAL
 	($processing=~m/nodata=([-+e\.\d]+)/i)	? "-srcnodata $1 -dstnodata -9999" :
 	 defined( $netcdf_nodata )		? "-srcnodata $netcdf_nodata -dstnodata $netcdf_nodata" : '';
 				# The line above is not needed for GDAL v. 2.2.2 (released 2017/09/15) and later
-		### Get Polygon Attribute Name (shape file dataset)
-  my $pol_var	= $varName =~ m/_YEAR_|_MONTH_|_DAY_|_HOUR_|_MIN_/ ? $b : $varName	if $processing=~m/polygon/i;
+  my $gdal_warp;
+		### Polygon/shape file GDAL warping command string preparation
+  if($processing=~ m/polygon/i) {
+    my $jsonExt	= $file_s	=~ m/(\.\w*json)$/i ? $1 : undef;
+    my $pol_var	= $varName	=~ m/_YEAR_|_MONTH_|_DAY_|_HOUR_|_MIN_/ ? $b : $varName;
+    my($l_name,   $format,$ext)	=  $jsonExt ? 
+	(basename($file_s,$jsonExt), 'GeoJSON',		'json') :	# Add more formats, if needed
+	(basename($tmp_file	  ), 'ESRI Shapefile',	'shp' );
+    die "\nVariable/attribute \"$pol_var\" does not exists in the shape/JSON file$key_str:\n\t$file_s\n.Aborting...\n\n"
+	if `$$PATH{ogrinfo} -ro -so -al $file_s | grep $pol_var` !~ m/$pol_var:/;
 
+    $gdal_warp	=
+	"$$PATH{ogr2ogr} -f \"$format\" -s_srs \"$$meta{Projection}\" -t_srs \"$$extent{projection}\" -skipfailures $tmp_file.$ext $file_s;" .
+	"$$PATH{gdal_rasterize} -of gtiff $bounds -a_nodata -9999 -a $pol_var -l $l_name $tmp_file.$ext $tmp_file.tif";
+  } else {
+		### Raster file GDAL warping command string preparation
+    $gdal_warp	=
+	"$$PATH{gdal_translate} -of VRT -b $b  $gt_Opt \"$file\" $tmp_file.vrt;".
+	( $do_add_gt		 ? "$$PATH{add_gt} $GT $tmp_file.vrt;" : '').
+	(($processing=~m/flip/i) ? "$$PATH{flip_nc}    $tmp_file.vrt;" : '').
+	(($processing=~m/pm0/i)  ? "$$PATH{shift_pm}   $tmp_file.vrt;" : '').
+	"$$PATH{gdalwarp} $ot -of gtiff -multi -s_srs \"$$meta{Projection}\" -t_srs \"$$extent{projection}\" $bounds -r $resample[$resample] $nodataStr $tmp_file.vrt $tmp_file.tif";
+  }
 		### Perform GDAL warping
-  my $bounds	= "-q -ts $$extent{ncols} $$extent{nrows} -te $extents";
-  my($l_name, $poly_format, $suf) = $processing !~ m/polygon/i ? undef :
-	($file_s =~ m/\.json$/i ? (basename($file_s,".json"),	'GeoJSON',	  'json') :	# Add more formats if needed
-				  (basename($tmp_file),	'ESRI Shapefile', 'shp'));
-  my $gdal_warp	= ($processing=~m/polygon/i) ?
-			### Shape  Files
-	"$$PATH{ogr2ogr} -f \"$poly_format\" -s_srs \"$$meta{Projection}\" -t_srs \"$$extent{projection}\" -skipfailures $tmp_file.$suf $file_s;".
-	"$$PATH{gdal_rasterize} -of gtiff $bounds -a_nodata -9999 -a $pol_var -l $l_name $tmp_file.$suf $tmp_file.tif" :
-			### Raster Files
-	"$$PATH{gdal_translate} -of VRT -b $b $file $tmp_file.vrt;".
-	(($processing=~m/flip/i) ? "$$PATH{flip_nc}  $tmp_file.vrt;" : '').
-	(($processing=~m/pm0/i)  ? "$$PATH{shift_pm} $tmp_file.vrt;" : '').
-	"$$PATH{gdalwarp} -ot Float32 -wt Float32 -of gtiff -multi -s_srs \"$$meta{Projection}\" -t_srs \"$$extent{projection}\" $bounds -r $resample[$resample] $nodataStr $tmp_file.vrt $tmp_file.tif";
-
-#   warn $gdal_warp;			### In case it fails...
+  # warn $gdal_warp;			### In case it fails...
   open STDERR, ">$tmp_file.err";
     my $junk = `$gdal_warp`;		### It does it all
   open STDERR, ">&OLDERR";
@@ -1097,25 +1552,26 @@ sub read_GDAL
     close ERRFILE;
     if (@err_lines) {
       unlink <$tmp_file.*>;
-      die "ERROR  in warp $file\nFork code   = $?\nFork string = $gdal_warp\nFork errors =\n@err_lines\n";
+      die "ERROR$key_str  in warp $file\nFork code   = $?\nFork string = $gdal_warp\nFork errors =\n@err_lines\n";
     }
   }
-		### Read Raster and change units
-  my $pdl = read_raster("$tmp_file.tif", 1, [$netcdf_scale, $netcdf_offset]);
-     $pdl = $pdl*$$meta{Var_Scale} + $$meta{Var_Offset};	### Change Units
+		### Read Raster and change units		# setnonfinitetobad (line below) added on 2024-07-10
+  my $pdl  = read_raster("$tmp_file.tif", 1, [$netcdf_scale, $netcdf_offset]);
+     $pdl .= $pdl->setnonfinitetobad;	# nodata was NaN. Do not combine it with the line above to preserve PDL type
+     $pdl .= $pdl*$$meta{Var_Scale} + $$meta{Var_Offset};	### Change Units
   unlink <$tmp_file.*>;
 
 		### Patch Bad values by given patch value and apply Good mask
   if (ref($patch_value) =~ m/PDL/) {
-    $pdl = condition_slice($pdl->isgood, $pdl, $patch_value);
+    $pdl .= condition_slice($pdl->isgood, $pdl, $patch_value);
   }
   elsif (defined $patch_value) {
-    $pdl->inplace->setbadtoval($patch_value);
+    $pdl .= $pdl->setbadtoval($patch_value);
   }
 		### Patch bad pixels by the average of their non-bad neighbours
 		###	if patch value is not provided
   my ($nPDL,$nMask) = ($pdl->inplace->copybad($$extent{mask})->ngood, $$extent{mask}->ngood);
-  die "   Failed reading GDAL file as all values are NODATA:\n$file_s\n\n" unless $nPDL;
+  die "   Failed reading GDAL file as all values are NODATA$key_str:\n$file_s\n\n" unless $nPDL;
   while ($nPDL != $nMask) {
     $pdl = $pdl->patchbad2d->copybad($$extent{mask});
     if ($nPDL == $pdl->ngood) {		### Patch islands with Global average
@@ -1132,10 +1588,11 @@ sub read_GDAL
 sub read_raster
 {
   my ($file,$b,$compr) = @_;
-      $b	=  1	unless $b;
-      $compr	= [1,0]	unless $compr;
- (my  $file_s	= $file) =~ s/.+:(.+):.+/$1/;
-  die "Requested file (in read_raster)-\n$file_s\ndoes not exist...\n" unless -e $file_s;
+      $b	=  1				unless $b;
+      $compr	= get_netcdf_compression($file)	unless $compr;
+ (my  $file_s	= do_glob($file)) =~ s/^\w+:(.+):.+/$1/;
+  my  $http	= $file_s =~ m/https?:\//i;
+  die "Requested file (in read_raster)-\n$file_s\ndoes not exist...\n" unless $http || -e $file_s;
 
   open STDERR, ">&NEWERR";
     my $dataset	= Geo::GDAL::FFI::Open( $file, {Flags => ['READONLY']} );
@@ -1145,10 +1602,12 @@ sub read_raster
   die "\nRequested band number <$b> in the file\n   $file_s\nexceeds the file's band count <$nBands>\n" .
       "   Aborting...\n\n"    if $b > $nBands;	# It cannot be a .tif file from read_GDAL(),
   my $band	= $dataset->GetBand($b);
+
 	### Check BIGPDL
+  my $unit_size	= (Geo::GDAL::FFI::Band::pack_char($Geo::GDAL::FFI::data_type2pdl_data_type{$band->GetDataType}))[1]
+		  || 4;				# "float" (4 bytes) is not in the PDL type conversion (?)
   $PDL::BIGPDL	= 1 if !$PDL::BIGPDL && 7.5e8 <
-	 Geo::GDAL::FFI::GDALGetRasterBandXSize($$band) * Geo::GDAL::FFI::GDALGetRasterBandYSize($$band) *
-	(Geo::GDAL::FFI::Band::pack_char($Geo::GDAL::FFI::data_type2pdl_data_type{$band->GetDataType}))[1];
+	 Geo::GDAL::FFI::GDALGetRasterBandXSize($$band) * Geo::GDAL::FFI::GDALGetRasterBandYSize($$band) * $unit_size;
 
 	### Read band data			# and so it does not need to be removed from /dev/shm/
   open STDERR, ">&NEWERR";			# Required for $band->Read to suppress warnings
@@ -1158,9 +1617,30 @@ sub read_raster
      $nodata  //= -9999;
 
 		### Set bad and uncompress data
+  # $pdl = $pdl->setnonfinitetobad->setvaltobad($nodata)*$$compr[0]+$$compr[1];
   $pdl = $pdl->setvaltobad($nodata)*$$compr[0]+$$compr[1];
 
   return $pdl;
+}
+
+#######################################################################
+
+sub read_NetCDF_data
+{
+  my ($var_name,$file,$band) = @_;
+ (my  $file_s	  = do_glob($file)) =~ s/^\w+:(.+):(.+)/$1/;
+      $var_name	  = $2	unless $var_name;
+      $band	//=  1;
+  die "\nNo var_name is given in read_NetCDF_data() of WBM.pm. Aborting...\n\n" unless $var_name;
+
+		### Read data
+  my $ncobj = PDL::NetCDF->new ($file_s, {MODE => O_RDONLY});
+  my $dName = $ncobj->getdimensionnames($var_name);
+  my $data  = $ncobj->get($#$dName <2 ? $var_name :
+	($var_name,[$band-1,((0)x$#$dName)],[1,map($ncobj->dimsize($$dName[$_]),1..$#$dName)]),{PDL_BAD=>1});
+     $data  = $data->slice(',-1:0,') if $data->ndims > 1;	# Flip Lat
+
+  return $data;
 }
 
 #######################################################################
@@ -1176,9 +1656,10 @@ sub get_extent
   my $mask_opt	= set_default($$options{MASK},	1);	# Option to read mask layer
   my $indx_opt	= set_default($$options{INDEX},	0);	# Option to read 1D index of valid pixels
 
- (my  $file_s	= $file) =~ s/.+:(.+):.+/$1/;
+ (my  $file_s	= do_glob($file)) =~ s/^\w+:(.+):.+/$1/;
+  my  $http	= $file_s =~ m/https?:\//i;
   $projection //= 'epsg:4326';
-  die "\nRequested file (in get_extent)-\n$file_s\ndoes not exist...\n\n" unless -e $file_s;
+  die "\nRequested file (in get_extent)-\n$file_s\ndoes not exist...\n\n" unless $http || -e $file_s;
 
   my($size,$gT)	= get_geo_transform($file);
   my $igT	= InvGeoTransform($gT);
@@ -1226,31 +1707,50 @@ sub fill_extent
 sub get_geo_transform
 
 {
-  my $file = shift;
+  my $file	= shift;
   open STDERR, ">&NEWERR";
-    my $options	= $file =~ m/.+:.+:.+/i ? ['IGNORE_XY_AXIS_NAME_CHECKS=YES'] : [];	# NetCDF specific iptions
+    my $options	= $file =~ m/^\w+:.+:.+/i ? ['IGNORE_XY_AXIS_NAME_CHECKS=YES'] : [];	# NetCDF specific iptions
     my $geotiff_data = Geo::GDAL::FFI::Open($file, {Flags => ['READONLY'], Options => $options});
   open STDERR, ">&OLDERR";
   my $gT = $geotiff_data->GetGeoTransform;
-     $gT = parse_gdalinfo($file) if join('',@$gT) eq '010001';
-		### Check the geotransform to be valid
-  if (join('',@$gT) eq '010001') {
-   (my  $file_s = $file) =~ s/.+:(.+):.+/$1/;
-    die "\nGDAL problem: Failed to read coordinates/geotransform in\n   $file_s\nAborting...\n\n";
-  }
+#    $gT = parse_gdalinfo( $file) if  join('',@$gT) eq '010001';
+     $gT = nc_geotransform($file) if  join('',@$gT) eq '010001';
 
   return [$geotiff_data->GetBand(1)->GetSize], $gT;
 }
-sub parse_gdalinfo	### Just in case the Geo::GDAL::FFI does not work on WRF output files...
+
+# sub parse_gdalinfo	### Just in case the Geo::GDAL::FFI does not work on WRF output files...
+# {
+  # my $file = shift();
+  # my $str  = &{sub{$_=get_file_path->{gdalinfo}." --config GDAL_NETCDF_IGNORE_XY_AXIS_NAME_CHECKS YES $file";
+		   # $_=qx($_); chomp; return($_)}};
+
+  # my @pix_size	= ($1,$2) if $str =~ m/Pixel Size = \((\S+),(\S+)\)/;
+  # my @ul_corner	= ($1,$2) if $str =~ m/Upper Left\s+\(\s+(\S+),\s+(\S+)\)/;
+
+  # return @pix_size && @ul_corner ? [$ul_corner[0],$pix_size[0],0,$ul_corner[1],0,$pix_size[1]] : [0,1,0,0,0,1];
+# }
+
+sub nc_geotransform	### Just in case the Geo::GDAL::FFI and gdalinfo do not work on WRF output files...
 {
-  my $file = shift();
-  my $str  = &{sub{$_=get_file_path->{gdalinfo}." --config GDAL_NETCDF_IGNORE_XY_AXIS_NAME_CHECKS YES $file";
-		   $_=qx($_); chomp; return($_)}};
+  my $file	= shift();
+     $file	= $file =~ m/^\w+:(.+):.+/ ? $1 :		# Must be a NetCDF file
+	die "\nGDAL problem (1): Failed to read coordinates/geotransform in\n   $file\nAborting...\n\n";
 
-  my @pix_size	= ($1,$2) if $str =~ m/Pixel Size = \((\S+),(\S+)\)/;
-  my @ul_corner	= ($1,$2) if $str =~ m/Upper Left\s+\(\s+(\S+),\s+(\S+)\)/;
+	### Find dimension names
+  my $ncobj	= new PDL::NetCDF($file, {MODE => O_RDONLY});
+  my $dim_list	= $ncobj->getdimensionnames();
+  my $x_dim	=(grep(m/x|lon|east|west/i,	@$dim_list))[0];
+  my $y_dim	=(grep(m/y|lat|north|south/i,	@$dim_list))[0];
+  die "\nDimension names are not found in:\n   $file\nAborting...\n\n" if !$x_dim || !$y_dim;
 
-  return @pix_size && @ul_corner ? [$ul_corner[0],$pix_size[0],0,$ul_corner[1],0,$pix_size[1]] : [0,1,0,0,0,1];
+	### Read dimensions data and make geotransform array
+  my @x		= $ncobj->get($x_dim)->list;
+  my @y		= $ncobj->get($y_dim)->slice('-1:0')->list;	# Reverse row order in NetCDF by convention
+  die "\nGDAL problem (2): Failed to read coordinates/geotransform in\n   $file\nAborting...\n\n"
+	unless defined $x[1] && defined $y[1];
+
+  return [$x[0]-($x[1]-$x[0])/2, $x[1]-$x[0], 0, $y[0]-($y[1]-$y[0])/2, 0, $y[1]-$y[0]];
 }
 
 sub InvGeoTransform
@@ -1331,13 +1831,13 @@ sub cell_area
 							# Value is unit conversion to meters.
 
   my $cell_area	=				### Cell area in km^2
-	($$extent{projection} =~ m/epsg:4326/i) ?
+	($$extent{projection} =~ m/epsg:(4326|4269)/i) ?
 		(12387.69*$$extent{cellsizeY}*$$extent{cellsizeX}*cos($lat/180*pi))->dummy(0,$$extent{ncols}):
-	($$extent{projection} =~ m/epsg:3408/i) ?
+	($$extent{projection} =~ m/epsg:(3408|6931)/i) ?
 		1e-6*$$extent{cellsize}**2 + zeroes(double,$$extent{ncols},$$extent{nrows}):
 	 $force ?    $force *
 		1e-6*$$extent{cellsize}**2 + zeroes(double,$$extent{ncols},$$extent{nrows}):
-	 die "\nUnknown method to calculate cell area for Network data...\n\n";
+	 die "\nUnknown method to calculate cell area for Network data in \"$$extent{projection}\" projection...\n\n";
   return $cell_area;
 }
 
@@ -1427,7 +1927,7 @@ sub write_gridascii
   my $format	= set_default($$options{FORMAT},	'%f');
   my $nodata	= set_default($$options{NODATA},	-9999);
 
-		### Extent fromat check
+		### Extent format check
   die "Pixels are not square in \"write_gridascii()\"...\n" if abs(1-abs($$extent{cellsizeX}/$$extent{cellsizeY})) > 1e-6;
 
 		### Convert PDL to Perl array
@@ -1479,7 +1979,7 @@ sub write_tif
     if ($MO) {	# Custom tags go to XML, if "PROFILE=..." is used. Must do it below
       unlink $file.'.aux.xml';			# Remove XML with all junk metadata
       $CO =~ s/-co PROFILE=\S+//i;		# Stop creating XML
-	$junk	= `$$PATH{gdal_translate} -q $NODATA $MO $CO $file $file.tmp`;	# Add custom tags and repeat compression
+	$junk	= `$$PATH{gdal_translate} -q -of GTiff $NODATA $MO $CO $file $file.tmp`; # Add tags, repeat compression
       move("$file.tmp", $file);			# Move temporary file to its final copy
     }
 			### Replace extent data with the data to write
@@ -1506,7 +2006,7 @@ sub write_nc
 	# Subroutine input:
   my (	$file,		# Output file path (directory will be created, if it does not exists)
 	$band,		# Band number for the "unlimited dimension" to start writng data to. Append, if set to zero
-	$time,		# "time" variable to write to the output NetCDF file
+	$time,		# "time" variable to write to the output NetCDF file unless it is undef
 	$grid,		# Reference to an array containg pointers to- [longitude, latitude, geotransform, projection]
 	$data,		# See "Data Notes" above
 	$options) = @_;	# See inline notes below
@@ -1523,8 +2023,12 @@ sub write_nc
   my $shuffle	= set_default($$options{SHUFFLE},	0);	# NetCDF4 shuffle parameter
   my $nodata	= set_default($$options{NODATA},	-9999);	# Nodata value
   my $nc4	= set_default($$options{NC4},		1);	# Use NetCDF v.4 format, otherwise "classic"
+  my $flip_lat	= set_default($$options{FLIP_LAT},	1);	# Flip latitude flag
   my $type	= $$options{TYPE};	# Use each var own type unless this option is given.
 								# Example- {TYPE => \&float}
+  my $slice_opt = $nc4? {SHUFFLE=>$shuffle, DEFLATE=>$deflate} : {};
+  my $time_dim	= defined $time ? 1 : 0;			# Flag to write time dimension to the file
+  my @flip_slc	=     $flip_lat ?(',-1:0,','-1:0') : ('','');	# Slice string for latitude flipping
 
 	###############################################################
 	###	Update existing NetCDF file/dataset
@@ -1532,12 +2036,28 @@ sub write_nc
   if (-e $file) {
     $band  = get_nc_dim($file, 'time') + 1	unless $band;		# Append. Do not update
 			### Open NetCDF file and write data
-    my $nc = new PDL::NetCDF($file, {MODE => O_RDWR, REVERSE_DIMS => 1});
+    my $nc = new PDL::NetCDF($file, {MODE => O_RDWR, REVERSE_DIMS => 1,
+		NC_FORMAT => $nc4 ? PDL::NetCDF::NC_FORMAT_NETCDF4 : PDL::NetCDF::NC_FORMAT_CLASSIC});
        $nc->putslice('time', [], [], [$band-1], [long($time)->dim(0)], long($time)) if defined $time;
 
     foreach my $var (keys %$data) {
-       $nc->putslice($var,[], [], [0,0,$band-1], [map($$data{$var}[0]->dim($_),0..2)],
-		$$data{$var}[0]->setbadtoval($nodata)->slice(':,-1:0'), {SHUFFLE => $shuffle, DEFLATE => $deflate});
+      my $TIME_DIM	= $time_dim;
+      my $data_dims	= $$data{$var}[0]->ndims;
+      my @data_DIMS	= $$data{$var}[0]-> dims;
+      my @data_dims	=  @data_DIMS[ 0 .. $data_dims-2];
+      foreach my $i (0 .. $data_dims-3) {
+	next if exists	 $$data{$var}[3]{dim_data};
+        if ($time_dim) { $TIME_DIM++ ; }
+        else  { die "\nProblem with data dimension # ".($i+3)." for $var in $file." .
+		 "\nIt is does not have required dim data, and it is not time dim. Aborting...\n\n";
+      } }
+      my @DATA_DIMS	= 
+		$TIME_DIM == 1 ? ([((0)x$data_dims),$band-1], [@data_DIMS,1]):
+				 ([ (0)x$data_dims	   ], \@data_DIMS   );
+
+		### Write the data to file
+      $nc->putslice($var, [], [], @DATA_DIMS,			#  Must use dclone($slice_opt)
+		$$data{$var}[0]->setbadtoval($nodata)->slice($flip_slc[0]), dclone($slice_opt));
     }
     $nc->close();
     return;
@@ -1553,28 +2073,60 @@ sub write_nc
   die "\nNot coded to create NetCDF file with BAND # gt 1 for file-\n\t$file\nIt is $band...\n\n" if $band != 1;
 
 			###  Prepare georeferencing
-  my($lon, $lat, $gT, $proj)	= @$grid;
+  my($lon, $lat,  $gT_org,   $proj)	= @$grid;	my $gT = dclone($gT_org);
   my $proj_crs	= crs_to_Obj($proj);
   my $wkt	= $proj_crs->Export('Wkt');		### Convert to Wkt fromat
   my($xVr,$yVr)	= Geo::GDAL::FFI::OSRIsGeographic($$proj_crs) ? qw(lon lat) : qw(x y);
+ map($$gT[$_]  *=-1, 2,5)		if !$flip_lat;	### Flips Y-dimension order
+     $$gT[3]   -= $$gT[5]*$lat->dim(0)	if !$flip_lat;	### Flips Y-dimention origin
 
-			###  Prepare variables
+			###  Prepare variables (sorting)
   my @var_name	= sort {$$data{$a}[4] <=> $$data{$b}[4] if defined $$data{$a}[4]} keys %$data;
-  my @data_dims	= ([$lon->dims, $lat->dims, PDL::NetCDF::NC_UNLIMITED()], [0,0,0],
-	[map($$data{$var_name[0]}[0]->dim($_),0..2)]);
 
-			###  Create NetCDF attributes
-  my @var_att;
+			###  Create NetCDF attributes and extra dimensions data
+  my (%var_att,%DATA_DIMS,  %DIMS_LIST, %extra_dim);
   foreach my $var (@var_name) {
+    die "\nNo data to write for variable $var in write_nc() function. Aborting...\n\n"
+	if ref($$data{$var}[0]) ne 'PDL';
+    my $TIME_DIM	= $time_dim;
+    my $data_dims	= $$data{$var}[0]->ndims;
+    my @data_DIMS	= $$data{$var}[0]-> dims;
+    my @data_dims	=  @data_DIMS[ 0 .. $data_dims-2];
+       $DIMS_LIST{$var}	= [$xVr, $yVr];
+    my $FillValue	= $type ? &$type([$nodata]) : pdl($$data{$var}[0]->type, [$nodata]);
+
+			###  Prepare data dimensions and attributes for 3D+ variables
+    die "\nDimentions data is required for $data_dims-D variable $var in \"write_nc\". Aborting...\n\n"
+	if $data_dims > 2 && ref($$data{$var}[3]) eq 'HASH' && !defined($$data{$var}[3]{dim_data});
+
+    foreach my $i (0 .. $data_dims-3) {
+      if (exists					$$data{$var}[3]{dim_data}) {
+	my	   $dim_name	    =			$$data{$var}[3]{dim_data}[$i][1];
+	$extra_dim{$dim_name}{data} =			$$data{$var}[3]{dim_data}[$i][0];
+	$extra_dim{$dim_name}{attr} = {	long_name =>	$$data{$var}[3]{dim_data}[$i][2],
+					units	  =>	$$data{$var}[3]{dim_data}[$i][3] };
+	push @{$DIMS_LIST{$var}}, $dim_name;
+      }
+      elsif ($time_dim) { $TIME_DIM++ ; }
+      else  { die "\nProblem with data dimension # ".($i+3)." for $var in $file." .
+		 "\nIt is does not have required dim data, and it is not time dim. Aborting...\n\n";
+      }
+    }
+    $DATA_DIMS{$var}	=
+	$TIME_DIM == 1 ? [[@data_DIMS, PDL::NetCDF::NC_UNLIMITED()], [(0)x($data_dims+1)], [@data_DIMS,1]]:
+	$TIME_DIM == 2 ? [[@data_dims, PDL::NetCDF::NC_UNLIMITED()], [(0)x $data_dims   ], \@data_DIMS   ]:
+			 [[@data_DIMS				  ], [(0)x $data_dims   ], \@data_DIMS   ];
+    push @{$DIMS_LIST{$var}}, 'time'   if $time_dim;
+
+	### Global and other var attributes
     my %hash = (
 	'grid_mapping'	=> 'crs',
-	'missing_value'	=> $type ? &$type([$nodata]) : pdl($$data{$var}[0]->type, [$nodata]),
+	'missing_value'	=> $FillValue,
 	'long_name'	=> $$data{$var}[1] ,
-	'units'		=> $$data{$var}[2]);
-    if (ref($$data{$var}[3]) eq 'HASH') {		# Add custom attributes
-      delete $$data{$var}[3]{_FillValue};
-      %hash = ( %hash,	 %{$$data{$var}[3]} ); }
-    push @var_att, \%hash;
+	'units'		=> $$data{$var}[2]);		# Add custom attributes:
+    map { $hash{$_}	=  $$data{$var}[3]{$_} unless m/dim_data|_FillValue/; } keys %{$$data{$var}[3]}
+			  if ref($$data{$var}[3]) eq 'HASH';
+    $var_att{$var}	= \%hash;
   }
 
   my %time_att	= (
@@ -1616,31 +2168,34 @@ sub write_nc
 			###  NetCDF File definitions
   my $nc = new PDL::NetCDF($file, {MODE => O_CREAT, REVERSE_DIMS => 1,
 	NC_FORMAT => $nc4 ? PDL::NetCDF::NC_FORMAT_NETCDF4 : PDL::NetCDF::NC_FORMAT_CLASSIC});
-  my $slice_opt = {_FillValue => $nodata};	# This key works only for fixed 4.21 version of PDL::NetCDF module
-    $$slice_opt{SHUFFLE} = $shuffle if $nc4;	# Remove _FillValue=> key here for the 4.21 MCPAN version (no att _FillValue)
-    $$slice_opt{DEFLATE} = $deflate if $nc4;	# Can check version by presence of _FillValue in man pages, e.g.
-						# >>perldoc PDL::NetCDF | grep _FillValue | wc -l
+
 			###  Write Dimensions
-  $nc->putslice('time',['time'],[PDL::NetCDF::NC_UNLIMITED()],[0],[long($time)->dim(0)], long($time));
-  $nc->putslice( $yVr, [$yVr], [$lat->dims], [0], [$lat->dim(0)], double($lat->slice('-1:0')));
+  $nc->putslice('time',['time'],[PDL::NetCDF::NC_UNLIMITED()],[0],[long($time)->dim(0)], long($time)) if $time_dim;
+  $nc->putslice( $yVr, [$yVr], [$lat->dims], [0], [$lat->dim(0)], double($lat->slice($flip_slc[1])));
   $nc->putslice( $xVr, [$xVr], [$lon->dims], [0], [$lon->dim(0)], double($lon));
+      foreach my $dim (keys %extra_dim) {					my $val = $extra_dim{$dim}{data};
+  $nc->putslice( $dim, [$dim], [$val->dims], [0], [$val->dim(0)], double($val)); }
   $nc->putslice('crs', [],     [],           [0], [1],            PDL::Char->new(''));
 
 			###  Write Data
   foreach my $var (@var_name) {
-    $nc->putslice($var,[$xVr, $yVr, 'time'], @data_dims,				# Must use clone($slice_opt)
-	($type ? $$data{$var}[0]->$type : $$data{$var}[0])->setbadtoval($nodata)->slice(':,-1:0'), dclone($slice_opt));
+    my %options	=(%$slice_opt, _FillValue=>$var_att{$var}{missing_value});
+    $nc->putslice($var, $DIMS_LIST{$var},@{$DATA_DIMS{$var}},
+	($type ? $$data{$var}[0]->$type : $$data{$var}[0])->setbadtoval($nodata)->slice($flip_slc[0]), \%options);
   }
 			###  Write Attributes
-  foreach my $key (@global_att)    { $nc->putatt ($$key[1], $$key[0]); }
-  foreach my $key (keys %time_att) { $nc->putatt ($time_att{$key},   $key, 'time');}
-  foreach my $key (keys %lat_att)  { $nc->putatt ($lat_att{$key},    $key,  $yVr); }
-  foreach my $key (keys %lon_att)  { $nc->putatt ($lon_att{$key},    $key,  $xVr); }
-  foreach my $key (keys %crs_att)  { $nc->putatt ($crs_att{$key},    $key, 'crs'); }
+  foreach my $key (@global_att)    { $nc->putatt ($$key[1], $$key[0]); }    if ($time_dim)     {
+  foreach my $key (keys %time_att) { $nc->putatt ($time_att{$key},		$key, 'time');}}
+  foreach my $key (keys %lat_att)  { $nc->putatt ($lat_att{$key},		$key,  $yVr); }
+  foreach my $key (keys %lon_att)  { $nc->putatt ($lon_att{$key},		$key,  $xVr); }
+  foreach my $dim (keys %extra_dim){
+  foreach my $key (keys %{$extra_dim{$dim}{attr}})
+				   { $nc->putatt ($extra_dim{$dim}{attr}{$key},	$key,  $dim); } }
+  foreach my $key (keys %crs_att)  { $nc->putatt ($crs_att{$key},		$key, 'crs'); }
 
-  for (my $i=0; $i<=$#var_name; $i++) {
-    foreach my $key (sort keys %{$var_att[$i]}){
-	$nc->putatt ($var_att[$i]{$key}, $key, $var_name[$i]); }
+  foreach my $var (@var_name) {
+    foreach my $key (sort keys %{$var_att{$var}}){
+	$nc->putatt ($var_att{$var}{$key}, $key, $var); }
   }
 
   $nc->close();
@@ -1968,10 +2523,32 @@ sub cell_table
      $table((4),) .= $row;				### Cell Y
 
   my $len   = $flowDir->flat->ngoodover - 1;
-  my $area  = $up_area->flat->qsort->(:$len)->copy;
+  my $area  = $up_area->flat->dice($up_area->flat->qsorti)->(:$len)->copy; # DELETE this line when qsort in PDL v.2.100 is fixed
+# my $area  = $up_area->flat->qsort->(:$len)->copy;			   # and use this line instead 
      $table = $table->dice('X',$up_area->flat->qsorti)->(,:$len)->copy;
 
   return $area, $table;
+}
+
+#######################################################################
+
+sub cell_table_2_csv
+{
+  my ($file, $cell_table, $area) = @_;
+  print "\nWriting Cell table CSV...\n";
+		### Preparation
+  my $CT_header	= ['flowDir','ToCellX','ToCellY','X','Y','UpstrmArea'];
+  my @CT_data	= unpdl_data($cell_table);
+  my @area	= $area->list;
+  map push(@{$CT_data[$_]},sprintf("%.2f",$area[$_])),0..$#CT_data;	# Add area to CT_data
+		### Save CSV data
+  write_csv($file, $CT_header, \@CT_data);
+		### Save CSV metadata
+  $file		=~ s/csv$/info/;
+  my $system	=  hostname() =~ m/^([\w-]+)/ ? $1 : 'Unknown';
+  open (FILE,">$file") or die "Couldn't open $file, $!";
+    printf FILE "System:\t%s\n", $system;
+  close FILE;
 }
 
 #######################################################################
@@ -1983,21 +2560,31 @@ sub find_outlets
   my ($runIO, $meta, $extent, $MT) = @$runSet;
   my  %param	= read_param_str($runIO, 'wbmParam');		# Custom WBM parameters
   my  $Net	= $$extent{mask};
-  my  $mthMask	= $Net < 1;					# This is mask of river outlets (mouths)
 
+	### Defaults
   my  $EnR_Dir	= set_default($param{endorheicDir},    0);	# Flow direction (-1) in Network for endorheic outlets
-  my  $segment	= set_default($param{exorheicCoast},   1);	# Segmentation of contineous coastal river outlets
+  my  $segment	= set_default($param{exorheicCoast},   1);	# Segmentation of continuous coastal river outlets
   my  $buffer	= set_default($param{endorheicBuffer}, 0);	# Buffer around network to exclude endorheic basins
   my  $oceanMsk	= set_default($param{oceanMask_file}, '');	# Ocean mask file to use to exclude endorheic outlets
-  my  $maskStr	= set_default($param{endorheicMask},   0);	# Mask (val > 0) for endorheic basins to keep
+  my  $maskStr	= set_default($param{endorheicMask},  '');	# Mask (val > 0) for endorheic basins to keep
+
+	### Read outlets from spool
+  my  $run_str	= join '_',$EnR_Dir,$segment,$buffer,checkSum($oceanMsk),checkSum($maskStr),checkSum(join('',$CT(0,)->list));
+  my  $spl_file	= $$runIO{spool}."outlets_$run_str.dat";
+  if (-e $spl_file) {
+    my ($all, $endorheic, $exorheic, $ALL, $ENDORHEIC, $EXORHEIC) = readflex($spl_file);
+    return {all=>$all, endorheic=>$endorheic, exorheic=>$exorheic, ALL=>$ALL, ENDORHEIC=>$ENDORHEIC, EXORHEIC=>$EXORHEIC};
+  }
+  
+  my  $mthMask	= $Net < 1;					# This is mask of river outlets (mouths)
   my  $endoMask	= $EnR_Dir ? read_raster($$extent{file}) == -1 :
 		  $maskStr ? read_Layer(  $extent,$meta,$maskStr,$MT,{PATCH_VALUE=>0}) > 0 : $mthMask;
 
-	### Coastal segmentaiton mask of outlets
+	### Coastal segmentation mask of outlets
   if ($segment && !$EnR_Dir) {
     my $rim	= $mthMask->isgood->conv2d(ones(3,3),{Boundary => 'Truncate'})->copybad($mthMask) < 9;
     my $segment	= $mthMask->setbadtoval(0)->cc8compt;	# Connected 8-component labeling (segmentation)
-    my $rimPnts	= whichND($rim);			# Must make $rimPnts otherwhise it will cause whichND list warning
+    my $rimPnts	= whichND($rim);			# Must make $rimPnts otherwise it will cause whichND list warning
        $endoMask->where($segment->mask_union($rimPnts)) .= 0; # WARNING: ccNcompt does not handle bad values
   }
 
@@ -2025,6 +2612,9 @@ sub find_outlets
   $mouth{ALL}		= long(\@ALL);
   $mouth{ENDORHEIC}	= long(\@ENDORHEIC);
   $mouth{EXORHEIC}	= long(\@EXORHEIC);
+
+	### Write outlets to spool
+  writeflex($spl_file, $mouth{all}, $mouth{endorheic}, $mouth{exorheic}, $mouth{ALL}, $mouth{ENDORHEIC}, $mouth{EXORHEIC});
 
   return \%mouth;
 }
@@ -2083,6 +2673,9 @@ sub add_connectivity
 		###  Read or Build Cell Table
   my ($up_area,$area,$cell_table) = (-e $$runIO{Cell_Table}) ?
 	readflex($$runIO{Cell_Table}) : build_cell_table($runIO, $extent, $cell_area);
+		###  Save Cell Table to CSV, if requested
+  my $csvCT_file	= "$$runIO{spool}Cell_Table.csv";
+  cell_table_2_csv($csvCT_file, $cell_table, $area)	if $$runIO{csvCT} && !(-e $csvCT_file);
 
 	#########################################################
 		###  Add Connectivity and Re-Build Cell Table
@@ -2096,6 +2689,7 @@ sub add_connectivity
 		defined($input{File}) && defined($input{SkipLines});
   my ($header,@table)   = read_table($input{File}, {SKIP=>$input{SkipLines},CHECK_ASCII=>0});
   return (0,[pdl(),pdl(),pdl()],$cell_table,$up_area) unless scalar(@table);
+  copy_spreadsheet($input{File}, $runIO);
 
 				### Convert PDL cell table to Perl array
   my @cell_table	= unpdl_data($cell_table);
@@ -2390,7 +2984,8 @@ sub aquifer_summary
       close FILE;
     }
     if ($compP->dims && !(-e $fileP)) {
-      my @hdr	= qw(Date aqf_ID Snow Glacial Rain Extra);
+      my @hdr	= $compP->dim(2) == 4 ? qw(Date aqf_ID Snow Glacial Rain Extra) :
+					qw(Date aqf_ID Snow Glacial Permafrost Rain Extra);
       open (FILE,">$fileP") or die "Couldn't open $fileP, $!";
 	print FILE join("\t",@hdr), "\n";
       close FILE;
@@ -2444,7 +3039,7 @@ sub compBalance_save
 	### Processing output for each bucket
   if ($$compSwitch[2]) {
     my @list	= scalar(@{$$compBal{Prm}{Soil}}) == 4 ? qw(Snow Glacial Rain Relict) :
-							 qw(Snow GlacIce GlacNonIce Rain Relict);
+							 qw(Snow Glacial Permafrost Rain Relict);
     my @file	= map "$dir_out/PrimarySource_$_.csv", @list;
 		### Spreadsheet Header matching data hash keys
     my  @hdr = qw(Soil Soil_prev Soil_delta VIS VIS_prev VIS_delta RffStg RffStg_prev RffStg_delta SIR SIR_prev SIR_delta Stream Stream_prev Stream_delta GrWater GrWater_prev GrWater_delta AqWater AqWater_prev AqWater_delta WaterIn EvapSoil EvapDIL EvapIrr EvapTech EvapRiv Out StrDlt Balance);
@@ -2488,8 +3083,9 @@ for each tracking component in
 A. 'Primary Source' ensemble-
    1. Snow melt water
    2. Glacial melt water
-   3. Rain water
-   4. Relict and Unsustainable water
+   3. Permafrost drain water
+   4. Rain water
+   5. Relict and Unsustainable water
 
 B. 'Irrigation' ensemble-
    1. Relict and Unsustainable water
@@ -2521,7 +3117,7 @@ Fluxes       Comment                        Direction
 WaterIn      Added to the system            +In
 EvapSoil     Soil evaporation               -Out
 EvapDIL      Dom/Ind/Lsk evaporation        -Out
-EvapIrr      Irr consumptive evap.          -Out
+EvapIrr      Irr non-consumptive evap.      -Out
 EvapTech     Irr. tech.  evaporation        -Out
 EvapRiv      Open water  evaporation        -Out
 Out          Discharged at mouth            -Out
@@ -2551,7 +3147,7 @@ UsedIrr      Taken for Irrigation           -Out
 UsedIrrFlow  Flow        portion in UsedIrr  0
 UsedIrrGrwt  Groundwater portion in UsedIrr  0
 UsedIrrAqf   Aquifer     portion in UsedIrr  0
-EvapIrr      Irr consumptive evap.          -Out
+EvapIrr      Irr non-consumptive evap.      -Out
 EvapTech     Irr. tech.  evaporation        -Out
 EvapRiv      Open water  evaporation        -Out
 Out          Discharged at mouth            -Out
@@ -2612,7 +3208,7 @@ sub add_reservoirs
   my @resStack		= (-1);	# First dam does not exist (-1 row in the Cell Table)
   # resStack is indexed by Cell_Index in routing ... index -1 is never encountered
   return (\@reservoir, [pdl(), pdl(), long(\@resStack)]) unless $$runIO{Reservoirs};
-  print "Initialization of datasets for reservoirs and dams...\n";
+  print "\nInitialization of datasets for reservoirs and dams...\n";
 
   my  @report	= ((0) x 10);			# Summary report
   my  $startDate= &$julian_day(split m/-/,$$meta{Start_Date});
@@ -2634,6 +3230,7 @@ sub add_reservoirs
 		defined($input{File}) && defined($input{SkipLines});
   my ($header,@table)	= read_table($input{File}, {SKIP=>$input{SkipLines},CHECK_ASCII=>0});
   die "\nNo Data in the Reservoirs dam DB file:\n\t$input{File}\nAborting...\n\n" unless @table;
+  copy_spreadsheet($input{File}, $runIO);
 		### Read dam operating parameters
   my ($hdr,@parTable)	= read_table($input{damUseParams}) if $input{damUseParams};
   if (@parTable) {
@@ -2641,6 +3238,7 @@ sub add_reservoirs
     my $rows = scalar @parTable;				# assuming Use_ID(s) are in correct order
     my $cols = scalar @{$parTable[0]};
     die "Wrong dimentions of the \"damUseParams\" data. Aborting...\n\n" unless $rows==6 && ($cols==8 || $cols==9);
+    copy_spreadsheet($input{damUseParams}, $runIO);
   } else {
 		### Default damUseParams
     @parTable	= (				# (Min/Max capacities are in m3)
@@ -2664,9 +3262,10 @@ sub add_reservoirs
   map push(@{$parTable[$_]}, $irrScale[$_]),   0..$#parTable;				# "Irr_scale" parameter [12]
 
 		### Read custom dam operating parameters
-  my ($hdc,@customPar)	= read_table($input{damCusParams}) if $input{damCusParams};
+  my ($hdc,@customPar)	= read_table($input{damCusParams})	if $input{damCusParams};
   map $customPar[$$hdc{Dam_ID}] =~ s/^\s+|\s+$//g, @customPar;		# Trim Dam_ID string
-  die "Wrong format of \"damCusParams\" file: $input{damCusParams}\n\n" if @customPar && !exists($$hdc{Dam_ID});
+  die "\nWrong format of \"damCusParams\" file: $input{damCusParams}\n\n" if @customPar && !exists($$hdc{Dam_ID});
+  copy_spreadsheet($input{damCusParams}, $runIO)		if $input{damCusParams};
 		### Add @parTable to %input hash
   $input{parTable} = \@parTable;
 
@@ -2799,11 +3398,11 @@ sub add_reservoirs
 	my $r		= int $search[2]/$box_dim;		### $search[2] is minimum
 	my $c		= $search[2] -$r*$box_dim;
 	  ($col,$row)	=($col+$c-$radius, $row+$r-$radius);
-	  @coord		= ApplyGeoTransform($$extent{gTransform},$col,$row);
-	  @snappedTo	=(@coord, sprintf("%.1f",$up_area->at($col,$row)));
+	   @coord	= ApplyGeoTransform($$extent{gTransform},$col,$row);
+	   @snappedTo	=(@coord, sprintf("%.1f",$up_area->at($col,$row)));
 			### Check if search is successful
 	if($search[0] > $search_mtch*$UPSTR) {			### Allow NN % difference
-	  $report[4]++;
+	   $report[4]++;
 	  print FILE_D join("\t",@$ROW),"\tCatchment mismatch\t", sprintf('Searched min Difference is at ' .
 	    "Network ColRow(%d,%d) LonLat(%.4f,%.4f) = %.1f km2 must be < 40 %% of DB Catchment = %.1f km2\n",
 	    $col, $row, @snappedTo, $UPSTR)	 if $save;
@@ -3083,7 +3682,7 @@ sub add_DIN_WWPT
   my ($runIO,  $junk,  $extent)= @$runSet;
   my ($input, $removal)	= ($up_area*0, $up_area*0);
 
-  my ($hdr,@table)	= read_table($$param{WWTP_File});
+  my ($hdr,@table)	= read_table($$param{WWTP_File});  copy_spreadsheet($$param{WWTP_File}, $runIO);
   my  $N_Load		= set_default($$param{perCapitaNLoad}, 0.019);	# kg TN per person per day
   my  %N_Removal	= ( 1 => 0.1, 2 => 0.5, 3=> 0.8 );		# Removal by technology level
   my  @report	= ((0) x 3);			# Summary report
@@ -3141,6 +3740,7 @@ sub springs_init
 
 	### Read Springs/Karst data. "Spr_File" header must be by convention (see Instructions)
   my %spr_data	= read_table_hash($$runIO{Springs}, 'ID');
+		 copy_spreadsheet($$runIO{Springs}, $runIO);
 	### Filter %spr_data by the simulation spatial domain
   foreach my $site (keys %spr_data) {
     my ($col, $row)	  = colRow($extent,$spr_data{$site}{Lon},$spr_data{$site}{Lat});
@@ -3166,7 +3766,7 @@ sub springs_init
     if (isNumber ( $spr_data{$site}{AquiferDrain}) ) {
       if ($aqf_type == 3) { delete $spr_data{$site}; next; }			# No aquifer drains in ModFlow aquifers
       $spr_data{$site}{AquiferDrain}	= int $spr_data{$site}{AquiferDrain};	# Convert to integer ID
-      unless ($spr_data{$site}{AquiferDrain} ~~ keys(%$aqf_data)) {		# Check if aquifer ID exists
+      unless (List::Util::any{m/^$spr_data{$site}{AquiferDrain}$/} keys(%$aqf_data)) {	# Check if aquifer ID exists
 	$count[1]++;	delete $spr_data{$site};
   } } }
   unless (scalar(keys(%spr_data))) {
@@ -3371,6 +3971,31 @@ sub make_stack
 
 #######################################################################
 
+sub glVolume_scale
+{
+  my ($param, $runSet)		= @_;
+  my ($runIO,$meta,$extent,$MT)	= @$runSet;
+  my  $scale			= 1;
+
+  if (defined $$param{glVolScaleDS}) {
+    die "\nInput of \"glVolScaleDS\" require additional input of \"glVolScaleDate\". Aborting...\n\n"
+	unless defined $$param{glVolScaleDate};
+    die "\nInput of \"glVolScaleDate\" must have date in YYYY-MM-DD format. Aborting...\n\n"
+	unless $$param{glVolScaleDate} =~ m/\d{4}-\d{2}-\d{2}/;
+    my $DS	= new RIMS::DataSet(attrib($$param{glVolume},    $MT, 'Glaciers->glVolume'),    {UNITS=>'m3'});
+    my $MatchDS	= new RIMS::DataSet(attrib($$param{glVolScaleDS},$MT, 'Glaciers->glVolScaleDS'),{UNITS=>'m3'});
+       $scale	= (
+	read_dateLayer($MatchDS,$$param{glVolScaleDate},$extent,$$runIO{spool},{RESAMPLE=>0,PATCH_VALUE=>0})->lclip(0) /
+	read_dateLayer($DS,     $$param{glVolScaleDate},$extent,$$runIO{spool},{RESAMPLE=>0,PATCH_VALUE=>0})->lclip(0) )->
+		setnonfinitetobad->setbadtoval(1)->copybad($$extent{mask});
+# my $data = $scale->where($scale != 1);
+# printf "\n\nMin = %.4f | Avg = %.4f | Med = %.4f | Max = %.4f\n", $data->min, $data->avg, $data->median, $data->max;
+  }
+  return $scale;
+}
+
+#######################################################################
+
 sub gl_scale
 		### Calculate glacier melt scaling factor due to difference resolutions of source and Network grids
 {
@@ -3428,7 +4053,7 @@ sub aquifer_init
   my  $cellArea	= cell_area(lonLat($extent), $extent);
   my  $ones	= ones($$extent{ncols}, $$extent{nrows})->copybad($$extent{mask});
 
-  return (0,{},{gwtUseC=>0},0) unless $$runIO{Aquifers};
+  return (0,{},{gwtUseC=>0,DC=>''},0) unless $$runIO{Aquifers};
 	### Read Aquifer input keys
   my %param	= read_param_str($runIO, 'Aquifers');
 	### Read some input data that is same for all aquifer types
@@ -3487,6 +4112,7 @@ sub aquifer_init
 		  read_Layer($extent, $meta, $param{Aqf_KvConf},$$runIO{Input_MT},{PATCH_VALUE=>0.0008});
     my $eFold	= !exists $param{eFolding}	? 120	:	# E-folding depth,				m
 		  read_Layer($extent, $meta, $param{eFolding},	$$runIO{Input_MT},{PATCH_VALUE=>120});
+    my $Sy_lim	= 0.33;
 
 		### Read Aquifer full mask (including pixels outside of the Network)
     my $EXTENT	= fill_extent($extent);			# Extent without nodata
@@ -3500,14 +4126,20 @@ sub aquifer_init
     my $bndFlx	= set_default($param{Aqf_BndFlx}, 0);		# Flag to allow fluxes to adjacent aquifers
     my $clump	= set_default($param{Aqf_Clump},  0);		# Flag to clump virtual/lumped aquifers to one
     my $wellMax	= set_default($param{wellMax},  1e6);		# Max well depth  for aquifer water abstractions
+    my $DC_coef = set_default($param{DC_coef},  0.1);		# Flux slow down factor for Drying cells 
     my $N_steps	= set_default($param{MF_steps},   1);		# Number of steps for EFDM solver
+
+    die "\nDC_coef = $DC_coef is set by a user. It should be between 0 and 0.9. Aborting...\n\n"
+	if $DC_coef < 0 || $DC_coef > 0.9;
+    my $Sy_clip	= any(($Sy_B > $Sy_lim) | ($Sy_BC > $Sy_lim)) ? (($Sy_B > $Sy_lim) | ($Sy_BC > $Sy_lim))->sum : 0;
 
     ### Check and convert all to be PDL
     map { $_ = $_ * $ones if ref($_) ne 'PDL'; }	# must check PDL type to keep aliase of $H_DEM_T/B to $Net_DEM
 	$DEM,$Net_DEM,$thick,$thickCnf,$H_DEM_B,$H_DEM_T,$Sy_B,$Sy_BC,$Ph_B,$Kh_B,$Kv_B,$Kh_T,$Kv_T,$eFold,$BRes;
 
 		### Fix some possible odd values in the input datasets
-       $Sy_B ->inplace->hclip(0.33);
+       $Sy_B ->inplace->hclip($Sy_lim);
+       $Sy_BC->inplace->hclip($Sy_lim);
        $eFold->inplace->hclip(120);
        $BRes ->inplace->lclip(1);
        $wellMax=$thick->hclip($wellMax);
@@ -3556,14 +4188,14 @@ sub aquifer_init
        $Sy_B->indexND($idx_T) .= $Sy_BC->indexND($idx_T);
 
 	# Set horizontal hydraulic conductivity (m/day)
-    my $P_2_K	= log10(pdl(6.47e6 *  $dt)); # at T = 5 Celsius: https://www.sedgeochem.uni-bremen.de/perm_kf_en.html
+    my $P_2_K	= log10(pdl(6.47e6 *   $dt)); # at T = 5 Celsius: https://www.sedgeochem.uni-bremen.de/perm_kf_en.html
        $Kh_B->indexND($idx_S) .= 10**($Ph_B->indexND($idx_S) + $P_2_K);
     my @Kh_B	= avg_dir($Kh_B);
     my @Kh_T	= avg_dir($Kh_T);
    map $Kh_B[$_]->indexND($$bnd_CoastB[$_]) .= $Kh_B->indexND($$bnd_CoastB[$_]), 0..3;	# No averaging at the coast
    map $Kh_T[$_]->indexND($$bnd_CoastT[$_]) .= $Kh_T->indexND($$bnd_CoastT[$_]), 0..3;
 
-	# Vertical conductance (m2/day)   # Kv weighted average         # e-folding factor    #flow area #flow distance
+	# Vertical conductance (m2/day)   # Kv weighted average         # e-folding factor  #flow area #flow distance
     my $Cvi	= condition_slice($mask_T,($Kv_T*$H_T+$Kv_B*$H_B)/$thick*(1- exp(-$H_T/$eFold))*$cellArea*2/$thick, 0)
 		->indexND($idx_T);
 
@@ -3629,9 +4261,9 @@ sub aquifer_init
     foreach my  $Aqf_ID (@aquiferID) {
       my $aqf_mask = $aquiferID    ==  $Aqf_ID;
       $aqf_data{$Aqf_ID}{idx}	    =  whichND($aqf_mask);		# Indexes of the aquifers
-      $aqf_data{$Aqf_ID}{Capacity}  = ($aqf_mask  *  $capacity)->sum->at(0);		# m3
-      $aqf_data{$Aqf_ID}{Storage}   = ($aqf_mask  *  $storage )->sum->at(0);		# m3
-      $aqf_data{$Aqf_ID}{Area}	    = ($aqf_mask  *  $cellArea)->sum->at(0);		# km2
+      $aqf_data{$Aqf_ID}{Capacity}  = ($aqf_mask  *  $capacity)->sum->at;		# m3
+      $aqf_data{$Aqf_ID}{Storage}   = ($aqf_mask  *  $storage )->sum->at;		# m3
+      $aqf_data{$Aqf_ID}{Area}	    = ($aqf_mask  *  $cellArea)->sum->at;		# km2
       $aqf_data{$Aqf_ID}{TopElev}   =  $DEM  ->where($aqf_mask)->pct(0.9)->at(0);	# All below: for Lumped aquifer functions
       $aqf_data{$Aqf_ID}{Thickness} =  $thick->where($aqf_mask)->max;
       $aqf_data{$Aqf_ID}{BaseElev}  =  $aqf_data{$Aqf_ID}{TopElev} - $aqf_data{$Aqf_ID}{Thickness};
@@ -3646,7 +4278,8 @@ sub aquifer_init
     @count	= ( scalar(keys %aqf_data), $capacity->sum * 1e-9, $storage->sum * 1e-9, 0 );
     %AQF_DATA	= (   lakeMask => $lakeMask,DEM=> $DEM,  Net_DEM => $Net_DEM, eFold => [avg_dir($eFold)], SLE => $SLE,
 	idx_T  => $idx_T, BRes => $BRes, alpha => \@alpha, beta  => $beta,   m_2_m3 => $m_2_m3, FSC => 0,
-	idx_B  => $idx_B,  Cvi => $Cvi, mask_S => $mask_S, idx_S => $idx_S, N_steps => int($N_steps), wellMax => $wellMax,
+	idx_B  => $idx_B,  Cvi => $Cvi, mask_S => $mask_S, idx_S => $idx_S, N_steps => int($N_steps),
+	DC_coef=> $DC_coef,            wellMax => $wellMax,                 Sy_clip => $Sy_clip,
 	Strg_T => $Strg_T, h_T => $h_T, mask_T => $mask_T, DEM_T => \@DEM_T, Sy_T => $Sy_T, Kh_T => \@Kh_T,
 	Strg_B => $Strg_B, h_B => $h_B, mask_B => $mask_B, DEM_B => \@DEM_B, Sy_B => $Sy_B, Kh_B => \@Kh_B,
 	bnd_CoastT => $bnd_CoastT,   bnd_LandT => $bnd_LandT, bnd_AqfT => $bnd_AqfT,
@@ -3657,6 +4290,7 @@ sub aquifer_init
 	### Case of "Virtual" or "Lumped" aquifers
   elsif ($param{Type}	=~ m/Virtual|Lumped/) {
     %aqf_data	= read_table_hash($param{Aqf_Par_File}, 'ID');
+		 copy_spreadsheet($param{Aqf_Par_File}, $runIO);
     $aqf_type	= $param{Type} eq 'Virtual' ? 1 : 2;
 
     if ($param{Aqf_ID_File}) {
@@ -3668,7 +4302,7 @@ sub aquifer_init
 
 	  ### Filter %aqf_data by the aquifer spatial domain
       foreach my $id (keys %aqf_data) {
-	if ($id ~~ @aquiferID)	{
+	if (List::Util::any{m/^$id$/} @aquiferID) {
 	  $aqf_data{$id}{Area}	 = $cellArea->where($aquiferID == $id)->sum;		# Aquifer area, km2
 	  $aqf_data{$id}{Capacity} = virtAquiferCap($aqf_data{$id}, $aqf_data{$id}{Area});
 	  $count[0]++; $count[1]  += $aqf_data{$id}{Capacity} * 1e-9;
@@ -3713,10 +4347,12 @@ sub aquifer_init
 	"\tReducing the size of lumped aquifers is recommended.\n" : '';
   printf "   Aquifer initialization summary:
 	Aquifer model type-		$param{Type}
-	Shallow groundwater use-	%.1f %%
+	Shallow groundwater use   -	%.1f %%
 	Total number   of aquifers-	%d
 	Total capacity of aquifers-	%.2f km3
-	Total storage  of aquifers-	%.2f km3 (%.1f %% of Capacity)\n$warning\n", $AQF_DATA{gwtUseC}*100, @count;
+	Total storage  of aquifers-	%.2f km3 (%.1f %% of Capacity)",   $AQF_DATA{gwtUseC}*100, @count; print "
+	Sy cells clipped to 0.33  -	$AQF_DATA{Sy_clip}"		if $AQF_DATA{Sy_clip};
+  print	"\n$warning\n";
 
   return $aqf_type, \%aqf_data, \%AQF_DATA, $count[1],$aquiferID;
 }
@@ -3746,7 +4382,8 @@ sub Aqf_Well_Storage
 {
   my ($d, $A_dQ) = @_;
 
-  my $Strg_W = ($$d{h_B} - ($$d{DEM}-$$d{wellMax}))->clip(0,$$d{DEM}-$$d{DEM_B}[0]) * $$d{Sy_B} * $$d{m_2_m3};
+  my $Strg_W = (($$d{h_B} - ($$d{DEM}-$$d{wellMax}))->clip(0,$$d{DEM}-$$d{DEM_B}[0]) * $$d{Sy_B} * $$d{m_2_m3})
+	->hclip($$d{Strg_B});
   return condition($$d{mask_T}, $Strg_W, $Strg_W + $A_dQ)->lclip(0);
 }
 
@@ -3768,7 +4405,7 @@ sub ModFlow_EFDM
   my ( $mask_T,		$mask_B		) = ( $$data{mask_T},		$$data{mask_B}	  );
   my ( $alpha,		$beta		) = ( $$data{alpha},		$$data{beta}	  );
   my ( $eFold,		$idx_T		) = ( $$data{eFold},		$$data{idx_T}	  );
-  my ( $Cvi				) = ( $$data{Cvi}				  );
+  my ( $Cvi,		$DC_coef	) = ( $$data{Cvi},		$$data{DC_coef}	  );
 
 		### Calculate horizontal conductivity for all cell sides
 			# Wetted layer bounds relative to land surface (bottom,top)
@@ -3781,14 +4418,14 @@ sub ModFlow_EFDM
   my @Ch_T	= map $$alpha[$_]*$Th_T[$_], 0..3;
   my @Ch_B	= map $$alpha[$_]*$Th_B[$_], 0..3;
 			# PDE solution/convergence stability check by Frederick's criteria (FSC)
-  my $FSC	= List::Util::max(map(($Ch_T[$_]->lclip($Ch_B[$_])*$beta*$dt)->max, 0,2),	# Horizontal fluxes
-			($Cvi*$beta->indexND($idx_T)*$dt)->max);				# Vertical   fluxes
+  my $FSC	= List::Util::max(map(($Ch_T[$_]->lclip($Ch_B[$_])*$beta*$dt)->max->at,0,2),	# Horizontal fluxes
+			$idx_T->isempty?0:($Cvi*$beta->indexND($idx_T)*$dt)->max->at);		# Vertical   fluxes
   $$data{FSC}	= $FSC if $FSC > $$data{FSC};
   die "\nEFDM PDE sover for ModFlow is not stable for this domain (FSC > 0.5). Aborting...\n\n" if $FSC >= 0.5;
 
 		### Horizontal flow (Top and Bottom layers)
-  my($Qh_T, $F_T) = flux_h($Strg_T, $h_T, \@Ch_T, $mask_T, $bnd_CoastT, $bnd_LandT, $bnd_AqfT, $SLE, $dt);
-  my($Qh_B, $F_B) = flux_h($Strg_B, $h_B, \@Ch_B, $mask_B, $bnd_CoastB, $bnd_LandB, $bnd_AqfB, $SLE, $dt);
+  my($Qh_T,$F_T,$M_T) = flux_h($Strg_T,$h_T,\@Ch_T,$mask_T,$bnd_CoastT,$bnd_LandT,$bnd_AqfT,$SLE,$DC_coef,'Top',   $dt);
+  my($Qh_B,$F_B,$M_B) = flux_h($Strg_B,$h_B,\@Ch_B,$mask_B,$bnd_CoastB,$bnd_LandB,$bnd_AqfB,$SLE,$DC_coef,'Bottom',$dt);
 		### Vertical flow (Top and Bottom layers)
   my $Qv	  = flux_v($Strg_T, $h_T, $h_B, $$Qh_T[0], $Cvi, $idx_T, $dt);
 		### Combine horizontal and vertical fluxes
@@ -3803,7 +4440,7 @@ sub ModFlow_EFDM
   $$data{DC_T}	.=  $$Qh_T[5] | !$Strg_T;		# Top-	Dry cells (mask)
   $$data{DC_B}	.=  $$Qh_B[5] | !$Strg_B;		# Botm-	Dry cells (mask)
 
-  return [$Q_B, $Q_T], [$F_B, $F_T];
+  return [$Q_B, $Q_T], [$F_B, $F_T], [$M_B, $M_T];
 }
 
 #######################################################################
@@ -3811,18 +4448,19 @@ sub ModFlow_EFDM
 sub flux_h
 		### Explicit Forward Difference Method (EFDM) for PDE
 {
-  my ($Strg,  $h,  $Ch, $mask, $bnd_Coast, $bnd_Land, $bnd_Aqf, $SLE, $dt) = @_;
-  my  $zeroes	=  zeroes(double,$h->dims);
+  my ($Strg,  $h,  $Ch, $mask, $bnd_Coast, $bnd_Land, $bnd_Aqf, $SLE, $DC_coef, $tag, $dt) = @_;
+  my  $zeroes	=  zeroes(double,$h->dims);	# Note, $tag is for debugging
   my ($Q, $F)	= map $zeroes->copy, 0..1;
   my  @q	= map $zeroes->copy, 0..3;
-  my  $DC_coef	=   0;		# Flux slow down factor for Drying cells (zero shuts them up)
-  my  @slc	= ('1:,', ':-2,', ',1:', ',:-2');
+#     $DC_coef	=   0;		# Flux slow down factor for Drying cells (zero shuts them up)
+# my  @slc	= ('1:,', ':-2,', ',1:', ',:-2');
   my  @edg	= ('0,',   '-1,', ',0',   ',-1');
 
 		### Prepare Dry cell variables
   my  @Ch = map $_->copy, @$Ch;
   my ($idxDC, $n) = (pdl([])->dummy(0,2), 0);
   my  $dry_cells  =  $zeroes->copy;		# Zeroes
+  my  @DC	  = (0, 0);			# Dry cell count
 
 	### Calculate head gradient and apply boundary conditions to it
   my @dh   =  map $_*$mask, delta_dir($h);
@@ -3835,21 +4473,23 @@ sub flux_h
   }
 	### Shut Dry Cells
   foreach my $i (0 .. 3) {	my $j = $i % 2 ? $i-1 : $i+1;
-    $Ch[$i]->($edg[$i])->where(($Strg($edg[$i])	== 0) & ($dh[$i]->($edg[$i]) < 0)) .= 0;	# Edges
-    $Ch[$j]->($edg[$j])->where(($Strg($edg[$j])	== 0) & ($dh[$j]->($edg[$j]) < 0)) .= 0;
-    my $idxDC =        whichND(($Strg($slc[$i])	== 0) & ($dh[$i]->($slc[$i]) < 0));		# Middles
-    $Ch[$i]->($slc[$i])->indexND($idxDC)	.= 0;
-    $Ch[$j]->($slc[$j])->indexND($idxDC)	.= 0;
+    $Ch[$i]->($edg[$i])->where(($Strg($edg[$i])	== 0) & ($dh[$i]->($edg[$i]) > 0)) .= 0;	# Edges
+    $Ch[$j]->($edg[$j])->where(($Strg($edg[$j])	== 0) & ($dh[$j]->($edg[$j]) > 0)) .= 0;
+#   my $idxDC =        whichND(($Strg($slc[$i])	== 0) & ($dh[$i]->($slc[$i]) > 0));		# Middles
+#   $Ch[$i]->($slc[$i])->indexND($idxDC)	.= 0;
+#   $Ch[$j]->($slc[$j])->indexND($idxDC)	.= 0;
   }
   do {
 		# Slow down Drying Fluxes
     if ($n) {
+      $DC[0]	= $idxDC->dim(1) if $n == 1;
+      $DC[1]	= $n;
       foreach my $i (0 .. 3) {	my $j = $i % 2 ? $i-1 : $i+1;
-	$Ch[$i]->($edg[$i])->where((($Strg($edg[$i]) + $Q($edg[$i])) < 0) & ($dh[$i]->($edg[$i]) < 0)) *= $DC_coef;
-	$Ch[$j]->($edg[$j])->where((($Strg($edg[$j]) + $Q($edg[$j])) < 0) & ($dh[$i]->($edg[$j]) < 0)) *= $DC_coef;
-	my $idxDC = whichND(       (($Strg($slc[$i]) + $Q($slc[$i])) < 0) & ($dh[$i]->($slc[$i]) < 0));
-	$Ch[$i]->($slc[$i])->indexND($idxDC)	*= $DC_coef;
-	$Ch[$j]->($slc[$j])->indexND($idxDC)	*= $DC_coef;
+	$Ch[$i]->($edg[$i])->where((($Strg($edg[$i]) + $q[$i]->($edg[$i])) < 0) & ($dh[$i]->($edg[$i]) > 0)) *= $DC_coef;
+	$Ch[$j]->($edg[$j])->where((($Strg($edg[$j]) + $q[$j]->($edg[$j])) < 0) & ($dh[$i]->($edg[$j]) > 0)) *= $DC_coef;
+#	my $idxDC = whichND(       (($Strg($slc[$i]) + $q[$i]->($slc[$i])) < 0) & ($dh[$i]->($slc[$i]) > 0));
+#	$Ch[$i]->($slc[$i])->indexND($idxDC)	*= $DC_coef;
+#	$Ch[$j]->($slc[$j])->indexND($idxDC)	*= $DC_coef;
     } }
 		# Flux in horizontal direction
     map set_to_zero($_, $zeroes), $Q, $F;
@@ -3860,12 +4500,12 @@ sub flux_h
       $F->indexND($$bnd_Aqf  [$i][0]) += $q[$i]->indexND($$bnd_Aqf  [$i][0]);	# Flow to/from the adjacent aquifer
     }
 		### Check for "dry cells"
-    $dry_cells->where     (($Strg + $Q) <= 0) .= 1;
-    $idxDC = whichND($Q & (($Strg + $Q) <  0));
+    $dry_cells->where              (($Strg + $Q) <= 0) .= 1;
+    $idxDC = whichND((abs($Q)>0) & (($Strg + $Q) <  0));
     die "Dry cell problem in \"flux_h\" function...\n" if $n++ > 1000 && $idxDC->dim(1);
   } while (  $idxDC->dim(1)  );
 
-  return [$Q, @q, $dry_cells], $F;
+  return [$Q, @q, $dry_cells], $F, \@DC;
 }
 
 #######################################################################
@@ -3877,10 +4517,11 @@ sub flux_v
 
 	### Initialization
   my $Q  = zeroes(double,$ht->dims);		# Flow direction is Down
-  my $dh = $ht->indexND($idx) - $hb->indexND($idx);
+  unless ($idx->isempty) {
+    my $dh = $ht->indexND($idx) - $hb->indexND($idx);
 	### Calculation			# "hclip" is for Dry cell problem
-  $Q->indexND($idx) .= ($Cvi * $dh * $dt)->hclip($Strg->indexND($idx) + $q->indexND($idx));
-
+    $Q->indexND($idx) .= ($Cvi * $dh * $dt)->hclip($Strg->indexND($idx) + $q->indexND($idx));
+  }
   return $Q;
 }
 
@@ -4043,8 +4684,8 @@ sub condition_slice
   my $true	= whichND( $_[0] != 0);
   my $false	= whichND( $_[0] == 0);
 
-  $result->indexND($true) .= $left->indexND($true);
-  $result->indexND($false).= $rght->indexND($false);
+     $result->indexND($true ) .= $left->indexND($true );
+     $result->indexND($false) .= $rght->indexND($false);
 
   return $result;
 }
@@ -4053,7 +4694,7 @@ sub condition_slice
 
 sub set_to_zero
 {
-  if (ref $_[0] eq 'PDL') { $_[0] .= 0; }		# This significantly improves performance
+  if (ref $_[0] eq 'PDL') { $_[0] *= 0; }		# This significantly improves performance
   else			  { $_[0]  = $_[1]->copy; }	# as compared to creating a copy of zeros
 }
 
@@ -4174,10 +4815,20 @@ sub add_spinup_dates
 #######################################################################
 
 sub readState
-	### It makes it easer to add new vars to be saved to the state files
+	### It makes it easier to add new vars to be saved to the state files
 	### at the end of the list without rebuilding the existing state files
 {
-  my  @vars  = readflex(shift());
+  my  $file	= shift();
+  my  $message	= <<END;
+Error reading the run state files for this model:
+The required file is missing -
+	$file
+It is likely due to different model setup for the same run ID that created this run state file and the one you are running now.
+It is still possible to run this model, but without the use of run state files by applying the -noState command line flag.
+	Aborting...
+END
+  die "\n$message\n" unless -e $file;
+  my  @vars  = readflex($file);
   map $_[$_] = $vars[$_], 0..$#vars;
 }
 
@@ -4186,7 +4837,7 @@ sub readState
 sub fileBaseName
 {
   my $file = shift;
-     $file =~ s/.+:(.+):.+/$1/;
+     $file =~ s/^\w+:(.+):.+/$1/;
      $file = basename($file);
      $file =~ s/\.\w+$//;
   return $file;
@@ -4245,8 +4896,10 @@ sub post_processing
     die "\"IDs\" key in the Polygon_Aggregation block of the Post Processing must be present...\n"
 		unless $ppParam{Polygon_Aggregation}{IDs};
     while ($ppParam{Polygon_Aggregation}{IDs} =~ s/^(\S+)\s*//) {
-      my $attrib   = attrib($1,[$$runIO{Input_MT},$$runIO{Output_MT}]);
-      $PA_ID_list .= ($PA_ID_list ? ' ' : '') . $$attrib{Code_Name};
+      my $ID	   = $1;
+      my $z	   = (my $id = $ID) =~ s/(_ZERO_)// ? $1 : '';
+      my $attrib   = attrib($id,[$$runIO{Input_MT},$$runIO{Output_MT}]);
+      $PA_ID_list .= ($PA_ID_list ? ' ' : '') . $$attrib{Code_Name} . $z;
       if ($$attrib{Processing} =~ m/polygon/i) {
 	die "\"Rasterization_Res\" key in the Polygon_Aggregation block of the Post Processing must be present \n".
 	    "\tsince you are using vector polygons for the aggregation by \"$$attrib{Code_Name}\"...\n"
@@ -4255,16 +4908,19 @@ sub post_processing
       }
     }
     $ppParam{Polygon_Aggregation}{IDs} = $PA_ID_list;
+    $ppParam{Polygon_Aggregation}{IDs} =~ s/_ZERO_//g;
   }
 
 	### Make list of Data Cube variable IDs
   $$runIO{agg_vars} = [];
-  my $var_list;
+  my ($var_list, $var_list_m)	= ('','');
+  my  @var_m	  = grep(m/\w+/, split(m/\s+/, $$runIO{Output_vars_m}));
   foreach my $var (@$list) {
     next if  $var =~ m/Msk_/	&& !($$runIO{Runoff_mask}{PostProcessing});
-    next if  $ppParam{Var_list}	&& !($var  ~~ @{$ppParam{Var_list}});
+    next if  $ppParam{Var_list}	&& !(List::Util::any{m/^$var$/} @{$ppParam{Var_list}});
    (my $data_cube = $$rffAttr{Data_Cube})  =~ s/runoff$/$var/;
     $var_list	 .= "\t$data_cube\n";
+    $var_list_m	 .= "\t$data_cube\n" if List::Util::any{m/^$var$/} @var_m;
     push @{$$runIO{agg_vars}}, $var;
   }
   die "\nNo requested variables are found for post-processing. Aborting...\n\n" unless $var_list;
@@ -4295,14 +4951,16 @@ sub post_processing
 #
 #	Written by Dr. A. Prusevich (alex.proussevitch\@unh.edu)
 #
-#	October 2016	Adopted from stand alone script
-#	April 2020	Updated with var list, TA depth, etc.
-#	July 2020	Updated with pre-creating output directories
+#	Oct 2016	Adopted from stand alone script
+#	Apr 2020	Updated with var list, TA depth, etc.
+#	Jul 2020	Updated with pre-creating output directories
+#	Dec 2024	Updated with monthly output variables
 #
 #######################################################################
 
 use strict;
 use File::Path;
+use List::Util;
 use Parallel::ForkManager;
 use RIMS;			### WSAG UNH module
 
@@ -4310,8 +4968,11 @@ my \$perl_path = '$$path{PP_Perl_path}';
 my \$forks     = $forks;
 my \$pm        = new Parallel::ForkManager(\$forks);	# Parallel Processing object
 
-my \@param = qw(
+my \@param   = qw(
 $var_list);
+
+my \@param_m = qw(
+$var_list_m);
 
 my \@multi_year_dates = (
 $year_list);
@@ -4368,22 +5029,27 @@ printf "\\nDataCube aggregation started for \%d WBM output variables (\%d forks)
 foreach my \$param \(\@param) {
   \$pm->start and next;			### Run fork processes
 
+  my \$m_flag	= List::Util::any{m/^\$param\$/} \@param_m;
+
   if (\$temporal_agg) {
 	# Hourly -> Daily
-    system "\$perl_path/temporal_aggregation.pl \$v \$rm \$trim \$nc3 -mt \$MT \$param\\_h \$param\\_d" if \$hourly;
+    system "\$perl_path/temporal_aggregation.pl \$v \$rm \$trim \$nc3 -mt \$MT \$param\\_h \$param\\_d"
+	if \$hourly && !\$m_flag;
 
 	# Daily -> Monthly
     unless (\$TA_depth eq 'day') {
-    system "\$perl_path/temporal_aggregation.pl \$v \$rm \$trim \$nc3 -mt \$MT \$param\\_d \$param\\_m" unless \$monthly;
+    system "\$perl_path/temporal_aggregation.pl \$v \$rm \$trim \$nc3 -mt \$MT \$param\\_d \$param\\_m"
+	if !\$monthly && !\$m_flag;
 
 	# Daily/Monthly -> Yearly
     unless (\$TA_depth eq 'month') {
-    my \$suf = \$monthly ? '_m' : '_d';
+    my \$suf = \$monthly || \$m_flag ? '_m' : '_d';
     system "\$perl_path/temporal_aggregation.pl \$v \$rm \$trim \$nc3 -mt \$MT \$param\$suf \$param\\_y";
     }}
     if (\$climatology) {
 	# Daily -> Daily Climatology
-      system "\$perl_path/temporal_aggregation.pl \$v -rm \$nc3 -mt \$MT \$param\\_d \$param\\_dc" unless \$monthly;
+      system "\$perl_path/temporal_aggregation.pl \$v -rm \$nc3 -mt \$MT \$param\\_d \$param\\_dc"
+	if !\$monthly && !\$m_flag;
       next if \$TA_depth eq 'day';
 
 	# Monthly -> Monthly Climatology
@@ -4409,10 +5075,10 @@ foreach my \$param \(\@param) {
 
   if (\$spatial_agg) {
     foreach my \$suff \(\@suff) {
-      next if \$monthly             && (\$suff=~m/_(h|d)\$/);
-      next if \$TA_depth eq 'day'   && (\$suff=~m/_(m|y)/);
-      next if \$TA_depth eq 'month' && (\$suff=~m/_y/);
-      next if !\$temporal_agg && ((\$hourly && \$suff ne '_h') || (!\$hourly && !\$monthly && \$suff ne '_d'));
+      next if (\$monthly  || \$m_flag) && (\$suff=~m/_(h|d)/);
+      next if  \$TA_depth eq 'day'    && (\$suff=~m/_(m|y)/);
+      next if  \$TA_depth eq 'month'  && (\$suff=~m/_y/);
+      next if !\$temporal_agg && ((\$hourly && \$suff!~/_h/) || (!\$hourly && !\$monthly && \$suff!~/_d/));
       my \$flag  = \$rm;
       if (\$suff =~ m/c\$/) {
 	next unless \$climatology;
@@ -4421,9 +5087,10 @@ foreach my \$param \(\@param) {
 
       my \%dataAttr	= read_attrib(\$MT, \$param.\$suff, 'Code_Name');
 
-      foreach my \$pol_ID \(\@PA_ID_list) {
+      foreach my \$POL_ID \(\@PA_ID_list) {
+	my \$z        = (my \$pol_ID = \$POL_ID) =~ s/_ZERO_// ? '-z' : '';
 	my \$file_nc  = \"$$runIO{Output_dir}/spatial_agg/\$param\$suff.\$pol_ID.nc\";
-	system "\$perl_path/spatial_aggregation.pl \$v \$flag $tr -mt \$MT \$param\$suff \$pol_ID \$file_nc";
+	system "\$perl_path/spatial_aggregation.pl \$v \$flag $tr -mt \$MT \$z \$param\$suff \$pol_ID \$file_nc";
 	  # Convert NetCDF to scv table
        (my \$file_csv = \$file_nc) =~ s/nc\$/csv/;
 	system "\$perl_path/nc_aggr_read.pl \$dataAttr{Var_Name} \$file_nc > \$file_csv";
@@ -4619,7 +5286,7 @@ sub make_URL		# EarthAtlas URL
 	### Save URL to a file
       my $file	= "$$runIO{Output_dir}/EarthAtlas_$var.url";
       open (FILE,">$file") or die "Couldn't open $file, $!";
-	print FILE $url;
+	print FILE $url,"\n";
       close FILE;
   } }
   else { print "EarthAtlas URL cannot be created for this Net projection...\n"; }
@@ -4654,6 +5321,17 @@ sub rm_tmp_files
     if (  -O $file && -C _ > $age ) { unlink $file; $count++; }
   }
   return $count;
+}
+
+#######################################################################
+
+sub copy_spreadsheet
+{
+  my ($file, $runIO)	= @_;		return if $$runIO{noOutput};
+  my  $dir_out		= $$runIO{Output_dir}.'/init_files/spreadsheets/';
+  prepare_dir($dir_out.'file');
+  
+  File::Copy::copy($file, $dir_out) or die "Copy failed for $file : $!";
 }
 
 #######################################################################

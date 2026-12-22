@@ -6,7 +6,7 @@
 #      intellectual property of the copyright holder.
 #      Any partial or complete reproduction, redistribution or modification
 #      without approval of the authors is strictly prohibited.
-#      (C) University of New Hampshire and Water Systems Analysis Group 2008-2023
+#      (C) University of New Hampshire and Water Systems Analysis Group 2008-2026
 #
 #######################################################################
 
@@ -112,7 +112,7 @@
 #	September 2020	Added	EarthAtlas URL for output vars; Option for no compression of output.
 #	January 2021	Fixed	Soil moisture function in sub-daily runs. Conservative DIN. Some small improvements.
 #	March 2021	Added	Water reuse cycles in Irrigation tracking. Number of small additions.
-#	April 2021	Added	Coastal segmentaiton mask of exorheic outlets. Some non-critical bug fixes.
+#	April 2021	Added	Coastal segmentation mask of exorheic outlets. Some non-critical bug fixes.
 #				Runtime temporal aggregation.
 #	May 2021	Change	Format of spinup input. Added "Force_ID_Date" parameter to "Spinup" block.
 #	July 2021	Added	Utility "build_spool_batch.pl" to create spool files. Improves performance of WBM.
@@ -136,10 +136,32 @@
 #			Added	New output vars. Input parameter AqfCoeff is renamed to ExtraAqfCoeff.
 #	June 2023	Added	Run-time build spool option (-bldSpool); non-ASCII char check in most of input files.
 #	July 2023	Fixed	Crop&LC hash sorting for run consistency. Fixed bug in build spool batch option. Etc.
+#       October 2023	Added	Spatially varying slope and sinuosity for routing.
+#       November 2023	Fixed	A number of special case bug fixes including Muskingum routing and multi-day TS.
+#       November 2023	Added	Extend code to work with GDAL v.1.6 and greater, and with Debian Linux.
+#	January 2024	Fixed	Dry Cell issue in ModFlow. User "DC_coeff" added to control Dry Cell conductivity.
+#	March 2024	Added	New command line options to overwrite run ID and output directory.
+#	April 2024	Added	Wildcards in the data filename (implemented in RIMS.pm and WBM.pm).
+#	June 2024	Added	Generating crop output variables from those listed in the crop parameters file.
+#	August 2024	Added	VIS to TWS. Added and updated some output variables, including Tmin/Tmax.
+#	February 2025	Added	Snow sublimation.
+#	September 2025	Change	Reversed Muskingum routing change of November 2023. Minor additions, .e.g. livestock.
+#	September 2025	Fixed	Compound vars (e.g. CROP or CROP_LAND) in daily/monthly output lists.
+#	October 2025	Change	Smartmatch is replaced with a core function any(). Adjusted GDAL::FFI to v. 0.14.
+#	November 2025	Added	CROP_grossIrrigation and CROP_irr_AET output vars.
+#	January 2026	Fixed	Few bugs in RIMS::WBM postprocessing script and in RIMS::Permafrost.
+#	March 2026	Added	Keys for all attrib() function calls.
+#	May 2026	Added	Optional bias scaling of glacier volume.
+#	June 2026	Added	Optional bias scaling of SoilOrgCarbon.
+#	June 2026	Added	Open water evaporation scaling. Unit conversion for output variables. copy_spreadsheet().
+#	August 2026	Added	Support for reading remote S3 and https files.
 #
 #	Version-		(YY.M.#)	# Number is zero-based
-use constant WBM_VERSION =>	'23.9.0';	# If this month is not listed in the notes above-
-#						#	this version has small bug fixes or minor changes.
+use constant WBM_VERSION =>	'26.10.0';	# If this month is not listed in the notes above-
+						#	this version has small bug fixes or minor changes.
+use constant
+    MIN_RIMS_WBM_VERSION =>	'26.6.1';	# Minimum requied version of the RIMS::WBM module.
+#
 #
 # Debugging errors: >perl -Mdiagnostics wbm.pl -v ...
 #######################################################################
@@ -151,9 +173,8 @@ BEGIN {		### Load optional user defined module directory path
     my $dir = @f ? {eval("($f[0])")}->{lib_dir} : '';
     die "\nError in reading lib_dir: $@\n\n" if $@;
     unshift @INC,$dir if $dir;
-} }
-my $t5	     = '     ';
-my $module_v = "WSAG/RIMS modules:\n$t5";
+  } require List::Util; *Any = \&List::Util::any;	# Fix for any() being redefined by PDL
+}
 
 use strict;
 use Benchmark;
@@ -177,23 +198,30 @@ use Inline qw/Pdlpp/;
 use Time::JulianDay;
 use Time::DaysInMonth;
 use version;
-use warnings;				### WSAG UNH module set
-use RIMS;	   $module_v.= sprintf "RIMS           %-9s=> %s\n$t5",$RIMS::VERSION,         $INC{"RIMS.pm"};
-use RIMS::DataSet; $module_v.= sprintf "RIMS::DataSet  %-9s=> %s\n$t5",$RIMS::DataSet::VERSION,$INC{"RIMS/DataSet.pm"};
-use RIMS::WBM;	   $module_v.= sprintf "RIMS::WBM      %-9s=> %s",     $RIMS::WBM::VERSION,    $INC{"RIMS/WBM.pm"};
+use RIMS;		### WSAG UNH module set
+use RIMS::DataSet;
+use RIMS::WBM;
 
-no if $] >= 5.017011, warnings => 'experimental::smartmatch';
+my $t5	     = '     ';
+my $module_v = "WSAG/RIMS modules:\n$t5";
+   $module_v.= sprintf "RIMS             %-9s=> %s\n$t5",$RIMS::VERSION,            $INC{"RIMS.pm"};
+   $module_v.= sprintf "RIMS::DataSet    %-9s=> %s\n$t5",$RIMS::DataSet::VERSION,   $INC{"RIMS/DataSet.pm"};
+   $module_v.= sprintf "RIMS::WBM        %-9s=> %s",     $RIMS::WBM::VERSION,       $INC{"RIMS/WBM.pm"};
+
 # use PDL::Graphics::PGPLOT;	### PGPLOT graphics for debugging (<imag>)
 # dev '/XWINDOW';	# Graphics output devise for PDL::Graphics::PGPLOT
+
+	### Check compartible RIMS::WBM version
+die "\nRIMS::WBM version (v.".$RIMS::WBM::VERSION.") is not compatible with this code. Aborting...\n\n"
+	unless $RIMS::WBM::VERSION ge MIN_RIMS_WBM_VERSION;
 
 	### Check compartible PDL version
 die "\nPDL version (v.".$PDL::VERSION.") is not compatible with this code. Aborting...\n\n"
 	unless $PDL::VERSION >= 2.063;
 
 	### GDAL Utility version (set environment variables)
-my  $GDAL_VERSION		= &{sub{$_=get_file_path->{gdalinfo}.' --version';$_=qx($_);chomp;return($_)}};
-$ENV{GDAL_VERSION_CODE}		= $GDAL_VERSION		 =~ m/GDAL ([\w\.]+)/ ? $1 : 'Unknown';
-$ENV{GDAL_VERSION_NUM}		= $ENV{GDAL_VERSION_CODE}=~ m/(\d+\.\d+)/     ? $1 : 'Unknown';
+my $GDAL_VERSION		= &{sub{$_=get_file_path->{gdalinfo}.' --version';$_=qx($_);chomp;return($_)}};
+my $GDAL_VERSION_CODE		= $GDAL_VERSION		=~ m/GDAL ([\w\.]+)/ ? $1 : 'Unknown';
 $ENV{GDAL_PERL_BINDINGS_OK}	= 1;	# Temporary fix for GDAL < 3.5 where bindings will be replaced with FFI
 
 	### GDAL API version
@@ -207,17 +235,21 @@ my $GDAL_API_VERSION_NUM	= $GDAL_API_VERSION_CODE =~ m/(\d+\.\d+)/     ? $1 : 'U
 my $runID = scalar(@ARGV) == 1 ? $ARGV[0] : pop();
 
 my ($help,$verbose,$bMarkD,$bMarkY,$bMarkM,$remove,$rmSpool,$noOutput,$noState,$threads,$thrSize,$slice,$saveDams) =
-   (  0,      0,      0,      1,      0,      0,      0,       0,        0,       4,       1,       0,      0    );
-my ($idump,$errors,$dState,$test,$noRun,$spool_dir,$run_state_dir,$noStateID,$bldSpool) =
-   (  1,      0,      0,     0,     0,       0,           0,           0,       []    );
+   (  0  ,    0   ,   0   ,   1   ,   0   ,   0   ,   ''   ,   0     ,   0    ,   4    ,   1    ,   0  ,    0    );
+my ($idump,$errors,$dState,$test,$noRun,$spool_dir,$run_state_dir,$noStateID,$bldSpool,$noGdalTest,$newID,$outputDir) =
+   (  1   ,   0   ,   0   ,  0  ,   0  ,     ''   ,       ''     ,     0    ,   []    ,    0      ,  ''  ,    ''    );
+my ($rmCT,$csvCT) =
+   (  0  ,   0  );
 my ($MT_file, $credits);
 						# Get command line options
 GetOptions(
-	'h'=>\$help, 'v'=>\$verbose, 'bd'=>\$bMarkD, 'bm'=>\$bMarkM, 'rm'=>\$remove, 'rmSpool'=>\$rmSpool,
+	'h'=>\$help, 'v'=>\$verbose, 'bd'=>\$bMarkD, 'bm'=>\$bMarkM, 'rm'=>\$remove, 'rmSpool=s'=>\$rmSpool,
 	'noOutput'=>\$noOutput, 'noState'=>\$noState, 't=i'=>\$threads, 'tz=i'=>\$thrSize, 'sl'=>\$slice,
 	'saveDams'=>\$saveDams, 'err'=>\$errors, 'dState'=>\$dState, 'test'=>\$test, 'noRun'=>\$noRun,
 	'spoolDir=s'=>\$spool_dir, 'stateDir=s'=>\$run_state_dir, 'noStateID'=>\$noStateID,
-	'bldSpool=s{1,2}'=>\@$bldSpool) or exit();	usage() if $help || !$runID;
+	'bldSpool=s{1,2}'=>\@$bldSpool, 'noGdalTest'=>\$noGdalTest, 'id=s'=>\$newID, 'dirOut=s'=>\$outputDir,
+	'rmCT'=>\$rmCT, 'csvCT'=>\$csvCT)
+	or exit();	usage() if $help || !$runID;
 
 die "\n\"-bldSpool\" option is not allowed with \"-test\" or \"-noOutput\" options. Aborting...\n\n"
 	if scalar(@$bldSpool)    && ($noOutput || $test);
@@ -232,8 +264,11 @@ die "\nNC in the -bldSpool option can only take 1, true/false, or NC as values. 
 
 my %runIO  = isInitFile($runID) ? read_init(  $runID,{CHECK_ARR=>wbm_reqParams(), MAKE_ARR=>wbm_params()}) :
 				  read_attrib({get_conf}->{runIO_list},$runID,'ID',{EVAL_KEYS=>1});
+   $runIO{MT_Code_Name}{Output_dir} = $outputDir if $outputDir;
+   $runIO{ID}		= $newID		 if $newID;
    $runIO{Spinup}	= spinup_param_init( \%runIO, $dState, $noStateID );	# Read and check spinup inputs
-my %path   = get_paths();	# Get WBM dir/file paths from (1) conf; (2) WBM init file; (3) command line inputs
+my %path   = get_paths();	# Get WBM  dir/file paths from (1) conf; (2) WBM init file; (3) command line inputs
+my $PATH   = get_file_path();   # Get RIMS dir/file paths from RIMS.conf
 
 	### Make MT metadata for this WBM run
 my $runAttr		= make_runAttr(\%runIO, $MT_file);
@@ -254,19 +289,24 @@ my $idPrfx		= $$runAttr{Code_Name}; $idPrfx =~ s/runoff_(h|d|m)$//;		# ID prefix
    $runIO{PP_script}	= $runIO{Output_dir}.'/PostProcessing.pl' if $runIO{PostProcessing};
    $runIO{SB_script}	= $runIO{Output_dir}.'/build_spool_batch.pl';
    $runIO{Area_dir}	= $runIO{Output_dir}.'/cell_area/';
+   $runIO{Output_vars_m}= ''		    unless defined $runIO{Output_vars_m};
+   $runIO{Output_vars_m}= join ' ', uniq_list(split(m/\s+/,$runIO{Output_vars_m})); # Remove duplicates in "Output_vars_m"
+   $runIO{Output_vars} .=      ' '.			   $runIO{Output_vars_m};   # Add monthly vars to the list
    $runIO{Output_vars}	= join ' ', uniq_list(split(m/\s+/,$runIO{Output_vars}));   # Remove duplicates in "Output_vars"
    $runIO{spool_list}	= [];					# List of spool items for build_spool_batch.pl utility
 
 my $MagicT		=[$runIO{Input_MT}, $runIO{Output_MT}]; # [Global,Local] Magic Table files
 my $run_state_file	= $run_state_dir.$runIO{ID};
 my @runIO_Exra_Params	= qw(spool Output_TS Run_Start Run_End Output_dir Input_MT Output_MT);
-my @list_out		= make_list_out(\%runIO);		# List of WBM variables to output
+my @list_out		= make_list_out(\%runIO);		#  List of WBM variables to output
+my @LIST_OUT		= make_list_out(\%runIO,'Output_vars_d');# List of WBM variables to output (daily only)
    $noOutput		= 1	if	!@list_out || $test;	# No output to files, if the output list is empty
    $runIO{noOutput}	= $noOutput;				#	or test mode is turned on
    $bMarkM		= 0	if	 $noOutput;		# Benchmark mapping hash
 my %wbmParam		= read_param_str(\%runIO, 'wbmParam');	# Custom WBM parameters
    $wbmParam{saveEndorhMask}= 0	if	 $test;			# Disable saving files in test mode
    $runIO{NC4}		= set_default($wbmParam{NC4}, 1);	# Use NetCDF v.4 for output files (compressed)
+   $runIO{csvCT}	= $csvCT;				# Flag to save CSV file of the cell table
 my $ncVarType		= $wbmParam{ncDouble}?\&double:\&float;	# Type of output vars in NetCDF files
 								# Calendar functions
 my $julian_day		= $runIO{calendar}==360 ? \&calendar360_day         : \&Time::JulianDay::julian_day;
@@ -285,7 +325,7 @@ die "\nObsolete \"FreeWaterEvap\"  input. Use \"openWaterEvap\" instead. Abortin
 # Command line check:
 # perl -we 'use PDL; use version; $a = (version->parse($PDL::VERSION) >= version->parse("2.4.11")) ? "yes\n" : "no\n"; print $a;'
 
-die "Wrong muli-threading options...\n" if $threads < 1 && $thrSize < 0;
+die "\nWrong muli-threading options. Aborting...\n\n" if $threads < 1 && $thrSize < 0;
 $threads = 8 if $threads > 8;
 
 set_autopthread_targ($threads);	# Number of CPU threads
@@ -305,7 +345,6 @@ my $time_start_str = sprintf "%04d-%02d-%02d at %02d:%02d:%02d", reverse(@loc_ti
 
 	### Remove Local MT, spool, and output files, if requested
 unlink  $runIO{Output_MT}	unless	$noOutput;
-rmtree  $runIO{spool}	 	if	$rmSpool;
 rmtree  $runIO{Output_dir}	if 	$remove;
 unlink <$run_state_file.*>	if 	$remove;
 rm_tmp_files();					# Remove unlikely leftover tmp files from GDAL functions
@@ -335,11 +374,13 @@ if ($bMarkM) {
 }
 
 print  "\nThe job started on $time_start_str.\n$module_v\n";
-printf "WBM  model version: %-9s=> %s\n", WBM_VERSION, abs_path($0);
-printf "GDAL API   version: %s\n", $GDAL_API_VERSION_CODE;
-printf "GDAL Util  version: %s\n", $ENV{GDAL_VERSION_CODE};
-printf "GDAL FFI   version: %s\n", $Geo::GDAL::FFI::VERSION;
-printf "WBM  model run  ID: %s\n", $runIO{ID}. ($test ? '  (Test Mode)' : '');
+printf "WBM  model version:   %-9s=> %s\n", WBM_VERSION, abs_path($0);
+printf "Perl       version:   %s\n", $] + 0;
+printf "PDL        version:   %s\n", $PDL::VERSION;
+printf "GDAL API   version:   %s\n", $GDAL_API_VERSION_CODE;
+printf "GDAL Util  version:   %s\n", $GDAL_VERSION_CODE;
+printf "GDAL FFI   version:   %s\n", $Geo::GDAL::FFI::VERSION;
+printf "WBM  model run  ID:   %s\n", $runIO{ID}. ($test ? '  (Test Mode)' : '');
 
 	### Make Global attributes for the output NetCDF files
 my $global_attrib = [
@@ -359,7 +400,7 @@ my $global_attrib = [
 	map(["runIO_$_",$runIO{$_}], @runIO_Exra_Params)	# Additional settings
 ];
 	### Remove unwated Global attributes
-foreach my $unwated (qw(runIO_ID runIO_Projection runIO_NC4 runIO_spool_list)) {
+foreach my $unwated (qw(runIO_ID runIO_Projection runIO_NC4 runIO_csvCT runIO_spool_list)) {
   $global_attrib = [map $$_[0] =~ m/$unwated/ ? () : $_, @$global_attrib];
 }
 	### Global attributes: Convert hash parameters to strings
@@ -378,9 +419,12 @@ my $RT_global_attrib = [
 	['references',		'https://www.wsag.unh.edu']
 ];
 	### GDAL test to check NetCDF files are read correctly
-my $GDAL_test	= GDAL_test($path{gdal_test_dir});
-printf "GDAL NetCDF   test: %s\n", $GDAL_test ? 'Good' : 'Not Performed';
-print  "System            : $path{SYSTEM}\n\n";
+my $GDAL_test	= $noGdalTest ? 0 : GDAL_test($path{gdal_test_dir});
+printf "GDAL NetCDF   test:   %s\n", $GDAL_test ? 'Good' : 'Not Performed';
+printf "System            :   $path{SYSTEM} %s\n\n", $$PATH{OS_NAME} ? "($$PATH{OS_NAME})" : '';
+
+	### Removing spool file sub-directories, if requested
+rmSpool(\%runIO, $rmSpool);
 
 #######################################################################
 #########     Process/Prepare Run & Output metadata        ############
@@ -418,11 +462,14 @@ my($lon, $lat)	= lonLat($extent);
 my $grid	= [$lon, $lat, $$extent{gTransform}, $$extent{projection}];
 my $nCells	= $network->ngood;
 
-			### Check spool area to match network file.
-die "\nNetwork file has changed but old spool area is not removed. ",
-    "\nPlease, use '-rmSpool' flag to fix the problem. Aborting...\n\n"
-	if -e $runIO{Cell_Table} && ((readflex($runIO{Cell_Table}))[0]->shape - $network->shape)->sum != 0;
-
+			### Check spool area to match network file
+if (-e $runIO{Cell_Table}) {
+  my $test_grid	= (readflex($runIO{Cell_Table}))[0];
+  die "\nNetwork file has changed but old spool area is not removed. ",
+      "\nPlease, use '-rmSpool .' flag to fix the problem. Aborting...\n\n"
+	if ($test_grid->shape  - $network->shape )->sum != 0 or
+	   ($test_grid->isgood - $network->isgood)->sum != 0;
+}
 			### Generic dataset metadata
 my %meta	= ('Var_Scale' => 1, 'Var_Offset' => 0, 'Processing' => '', 'Projection' => 'epsg:4326');
 my $runSet	= [\%runIO, \%meta, $extent, $MagicT];	### Set of commonly used variables in subroutines
@@ -437,7 +484,7 @@ my $CELL_AREA	= cell_area($lon, $lat, $extent);	### Full cell area in km^2
 			### Time variables
 		# Note- notation "sub-daily interval" or "dt" is referred as the model time step (e.g. flux in mm/dt units)
 my $mDays	= $$metaDaily{Time_Series} =~ m/daily\[(\d+)/ ? $1 : 1;	# Multi-day intervals
-my $subDi	= $$metaDaily{Time_Series} =~ m/daily\{(\d+)}/? $1 : 1;	# Sub-daily intervals in a day
+my $subDi	= $$metaDaily{Time_Series} =~ m/daily\{(\d+)}/? $1 : 1;	# Sub-daily intervals in a day, 1/day
 my $md_flag	= $mDays > 1;						# Flag for multi-day run
 my $hr_flag	= $subDi > 1;						# Flag for sub-daily run
    $subDi	= 1/$mDays	if $md_flag;
@@ -452,9 +499,11 @@ die "\nBad number of sub-daily intervals. Aborting...\n\n" if $hr_flag && !(grep
 my $dL		= sqrt($CELL_AREA) *		### Cell river reach length, km
 	condition(($network==1)|($network==4)|($network==16)|($network==64), 1, 1/sin(pi/4));
 
-			### Start/End of the year conditions
-my $mnthBeg	= sprintf("%02d", $mDays)			. ($hr_flag ? 'T00'		: '');
-my $yearEnd	=($runIO{calendar} == 360 ? '12-30' : '12-31')	. ($hr_flag ? 'T'.(24-$subDh)	: '');
+			### Start/End of the month/year conditions
+my $hDayBeg	= $hr_flag ? 'T00'		: '';
+my $hDayEnd	= $hr_flag ? 'T'.(24-$subDh)	: '';
+my $mnthBeg	= sprintf("%02d", $mDays)			. $hDayBeg;
+my $yearEnd	=($runIO{calendar} == 360 ? '12-30' : '12-31')	. $hDayEnd;
 my $yearBeg	= '01-' . $mnthBeg;
 
 			### Active and soil areas (km2), and conversion coefficients
@@ -468,12 +517,14 @@ my			 ( $MM_2_KM3, $MM_2_km3, $MM_2_m3 )	     = map $_*$subDf, $mm_2_KM3,$mm_2_k
 #######################################################################
 	###  Input- Check or Build Cell Table and Connectivity Network (IBT- Inter-Basin Transfer network)
 
+unlink <$runIO{spool}Cell_Table.*>	if $rmCT;
+unlink <$runIO{spool}outlets_*>		if $rmCT;
 my($route, $connectivity, $cell_table, $up_area) = add_connectivity($runSet, $CELL_AREA);
 my $flow_outPrev= zeroes(double,$cell_table->dim(1));
 my $outletIdx	= find_outlets( $cell_table, $CELL_AREA, $runSet);	# Outlets indices (see comment below)
 		# hash keys in Cell Table (all endorheic exorheic); in Network (ALL ENDORHEIC EXORHEIC)
 						# NB- it sets flowdir to 0 for all outlets in $network
-saveEndoMask($outletIdx, $runSet) if $wbmParam{saveEndorhMask};	# Flag to save endorheic basins mask to a file
+saveEndoMask($outletIdx, $runSet) if $wbmParam{saveEndoMask};	# Flag to save endorheic basins mask to a file
 		# Upstream area file is needed for WBM validation post-processing only (e.g. validation_660.pl)
 write_gridascii($runIO{Area_dir}.'upstream_area.asc',   $up_area, $extent, {FORMAT=>"%.2f"})
       unless -e $runIO{Area_dir}.'upstream_area.asc' || $noOutput;
@@ -508,10 +559,9 @@ my $damMask	=!muskingum_Mask($extent,$reservoir, 'Muskingum');		# Storage mask f
 
 			### Irrigation demand daily frequency to control irrigation reservoir water use
 if ($$resInput{IrrFrequency}) {
-   $dataSet{IrrFrequency} = new RIMS::DataSet(attrib($$resInput{IrrFrequency},$MagicT));
+   $dataSet{IrrFrequency} = new RIMS::DataSet(attrib($$resInput{IrrFrequency},$MagicT,'IrrFrequency'));
    push @{$runIO{spool_list}}, [$dataSet{IrrFrequency},{}];		# Add item to build_spool_batch.pl utility
 }
-
 			### Small Irrigation Reservoirs (SIR)
 my $smResFlag	= $$resInput{smReservoirFile} ? 1 : 0;	# Flag for SIR processing
 my $smResCpcty	= $$resInput{smReservoirFile} ?		# in m3
@@ -526,20 +576,24 @@ my $endoStrg	= $zeroes->indexND($$outletIdx{ENDORHEIC})->sever;
 my($endoArea, $endoEvap) = map $endoStrg->copy, 1..2;
 my $endoSlope	= 5e-3;		# Slope for endorheic lakes geometry (circular cone)
 
+			### Snow sublimation process
+my $SSM_flag	= set_default($wbmParam{snowSublimation}, 'Hamon');
+die "\nUnknown method \"$SSM_flag\" to calculate snow sublimation. Aborting...\n\n" if $SSM_flag !~ m/^Hamon|Kuzmin|None$/;
+
 #############################################################################################
 		##### Climate drivers #####
 
 foreach my $id (qw(MT_Precip MT_airT MT_cloudFr MT_windU MT_windV MT_humidity MT_albedo)) {
   next unless $runIO{$id};
 		### Make "Primary" tag for climate driver datasets, if needed for backward compatibility
-  $runIO{$id}{Primary}	= delete($runIO{$id})	if exists $runIO{$id}{Code_Name};
+  $runIO{$id}{Primary}	= delete($runIO{$id})	if ref($runIO{$id}) ne 'HASH';
 		### Check "Secondary" climate driver dataset entries
   delete($runIO{$id}{Secondary})		if exists $runIO{$id}{Secondary} and !($runIO{$id}{Secondary});
 }
 			### Precipitation
    $dataSet{precip}	= new RIMS::DataSet(attrib($runIO{MT_Precip}{Primary},	$MagicT,'MT_Precip->Primary'),{MIN_TS_RES=>'monthly'});
 if (exists $runIO{MT_Precip}{Secondary}) {
-   $dataSet{precipPtch}	= new RIMS::DataSet(attrib($runIO{MT_Precip}{Secondary},$MagicT,'precipPtch'));
+   $dataSet{precipPtch}	= new RIMS::DataSet(attrib($runIO{MT_Precip}{Secondary},$MagicT,'MT_Precip->Secondary'));
    die "Primary and Secondary precipitation datasets must be of the same time series type and units. Aborting...\n\n"
 	if lc($dataSet{precip}->{MT_attrib}{Time_Series}) ne lc($dataSet{precipPtch}->{MT_attrib}{Time_Series}) &&
 	   lc($dataSet{precip}->{MT_attrib}{Units})       ne lc($dataSet{precipPtch}->{MT_attrib}{Units});
@@ -567,31 +621,31 @@ my $precip_scale = ($dataSet{precip}->{MT_attrib}{Units} =~ m/^mm\/(d|m)/ ? 1 : 
 	set_default($runIO{MT_Precip}{Scale}, 1);	# Precipitation scale factor (recommended in forecast mode)
 
 			### Air Temperature
-if (exists $runIO{MT_airT}{Primary}) {
-   $dataSet{airT}	= new RIMS::DataSet(attrib($runIO{MT_airT}{Primary},	$MagicT,'MT_airT->Primary'));
-   $dataSet{airT_Ptch}	= new RIMS::DataSet(attrib($runIO{MT_airT}{Secondary},	$MagicT,'MT_airT->Secondary'))
+  $dataSet{airT_Ptch}	= new RIMS::DataSet(attrib($runIO{MT_airT}{Secondary},	$MagicT,'MT_airT->Secondary'))
 	if exists $runIO{MT_airT}{Secondary};
-    push @{$runIO{spool_list}}, [$dataSet{airT},{PATCH_VALUE=>$dataSet{airT_Ptch}}];	# Add item to build_spool_batch.pl utility
+if (exists $runIO{MT_airT}{Primary}) {
+  $dataSet{airT}	= new RIMS::DataSet(attrib($runIO{MT_airT}{Primary},	$MagicT,'MT_airT->Primary'));
+  push @{$runIO{spool_list}},	[$dataSet{airT},   {PATCH_VALUE=>$dataSet{airT_Ptch}}]; # Add item to the spool_list
 }
 else {
   $dataSet{airTmin}	= new RIMS::DataSet(attrib($runIO{MT_airT}{airTmin},	$MagicT,'MT_airT->airTmin'));
   $dataSet{airTmax}	= new RIMS::DataSet(attrib($runIO{MT_airT}{airTmax},	$MagicT,'MT_airT->airTmax'));
-  push @{$runIO{spool_list}},[$dataSet{airTmin},{}],[$dataSet{airTmax},{}];	# Add 2 items to the spool_list
+  push @{$runIO{spool_list}},	[$dataSet{airTmin},{PATCH_VALUE=>$dataSet{airT_Ptch}}],	# Add 2 items to the spool_list
+				[$dataSet{airTmax},{PATCH_VALUE=>$dataSet{airT_Ptch}}];
+		### Fix/convert units of input datasets
+  map $dataSet{$_}?$dataSet{$_}->fix_units('C',['K'],[1],[-273.15]):-1, qw(airT airT_Ptch airTmin airTmax);
 }
 			### Other climate drivers
-my $OWEC_flag  =  $runIO{openWaterEvap} =~ m/Calculate/i;	# Flag to calculate open water evaporation
-my $waterTemp  =  m/_twt$/ ~~ @list_out;			# Flag to calculate water temperature
+my $OWEC_flag	=  $runIO{openWaterEvap} =~ m/Calculate/i;	# Flag to calculate open water evaporation
+my $waterTemp	=  Any{m/_twt$/} @list_out;			# Flag to calculate water temperature
    check_PET_str(\%runIO);					# Read/check PET input
-if($runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/ || $waterTemp || $OWEC_flag) {
+my $PM_PET_flag =  $runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/ || $waterTemp || $OWEC_flag;
+if($PM_PET_flag || $SSM_flag eq 'Kuzmin') {
   print "Initialization of datasets for required additional climate drivers...\n";
-  die "\"MT_cloudFr\"	input is required for this WBM setup. Aborting...\n\n" unless $runIO{MT_cloudFr};
   die "\"MT_windU\"	input is required for this WBM setup. Aborting...\n\n" unless $runIO{MT_windU};
   die "\"MT_windV\"	input is required for this WBM setup. Aborting...\n\n" unless $runIO{MT_windV};
   die "\"MT_humidity\"	input is required for this WBM setup. Aborting...\n\n" unless $runIO{MT_humidity};
 
-  $dataSet{cloudFr}	  = new RIMS::DataSet(attrib($runIO{MT_cloudFr}{Primary},	$MagicT,'MT_cloudFr->Primary'));
-  $dataSet{cloudFr_Ptch}  = new RIMS::DataSet(attrib($runIO{MT_cloudFr}{Secondary},	$MagicT,'MT_cloudFr->Secondary'))
-	if exists $runIO{MT_cloudFr}{Secondary};
   $dataSet{windU}	  = new RIMS::DataSet(attrib($runIO{MT_windU}{Primary},		$MagicT,'MT_windU->Primary'));
   $dataSet{windU_Ptch}	  = new RIMS::DataSet(attrib($runIO{MT_windU}{Secondary},	$MagicT,'MT_windU->Secondary'))
 	if exists $runIO{MT_windU}{Secondary};
@@ -602,8 +656,7 @@ if($runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/ || $waterTemp || $OWEC_fla
   $dataSet{humidity_Ptch} = new RIMS::DataSet(attrib($runIO{MT_humidity}{Secondary},	$MagicT,'MT_humidity->Secondary'))
 	if exists $runIO{MT_humidity}{Secondary};
 
-  push @{$runIO{spool_list}},	[$dataSet{cloudFr}, {PATCH_VALUE=>$dataSet{cloudFr_Ptch}} ],
-				[$dataSet{windU},   {PATCH_VALUE=>$dataSet{windU_Ptch}}   ],
+  push @{$runIO{spool_list}},	[$dataSet{windU},   {PATCH_VALUE=>$dataSet{windU_Ptch}}   ],
 				[$dataSet{windV},   {PATCH_VALUE=>$dataSet{windV_Ptch}}   ],
 				[$dataSet{humidity},{PATCH_VALUE=>$dataSet{humidity_Ptch}}];
 
@@ -611,27 +664,38 @@ if($runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/ || $waterTemp || $OWEC_fla
   if    ($dataSet{humidity}	->{MT_attrib}{Units} =~m/^per|^%/i)    { $dataSet{humidity}	->{MT_attrib}{Units} = '%';     }
   elsif ($dataSet{humidity}	->{MT_attrib}{Units} =~m/^kg/i)        { $dataSet{humidity}	->{MT_attrib}{Units} = 'kg/kg'; }
   elsif ($dataSet{humidity}	->{MT_attrib}{Units} =~m/^deg*.*C|^C/i){ $dataSet{humidity}	->{MT_attrib}{Units} = 'C';     }
+  elsif ($dataSet{humidity}	->{MT_attrib}{Units} =~m/^hPa/i)       { $dataSet{humidity}	->{MT_attrib}{Units} = 'hPa';   }
   else  {die "\nUnknown units of Humidity dataset input. Aborting...\n\n"; }
      if ($dataSet{humidity_Ptch}) {
   if    ($dataSet{humidity_Ptch}->{MT_attrib}{Units} =~m/^per|^%/i)    { $dataSet{humidity_Ptch}->{MT_attrib}{Units} = '%';     }
   elsif ($dataSet{humidity_Ptch}->{MT_attrib}{Units} =~m/^kg/i)        { $dataSet{humidity_Ptch}->{MT_attrib}{Units} = 'kg/kg'; }
   elsif ($dataSet{humidity_Ptch}->{MT_attrib}{Units} =~m/^deg*.*C|^C/i){ $dataSet{humidity_Ptch}->{MT_attrib}{Units} = 'C';     }
+  elsif ($dataSet{humidity_Ptch}->{MT_attrib}{Units} =~m/^hPa/i)       { $dataSet{humidity_Ptch}->{MT_attrib}{Units} = 'hPa';   }
   else  {die "\nUnknown units of Humidity patch dataset input. Aborting...\n\n"; }
   die "\nMismatch of units in Primary and Secondary dataset for humidity. Aborting...\n\n"
 	if $dataSet{humidity_Ptch}->{MT_attrib}{Units} ne $dataSet{humidity}->{MT_attrib}{Units}; }
-  die "\n\"Elevation\" dataset is required in case of Specific Humidity is used in the \"MT_humidity\" input. Aborting...\n\n"
-	if $dataSet{humidity}->{MT_attrib}{Units} eq 'kg/kg' && !$runIO{Elevation};
+  die "\n\"Elevation\" dataset is required in case of Specific Humidity or Vapor Pressure are used in the \"MT_humidity\" input. Aborting...\n\n"
+	if $dataSet{humidity}->{MT_attrib}{Units} =~ m/^(kg|hPa)/i && !$runIO{Elevation};
+}
+if ($PM_PET_flag) {
+  die "\"MT_cloudFr\"	input is required for this WBM setup. Aborting...\n\n" unless $runIO{MT_cloudFr};
+
+  $dataSet{cloudFr}	  = new RIMS::DataSet(attrib($runIO{MT_cloudFr}{Primary},	$MagicT,'MT_cloudFr->Primary'));
+  $dataSet{cloudFr_Ptch}  = new RIMS::DataSet(attrib($runIO{MT_cloudFr}{Secondary},	$MagicT,'MT_cloudFr->Secondary'))
+	if exists $runIO{MT_cloudFr}{Secondary};
+  push @{$runIO{spool_list}},	[$dataSet{cloudFr}, {PATCH_VALUE=>$dataSet{cloudFr_Ptch}} ];
 }
 if ($runIO{PET}{method} eq 'Penman-Monteith' || $waterTemp) {
   die "\"canopyHt\"	input is required for this WBM setup. Aborting...\n\n" unless $runIO{canopyHt};
   die "\"MT_LAI\"	input is required for this WBM setup. Aborting...\n\n" unless $runIO{MT_LAI};
-} die "\"Elevation\"	input is required for this WBM setup. Aborting...\n\n" if    !$runIO{Elevation} && $OWEC_flag;
+} die "\"Elevation\"	input is required for this WBM setup. Aborting...\n\n" if    !$runIO{Elevation} &&
+	($OWEC_flag ||  $SSM_flag eq 'Kuzmin');
 
 			### PET
 my @grossRad =((0) x  365);
 my @dayLen;	###  For Hamon PET- dayLen is fraction of day (24 hours) with daylight
-if (   $runIO{PET}{method} =~ m/^Hamon$/) { @dayLen	= map dayLength($lon,$lat,$_), 0..364; }
-elsif ($runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/) {
+if (($runIO{PET}{method} eq 'Hamon' || $SSM_flag eq 'Hamon') && !$hr_flag) { @dayLen	= map dayLength($lon,$lat,$_), 0..364; }
+if ( $runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/) {
   print "Initialization of datasets for $runIO{PET}{method} PET model...\n";
   die "\"MT_albedo\"	input is required for $runIO{PET}{method} PET method. Aborting...\n\n" unless $runIO{MT_albedo};
 
@@ -646,7 +710,8 @@ elsif ($runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/) {
   $wbmParam{CLeafMax}	 = set_default($wbmParam{CLeafMax}, 6);	# Maximum Leaf Conductance, Dingman, 2008, Table (7-5)
   $wbmParam{CLeafMax}	 = read_Layer($extent,\%meta, $wbmParam{CLeafMax}, $MagicT, {KEY=>'CLeafMax'});
 }
-else { die "Unknown PET method: \"$runIO{PET}{method}\". Aborting...\n\n"; }
+unless ($runIO{PET}{method} =~ m/^Hamon|FAO-56|Penman-Monteith$/) {
+	die "Unknown PET method: \"$runIO{PET}{method}\". Aborting...\n\n"; }
 
 			### Free-Water, Lake, and Wetland Evaporation
 if ($runIO{openWaterEvap} && !$OWEC_flag) {
@@ -671,14 +736,13 @@ my  $glScale = 1;
 if ($runIO{Glaciers}) {
   print "Initialization of datasets for Glacier inputs...";
   my %param		= read_param_str(\%runIO, 'Glaciers');      if (exists   $param{glVolume}) {
-  $dataSet{glVolume}	= new RIMS::DataSet(attrib($param{glVolume},$MagicT, 'Glaciers->glVolume'))}
+  $dataSet{glVolume}	= new RIMS::DataSet(attrib($param{glVolume},$MagicT, 'Glaciers->glVolume'),{UNITS=>'m3'})}
   $dataSet{glMelt}	= new RIMS::DataSet(attrib($param{glMelt},  $MagicT, 'Glaciers->glMelt'  ));
   $dataSet{glArea}	= new RIMS::DataSet(attrib($param{glArea},  $MagicT, 'Glaciers->glArea'  ));
   my $glMeltExt		= get_extent($dataSet{glMelt}->{fileList}[0][0],	{MASK =>0});
   my $glAreaExt		= get_extent($dataSet{glArea}->{fileList}[0][0],	{MASK =>0});if(exists $param{glVolume}){
   my $glVolumeExt	= get_extent($dataSet{glVolume}->{fileList}[0][0],	{MASK =>0});
-  $dataSet{glVolume}	= new RIMS::DataSet(attrib($param{glVolume},$MagicT),	{UNITS=>'m3'});
-    die "\n\nMismatch in \"glVolume\" and \"glMelt\" dataset spatial resolutions (presently required). Aborting...\n\n"
+  die "\n\nMismatch in \"glVolume\" and \"glMelt\" dataset spatial resolutions (presently required). Aborting...\n\n"
 	if abs($$glMeltExt{cellsizeX} - $$glVolumeExt{cellsizeX}) > 0.0001 * $$glVolumeExt{cellsizeX} ||
 	   abs($$glMeltExt{cellsizeY} - $$glVolumeExt{cellsizeY}) > 0.0001 * $$glVolumeExt{cellsizeY};
 
@@ -697,6 +761,7 @@ if ($runIO{Glaciers}) {
 
   $glScale	= gl_scale($dataSet{glMelt}, $dataSet{glArea}, $glArea, $CELL_AREA, $$date_list[0], $runSet);
   printf " Median scaling = %.3f\n", ref($glScale) ? $glScale->where($glScale > 0)->median : $glScale;
+  $glScale     *= glVolume_scale(\%param,  $runSet);		# Optional bias scaling of glacier volume
 }
 			### Bias correction for climate simulation data (e.g. IPCC AR5)
 my @precip_bias	= read_climate_bias($dataSet{precip}, $runIO{WM_mod_precip},$runIO{WM_obs_precip},$runSet,$MagicT);
@@ -727,7 +792,7 @@ if ($waterTemp) {
 
 my (%DIN_param, $luSub, $luAgr, $propSub, $propAgr, $DIN_Land_Load, $DIN_Load, $DIN_Used, $DIN_Prev,
     @DIN_WWTP,  $DIN_WWTP_Input, $DIN_WWTP_Load, $DIN_WWTP_Removal);
-if (m/^DIN/ ~~ @list_out) {
+  if (Any{m/^DIN/} @list_out) {
   print "Initialization of datasets for DIN model...\n";
   die "DIN model requires \"DIN\" input...\n" unless $runIO{DIN};
 
@@ -770,22 +835,25 @@ my $openWaterMaskValue	= 0;
 if ($runIO{openWater}) {
   my %param	= read_param_str(\%runIO, 'openWater');
   $openWaterMaskValue	= set_default($param{openWaterMaskValue}, 0);
-  die "\"MaskDataset\" parameter is required in \"openWater\" entry. Aborting...\n\n" unless defined $param{MaskDataset};
-	# Read lake mask
-  if (isDataSet_TS($param{MaskDataset},$MagicT)) {
-    $dataSet{lakeMask}	= new RIMS::DataSet(attrib($param{MaskDataset}, $MagicT));
-    $doMasks		= 1;
-    push @{$runIO{spool_list}}, [$dataSet{lakeMask}, {RESAMPLE=>6,PATCH_VALUE=>$openWaterMaskValue+1}];
-  }
-  else {
-    $lakeMask	= read_Layer($extent,\%meta,$param{MaskDataset},$MagicT,   #  Resample 6 is for GDAL "mode" method
+  die "\"MaskDataset\" or \"fracOpenWater\" parameter is required in \"openWater\" block entry. Aborting...\n\n"
+	if !defined($param{MaskDataset}) && !defined($param{fracOpenWater});
+
+	### Read lake mask
+  if ($param{MaskDataset}) {
+    if (isDataSet_TS($param{MaskDataset},$MagicT)) {
+      $dataSet{lakeMask} = new RIMS::DataSet(attrib($param{MaskDataset}, $MagicT, 'openWater->MaskDataset'));
+      $doMasks		 = 1;
+      push @{$runIO{spool_list}}, [$dataSet{lakeMask}, {RESAMPLE=>6,PATCH_VALUE=>$openWaterMaskValue+1}];
+    }
+    else {
+      $lakeMask	= read_Layer($extent,\%meta,$param{MaskDataset},$MagicT,   #  Resample 6 is for GDAL "mode" method
 	{RESAMPLE=>6, PATCH_VALUE=>$openWaterMaskValue+1}) == $openWaterMaskValue;
-    $lakeMaskIdx = whichND($lakeMask);
-  }
-	# Read openwater fraction of land
-  if ($param{fracOpenWater}) {
+      $lakeMaskIdx = whichND($lakeMask);
+  } }
+	### Read openwater fraction of land
+  elsif ($param{fracOpenWater}) {
     if (isDataSet_TS($param{fracOpenWater},$MagicT)) {
-      $dataSet{fracOpenWater}	= new RIMS::DataSet(attrib($param{MaskDataset}, $MagicT));
+      $dataSet{fracOpenWater}	= new RIMS::DataSet(attrib($param{fracOpenWater}, $MagicT, 'fracOpenWater'));
       $doMasks			= 1;
       push @{$runIO{spool_list}}, [$dataSet{fracOpenWater}, {RESAMPLE=>1,PATCH_VALUE=>0}];
     }
@@ -827,8 +895,8 @@ else {
     my $sum	= $imprSurf + $fracOpenWater;
     my $idx	= whichND( $sum > 0.975);
 
-    $imprSurf	->indexND($idx)	.= ($imprSurf      * 0.975 / $sum)->indexND($idx);
-    $fracOpenWater->indexND($idx)	.= ($fracOpenWater * 0.975 / $sum)->indexND($idx);
+    $imprSurf	  ->indexND($idx) .= ($imprSurf      * 0.975 / $sum)->indexND($idx);
+    $fracOpenWater->indexND($idx) .= ($fracOpenWater * 0.975 / $sum)->indexND($idx);
   }
 # my $imprCoef	= 0.2;			### Fraction of precip that goes to surface runoff # Pellerin 2008 Ipswich
   $imprCoef	= $imprSurf ** 0.4;	### Fraction of precip that goes to surface runoff # Alley and Veenhius 1983
@@ -841,6 +909,7 @@ else {
 }
 		### Save cell area layers
 my $doArea	= $doMasks ?  1 : (exists($dataSet{glArea}) ? (isDataSet_TS($dataSet{glArea}) ? 1 : 0) : 0);
+my $mm_2_m3_prev= $mm_2_m3->copy if $doArea;
 write_cell_area($CELL_AREA, $cell_area, $soil_area, $doArea, \%runIO, $grid, $credits)	unless $noOutput;
 
 #######################################################################
@@ -851,10 +920,10 @@ my ($airTLapse, $lapseDelta) = lapseDownscale_init($runSet, $MagicT);
 		### Snow Melt
 my $MDSnowFallThreshold	= -1;
 my $MDSnowMeltThreshold	=  1;
-my($snowFall, $snowMelt, $snowPack, $sPackChg, $snowInFr, $rainInFr) = map($zeroes->copy, 1..6);
+my($snowFall, $snowMelt, $snowEvap, $snowPack, $sPackChg, $snowInFr, $rainInFr) = map($zeroes->copy, 1..7);
 		### Snow Bands
-my($indxBand, $snowIndN, $snowIndS, $elevBand, $airTBand, $snowBand, $sFall, $sMelt) = snowBands_init(
-	$runIO{Network},$airTLapse,$snowFall,$snowMelt,$lat->dummy(0,$$extent{ncols}),$glArea)
+my($indxBand, $snowIndN, $snowIndS, $elevBand, $airTBand, $snowBand, $sFall, $sMelt, $sEvap) = snowBands_init(
+	$runIO{Network},$airTLapse, $snowFall, $snowMelt, $snowEvap, $lat->dummy(0,$$extent{ncols}),$glArea)
 		if $runIO{snowBands};
 my $snowRouteN	= int(1/sqrt($CELL_AREA->avg))+1;	# Number of snow routing steps
 
@@ -868,7 +937,7 @@ my $MDInfiltrationFrac	= set_default($wbmParam{infiltrFrac},	0.5);	# Can be a nu
    $MDInfiltrationFrac	=($ones * read_Layer($extent, \%meta, $MDInfiltrationFrac, $MagicT, {PATCH_VALUE=>0.5}))->lclip(0.001);
 my $MDGroundWatBETA	= set_default($wbmParam{groundWatBETA},	0.0167);
    $MDGroundWatBETA	= $ones * read_Layer($extent, \%meta, $MDGroundWatBETA,    $MagicT, {PATCH_VALUE=>0.0167});
-my $HBV_Beta		= set_default($wbmParam{HBV_Beta},	60);
+my $HBV_Beta		= set_default($wbmParam{HBV_Beta},	3);
 my $RhRt2		= set_default($wbmParam{RhRt2},		0.2);	### Runoff storage release unitCoeff*(R_hole/R_tank)^2
    $RhRt2		= $ones * read_Layer($extent, \%meta, $RhRt2,		   $MagicT, {PATCH_VALUE=>0.2});
 my $G2			= 2 * 9.80665;					### 2 * acceleration of gravity, m/sec2
@@ -901,8 +970,19 @@ die "Unknown Routing Velocity Method: $velMethod...\n" unless $velMethod =~ m/Co
 
 		### Routing: LRR/Muskingum routing constants
 my $wgtLength	= set_default($routing{weightedLength},	'No');		# LRR
+my $instreamFlag= set_default($routing{InstreamFlag},	0   );		# Muskingum instream storage method
 my $beta	= set_default($routing{beta},		2   );		# Muskingum
-my $slope	= set_default($routing{slope},		0.1/1000);	# Muskingum
+my $slope	= set_default($routing{slope},		0.0001);	# Muskingum, i.e. default is 0.1 m per km
+unless (isNumber($slope)) {	### Check match of the slope grid
+  my $slopeExt	= get_extent(GDAL_FileCheck($slope) ? $slope :
+	file_pyramid(attrib($slope,$MagicT,'Slope in Muskingum')->{File_Path}), {MASK=>0});
+  die "\n\nMismatch in \"Routing->slope\" and \"Network\" grid spatial resolutions (required). Aborting...\n\n"
+	if abs($$slopeExt{cellsizeX} - $$extent{cellsizeX}) > 0.0001 * $$extent{cellsizeX} ||
+	   abs($$slopeExt{cellsizeY} - $$extent{cellsizeY}) > 0.0001 * $$extent{cellsizeY};
+}
+   $slope	= ($ones * read_Layer($extent, \%meta, $slope, $MagicT, {PATCH_VALUE=>0.0001}))->lclip(1e-6);
+my $sinuos_flag = set_default($routing{SinuosityFlag}, 0);		# Account for channel sinuosity beyond
+									#   the Fekete et al. (2001) grid scaling
 my $xi		= 1 + $beta*(2/3)/($beta+1);				# Muskingum
 # Test (30', NCEP)-  2915.7 km3 instream storage.
 # Test (30', MERRA)- 2147.2 km3; (6')- 6859.9; monthly- 2298.2
@@ -926,13 +1006,20 @@ die "Fix code below for non-geographical projections. Aborting...\n\n"
 	if $$extent{projection} ne 'epsg:4326';
 my $flowSpeed	= $cVelocity * (1-0.077*log($$extent{cellsize}/0.5));
 # Velocity tests (30', MERRA)- 2.4->1927.7; 2.2->2102.9; 2.18->2122.2	(match is 2120 km3)
-# Velocity tests (6', MERRA)- 2.18*FeketeCorrection->2035.2
+# Velocity tests (6' , MERRA)- 2.18*FeketeCorrection->2035.2
 my $flowCoeff	= 1/(1 + $dL*3600/$flowSpeed/$dt)->copybad($network);
 
 		### Stream Geometry
 my ($depth, $width, $length, $velocity) =  map $ones->copy, 1..4;
 my  $lStream	= $dL*1000 / (1 - 0.077*log(sqrt($CELL_AREA)));	# Stream segment length, in m
-	# It accournt for the length increase factor relative to 1 km cells (Fekete et al., 2001)
+	# It accounts for the length increase factor relative to 1 km cells (Fekete et al., 2001)
+if ($sinuos_flag) {
+  # Follows Lazarus and Constantine (2013): Sinuosity is related to the Floodplain Froude Number (F) : sin = F^(-0.19)
+  # F is calculated from floodplain slope (S), Manning floodplain roughness, and inundation depth.
+  # Assuming constant inundation depth (1 m), and floodplain roughness (0.1), F = 3.2 S^{0.5}.  Algebra yields the factor.
+    my $sinuosity_factor = (0.802 * $slope**(-0.095))->clip(1,3);
+    $lStream *= $sinuosity_factor;
+}
 
 #######################################################################
 	### Aquifers, Springs/Karst Data
@@ -965,28 +1052,32 @@ my %usgs_CT	= map(($cell_ind{$$usgs_data{$_}{Col}.'_'.$$usgs_data{$_}{Row}} => $
 #######################################################################
 	###  Buckets of water components
 
-	### Component functionality switch
+	### Component tracking functionality switch/trigger
 my @compSwitch	= (	# Bucket # 0 (water age)
-	m/streamAge/					~~ @list_out	? 1 : 0,
+	(Any{m/streamAge/}				@list_out)	? 1 : 0,
 			# Bucket # 1 (by runoff source)
-	m/_(gm|sm|rr|bf)$/				~~ @list_out	? 1 : 0,
+	(Any{m/_(gm|sm|rr|bf)$/}			@list_out)	? 1 : 0,
 			# Bucket # 2 (by primary source)
-	m/_(pg|ps|pr|pu)$/				~~ @list_out	? 1 : 0,
+	(Any{m/_(pg|ps|pr|pu)$/}			@list_out)	? 1 : 0,
 			# Bucket # 3 (by irrigation use)
-	m/_(pst|irr|use|rlt)$/				~~ @list_out	? 1 : 0,
+	(Any{m/_(pst|irr|use|rlt)$/}			@list_out)	? 1 : 0,
 			# Bucket # 4 (water temperature)
-	m/(runoff|discharge)_twt$/			~~ @list_out	? 1 : 0,
+	(Any{m/(runoff|discharge)_twt$/}		@list_out)	? 1 : 0,
 			# Bucket # 5 (spatial runoff mask)
 	$runIO{Runoff_mask}						? 1 : 0,
 			# Bucket # 6 DIN - Dissolved Inorganic Nitrogen
-	m/^DIN/						~~ @list_out	? 1 : 0);
+	(Any{m/^DIN/}					@list_out)	? 1 : 0);
+   $compSwitch[2] = 1	if Any{m/strDlt/}		@list_out;	# Uncommon special case
+die "\nHBV infiltration does not presently work with tracking (ask WSAG to add it). Aborting...\n\n"
+	if $Infiltration =~ m/HBV/i && List::Util::sum( @compSwitch );
 
 $compSwitch[3]	= 0 unless $runIO{Irrigation};				# Cancel Irr tracking, if Irr turned off
 my %compBal;								# Hash to store values for tracking component balance
-my $endoComp	=  m/^endoStrg_(mm_|km3_)*(pg|ps|pr|pu)/~~ @list_out;	# Flag to run endorheic lakes  components
-my $BwGwFlag	=  m/(Moist(Gr|Bl)|[BG]W_(ET|SM))/	~~ @list_out;	# Flag to run Green/Blue water components
+my $endoComp	= Any{m/^endoStrg_(mm_|km3_)*(pg|ps|pr|pu)/} @list_out;	# Flag to run endorheic lakes  components
+my $BwGwFlag	= Any{m/(Moist(Gr|Bl)|[BG]W_(ET|SM))/}       @list_out;	# Flag to run Green/Blue water components
 my $compBalFlag	= set_default($wbmParam{compBalance},  0);		# Flag to run tracking component balance
    $compBalFlag	= 0 unless List::Util::sum(@compSwitch[2,3]);		# Cancel tracking balance, if no need
+my $bString	= $compBalFlag ? 'Yes' : 'No';				# Notification to the log file
 my $skipCompBal	= 0;							# Skip balance check (one time only)
 my $nIrr	= irrCycle_init(\%runIO, \@list_out, $noOutput);	# N tracking of irrigation water reuse cycles
 my @compName	= qw/Age rSource pSource Irr Temp Msk DIN/;		# Short names for printing tracking buckets
@@ -1036,6 +1127,8 @@ my $cEndoP	= $compSwitch[2] ?($endoComp?$zeroes_4->copy:$zeroes_4):pdl();	#	non-
    $cSoilP	 (,,2) .= 1				if $compSwitch[2];
    $cSIR_P	 (,,2) .= 1				if $compSwitch[2];
 my $cAqWaterP	= $compSwitch[2] ? pdl(map($px4c->copy,0..$#aqf_IDs)) : pdl();
+my $dilEvapComp_P = $zeroes_4->copy			if $compSwitch[2];	# Uncommon special case
+my $strDlt_P      = $zeroes_4->copy			if $compSwitch[2];	# Uncommon special case
 
 	# Bucket # 3: 0- Relict/Unsustainable water; 1- Pristine; 2- Dom/Ind/Stk use return; 3+ - Irrigation return
 my $cRffStgIrr	= $compSwitch[3] ? $zeroes_N->copy : pdl();
@@ -1073,6 +1166,7 @@ my $cStmConDIN	= $compSwitch[6] ? zeroes(double,$network->dims) : pdl();	# Conse
 my %land	= land_init(@$runSet);
 my $irrCropList	= delete $land{irrCrop}{cropList};
 my $landPatch	= delete $land{patch};
+my $CrpArFrac	= delete $land{allCropFr};
 my @lnd		= sort keys %land;				# Sorted land cover groups
 my %tp		= map(($_=>[sort keys %{$land{$_}}]), @lnd);	# Sorted land cover types in a group
 my @sMoist	= ($zeroes->copy);
@@ -1101,9 +1195,11 @@ my $irrPercDeliv_y  =   0;			### Annual Delivery    Irr water percolation
 my $irrEvapDeliv_y  =   0;			### Annual Delivery    Irr water evaporation
 my $SW_ratio;					### Surface to Groundwater ratio for irrigation water intake
 my %irrParam        = read_param_str(\%runIO, 'Irrigation');
-   $irrParam{IrrSearchDist}	= $irrParam{SearchDist} if exists $irrParam{SearchDist}; # Backward compatibility
-   $irrParam{ExtraAqfCoeff}	= $irrParam{AqfCoeff}   if exists $irrParam{AqfCoeff};   # Backward compatibility
-my $irrEfficiency   = set_default($irrParam{IrrEfficiency},1);	### Irrigation efficiency
+   $irrParam{IrrSearchDist}	= $irrParam{SearchDist}  if exists $irrParam{SearchDist};  # Backward compatibility
+   $irrParam{ExtraAqfCoeff}	= $irrParam{AqfCoeff}    if exists $irrParam{AqfCoeff};    # Backward compatibility
+   $irrParam{ReturnPercFrac}	= $irrParam{ReturnCoeff} if exists $irrParam{ReturnCoeff}; # Backward compatibility
+   delete @irrParam{ qw(SearchDist AqfCoeff ReturnCoeff) };				   # Cleaning those above
+my $irrEfficiency   = set_default($irrParam{IrrEfficiency},100);	### Irrigation efficiency
 my $dailyIrr	    = set_default($irrParam{dailyIrr},	 0  );	### 0- by crop depletion factor;    1- daily Irr
 my $useVIS	    = set_default($irrParam{useVIS},	 1  );	### 0- no VIS, Virtual Irr Storage; 1- use VIS
 my $irrAppRate	    = set_default($irrParam{irrAppRate}, 50 );	### Max Irr application rate, mm/day
@@ -1135,15 +1231,16 @@ my($irrArea,	  $nonIrrArea,
    $irrUseSIR,	  $irrUseGrwt,	 $irrUseAqf,			### Irr water use from SIR: groundwater storages
    $irrUseExtra,  $irrVIS_delta)	= ((0) x 14);		### Irr water use from unsustanable groundwater
 								### Irr water re-use from tracking (line below)
-my($UseReuseOutGross_irr, $IrrReuseInGross_irr, $IrrReuseInGrossFlow_irr, $IrrReuseInGrossGrwt_irr, $IrrReuseInGrossAqf_irr, $IrrReuseOutNet_irr, $IrrReuseOutNonben_irr, $irrFracInGross, $UseReuseInGross_use, $IrrReuseInGross_use);
-map{$compBalFlag = 1 if $_ ~~ @list_out}	# Flag to run tracking component balance - exception of these vars
-	qw(UseReuseOutGross_irr IrrReuseInGross_irr IrrReuseInGrossFlow_irr IrrReuseInGrossGrwt_irr IrrReuseInGrossAqf_irr IrrReuseOutNet_irr IrrReuseOutNonben_irr irrFracInGross UseReuseInGross_use IrrReuseInGross_use);
+								### Flag to run tracking component balance - exception of these vars
+map{ my $a=$_; ($compBalFlag,$bString)=(1, ($bString eq 'No' ? 'Yes/Forced':$bString)) if Any{m/$a/} @list_out }
+   qw(UseReuseOutGross_irr  IrrReuseInGross_irr  IrrReuseInGrossFlow_irr  IrrReuseInGrossGrwt_irr  IrrReuseInGrossAqf_irr  IrrReuseOutNet_irr  IrrReuseOutNonben_irr  irrFracInGross  UseReuseInGross_use  IrrReuseInGross_use  dilEvapComp_P  strDlt);
+my ( $UseReuseOutGross_irr,$IrrReuseInGross_irr,$IrrReuseInGrossFlow_irr,$IrrReuseInGrossGrwt_irr,$IrrReuseInGrossAqf_irr,$IrrReuseOutNet_irr,$IrrReuseOutNonben_irr,$irrFracInGross,$UseReuseInGross_use,$IrrReuseInGross_use);
+my   $do_strDlt	= Any{m/strDlt/} @list_out;	# Flag to calculate strDlt*
 
 my  %Kc_par = ('generalLand' => {'land' => $ones}, 'fallow' => {'land' => $ones});
 my (%landFrac, %awCap, %crpDF, %ricePaddyWater, %ind);
 if ($runIO{Irrigation}) {
-  $dataSet{CropAreaFrac} = delete $land{allCropFr};
-  @lnd = sort keys %land;  delete   $tp{allCropFr};		### Redo the sorted arrays
+  $dataSet{CropAreaFrac} = $CrpArFrac;	$CrpArFrac = undef;
 		### Find/Set reference and first/last year for total CropAreaFrac dataset [time series]
   my $isTS	 = ref($dataSet{CropAreaFrac}) =~ m/DataSet/ && !$dataSet{CropAreaFrac}{climatology};
   $crpGrwthRefYr = 0 if $isTS;
@@ -1190,6 +1287,16 @@ if ($runIO{Irrigation}) {
   }
 		### Irrigation Technology initialization
   %irrTech	= irrTech_init($extent,\%meta, $MagicT, \%irrParam);
+		### Add crop specific output variables
+  unless ($noOutput) {
+			# Monthly output vars
+    my @var_m	= grep(m/\w+/, split(m/\s+/, $runIO{Output_vars_m}));
+    crop_output_vars(\@var_m,   \%runIO,$runAttr,\%tp,'Output_vars_m');	# It populates CROP and CROP_LAND compound vars
+    $runIO{Output_vars_m} = join ' ', @var_m;				# These are needed to construct the MT correctly
+			# Daily and All output vars
+    crop_output_vars(\@LIST_OUT,\%runIO,$runAttr,\%tp,'Output_vars_d');	# Populate CROP and CROP_LAND compound vars
+    crop_output_vars(\@list_out,\%runIO,$runAttr,\%tp,'Output_vars');	# Populate CROP and CROP_LAND compound vars
+  }
 		### Print irr schedule info
   printf "Irrigation schedule    : %s\n", $dailyIrr ? 'daily application' : 'by crop depletion factor';
   printf "Virtual Irr storage    : %s\n\n", $useVIS ? 'Yes'               : 'No';
@@ -1218,6 +1325,7 @@ foreach my $lnd (@lnd) {				next if $lnd =~ /crop/i;
 	### Water Demand for domestic, industrial, and livestock consumption
 
 my (%LiveStock,   $livestockDemand, $domesticDemand, $industryDemand);
+my ($stkUseGrossDrink, $stkUseGrossService, $LskDirect);
 my ($domReturnFr, $DomUseStrgLoc,   $DomUseFlowLoc,  $DomUseStrgRmt, $DomUseFlowRmt, $domUseFlowRID,
     $domUseSIR,   $domUseGrwt,      $domUseExtra,    $domUseAqf,     $domUseFlowRmt, $domUseFlowLoc,
     $indReturnFr, $IndUseStrgLoc,   $IndUseFlowLoc,  $IndUseStrgRmt, $IndUseFlowRmt, $indUseFlowRID,
@@ -1241,22 +1349,43 @@ if ($runIO{WaterDemand}) {
 		### Domestic demand parameters (per capita, per year)
   $dataSet{DomDemandPP}	= init_DSet($extent,\%meta,$param{DomDemandPP},$MagicT,{PATCH_VALUE=>0});
   $domReturnFr		= set_default($param{DomDemandReturnFr},	 0.84);	### Return fraction in domestic water use
+  $domReturnFr		= ($ones * read_Layer($extent, \%meta, $domReturnFr, $MagicT, {PATCH_VALUE=>0}))->clip(0.1, 0.95);
   $domSearchDist	= exists $param{DomSearchDist} ? floor($param{DomSearchDist}/sqrt($CELL_AREA))->long : $irrSearchDist;
 
 		### Industrial demand parameters (per capita, per year)
   $dataSet{IndDemandPP}	= init_DSet($extent,\%meta,$param{IndDemandPP},$MagicT,{PATCH_VALUE=>0});
   $indReturnFr		= set_default($param{IndDemandReturnFr},	 0.89);	### Return fraction in industrial water use
+  $indReturnFr		= ($ones * read_Layer($extent, \%meta, $indReturnFr, $MagicT, {PATCH_VALUE=>0}))->clip(0.1, 0.95);
   $indSearchDist	= exists $param{IndSearchDist} ? floor($param{IndSearchDist}/sqrt($CELL_AREA))->long : $irrSearchDist;
 
 		### Livestock demand parameters
-  die "\nValid LivestockParam entry is required for the WaterDemand block. Aborting...\n\n"
-	unless defined($param{LivestockParam}) && -e $param{LivestockParam};
-  %LiveStock		= stock_init($param{LivestockParam});
-  $stkReturnFr		= set_default($param{StkDemandReturnFr},	 0.95);	### Return fraction in livestock water use
-  $stkSearchDist	= exists $param{StkSearchDist} ? floor($param{StkSearchDist}/sqrt($CELL_AREA))->long : $irrSearchDist;
-  $stkRefYear		= exists $param{StkRefYear} ? $param{StkRefYear} : 2005;
-  map	$LiveStock{$_}{DensityRefYr} =
+  if ($param{LivestockParam}) {
+    die "\nValid LivestockParam entry is required for the WaterDemand block. Aborting...\n\n"
+	unless -e $param{LivestockParam};
+    %LiveStock		= stock_init($param{LivestockParam});
+    $stkReturnFr	= set_default($param{StkDemandReturnFr},	 0.95);	### Return fraction in livestock water use
+    $stkReturnFr	= ($ones * read_Layer($extent, \%meta, $stkReturnFr, $MagicT, {PATCH_VALUE=>0}))->clip(0.1, 0.95);
+    $stkSearchDist	= exists $param{StkSearchDist} ? floor($param{StkSearchDist}/sqrt($CELL_AREA))->long : $irrSearchDist;
+    $stkRefYear		= exists $param{StkRefYear} ? $param{StkRefYear} : 2005;
+    map	$LiveStock{$_}{DensityRefYr} =
 	read_GDAL($extent,\%meta,1,$LiveStock{$_}{DensityFile},1,0.0 ), keys(%LiveStock);
+    $LskDirect		= 0;
+  }
+  elsif ($param{stkUseGrossDrink} && $param{stkUseGrossService}) {
+    my $conversion		= 1/365 * $CELL_AREA*1e3 * $m3_2_mm;	# Re-conversion to account for lake mask
+    my $stkUseGrossDrink	= read_GDAL($extent,\%meta,1,$param{stkUseGrossDrink},   1,0) * $conversion;	# mm/day
+    my $stkUseGrossService	= read_GDAL($extent,\%meta,1,$param{stkUseGrossService}, 1,0) * $conversion;	# mm/day
+    my $stkDrinkReturnFr	= set_default($param{stkDrinkReturnFr},   0.20);
+       $stkDrinkReturnFr	=($ones*read_Layer($extent,\%meta,$stkDrinkReturnFr,  $MagicT,{PATCH_VALUE=>0}))->clip(0.1,0.95);
+    my $stkServiceReturnFr	= set_default($param{stkServiceReturnFr}, 0.95);
+       $stkServiceReturnFr	=($ones*read_Layer($extent,\%meta,$stkServiceReturnFr,$MagicT,{PATCH_VALUE=>0}))->clip(0.1,0.95);
+    $livestockDemand		= $stkUseGrossDrink + $stkUseGrossService;
+    $stkReturnFr		= condition_slice($livestockDemand > 0, ($stkUseGrossDrink*$stkDrinkReturnFr +
+				$stkUseGrossService*$stkServiceReturnFr) /  $livestockDemand, 0);
+    $stkSearchDist	= exists $param{StkSearchDist} ? floor($param{StkSearchDist}/sqrt($CELL_AREA))->long : $irrSearchDist;
+    $LskDirect			= 1;
+  }
+  else { die "\nWrong livestock input. Aborting...\n\n"; }
 }
 
 #######################################################################
@@ -1315,7 +1444,7 @@ if (-e $state_file.'.dat' && !$noState) {
 	### Major parameters
   readState( $state_file.'.dat', $list,		# Read saved state of the previous run
     $mDischarge[0], $mDischarge[1], $mDischarge[2], $mDischarge[3], $mDischarge[4], $mDischarge[5],
-    $snowPack, $grdWater[0], $discharge, $resStorage[0], $flow_outPrev, $sMoist[0],
+    $snowPack, $grdWater[0], $discharge, $resStorage[0], $flow_outPrev, $sMoist[0], $sMoistFrac,
     $InterceptionStorage, $surfRffStorage[0], $irrRffStorage[0], $ricePaddyStrg,
     $smResStrg[0], $irrVIS[0], $UGW, $endoStrg);
 
@@ -1398,6 +1527,9 @@ if (-e $state_file.'.dat' && !$noState) {
 
 		##########################
 
+  die "\nThis run is not compartible with the run-state: Reqire MT_LAI to be set. Aborting...\n\n"
+	if $InterceptionStorage->any && !defined($dataSet{LAI});
+
   if ($last_j_date >= $$j_date_list[-1]) {		# quit if nothing to update
     print "Destination dataset is up to date! Nothing to do...\n\n";
     exit;
@@ -1416,14 +1548,20 @@ printf "WBM model run MT:   %s\n", $noOutput ? 'No Output' : $runIO{Output_MT};
 printf "Build spool batch:  %s\n", $runIO{SB_script};
 printf "Post-Processing:    %s\n", $runIO{PostProcessing} ? $runIO{PP_script} : 'None';
 printf "Spool directory:    %s\n", $runIO{spool};
+printf "Run state files:    %s\n", $run_state_file.'.*';
 printf "Output var scaling: %s\n", $outputScale	? 'Full cell area' : 'None';
 printf "PET     method:     %s\n", $runIO{PET}{method};
-printf "Routing method:     %s\n",($routingMethod !~ m/LRR/i) ? $routingMethod : 'Linear Reservoir Routing (LRR) with '.
-	($velMethod eq 'Constant' ? sprintf("%.2f km/hr",$flowSpeed) : 'AASH') . ' flow velocity';
+printf "Routing method:     %s\n",
+	($routingMethod =~ m/Flush/i) ? 'Flush' :
+	($routingMethod !~ m/LRR/i)   ? $routingMethod.($instreamFlag ? ' by instream geometry storage' : '') :
+	'Linear Reservoir Routing (LRR) with '.($velMethod eq 'Constant' ? sprintf("%.2f km/hr",$flowSpeed)   :
+		'AASH') . ' flow velocity';
 printf "Infiltration model: %s\n", $Infiltration;
-printf "Snow Band model:    %s\n", $runIO{snowBands}	? scalar(@$snowBand).' bands'	: '1 band';
+printf "Snow Band    model: %s\n", $runIO{snowBands}	? scalar(@$snowBand).' bands'	: '1 band';
+printf "Sublimation  model: %s\n", $SSM_flag;
 printf "Lapse Downscale:    %s\n", defined $lapseDelta	? "Yes, by $airTLapse C/km"	: 'No';
 printf "Component tracking: %s\n", length( $cString)	? $cString : 'None';
+printf "Component Balance:  %s\n", $bString;
 printf "WBM Network cells:  %d: %.1f %% in (%dx%d) layer\n", $nCells, 100*$nCells/$network->nelem, $network->dims; if ($noRun){
 print  "No run mode- WBM initialization and auxilary files are done!\n\n"; $date_list = []; } else {
 print  "WBM starts now!\n\n"; }
@@ -1457,12 +1595,13 @@ foreach my $date (@$date_list)
 
   my @date	= split(m/-/,$date);
   my $hour	= $date[2] =~ s/T(\d{2}).+// ? int($1) : 0;
+  my $monthLen	= &$days_in(   @date[0,1]);		# Days in this month
   my $j_date	= &$julian_day(@date);			# Line below- $jDay is this year 365 day index
   my $jDay	= $j_date-&$julian_day($date[0],1,1) - (&$is_leap($date[0]) && $date[1]>2 ? 1:0);
   my $yrBegCond	= $date =~ m/^\d{4}-$yearBeg/;		# Start of year  condition
   my $yrEndCond	= $date =~ m/^\d{4}-$yearEnd/;		# End   of year  condition
-  my $mnBegCond = $date[2] ==  $mnthBeg;		# Start of month condition
-  my $mnEndCond = $date[2] == &$days_in(@date[0,1]);	# End   of month condition
+  my $mnBegCond = $date =~ m/-\d{2}-$mnthBeg/;		# Start of month condition
+  my $mnEndCond = $date =~ m/-\d{2}-$monthLen$hDayEnd/;	# End   of month condition
   my $doOutput	= $n_count > $n_spinup && !$noOutput;	# Flag to write output files
      $$extent{spool_writes} = 0;			# Reset spool writes counter
 
@@ -1492,15 +1631,18 @@ foreach my $date (@$date_list)
   my $run_file	= $dataSet{run}->dateLayer($date,1) if $run_save && $n_count > $n_spinup;
 
 		### Temperature, Celsius
-  my $airT = $md_flag ?
-	(exists $dataSet{airT} ?
-		read_dateLayers($dataSet{airT},   $mDate,$extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}}) : 0.5*(
-		read_dateLayers($dataSet{airTmin},$mDate,$extent,$runIO{spool}) +
-		read_dateLayers($dataSet{airTmax},$mDate,$extent,$runIO{spool}))) :
-	(exists $dataSet{airT} ?
-		read_dateLayer ($dataSet{airT},   $date, $extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}}) : 0.5*(
-		read_dateLayer ($dataSet{airTmin},$date, $extent,$runIO{spool}) +
-		read_dateLayer ($dataSet{airTmax},$date, $extent,$runIO{spool})));
+  my $airTmin = exists $dataSet{airT} ? $zeroes : ($md_flag ?
+		read_dateLayers($dataSet{airTmin}, $mDate,$extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}}) :
+		read_dateLayer ($dataSet{airTmin}, $date, $extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}}));
+  my $airTmax = exists $dataSet{airT} ? $zeroes : ($md_flag ?
+		read_dateLayers($dataSet{airTmax}, $mDate,$extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}}) :
+		read_dateLayer ($dataSet{airTmax}, $date, $extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}}));
+
+  my $airT    = exists $dataSet{airT} ?		  ($md_flag ?
+		read_dateLayers($dataSet{airT},    $mDate,$extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}}) :
+		read_dateLayer ($dataSet{airT},    $date, $extent,$runIO{spool},{PATCH_VALUE=>$dataSet{airT_Ptch}})):
+		0.5 * ($airTmin + $airTmax);
+
      $airT = $airT - readflex($airT_bias[$jDay]) if scalar  @airT_bias;  # DO NOT use PDL overloaded operators -= or +=
      $airT = $airT + $lapseDelta		 if defined $lapseDelta; # It will modify reused monthly values
 
@@ -1517,7 +1659,7 @@ foreach my $date (@$date_list)
 
 		### PET & Water Temperature Drivers (we assume these are all daily data)
   my ($cloudFr, $windSpeed, $rHumidity, $albedo, $grossRad, @LAI_set);
-  if ($runIO{PET}{method} =~ m/^FAO-56|Penman-Monteith$/ || $waterTemp || $OWEC_flag) {
+  if ($PM_PET_flag || $SSM_flag eq 'Kuzmin') {
      my $DATE	=  $md_flag ? $mDate : $date;
      $rHumidity	= get_relHumidity([ $dataSet{humidity},    $DATE, $extent,  $runIO{spool},
 				{PATCH_VALUE=>$dataSet{humidity_Ptch}} ], $airT, $elevation);
@@ -1529,7 +1671,7 @@ foreach my $date (@$date_list)
 		   sqrt(read_dateLayer ($dataSet{windU},   $date, $extent,  $runIO{spool},
 				{PATCH_VALUE=>$dataSet{windU_Ptch}})**2 +
 			read_dateLayer ($dataSet{windV},   $date, $extent,  $runIO{spool},
-				{PATCH_VALUE=>$dataSet{windV_Ptch}})**2);
+				{PATCH_VALUE=>$dataSet{windV_Ptch}})**2);}  if ($PM_PET_flag) {
      $cloudFr	= $md_flag ?
 			read_dateLayers($dataSet{cloudFr}, $mDate,$extent,  $runIO{spool},
 				{PATCH_VALUE=>$dataSet{cloudFr_Ptch}}):
@@ -1542,8 +1684,9 @@ foreach my $date (@$date_list)
 				{PATCH_VALUE=>$dataSet{albedo_Ptch}})  if ref $dataSet{albedo};
      $grossRad	=  $hr_flag ? grossRadiation($lon,$lat,$jDay,$hour,$subDh) : $grossRad[$jDay];	# MJ/m2/day
   }
-  my $dayLen	=  $hr_flag ? dayLength($lon,$lat,$jDay,$hour,$subDh) : $dayLen[$jDay] if $runIO{PET}{method} eq 'Hamon';
   my @PM_set	= ($airT, $windSpeed, $cloudFr, $albedo, $rHumidity, $grossRad, $elevation, \%wbmParam);
+  my $dayLen	=  $hr_flag ? dayLength($lon,$lat,$jDay,$hour,$subDh) : $dayLen[$jDay]
+	if $runIO{PET}{method} eq 'Hamon' || $SSM_flag eq 'Hamon';
 
 		### Leaf Area Indices (needed for Land Cover types only)
   if ($runIO{MT_LAI}) {
@@ -1576,8 +1719,8 @@ foreach my $date (@$date_list)
       my $sum	= $imprSurf + $fracOpenWater;
       my $idx	= whichND( $sum > 0.975);
 
-      $imprSurf	->indexND($idx)		.= ($imprSurf      * 0.975 / $sum)->indexND($idx);
-      $fracOpenWater->indexND($idx)	.= ($fracOpenWater * 0.975 / $sum)->indexND($idx);
+      $imprSurf	    ->indexND($idx) .= ($imprSurf      * 0.975 / $sum)->indexND($idx);
+      $fracOpenWater->indexND($idx) .= ($fracOpenWater * 0.975 / $sum)->indexND($idx);
     }
     # $imprCoef	= 0.2;			### Fraction of precip that goes to surface runoff # Pellerin 2008 Ipswich
     $imprCoef	= $imprSurf ** 0.4;	### Fraction of precip that goes to surface runoff # Alley and Veenhius 1983
@@ -1635,9 +1778,12 @@ foreach my $date (@$date_list)
 	#####   Open Water, Lake, and Wetland Evaporation
   my $waterEvap	= $OWEC_flag			? calc_openWaterEvap	(@PM_set)		:
 		  $runIO{openWaterEvap}		?($md_flag ?
-			read_dateLayers($dataSet{waterEvap},$mDate,$extent,$runIO{spool}) :
+			read_dateLayers($dataSet{waterEvap},$mDate,$extent,$runIO{spool}) 	:
 			read_dateLayer ($dataSet{waterEvap},$date, $extent,$runIO{spool}))	:
 						  $openWtrCoeff * $pet;		# Note "coeff*$pet" is better than nothing
+	#####   Snow sublimation
+  my $ssm_pet   = $SSM_flag eq 'Kuzmin'	? SSM_Kuzmin($PM_set[0]->hclip(-1), @PM_set[1,4])	:
+		  $SSM_flag eq 'Hamon'	? PET_Hamon ($airT     ->hclip(-1), $dayLen)		: $zeroes;
 
 	###############################################################
 	#####   Snow Melt
@@ -1646,15 +1792,18 @@ foreach my $date (@$date_list)
 				#######################################
   if ($runIO{snowBands}) {	########### Snow bands processing  ####
     bMarkMap(4, $bMarkM, 'Snow bands');
-    $snowFall *= 0;
-    $snowMelt *= 0;	# Reset these vars (NB- they have children slices)
+    $snowFall *= 0;	# Reset these vars (NB- they have children slices)
+    $snowMelt *= 0;
+    $snowEvap *= 0;
     for (my $i=0; $i<=$#$indxBand; $i++) {
-      my @balance  = snow_balance($$snowBand[$i], $airT->indexND($$indxBand[$i])+$$airTBand[$i],
-		$precip->indexND($$indxBand[$i]), $MDSnowFallThreshold, $MDSnowMeltThreshold);
+      my @balance  = snow_balance($$snowBand[$i],  $airT->indexND($$indxBand[$i])+$$airTBand[$i],
+		$precip ->indexND($$indxBand[$i]), $MDSnowFallThreshold, $MDSnowMeltThreshold,
+		$ssm_pet->indexND($$indxBand[$i]));
       $$sFall[$i] += $balance[0] * $$elevBand[$i];
       $$sMelt[$i] += $balance[1] * $$elevBand[$i];
+      $$sEvap[$i] += $balance[2] * $$elevBand[$i];
     }
-    $sPackChg  = $snowFall - $snowMelt;			# mm/day
+    $sPackChg  = $snowFall - $snowMelt - $snowEvap;		# mm/day
     $snowPack += $sPackChg * $subDf;
 		# Shift downslope snowbands to avoid forming glacier
     shift_snowBands($snowBand,$elevBand,$snowIndN) if $date =~ m/-08-15/ && !$hour;	# Minimum snow date (North)
@@ -1663,8 +1812,8 @@ foreach my $date (@$date_list)
   }									# Comment out the balance check after testing
 				#######################################
   else {			########### No snow bands option   ####
-    ($snowFall, $snowMelt, $sPackChg) =			# mm/day
-	snow_balance($snowPack, $airT, $precip, $MDSnowFallThreshold, $MDSnowMeltThreshold);
+    ($snowFall, $snowMelt, $snowEvap, $sPackChg) =		# mm/day
+	snow_balance($snowPack, $airT, $precip, $MDSnowFallThreshold, $MDSnowMeltThreshold, $ssm_pet);
   }
 	###############################################################
 	#####   Routing excess snow downstream to avoid snow accumulation problem
@@ -1683,7 +1832,7 @@ foreach my $date (@$date_list)
   } } }
 
 	###############################################################
-	#####   Rain intercept by vegitation
+	#####   Rain intercept by vegetation
 
   bMarkMap(3, $bMarkM, 'Canopy intercept');
 
@@ -1729,7 +1878,7 @@ foreach my $date (@$date_list)
 	### Initialization of groundwater and aquifer infiltration variables
 
 		### Calculate riverbed geometry based on streamflow (required for Muskingum routing & ModFlow aquifers)
-  my $meanDischarge = $mDischargeN[0] ? $mDischarge[0]/$mDischargeN[0]   :  $mDischarge[0];
+  my $meanDischarge = $mDischargeN[0] ? $mDischarge[0]/$mDischargeN[0]   :  $mDischarge[0];  # Avoid division by zero
   my($yMean, $wMean,  $vMean, $yStream, $wStream, $vStream) = flowGeometry([$discharge,$meanDischarge], $riverParams);
 
   my($Aqf_Storage,		# Aquifer storage grid, mm
@@ -1771,10 +1920,10 @@ foreach my $date (@$date_list)
 		###
       # my   $idx		= $$aqf_data{$aqf_ID}{idx};
       # if  ($aqfType==3 || $$aqf_data{$aqf_ID}{Storage}    < $$aqf_data{$aqf_ID}{Capacity}) {
-	# my $fracton	= $$AQF_DATA{InfiltFrac}->indexND($idx) * $MDInfiltrationFrac->indexND($idx) *
+	# my $fraction	= $$AQF_DATA{InfiltFrac}->indexND($idx) * $MDInfiltrationFrac->indexND($idx) *
 	  # ($aqfType==3  ? $inf_mask->indexND($idx) : 1);
-	# $Aqf_infiltFrac->indexND($idx) .= $fracton;	# it must be less than $MDInfiltrationFrac = 0.5
-	# $GWt_infiltFrac->indexND($idx) -= $fracton;
+	# $Aqf_infiltFrac->indexND($idx) .= $fraction;	# it must be less than $MDInfiltrationFrac = 0.5
+	# $GWt_infiltFrac->indexND($idx) -= $fraction;
 	# $GWt_infiltFrac->inplace->lclip(0);
       # }
 
@@ -1841,13 +1990,13 @@ foreach my $date (@$date_list)
 		### ModFlow aquifer case
 	if ( $aqfType == 3 ) {		# Subtract spring discharge evenly from the aquifer where it has storage.
 	  my $Aqf_dsch = $Aqf_dQ->indexND($idx);	# NB $Aqf_dQ is negative
-	  my $previous = $Aqf_dsch->sum->at(0);		# Repeat until all required discharge is subtracted
+	  my $previous = $Aqf_dsch->sum->at;		# Repeat until all required discharge is subtracted
 	  my $current  = 0;
 	  while (abs($current - $dsch) > 1e-3) {
 	    my $strg = condition($$AQF_DATA{mask_T}, $$AQF_DATA{Strg_T}, $$AQF_DATA{Strg_B})->indexND($idx) + $Aqf_dsch;
 	    my $IDX  = which($strg > 0);
 	    $Aqf_dsch->index($IDX) -= ((($dsch-$current)/$IDX->nelem)*ones($IDX->nelem))->hclip($strg->index($IDX));
-	    $current = $previous - $Aqf_dsch->sum->at(0);
+	    $current = $previous - $Aqf_dsch->sum->at;
 	} }
 		#######################################################
 		###	Update component tracking in stream storage
@@ -1922,7 +2071,7 @@ foreach my $date (@$date_list)
   my $irr_demVrt_total	= $runIO{Irrigation} ? $zeroes->copy : 0; # units- mm
   my $irr_demVs_total	= $vs_flag	     ? $zeroes->copy : 0; # units- mm
   my($irrigationNet,	$irrigationGross,	$irrigationGrossT,
-     $irrigationFlow,	$irrFactor,		$irrFactorPct,
+     $irrigationFlow,	$irrFactor,		$irrFactorPct,	$irrGrossNet_ratio,
      $ricePaddyWater,	$riceSoilWater,			### units- mm
      $ricePaddyPerc,	$ricePaddyFlood,		### Paddy percolation and flooding (Irr + Rain)
 
@@ -1935,7 +2084,7 @@ foreach my $date (@$date_list)
      $irrFloodRice,	$irrPercRice,			### Components of rice flood/perc from irr  (witout rain)
      $rainFloodRice,	$rainPercRice,			### Components of rice flood/perc from rain (witout irr)
      $irrPercIneff,	$irrEvapIneff,	$irrRnffIneff,	### Components of irr loss at application
-     $irrPercDeliv,	$irrEvapDeliv) = ((0) x 30);	### Components of irr loss at delivary
+     $irrPercDeliv,	$irrEvapDeliv) = ((0) x 31);	### Components of irr loss at delivary
 
 						### ET components
   my($etNonCrops, $etRfdCrops, $etIrrCrops) = map $zeroes->copy, 1..3;
@@ -1957,7 +2106,7 @@ foreach my $date (@$date_list)
 			### Combined flush water from all non-soil areas
   my $flushWater =($lakeWater + $imprWater)  * $subDf;				# m3
      $waterIn   *= $landMask;							# mm/day
- map $_		 = undef, $rainFall,$throughFall,$ICap,$IStrgFrac,$WATERIN;	# Destroy to save memory
+ map $_		 = undef, $rainFall,$throughFall,$ICap,$IStrgFrac,$WATERIN,$lakeWater,$imprWater; # Destroy to save memory
 
 	###############################################################
 	#####   Active layer water capacity (awCap) and Kc by land cover type
@@ -2043,7 +2192,7 @@ foreach my $date (@$date_list)
      ($areaCoeff, $cropDate) =  growth_coeff( $extendCropTS, 0, \@date,
 		$irrGrwthRefYr, $land{$lnd}{$tp}{$ldFr}{fstYear}, $land{$lnd}{$tp}{$ldFr}{lstYear});
 			# Growing crop masks
-      $cropMaskPrev{$lnd}{$tp}	.= $init_flag ? $landFrac{$lnd}{$tp} > 0 :	# Initializition
+      $cropMaskPrev{$lnd}{$tp}	.= $init_flag ? $landFrac{$lnd}{$tp} > 0 :	# Initialization
 				   $cropMask{$lnd}{$tp};	### Previous day crop mask
       $cropMask{$lnd}{$tp}	.= $landFrac{$lnd}{$tp} > 0;	### This     day crop mask
       $sMoist  {$lnd}{$tp}	*= $cropMask{$lnd}{$tp};	### sMoist can be used as crop mask in run-state
@@ -2072,7 +2221,7 @@ foreach my $date (@$date_list)
 		### Keep or unlock rice paddy water from $irrRffStorage[1], if $riceMask changes (calculated above)
     $ricePaddyStrg	*= $riceMask > 0;
   }
-		### Soil Moisture Initializition
+		### Soil Moisture Initialization
   if ($init_flag) {
     foreach my $lnd (@lnd) { foreach my $tp (@{$tp{$lnd}}) {
       $sMoist    {$lnd}{$tp} = $awCap{$lnd}{$tp} * $sMoistFrac;
@@ -2217,7 +2366,6 @@ EOS
     my $condition_Vs = $lnd eq 'irrCrop' && $vs_flag;		# Virtual soil to track potential Irr demand
 
 			### Direct groundwater recharge by HBV method
-	# HBV method presently makes surface runoff always to be zero (PROMLEM???)
 	# Water tracking is not done yet for the HBV method
     my $directRecharge	= $Infiltration !~ m/HBV/i ? 0 : $waterIn{slc}{$lnd}{$tp} *
 	($sMoistPrev{slc}{$lnd}{$tp} / $awCap{slc}{$lnd}{$tp})->setnonfinitetobad->setbadtoval(0) ** $HBV_Beta;
@@ -2383,14 +2531,14 @@ EOS
     }
 		########################################
 		### Do this for every day of the year
-    $livestockDemand	= livestock_demand(\%LiveStock, $airT);
+    $livestockDemand	= livestock_demand(\%LiveStock, $airT) unless $LskDirect;
 
 	#########################################################################
 	### Take water out of stream and ground water storages (all units are mm. NB- over soil area of the cell)
 
 				### Domestic demand- do not use SIR storage; $irrExtraCoeff=1
     bMarkMap(3, $bMarkM, 'Domestic demands');
-		# Pack aquifer arguments for the demandFromStreamGwater funcion
+		# Pack aquifer arguments for the demandFromStreamGwater function
     my @aqfArr  = $aqfType== 3 ? (Aqf_Well_Storage($AQF_DATA,$Aqf_dQ), $Cfd_dQ) : ($zeroes,$zeroes);
     my @aqfSet	= ($aqfType, $aIdx, $ones, $$AQF_DATA{gwtUseC}, $aqfType ? $aquiferID : $zeroes,	# 0 .. 4
        @aqfArr,pdl($aqfType? map([$$aqf_data{$_}{Storage},$$aqf_data{$_}{Delta}], @aqf_IDs):[0,0]));	# 5 .. 7
@@ -2426,7 +2574,7 @@ EOS
 
 				### Industrial demand- do not use SIR storage; $irrExtraCoeff=1
     bMarkMap(3, $bMarkM, 'Industiral demands');
-		# Pack aquifer arguments for the demandFromStreamGwater funcion
+		# Pack aquifer arguments for the demandFromStreamGwater function
     @aqfSet	= ($aqfType, $aIdx, $ones, $$AQF_DATA{gwtUseC}, $aqfType ? $aquiferID : $zeroes,	# 0 .. 4
     @aqfArr,   pdl($aqfType? map([$$aqf_data{$_}{Storage},$$aqf_data{$_}{Delta}], @aqf_IDs):[0,0]));	# 5 .. 7
     $aqfSet[-1]->reshape(2,scalar(@aqf_IDs));		# Works inplace: https://metacpan.org/pod/PDL::Core#reshape
@@ -2461,7 +2609,7 @@ EOS
 
 				### Livestock demand- use SIR storage; $irrExtraCoeff=1
     bMarkMap(3, $bMarkM, 'Livestock demands');
-		# Pack aquifer arguments for the demandFromStreamGwater funcion
+		# Pack aquifer arguments for the demandFromStreamGwater function
     @aqfSet	= ($aqfType, $aIdx, $ones, $$AQF_DATA{gwtUseC}, $aqfType ? $aquiferID : $zeroes,	# 0 .. 4
     @aqfArr,   pdl($aqfType? map([$$aqf_data{$_}{Storage},$$aqf_data{$_}{Delta}], @aqf_IDs):[0,0]));	# 5 .. 7
     $aqfSet[-1]->reshape(2,scalar(@aqf_IDs));		# Works inplace: https://metacpan.org/pod/PDL::Core#reshape
@@ -2526,6 +2674,7 @@ EOS
 	#				accounts for inefficiency
 	# $irrigationNet	= Efficient portion of irrigation, including ricePaddyWater.
 	# $irrFactor		= Fraction of delivered irrigation water from the requested ammount
+	# $irrGrossNet_ratio	= Gross to Net irrigation ratio
 
   if ($runIO{Irrigation}) {
     bMarkMap(2, $bMarkM, 'Irrigation Processing # 2');
@@ -2579,7 +2728,7 @@ EOS
 
 		### Irrigation water withdrawal in addition to VIS
     bMarkMap(3, $bMarkM, 'Irrigation water withdrawal');
-		# Pack aquifer arguments for the demandFromStreamGwater funcion
+		# Pack aquifer arguments for the demandFromStreamGwater function
     my @aqfSet	= ($aqfType, $aIdx, $irrExtraCoeff, $$AQF_DATA{gwtUseC}, $aqfType ? $aquiferID : $zeroes,	# 0 .. 4
 	$aqfType== 3 ? (Aqf_Well_Storage($AQF_DATA,$Aqf_dQ),$Cfd_dQ) : ($zeroes,$zeroes),		# 5 .. 6
         pdl($aqfType ? map([$$aqf_data{$_}{Storage},$$aqf_data{$_}{Delta}], @aqf_IDs) : [0,0]));	# 7
@@ -2599,7 +2748,7 @@ EOS
     $irrUseFlowRmt	= $IrrUseStrgRmt  + $IrrUseFlowRmt;
     $irrigationFlow	= $irrUseFlowLoc  + $irrUseFlowRmt;
     $irrigationGross	= $irrigationFlow + $irrUseGrwt   + $irrUseAqf + $irrUseExtra + $irrUseSIR;
-    $irrigationGrossT	=($irrigationGross* $MM_2_km3)->sum;	# Total is volume, mm
+    $irrigationGrossT	=($irrigationGross* $MM_2_km3)->sum;	# Total is volume, km3
     my $irrGross	= $irrigationGross->copy * $subDf;	# $irrGross (mm) will change, if VIS
 
 		### Add withdrawn irrigation water to the VIS storage
@@ -2617,6 +2766,7 @@ EOS
 		### Scale irrigation water components by $irrFactor (actual amount of extracted water)
     map $_ *= $irrFactor,  $irrigationNet, $irrPercRice,  $irrFloodRice, $ricePaddyWater,
 			   $irrEvapDeliv,  $irrPercDeliv, $irrEvapIneff, $irrPercIneff, $irrRnffIneff;
+    $irrGrossNet_ratio	= ($irrGross / $irrigationNet)->setnonfinitetobad->setbadtoval(0)->copybad($$extent{mask});
 #   map{ $riceSoilWater	+= $irrFactor * $irr_appRte{$_} if m/^rice/i } @{$tp{irrCrop}}; # Not yet used in output
 
 		### Remove groundwater portion from delivery losses-
@@ -2773,7 +2923,7 @@ EOS
     }
   }
 	#####   Calculate parameters for irrigation dams as a function of irrigation demand (Prusevich, in prep)
-  if ($dataSet{IrrFrequency}) {					# Daily Max IrrFrequency is      0.015
+  if ($dataSet{IrrFrequency} && !$irrigDam->isempty) {		# Daily Max IrrFrequency is      0.015
     my $irrFrequency = read_dateLayer($dataSet{IrrFrequency},$date,$extent,$runIO{spool})->hclip(0.015)->
 			index2d($$reservoir[0]->((0),$irrigDam), $$reservoir[0]->((1),$irrigDam))->flat;
     $$reservoir[1]->( (7),$irrigDam) .= $$reservoir[1]->((4), $irrigDam) +
@@ -2800,7 +2950,7 @@ EOS
     $smResStrg[1]-= $sirEvap * $subDf;
   }
 			### Rivers
-  my $riverEvap   = ($dL*$wStream  * $waterEvap)->hclip($resStorage[0]*$subDi);		# m3
+  my $riverEvap   = ($dL*$wStream  * $waterEvap)->hclip($resStorage[0]*$subDi);		# m3/day
   $resStorage[0] -=  $riverEvap * $subDf;
 			### Connectivity Canals open water evaporation at Recipient cells
   $$connectivity[1]->((5),) .= $waterEvap->index2d($$connectivity[0]->((2),),$$connectivity[0]->((3),))->flat
@@ -2882,7 +3032,7 @@ EOS
      ($DIN_WWTP_Input, $DIN_WWTP_Removal, $DIN_WWTP_Load) = map $_ * $scale, @DIN_WWTP;	# kg/pixel/day
       my $norunoff_idx = whichND($mask_out);
       $DIN_WWTP_Removal->indexND($norunoff_idx)	+= $DIN_WWTP_Load->indexND($norunoff_idx);
-      $DIN_WWTP_Load->indexND($norunoff_idx)	.= 0;	# set WWTP loading to 0 when runoff == 0
+      $DIN_WWTP_Load   ->indexND($norunoff_idx)	.= 0;	# set WWTP loading to 0 when runoff == 0
       $DIN_Load   += $DIN_WWTP_Load / $cell_area;					# kg/km2/day
       $cRunoffDIN +=($DIN_WWTP_Load / $runoffVolume)->setnonfinitetobad->setbadtoval(0);	# g/L
     }
@@ -2893,7 +3043,7 @@ EOS
     my $DIN_coef	= 10**$DIN_param{intcpt} * ($dt/100 / $hydraulicLoad) *	# cm/sec (hydraulic load)
 		$DIN_param{TnQ}**(($temperature - $DIN_param{TnRef})/10);	# Correction for water temperature
 
-		### Parameters to be passed to routing() funcion
+		### Parameters to be passed to routing() function
     @DIN_Args	= ($DIN_coef, $DIN_param{slope}, int(!$DIN_param{SzRes}));
 
 		### Calculate DIN Removed by water use (Dom/Ind/Lsk/Irr) from stream storage ($DIN_Used)
@@ -2922,16 +3072,16 @@ EOS
 	#####	WBM Muskingum or Flush Routing
 
   if ($routingMethod =~ m/Muskingum|Flush/i) {
-    $rtMethod	= 1;
+    $rtMethod = $instreamFlag ? 1 : 0;		# The InstreamFlag can be wrongly set to any number
 
     if ($routingMethod =~ m/Muskingum/i) {
-      my $C	= $xi * $vMean * $dt/$lStream;
-      my $D	= $yMean / ($lStream * $slope * $xi);
-      my $E	=  ( 1 + $C + $D);
+      my $C   = $xi * $vMean * $dt/$lStream;
+      my $D   = $yMean / ($lStream * $slope * $xi);
+      my $E   =  ( 1 + $C + $D);
 
-         $C0	= ((-1 + $C + $D) / $E)->setnonfinitetobad->setbadtoval(1);
-         $C1	= (( 1 + $C - $D) / $E)->setnonfinitetobad->setbadtoval(0);
-         $C2	= (( 1 - $C + $D) / $E)->setnonfinitetobad->setbadtoval(0);
+         $C0 .= ((-1 + $C + $D) / $E)->setnonfinitetobad->setbadtoval(1);
+         $C1 .= (( 1 + $C - $D) / $E)->setnonfinitetobad->setbadtoval(0);
+         $C2 .= (( 1 - $C + $D) / $E)->setnonfinitetobad->setbadtoval(0);
     } else {}	### Flush Routing
   }
 	###############################################################
@@ -2943,7 +3093,7 @@ EOS
       ($flowInPrev/$dischargePrev + ($runoffVol*$dt+$resStoragePrev)/($dischargePrev*$dt)/2)
       ->setnonfinitetobad->setbadtoval(1)->clip(0.5,1);
 
-    $C0		= ($velMethod =~ m/Constant/i && $wgtLength =~ m/No/i) ? $flowCoeff->copy :
+    $C0	.= ($velMethod =~ m/Constant/i && $wgtLength =~ m/No/i) ? $flowCoeff->copy :
 	1/(1 + $weight*$lStream/($velMethod =~ m/Constant/i ? $flowSpeed : $velocity)/$dt)->copybad($network);
   }
   else { die "Unknown routing method ($routingMethod). Aborting...\n\n" }
@@ -2966,12 +3116,13 @@ EOS
 	$rtMethod,	$C0, $C1, $C2,
 	$runoffVol,	$cRunoff,	$cRunoffP,	$cRunoffIrr,	$cRunoffTw, $cRunoffMsk,   $cRunoffDIN,
 	$dischargePrev,	$dischUsed,	$depth*$width*  $length,
+#	$dischargePrev,	$dischUsed,	# older version
 	$streamAge,	$cStream[0],	$cStreamP[0],	$cStreamIrr[0],	$cStreamTw, $cStreamMsk[0],
 	$cStreamDIN,	$cStmConDIN,
 	$flow_outPrev,	$meanDischarge,	$resStorage[0],	$minRsvStrg,	@$reservoir,$dt,	   $j_date,
 	$cSwitch,	@$connectivity,	$waterTe,	$waterExp,	@DIN_Args,  @snkStack,	   @usgsStack);
 
-  push	@resStorage,	  $strg ->lclip(0);			# Do not remove lclip()
+  push	@resStorage,	   $strg ->lclip(0);			# Do not remove lclip()
 	$discharge	.= $disch->lclip(0);			# Do not remove lclip()
 	$streamAge	.= $wAge      ->copybad($network)	if $compSwitch[0];
   push	@cStream	 , $dischFr   ->copybad($network)	if $compSwitch[1];
@@ -3120,7 +3271,7 @@ EOS
       Aqf_Storage_2_Head($AQF_DATA);
 
 		### ModFlow fluid dynamics
-      my ($Q, $F) = ModFlow_EFDM( $AQF_DATA, $dT*$subDf );	# Argument time is in days; Flux units are m3/dt
+      my ($Q, $F, $M) = ModFlow_EFDM( $AQF_DATA, $dT*$subDf );	# Argument time is in days; Flux units are m3/dt
 
 		### Add fluxes to the aquifer storage & head
       $$AQF_DATA{Strg_B} += $$Q[0];
@@ -3128,6 +3279,9 @@ EOS
       Aqf_Storage_2_Head($AQF_DATA);
 		### Add to total fluxes (summaries)
       map { $$QQ[$_]+=$$Q[$_]; $$FF[$_]+=$$F[$_] } 0,1;
+		### Add Dry Cell information string
+      $$AQF_DATA{DC}	 = $$M[0][0]+$$M[1][0] ? "\tAquifer active Dry Cells (B,T): " .
+	"count = ($$M[0][0],$$M[1][0]); loops = ($$M[0][1],$$M[1][1]); DC_coef = $$AQF_DATA{DC_coef}\n" : '';
     }
     map $$AQF_DATA{$_}	/= $dt, qw(QhT_U QhT_V QhB_U QhB_V Qv);	# Convert flux units to m3/sec for WBM output
 
@@ -3217,6 +3371,7 @@ EOS
 
 		### Land Surface/Pixel Global Balances
   my $sPackChgT		= ($sPackChg	* $MM_2_KM3)->sum;		# Per active area
+  my $snowEvapT		= ($snowEvap	* $MM_2_KM3)->sum;
   my $interceptChgT	= ($interceptChg* $mm_2_km3)->sum;
   my $sMoistChgT	= ($sMoistChg	* $mm_2_km3)->sum;
   my $evapotransT	= ($evapotrans	* $MM_2_km3)->sum;
@@ -3234,21 +3389,22 @@ EOS
      $RunoffT_y        += $runoffT - $glMeltT;
      $precipT_y        += $precipT;
   my $pixelBalance	= $aqfWaterUseT +
-	($precipT  + $glMeltT    + $irrigationFlowT+ $useFlowT    + $irrExtraT   + $useExtraT) -
-	($sPackChgT+ $sMoistChgT + $interceptChgT  + $evapotransT + $grdWaterChgT+ $Aqf_infiltT+
-	 $runoffT  + $smResStChgT+ $irrVISChgT     + $sRffStChgT);
+	($precipT    + $glMeltT   + $irrigationFlowT+ $useFlowT   + $irrExtraT + $useExtraT) -
+	($sPackChgT  + $sMoistChgT+ $interceptChgT  + $evapotransT+ $snowEvapT + $grdWaterChgT +
+	 $Aqf_infiltT+ $runoffT   + $smResStChgT    + $irrVISChgT + $sRffStChgT);
 
   if (abs($pixelBalance) > 1e-6) {
     printf "\n Pixel balance mismatch: %.4f = %.4f +
 	 ( %.4f + %.4f + %.4f + %.4f + %.4f + %.4f ) -
 	 ( %.4f + %.4f + %.4f + %.4f + %.4f + %.4f +
-	   %.4f + %.4f + %.4f + %.4f )
+	   %.4f + %.4f + %.4f + %.4f + %.4f )
 	Pixel balance = aqfWaterUse +
-	( precip   + glMelt     + irrigationFlow + useFlow    + irrExtra    + useExtra ) -
-	( sPackChg + sMoistChg  + interceptChg   + evapotrans + grdWaterChg + Aqf_infilt +
-	  runoff   + smResStChg + irrVISChg      + sRffStChg )\n", $pixelBalance, $aqfWaterUseT,
+	( precip     + glMelt    + irrigationFlow + useFlow    + irrExtra  + useExtra    ) -
+	( sPackChg   + sMoistChg + interceptChg   + evapotrans + snowEvap  + grdWaterChg +
+	  Aqf_infilt + runoff    + smResStChg     + irrVISChg  + sRffStChg )\n", $pixelBalance, $aqfWaterUseT,
 	$precipT, $glMeltT, $irrigationFlowT, $useFlowT, $irrExtraT, $useExtraT, $sPackChgT, $sMoistChgT,
-	$interceptChgT, $evapotransT, $grdWaterChgT, $Aqf_infiltT, $runoffT, $smResStChgT, $irrVISChgT, $sRffStChgT;
+	$interceptChgT, $evapotransT, $snowEvapT, $grdWaterChgT, $Aqf_infiltT, $runoffT, $smResStChgT,
+	$irrVISChgT, $sRffStChgT;
   }
 		### Flow/Routing Global Balances
   my $flowOutT		= ($flow_out->index($$outletIdx{all})*$dt*1e-9)	->sum;
@@ -3304,22 +3460,22 @@ EOS
   my $totalBalance	= $aqfWaterUseT +
 	($precipT    + $glMeltT    + $irrExtraT    + $useExtraT   + $flowUseDeltaT + $spr_dischargeT + $riv_exchangeT) -
 	($sPackChgT  + $sMoistChgT + $interceptChgT+ $grdWaterChgT+ $Aqf_infiltT   + $sRffStChgT     +
-	 $smResStChgT+ $irrVISChgT)-($flowOutT     + $resStorChgT + $evapotransT   + $netwkEvapT     + $conntEvapT +
-	 $snk_inflT  - $usgsDeltaT);
+	 $smResStChgT+ $irrVISChgT)-($flowOutT     + $resStorChgT + $evapotransT   + $snowEvapT      + $netwkEvapT     +
+	 $conntEvapT + $snk_inflT  - $usgsDeltaT);
 
   if (abs($totalBalance) > 1e-5) {
     printf "\n Total water balance mismatch: %.4f = %.4f +
 	( %.4f + %.4f + %.4f + %.4f + %.4f + %.4f + %.4f ) -
 	( %.4f + %.4f + %.4f + %.4f + %.4f + %.4f + %.4f + %.4f ) -
-	( %.4f + %.4f + %.4f + %.4f + %.4f + %.4f - %.4f )
+	( %.4f + %.4f + %.4f + %.4f + %.4f + %.4f + %.4f - %.4f )
 	Total_Balance = AqfWaterUse +
 	( precip + glmelt + irrExtra + useExtra + irrExtraFlow + spr_discharge + riv_exchangeT ) -
 	( sPackChg + sMoistChg + intercptChg + grdWaterChg + Aqf_infilt + sRffStChg + smResStChg + irrVISChg ) -
-	( flowOut + resStorChg + evapotrans + netwkEvap + conntEvap + snk_infl - usgsDelta)\n",
+	( flowOut + resStorChg + evapotrans  + snowEvap    + netwkEvap  + conntEvap + snk_infl   - usgsDelta )\n",
 	$totalBalance, $aqfWaterUseT,
 	$precipT,$glMeltT,$irrExtraT,$useExtraT,$flowUseDeltaT,$spr_dischargeT,$riv_exchangeT,
-	$sPackChgT,$sMoistChgT,$interceptChgT,$grdWaterChgT,$Aqf_infiltT,$sRffStChgT,$smResStChgT,$irrVISChgT,
-	$flowOutT, $resStorChgT,$evapotransT, $netwkEvapT,  $conntEvapT, $snk_inflT, $usgsDeltaT;
+	$sPackChgT,$sMoistChgT, $interceptChgT,$grdWaterChgT,$Aqf_infiltT,$sRffStChgT, $smResStChgT,$irrVISChgT,
+	$flowOutT, $resStorChgT,$evapotransT,  $snowEvapT, $netwkEvapT,   $conntEvapT, $snk_inflT,  $usgsDeltaT;
   }
   $irrExtraT	+= $flowUseDeltaT;		# This line must be after the line above ($totalBalance = ...)
   $n_spool	+= $$extent{spool_writes};	# Number of spool files added in this cycle/loop
@@ -3347,16 +3503,16 @@ EOS
 	if (abs($prmBalance) > $checkDelta && !$skipCompBal) {
 	printf "\n Primary source tracking balance mismatch ($comp[$i] component): %.4f =
 	(%.4f - %.4f + %.4f - %.4f + %.4f - %.4f + %.4f - %.4f +
-	 %.4f - %.4f + %.4f - %.4f + %.4f - %.4f)-
-	(%.4f -(%.4f + %.4f + %.4f + %.4f + %.4f + %.4f - %.4f))
+	 %.4f - %.4f + %.4f - %.4f + %.4f - %.4f)-(%.4f -
+	(%.4f + %.4f + %.4f + %.4f + %.4f + %.4f + %.4f - %.4f))
 	Total_Balance =
-	(Soil    - Soil      + VIS     - VIS     + RffStg   - RffStg  + SIR - SIR +
-	 Stream  - Stream    + GrWater - GrWater + AqWater  - AqWater) -
-	(WaterIn - (EvapSoil + EvapDIL + EvapIrr + EvapTech + EvapRiv + Out - Dlt)\n", $prmBalance,
+	(Soil     - Soil      + VIS      - VIS     + RffStg   - RffStg   +  SIR - SIR +
+	 Stream   - Stream    + GrWater  - GrWater + AqWater  - AqWater) - (WaterIn   - 
+	(EvapSoil + EvapSnow + EvapDIL + EvapIrr + EvapTech + EvapRiv + Out - Dlt))\n", $prmBalance,
 	 $bal{Soil}[$i],$bal{Soil_prev}[$i],$bal{VIS}[$i], $bal{VIS_prev}[$i], $bal{RffStg}[$i],
 	 $bal{RffStg_prev}[$i],$bal{SIR}[$i], $bal{SIR_prev}[$i], $bal{Stream}[$i], $bal{Stream_prev}[$i],
 	 $bal{GrWater}[$i], $bal{GrWater_prev}[$i], $bal{AqWater}[$i], $bal{AqWater_prev}[$i],
-	 $bal{WaterIn}[$i], $bal{EvapSoil}[$i], $bal{EvapDIL}[$i], $bal{EvapIrr}[$i],
+	 $bal{WaterIn}[$i], $bal{EvapSoil}[$i], $bal{EvapSnow}[$i], $bal{EvapDIL}[$i], $bal{EvapIrr}[$i],
 	 $bal{EvapTech}[$i], $bal{EvapRiv}[$i], $bal{Out}[$i], $bal{StrDlt}[$i];
     } } }
     if ($compSwitch[3]) {
@@ -3383,7 +3539,7 @@ EOS
 	Total_Balance =
 	(Soil   - Soil    + VIS     - VIS     + RffStg   - RffStg   + SIR      - SIR     +
 	 Stream - Stream  + GrWater - GrWater + AqWater  - AqWater) -
-	(Gross  -(EvapSoil+ Net     + UsedDIL  + UsedIrr + EvapIrr  + EvapTech + EvapRiv + Out - Dlt)\n",
+	(Gross  -(EvapSoil+ Net     + UsedDIL  + UsedIrr + EvapIrr  + EvapTech + EvapRiv + Out - Dlt))\n",
 	 $irrBalance,
 	 $bal{Soil}[$i],$bal{Soil_prev}[$i],$bal{VIS}[$i], $bal{VIS_prev}[$i], $bal{RffStg}[$i], $bal{RffStg_prev}[$i],
 	 $bal{SIR}[$i], $bal{SIR_prev}[$i], $bal{Stream}[$i], $bal{Stream_prev}[$i],
@@ -3408,14 +3564,15 @@ EOS
 
 		### Reference cell area for output variables
     my $soilRA	= { reference_area => 'soil portion of grid cell area' };
+    my $soilRADi= { reference_area => 'soil portion of grid cell area',		unit_scale => $subDi };	# mm -> mm/day
     my $actvRA	= { reference_area => 'active portion of grid cell area' };
     my $fullRA	= { reference_area => 'full grid cell area' };
 
     my $UnsStr	= 'Unsustainable';			# String alias
     my $sA	= $soil_area;				# Soil   area alias to make name shorter
-    my $sRatio	= $soil_area/ $CELL_AREA;		# Soil   area ratio fraction in the cell
-    my $aRatio	= $cell_area/ $CELL_AREA;		# Actuve area ratio fraction in the cell
-    my $mm_km2	= m/_km2/  ~~ @list_out ?		# Convert irrigation mm to m3/km2 of irrigated land
+    my $sRatio	= $soil_area / $CELL_AREA;		# Soil   area ratio fraction in the cell
+    my $aRatio	= $cell_area / $CELL_AREA;		# Actuve area ratio fraction in the cell
+    my $mm_km2	= (Any{m/_km2/} @list_out) ?		# Convert irrigation mm to m3/km2 of irrigated land
 					$mm_2_m3  /($CELL_AREA * $irrArea) : $zeroes;
     my($cStream, $cStreamP, $cStreamIrr_0, $cStreamIrr, $cStreamMsk,	# Tracking aliases for output (convenient)
 	  $cGrossIrrP)  = ( $cStream[1],   $cStreamP[1],$cStreamIrr[0], $cStreamIrr[1], $cStreamMsk[1], $cVIS_P);
@@ -3430,57 +3587,61 @@ EOS
 	make_GW_BW_output(\%sMoistGr, \%sMoistGrET, \%sMoist, \%sMoistET, \%landFrac, \@list_out);
 
 		### Calculated output variables (if required by the output variable list)
-    my $disch_out	='discharge_out'~~@list_out? table_to_grid( $flow_out, $cell_table, $zeroes )	   :$zeroes;
-    my $domFlowOrig	= 'domFlowOrig' ~~@list_out? $domUseFlowLoc+$domUseFlowRmt->rmtOrig($domUseFlowRID):$zeroes;
-    my $indFlowOrig	= 'indFlowOrig' ~~@list_out? $indUseFlowLoc+$indUseFlowRmt->rmtOrig($indUseFlowRID):$zeroes;
-    my $stkFlowOrig	= 'stkFlowOrig' ~~@list_out? $stkUseFlowLoc+$stkUseFlowRmt->rmtOrig($stkUseFlowRID):$zeroes;
-    my $irrFlowOrig	= 'irrFlowOrig' ~~@list_out? $irrUseFlowLoc+$irrUseFlowRmt->rmtOrig($irrUseFlowRID):$zeroes;
-    my $domUseSGW	= 'domUseSGW'   ~~@list_out? $domUseGrWt   -$domUseExtra			   :$zeroes;
-    my $indUseSGW	= 'indUseSGW'   ~~@list_out? $indUseGrWt   -$indUseExtra			   :$zeroes;
-    my $stkUseSGW	= 'stkUseSGW'   ~~@list_out? $stkUseGrWt   -$stkUseExtra			   :$zeroes;
-    my $flushRunoff	=m/^(f|n).+Run/	~~@list_out? $flushWater   *$M3_2_MM * $subDi			   :$zeroes;
-    my $netRunoff	= 'netRunoff'	~~@list_out?($Aqf_RIV_dsch -$Aqf_RIV_rech+$runoffVol)*$dt*$M3_2_MM :$zeroes;
-    my $cStreamP_mm	= $compSwitch[2] && m/^resStorage_mm/	~~@list_out? $cStreamP	*
-								 ($resStorage[1]	* $M3_2_MM)	   :$zeroes_4;
-    my $cEndoP_mm	= $compSwitch[2] && m/^endoStrg_mm/	~~@list_out? $cEndoP	*
-								 ($endorheic{Strg}	* $M3_2_MM)	   :$zeroes_4;
-    my $cRffStgP_mm	= $compSwitch[2] && m/^runoffStrg_mm/	~~@list_out? $cRffStgP	*
-								 ($irrRffStorage[1] + $surfRffStorage[1])  :$zeroes_4;
-    my $cSoilP_mm	= $compSwitch[2] && m/^soilMoist_mm/	~~@list_out? $cSoilP	*$sMoist[1]	   :$zeroes_4;
-    my $cRunoffP_mm	= $compSwitch[2] && m/^runoff_mm/	~~@list_out? $cRunoffP  *$runoff  *$sRatio :$zeroes_4;
-    my $cBaseflowP_mm	= $compSwitch[2] && m/^baseflow_mm/	~~@list_out? $cGrWaterP *$baseFlow*$sRatio :$zeroes_4;
-    my $cStreamP_m3s	= $compSwitch[2] && m/^discharge_m3s/	~~@list_out? $cStreamP  *$discharge	   :$zeroes_4;
-    my $cGrWaterP_mm	= $compSwitch[2] && m/^grndWater_mm/	~~@list_out? $cGrWaterP *$grdWater[1]*$sRatio:$zeroes_4;
-    my $cGrossIrrP_mm	= $compSwitch[2] && m/^GrossIrr_mm/	~~@list_out? $cGrossIrrP*$irrigationGross  :$zeroes_4;
-    my $cNetIrrP_mm	= $compSwitch[2] && m/^NetIrr_mm/	~~@list_out? $cGrossIrrP*$irrigationNet	   :$zeroes_4;
-    my $cIrrUseFlowP_mm	= $compSwitch[2] && m/^IrrFlow_mm/	~~@list_out?
-			$cStreamP *$irrUseFlowLoc + $irrUseFlowRmt *$cStreamP->indexND($irrUseFlowRID)	   :$zeroes_4;
-    my $cIrrUseGrwtP_mm	= $compSwitch[2] && m/^IrrGrwt_mm/	~~@list_out? $cGrWaterP *$irrUseGrwt	   :$zeroes_4;
-    my $cIrrEvap_mm	= $compSwitch[2] && m/^IrrEvap_mm/	~~@list_out? $cGrossIrrP*$irrEvapIneff	   :$zeroes_4;
-    my $cIrrPercRice_mm	= $compSwitch[2] && m/^IrrPercRice_mm/	~~@list_out? $cGrossIrrP*$irrPercRice	   :$zeroes_4;
-    my $cIrrPercIneff_mm= $compSwitch[2] && m/^IrrPercIneff_mm/	~~@list_out? $cGrossIrrP*$irrPercIneff	   :$zeroes_4;
-    my $etIrrCrops_mm   = $compSwitch[2] && m/^etIrrCrops_mm/   ~~@list_out? $cSoilP	*$etIrrCrops       :$zeroes_4;
-    my $cEndoEvapP_mm	= $compSwitch[2] && m/^endoEvap_mm/	~~@list_out? $cEndoP	*
-								 ($endorheic{Evap}	*$M3_2_MM)	   :$zeroes_4;
-    my $cOpenWaterEvapP_mm=$compSwitch[2]&& m/^openWaterEvap_mm/~~@list_out?$cStreamP[1]*$netwkEvap	   :$zeroes_4;
+    my $disch_out	=(Any{m/^discharge_out$/}@list_out)? table_to_grid( $flow_out, $cell_table, $zeroes )	   :$zeroes;
+    my $domFlowOrig	=(Any{m/^domFlowOrig$/}  @list_out)? $domUseFlowLoc+$domUseFlowRmt->rmtOrig($domUseFlowRID):$zeroes;
+    my $indFlowOrig	=(Any{m/^indFlowOrig$/}  @list_out)? $indUseFlowLoc+$indUseFlowRmt->rmtOrig($indUseFlowRID):$zeroes;
+    my $stkFlowOrig	=(Any{m/^stkFlowOrig$/}  @list_out)? $stkUseFlowLoc+$stkUseFlowRmt->rmtOrig($stkUseFlowRID):$zeroes;
+    my $irrFlowOrig	=(Any{m/^irrFlowOrig$/}  @list_out)? $irrUseFlowLoc+$irrUseFlowRmt->rmtOrig($irrUseFlowRID):$zeroes;
+    my $domUseSGW	=(Any{m/^domUseSGW$/}    @list_out)? $domUseGrWt   -$domUseExtra			   :$zeroes;
+    my $indUseSGW	=(Any{m/^indUseSGW$/}    @list_out)? $indUseGrWt   -$indUseExtra			   :$zeroes;
+    my $stkUseSGW	=(Any{m/^stkUseSGW$/}    @list_out)? $stkUseGrWt   -$stkUseExtra			   :$zeroes;
+    my $flushRunoff	=(Any{m/^(f|n).+Run/}    @list_out)? $flushWater   *$M3_2_MM * $subDi			   :$zeroes;
+    my $netRunoff	=(Any{m/^netRunoff$/}    @list_out)?($Aqf_RIV_dsch -$Aqf_RIV_rech+$runoffVol)*$dt*$M3_2_MM :$zeroes;
+    my $evapDIL		=(Any{m/^evapDIL$/}      @list_out)? $domUseEvap   +$indUseEvap  +$stkUseEvap		   :$zeroes;
+    my $strDlt		=(Any{m/^strDlt$/}       @list_out)? $strDlt_P->mv(2,0)->sumover			   :$zeroes;
+    my $cStreamP_mm	= $compSwitch[2] && (Any{m/^resStorage_mm/}  @list_out)? $cStreamP  *
+								   ($resStorage[1]	    * $M3_2_MM)		   :$zeroes_4;
+    my $cEndoP_mm	= $compSwitch[2] && (Any{m/^endoStrg_mm/}    @list_out)? $cEndoP    *
+								   ($endorheic{Strg}	    * $M3_2_MM)		   :$zeroes_4;
+    my $cRffStgP_mm	= $compSwitch[2] && (Any{m/^runoffStrg_mm/}  @list_out)? $cRffStgP  *
+								   ($irrRffStorage[1]       + $surfRffStorage[1])  :$zeroes_4;
+    my $cSIR_P_mm	= $compSwitch[2] && (Any{m/^smResStg_mm/}    @list_out)? $cSIR_P    * $smResStrg[1]	   :$zeroes_4;
+    my $cVIS_P_mm	= $compSwitch[2] && (Any{m/^irrVIS_mm/}      @list_out)? $cVIS_P    * $irrVIS[1]	   :$zeroes_4;
+    my $cSoilP_mm	= $compSwitch[2] && (Any{m/^soilMoist_mm/}   @list_out)? $cSoilP    * $sMoist[1]	   :$zeroes_4;
+    my $cRunoffP_mm	= $compSwitch[2] && (Any{m/^runoff_mm/}      @list_out)? $cRunoffP  *$runoff     * $sRatio :$zeroes_4;
+    my $cBaseflowP_mm	= $compSwitch[2] && (Any{m/^baseflow_mm/}    @list_out)? $cGrWaterP *$baseFlow   * $sRatio :$zeroes_4;
+    my $cStreamP_m3s	= $compSwitch[2] && (Any{m/^discharge_m3s/}  @list_out)? $cStreamP  *$discharge		   :$zeroes_4;
+    my $cGrWaterP_mm	= $compSwitch[2] && (Any{m/^grndWater_mm/}   @list_out)? $cGrWaterP *$grdWater[1]*$sRatio  :$zeroes_4;
+    my $cGrossIrrP_mm	= $compSwitch[2] && (Any{m/^GrossIrr_mm/}    @list_out)? $cGrossIrrP*$irrigationGross	   :$zeroes_4;
+    my $cNetIrrP_mm	= $compSwitch[2] && (Any{m/^NetIrr_mm/}      @list_out)? $cGrossIrrP*$irrigationNet	   :$zeroes_4;
+    my $cIrrUseFlowP_mm	= $compSwitch[2] && (Any{m/^IrrFlow_mm/}     @list_out)?
+			$cStreamP *$irrUseFlowLoc + $irrUseFlowRmt *$cStreamP->indexND($irrUseFlowRID)		   :$zeroes_4;
+    my $cIrrUseGrwtP_mm	= $compSwitch[2] && (Any{m/^IrrGrwt_mm/}     @list_out)? $cGrWaterP *$irrUseGrwt	   :$zeroes_4;
+    my $cIrrEvap_mm	= $compSwitch[2] && (Any{m/^IrrEvap_mm/}     @list_out)? $cGrossIrrP*$irrEvapIneff	   :$zeroes_4;
+    my $cIrrPercRice_mm	= $compSwitch[2] && (Any{m/^IrrPercRice_mm/} @list_out)? $cGrossIrrP*$irrPercRice	   :$zeroes_4;
+    my $cIrrPercIneff_mm= $compSwitch[2] && (Any{m/^IrrPercIneff_mm/}@list_out)? $cGrossIrrP*$irrPercIneff	   :$zeroes_4;
+    my $etIrrCrops_mm   = $compSwitch[2] && (Any{m/^etIrrCrops_mm/}  @list_out)? $cSoilP    *$etIrrCrops	   :$zeroes_4;
+    my $cEndoEvapP_mm	= $compSwitch[2] && (Any{m/^endoEvap_mm/}    @list_out)? $cEndoP    *
+								   ($endorheic{Evap}	    *$M3_2_MM)		   :$zeroes_4;
+    my $cOpenWaterEvapP_m3=$compSwitch[2]&& (Any{m/^openWaterEvap_m/}@list_out)?$cStreamP[1]*$netwkEvap		   :$zeroes_4;
 		### Cell total water mass storage
     my $irrRffStrg	= $irrRffStorage[1] - $ricePaddyStrg;
-    my $total_mass	=                   'total_mass'	~~@list_out?($irrRffStrg + $ricePaddyStrg +
-	$surfRffStorage[1]+ $sMoist[1]  + $grdWater[1]   + $smResStrg[1]+ $UGW)*$sRatio  +
-	$snowPack*$aRatio + $Aqf_Storage+ ($resStorage[1]+ $glVolume    + $endorheic{Strg})   *	$M3_2_MM   :$zeroes;
+    my $total_mass	=                   (Any{m/^total_mass$/}    @list_out)?($irrRffStrg+ $ricePaddyStrg +
+	$surfRffStorage[1]+ $sMoist[1]  + $grdWater[1]   + $smResStrg[1]  + $irrVIS[1]      + $UGW)* $sRatio +
+	$snowPack*$aRatio + $Aqf_Storage+ ($resStorage[1]+ $glVolume	  + $endorheic{Strg})	   * $M3_2_MM	   :$zeroes;
 		### Convert units to mm/day
-       $Aqf_infiltPrecip= $aqfType	 && 'Aqf_infiltPrecip'	~~@list_out? $Aqf_infiltPrecip*	$M3_2_MM   :$zeroes;
-       $Aqf_infiltIrr	= $aqfType	 && 'Aqf_infiltIrr'	~~@list_out? $Aqf_infiltIrr   *	$M3_2_MM   :$zeroes;
-    my $Aqf_Storage_T	= $aqfType == 3	 && 'AQF_Storage_T'	~~@list_out?$$AQF_DATA{Strg_T}*	$M3_2_MM   :$zeroes;
-    my $Aqf_Storage_B	= $aqfType == 3	 && 'AQF_Storage_B'	~~@list_out?$$AQF_DATA{Strg_B}*	$M3_2_MM   :$zeroes;
+       $Aqf_infiltPrecip= $aqfType     && (Any{m/^Aqf_infiltPrecip$/}@list_out)? $Aqf_infiltPrecip * $M3_2_MM	   :$zeroes;
+       $Aqf_infiltIrr	= $aqfType	 && (Any{m/^Aqf_infiltIrr$/} @list_out)? $Aqf_infiltIrr    * $M3_2_MM	   :$zeroes;
+    my $Aqf_Storage_T	= $aqfType == 3	 && (Any{m/^AQF_Storage_T$/} @list_out)?$$AQF_DATA{Strg_T} * $M3_2_MM	   :$zeroes;
+    my $Aqf_Storage_B	= $aqfType == 3	 && (Any{m/^AQF_Storage_B$/} @list_out)?$$AQF_DATA{Strg_B} * $M3_2_MM	   :$zeroes;
 		### Make some ModFlow output variables as needed
 				# $Aqf_head_T- False/Dry top layer head elevation in case of dry top cells
-    my $Aqf_head_T	= $aqfType == 3	? condition($$AQF_DATA{DC_T}, $$AQF_DATA{h_B}, $$AQF_DATA{h_T})	   :$zeroes;
-    my $Aqf_H_Delta	= $aqfType == 3	 && 'AQF_H_Delta'	~~@list_out?
-	condition($$AQF_DATA{mask_T}, $$AQF_DATA{h_T}, $$AQF_DATA{h_B})  -  $$AQF_DATA{Net_DEM}		   :$zeroes;
+    my $Aqf_head_T	= $aqfType == 3	? condition($$AQF_DATA{DC_T}, $$AQF_DATA{h_B}, $$AQF_DATA{h_T})		   :$zeroes;
+    my $Aqf_H_Delta	= $aqfType == 3	 && (Any{m/^AQF_H_Delta$/}   @list_out)?
+	condition($$AQF_DATA{mask_T}, $$AQF_DATA{h_T}, $$AQF_DATA{h_B})  -  $$AQF_DATA{Net_DEM}			   :$zeroes;
     my($Aqf_DH_Depth_T, $Aqf_H_Depth_T, $Aqf_H_Depth_B, $Aqf_H_Depth) =
-			  $aqfType == 3 && m/AQF_H_Depth/~~@list_out ? map($_ - $$AQF_DATA{DEM},
-	$Aqf_head_T, $$AQF_DATA{h_T}, $$AQF_DATA{h_B}, $$AQF_DATA{h_B}->hclip($Aqf_head_T))		  :($zeroes) x 4;
+			  $aqfType == 3  && (Any{m/AQF_H_Depth/}     @list_out)? map($_ - $$AQF_DATA{DEM},
+	$Aqf_head_T, $$AQF_DATA{h_T}, $$AQF_DATA{h_B}, $$AQF_DATA{h_B}->hclip($Aqf_head_T))			  :($zeroes)x4;
 
 			### This is the list of output variable key words
     my %data_out = (
@@ -3503,12 +3664,17 @@ EOS
 	'speed'		=> [$velocity,		'Instantaneous Stream/Reservoir Velocity',	'm/sec'],
 	'length'	=> [$length,		'Stream/Reservoir Segment Length',		'm'],
 	'precip'	=> [$precip,		'Precipitation',				'mm/day'],
-	'airT'		=> [$airT,		'Temperature',					'degC'],
+	'airT'		=> [$airT,		'Air Temperature',				'degC'],
+	'airTmin'       => [$airTmin,		'Minimum Air Temperature',			'degC'],
+	'airTmax'       => [$airTmax,		'Maximum Air Temperature',			'degC'],
 	'snowPack'	=> [$snowPack,		'Snow Pack Water Equivalent',			'mm',	  $actvRA],
 	'snowPackChg'	=> [$sPackChg,		'Snow Pack Water Equivalent Change',		'mm/day', $actvRA],
 	'snowMelt'	=> [$snowMelt,		'Snow melt',					'mm/day', $actvRA],
 	'snowFall'	=> [$snowFall,		'Snow fall',					'mm/day', $actvRA],
-	'dayLength'	=> [$dayLen,		'Day Length',					'fraction'],
+	'snowEvap'	=> [$snowEvap,		'Snow sublimation',				'mm/day', $actvRA],
+	'interceptStrg'	=> [$InterceptionStorage,'Vegetation leaf intercept storage',		'mm',	  $actvRA],
+	'interceptChg'	=> [$interceptChg,	'Vegetation leaf intercept storage change',	'mm/day', $actvRA],
+	'dayLength'	=> [$dayLen,		'Day Length',					'fraction'	 ],
 	'pet'		=> [$pet,		'Potential Evapotranspiration',			'mm/day', $fullRA],
 	'evapotrans'	=> [$evapotrans,	'Evapotranspiration from all sources',		'mm/day', $soilRA],
 	'etIrrCrops'	=> [$etIrrCrops,	'Evapotranspiration from irrigated crops',	'mm/day', $soilRA],
@@ -3536,6 +3702,8 @@ EOS
 	'resStorage_mm' => [$resStorage[1],	'Stream and Reservoir Storage',			'mm', 	  $M3_2_MM], # NB units
 	'surfRffStorage'=> [$surfRffStorage[1],	'Storm Runoff Retention Pool Storage',		'mm',	  $soilRA],
 	'irrRffStorage'	=> [$irrRffStrg,	'Irrig Runoff Retention Pool Storage',		'mm',	  $soilRA],
+	'irrVIS'	=> [$irrVIS[1],		'Virtual Irrigation Storage',			'mm',	  $soilRA],
+	'strDlt'	=> [$strDlt,		'Land area and flow underestimation',		'mm/day', $soilRA],
 	'total_mass'	=> [$total_mass,	'Total water mass',				'mm',	  $fullRA],
 	'endoStrg'	=> [$endorheic{Strg},	'Endorheic lakes water storage',		'm3/pixel'],
 	'endoStrg_mm'	=> [$endorheic{Strg},	'Endorheic lake water storage',			'mm',	  $M3_2_MM], # NB units
@@ -3543,6 +3711,7 @@ EOS
 	'endoEvap'	=> [$endorheic{Evap},	'Endorheic lakes water evaporation',	'm3/pixel/day'],
 		### Water demand parameters
 		$runIO{WaterDemand} ? (			# Original "soil" reference area is forced to "full"
+	'evapDIL'	=> [$evapDIL,		'Dom/Ind/Lsk wateruse evaporation',	'mm/day',	$sRatio],
 	'domesticDemand'=> [$domesticDemand,	'Domestic Water Demand',		'mm/day',	$sRatio],
 	'domUseGross'	=> [$domUseGross,	'Domestic Water Gross withdrawal',	'mm/day',	$sRatio],
 	'domUseEvap'	=> [$domUseEvap,	'Domestic Evaporation component',	'mm/day',	$sRatio],
@@ -3586,12 +3755,12 @@ EOS
 	'nonIrrArea'	=> [$nonIrrArea,	'Rainfed and Fallow cropland area',	'km2/pixel',	$soil_area],
 	'cropArea'	=> [$cropAreaFrac,	'Cropland area',			'km2/pixel',	$soil_area],
 	'cropAreaFrac'	=> [$cropAreaFrac,	'Cropland area fraction',		'fraction'],
-	'irrDemandTotal'=> [$irr_demand_total,	'Gross Irr demand total',		'mm/day',  	$soilRA],
-	'irrDemand_km2'	=> [$irr_demand_total,	'Gross Irr demand per irrigated km2',	'm3/km2/day',	$mm_km2], # NB units
+	'irrDemandTotal'=> [$irr_demand_total,	'Gross Irr demand total',		'mm/day',  	$soilRADi],
+	'irrDemand_km2'	=> [$irr_demand_total,	'Gross Irr demand per irrigated km2',	'm3/km2/day',	$mm_km2*$subDi], # NB units
 	'irrigationGross'=>[$irrigationGross,	'Gross Irrigation',			'mm/day',	$soilRA],
 	'irrGross_km2'	=> [$irrigationGross,	'Gross Irrigation per irrigated km2',	'm3/km2/day',	$mm_km2], # NB units
-	'irrigationNet'	=> [$irrigationNet*$subDi,'Net Irrigation',			'mm/day',	$soilRA],
-	'irrNet_km2'	=> [$irrigationNet,	'Net Irrigation per irrigated km2',	'm3/km2/day',	$mm_km2], # NB units
+	'irrigationNet'	=> [$irrigationNet,	'Net Irrigation',			'mm/day',	$soilRADi],
+	'irrNet_km2'	=> [$irrigationNet,	'Net Irrigation per irrigated km2',	'm3/km2/day',	$mm_km2*$subDi], # NB units
 	'irrFactor'	=> [$irrFactor,		'Irrigation factor',				'fraction'],
 	'irrRunoff'	=> [$irrRunoff,		'Irrigation return runoff',			'mm/day',  $soilRA],
 	'irrFlowLoc'	=> [$irrUseFlowLoc,	'Gross Irrigation from local river storage',	'mm/day',  $soilRA],
@@ -3603,7 +3772,9 @@ EOS
 	'irrigationGrwt'=> [$irrUseGrwt,	'Gross Irrigation from ground water',		'mm/day',  $soilRA],
 	'irrigationAqf'	=> [$irrUseAqf,		'Gross Irrigation from aquifer water',		'mm/day',  $soilRA],
 	'irrigationExtra'=>[$irrUseExtra,	'Gross Irrigation from Extra water',		'mm/day',  $soilRA],
-	'addedWater'	=> [$ricePaddyWater*$subDi,'Added water to rice paddy percolation',	'mm/day',  $soilRA],
+	'addedWater'	=> [$ricePaddyWater,	'Net added water to rice paddy percolation',	'mm/day',  $soilRADi], # NB Di
+       'grossAddedWater'=> [$ricePaddyWater*$irrGrossNet_ratio,
+						'Gross added water to rice paddy percolation',	'mm/day',  $soilRADi], # NB Di
 	'ricePaddyStrg'	=> [$ricePaddyStrg,	'Irrigation water in flooded rice paddies',	'mm',	   $soilRA],
 	'smResStrg'	=> [$smResStrg[1],	'Storage in small irrigation reservoirs',	'mm',	   $soilRA],
 	'sirIrrTaken'	=> [$sirIrrTaken,	'Water used from small irrigation reservoirs',	'mm/day',  $soilRA],
@@ -3664,7 +3835,7 @@ EOS
 	'cEndoP_pg'	=> [$cEndoP(,,(1)),	'Glacial melt fraction in endorheic lakes (p)',	'fraction'],
 	'cEndoP_pr'	=> [$cEndoP(,,(2)),	'Rainwater fraction in endorheic lakes (p)',	'fraction'],
 	'cEndoP_pu'	=> [$cEndoP(,,(3)),	"$UnsStr water fraction in endorheic lakes (p)",'fraction'],
-		      ### Water components in mm or m3/s
+		      ### Water components in mm, m3, or m3/s
 	'runoff_mm_ps'	=> [$cRunoffP_mm(,,(0)),'Snow melt in runoff (p)',			'mm/day', $fullRA],
 	'runoff_mm_pg'	=> [$cRunoffP_mm(,,(1)),'Glacial melt in runoff (p)',			'mm/day', $fullRA],
 	'runoff_mm_pr'	=> [$cRunoffP_mm(,,(2)),'Rainwater in runoff (p)',			'mm/day', $fullRA],
@@ -3685,15 +3856,20 @@ EOS
 	'resStorage_mm_pr'=> [$cStreamP_mm(,,(2)),'Rainwater in steam/reservoirs (p)',		'mm',	  $fullRA],
 	'resStorage_mm_pu'=> [$cStreamP_mm(,,(3)),"$UnsStr water in steam/reservoirs (p)",	'mm',	  $fullRA],
 
-	'endoStrg_mm_ps'  => [$cEndoP_mm(,,(0)), 'Snow melt in endorheic lakes (p)',		'mm',	  $fullRA],
-	'endoStrg_mm_pg'  => [$cEndoP_mm(,,(1)), 'Glacial melt in endorheic lakes (p)',		'mm',	  $fullRA],
-	'endoStrg_mm_pr'  => [$cEndoP_mm(,,(2)), 'Rainwater in endorheic lakes (p)',		'mm',	  $fullRA],
-	'endoStrg_mm_pu'  => [$cEndoP_mm(,,(3)), "$UnsStr water in endorheic lakes (p)",	'mm',	  $fullRA],
+	'endoStrg_mm_ps'  => [$cEndoP_mm(,,(0)), 'Snow melt storage in endorheic lakes (p)',	'mm',	  $fullRA],
+	'endoStrg_mm_pg'  => [$cEndoP_mm(,,(1)), 'Glacial melt storage in endorheic lakes (p)',	'mm',	  $fullRA],
+	'endoStrg_mm_pr'  => [$cEndoP_mm(,,(2)), 'Rainwater storage in endorheic lakes (p)',	'mm',	  $fullRA],
+	'endoStrg_mm_pu'  => [$cEndoP_mm(,,(3)), "$UnsStr water storage in endorheic lakes (p)",'mm',	  $fullRA],
 
 	'runoffStrg_mm_ps'=> [$cRffStgP_mm(,,(0)), 'Snow melt in runoff storage (p)',		'mm',	  $soilRA],
 	'runoffStrg_mm_pg'=> [$cRffStgP_mm(,,(1)), 'Glacial melt in runoff storage (p)',	'mm',	  $soilRA],
 	'runoffStrg_mm_pr'=> [$cRffStgP_mm(,,(2)), 'Rainwater in runoff storage (p)',		'mm',	  $soilRA],
 	'runoffStrg_mm_pu'=> [$cRffStgP_mm(,,(3)), "$UnsStr water in runoff storage (p)",	'mm',	  $soilRA],
+
+	'smResStg_mm_ps'  => [$cSIR_P_mm(,,(0)), 'Snow melt fraction in small reservoirs (p)',	'mm',	  $soilRA],
+	'smResStg_mm_pg'  => [$cSIR_P_mm(,,(1)), 'Glacial melt frac  in small reservoirs (p)',  'mm',	  $soilRA],
+	'smResStg_mm_pr'  => [$cSIR_P_mm(,,(2)), 'Rainwater fraction in small reservoirs (p)',	'mm',	  $soilRA],
+	'smResStg_mm_pu'  => [$cSIR_P_mm(,,(3)), "$UnsStr water frac. in small reservoirs (p)",	'mm',	  $soilRA],
 
 	'soilMoist_mm_ps' => [$cSoilP_mm(,,(0)), 'Snow melt in soil storage (p)',		'mm',	  $soilRA],
 	'soilMoist_mm_pg' => [$cSoilP_mm(,,(1)), 'Glacial melt in soil storage (p)',		'mm',	  $soilRA],
@@ -3705,15 +3881,35 @@ EOS
 	'grndWater_mm_pr' => [$cGrWaterP_mm(,,(2)), 'Rain/surface in ground water (p)',		'mm',	  $fullRA],
 	'grndWater_mm_pu' => [$cGrWaterP_mm(,,(3)), "$UnsStr water in ground water (p)",	'mm',	  $fullRA],
 
-	'endoEvap_mm_ps'  =>[$cEndoEvapP_mm(,,(0)), "Snow melt in endorheic lake evaporation",		   'mm',$fullRA],
-        'endoEvap_mm_pg'  =>[$cEndoEvapP_mm(,,(1)), "Glacial melt in endorheic lake evaporation",	   'mm',$fullRA],
-        'endoEvap_mm_pr'  =>[$cEndoEvapP_mm(,,(2)), "Rain/surface in endorheic lake evaporation",	   'mm',$fullRA],
-        'endoEvap_mm_pu'  =>[$cEndoEvapP_mm(,,(3)), "$UnsStr water in endorheic lake evaporation",	   'mm',$fullRA],
+	'irrVIS_mm_ps'	  => [$cVIS_P_mm(,,(0)), 'Snow melt in virtual irrigation storage',	'mm',	  $fullRA],
+        'irrVIS_mm_pg'	  => [$cVIS_P_mm(,,(1)), 'Glacial melt in virtual irrigation storage',	'mm',	  $fullRA],
+        'irrVIS_mm_pr'	  => [$cVIS_P_mm(,,(2)), 'Rain/surface in virtual irrigation storage',	'mm',	  $fullRA],
+        'irrVIS_mm_pu'	  => [$cVIS_P_mm(,,(3)), "$UnsStr water in virtual irrigation storage",	'mm',	  $fullRA],
 
-	'openWaterEvap_mm_ps'=>[$cOpenWaterEvapP_mm(,,(0)), "Snow melt in open water evaporation",	   'mm',$fullRA],
-        'openWaterEvap_mm_pg'=>[$cOpenWaterEvapP_mm(,,(1)), "Glacial melt in open water evaporation",	   'mm',$fullRA],
-        'openWaterEvap_mm_pr'=>[$cOpenWaterEvapP_mm(,,(2)), "Rain/surface in open water evaporation",	   'mm',$fullRA],
-        'openWaterEvap_mm_pu'=>[$cOpenWaterEvapP_mm(,,(3)), "$UnsStr water in open water evaporation",	   'mm',$fullRA],
+	'evapDIL_mm_ps'	  => [$dilEvapComp_P(,,(0)), 'Snow melt in DIL evaporation',		'mm/day', $soilRA],
+        'evapDIL_mm_pg'	  => [$dilEvapComp_P(,,(1)), 'Glacial melt in DIL evaporation',		'mm/day', $soilRA],
+        'evapDIL_mm_pr'	  => [$dilEvapComp_P(,,(2)), 'Rain/surface in DIL evaporation',		'mm/day', $soilRA],
+        'evapDIL_mm_pu'	  => [$dilEvapComp_P(,,(3)), "$UnsStr water in DIL evaporation",	'mm/day', $soilRA],
+
+	'strDlt_mm_ps'	  => [$strDlt_P(,,(0)), 'Snow melt in land area and flow underestimation',	'mm/day',	$fullRA],
+        'strDlt_mm_pg'	  => [$strDlt_P(,,(1)), 'Glacial melt in land area and flow underestimation',	'mm/day',	$fullRA],
+        'strDlt_mm_pr'	  => [$strDlt_P(,,(2)), 'Rain/surface in land area and flow underestimation',	'mm/day',	$fullRA],
+        'strDlt_mm_pu'	  => [$strDlt_P(,,(3)), "$UnsStr water in land area and flow underestimation",	'mm/day',	$fullRA],
+
+	'endoEvap_mm_ps'  => [$cEndoEvapP_mm(,,(0)), 'Snow melt in endorheic lake evaporation',		'mm/day',	$fullRA],
+        'endoEvap_mm_pg'  => [$cEndoEvapP_mm(,,(1)), 'Glacial melt in endorheic lake evaporation',	'mm/day',	$fullRA],
+        'endoEvap_mm_pr'  => [$cEndoEvapP_mm(,,(2)), 'Rain/surface in endorheic lake evaporation',	'mm/day',	$fullRA],
+        'endoEvap_mm_pu'  => [$cEndoEvapP_mm(,,(3)), "$UnsStr water in endorheic lake evaporation",	'mm/day',	$fullRA],
+
+	'openWaterEvap_mm_ps'=>[$cOpenWaterEvapP_m3(,,(0)), 'Snow melt in open water evaporation',	'mm/day',	$M3_2_MM],
+        'openWaterEvap_mm_pg'=>[$cOpenWaterEvapP_m3(,,(1)), 'Glacial melt in open water evaporation',	'mm/day',	$M3_2_MM],
+        'openWaterEvap_mm_pr'=>[$cOpenWaterEvapP_m3(,,(2)), 'Rain/surface in open water evaporation',	'mm/day',	$M3_2_MM],
+        'openWaterEvap_mm_pu'=>[$cOpenWaterEvapP_m3(,,(3)), "$UnsStr water in open water evaporation",	'mm/day',	$M3_2_MM],
+
+	'openWaterEvap_m3_ps'=>[$cOpenWaterEvapP_m3(,,(0)), 'Snow melt in open water evaporation',	'm3/pixel/day',	$fullRA],
+        'openWaterEvap_m3_pg'=>[$cOpenWaterEvapP_m3(,,(1)), 'Glacial melt in open water evaporation',	'm3/pixel/day',	$fullRA],
+        'openWaterEvap_m3_pr'=>[$cOpenWaterEvapP_m3(,,(2)), 'Rain/surface in open water evaporation',	'm3/pixel/day',	$fullRA],
+        'openWaterEvap_m3_pu'=>[$cOpenWaterEvapP_m3(,,(3)), "$UnsStr water in open water evaporation",	'm3/pixel/day',	$fullRA],
 
 			$runIO{Irrigation} ? (
 	'GrossIrr_ps'	  => [$cGrossIrrP(,,(0)),   'Snow melt fraction in gross irr (p)',	'fraction'],
@@ -3725,10 +3921,10 @@ EOS
 	'GrossIrr_mm_pr'  => [$cGrossIrrP_mm(,,(2)),'Rain/surface in gross irr (p)',		'mm/day', $soilRA],
 	'GrossIrr_mm_pu'  => [$cGrossIrrP_mm(,,(3)),"$UnsStr water in gross irr (p)",		'mm/day', $soilRA],
 
-	'NetIrr_mm_ps'	=> [$cNetIrrP_mm(,,(0)), 'Snow melt in net irr (p)',			'mm/day', $soilRA],
-	'NetIrr_mm_pg'	=> [$cNetIrrP_mm(,,(1)), 'Glacial melt in net irr (p)',			'mm/day', $soilRA],
-	'NetIrr_mm_pr'	=> [$cNetIrrP_mm(,,(2)), 'Rain/surface in net irr (p)',			'mm/day', $soilRA],
-	'NetIrr_mm_pu'	=> [$cNetIrrP_mm(,,(3)), "$UnsStr water in net irr (p)",		'mm/day', $soilRA],
+	'NetIrr_mm_ps'	=> [$cNetIrrP_mm(,,(0)), 'Snow melt in net irr (p)',			'mm/day', $soilRADi], # NB Di
+	'NetIrr_mm_pg'	=> [$cNetIrrP_mm(,,(1)), 'Glacial melt in net irr (p)',			'mm/day', $soilRADi],
+	'NetIrr_mm_pr'	=> [$cNetIrrP_mm(,,(2)), 'Rain/surface in net irr (p)',			'mm/day', $soilRADi],
+	'NetIrr_mm_pu'	=> [$cNetIrrP_mm(,,(3)), "$UnsStr water in net irr (p)",		'mm/day', $soilRADi],
 
 	'IrrFlow_mm_ps'=> [$cIrrUseFlowP_mm(,,(0)),'Snow melt in irr from river storage (p)',	'mm/day', $soilRA],
 	'IrrFlow_mm_pg'=> [$cIrrUseFlowP_mm(,,(1)),'Glacial melt in irr from river storage (p)','mm/day', $soilRA],
@@ -3875,34 +4071,52 @@ EOS
 	'AQF_RIV_rech'	=> [$Aqf_RIV_rech,	'Aquifer recharge from surface streams',		'm3/sec']) : ()
      );			### End of %data_out (DO NOT REMOVE THIS COMMENT)
 
+    if ($runIO{Irrigation}) {
 			### BW/GW additions
-    if (m/_[BG]W_(ET|SM)$/ ~~ @list_out) {
-      foreach my $crop (keys %{$land{irrCrop}}) {
-	$data_out{$crop.'_BW_ET'}  = [$landFrac{irrCrop}{$crop}*($sMoistET{irrCrop}{$crop} - $sMoistGrET{irrCrop}{$crop}),
-					"Irrigated $crop Blue  Water soil moisture",	'mm/day',	$soilRA];
-	$data_out{$crop.'_GW_ET'}  = [$landFrac{irrCrop}{$crop}* $sMoistGrET{irrCrop}{$crop},
-					"Irrigated $crop Green Water soil moisture",	'mm/day',	$soilRA];
-	$data_out{$crop.'_BW_SM'}  = [$landFrac{irrCrop}{$crop}*($sMoist{irrCrop}{$crop} - $sMoistGr{irrCrop}{$crop}),
-					"Irrigated $crop Blue  Water evaporation",	'mm',		$soilRA];
-	$data_out{$crop.'_GW_SM'}  = [$landFrac{irrCrop}{$crop}* $sMoistGr{irrCrop}{$crop},
-					"Irrigated $crop Green Water evaporation",	'mm',		$soilRA];
-    } }
+      if (Any{m/_[BG]W_(ET|SM)$/} @list_out) {
+        foreach my $crop (@{$tp{irrCrop}}) {
+	  $data_out{$crop.'_BW_ET'}  = [$landFrac{irrCrop}{$crop}*($sMoistET{irrCrop}{$crop} - $sMoistGrET{irrCrop}{$crop}),
+					"Irrigated $crop Blue  Water evaporation",	'mm/day',	$soilRA];
+	  $data_out{$crop.'_GW_ET'}  = [$landFrac{irrCrop}{$crop}* $sMoistGrET{irrCrop}{$crop},
+					"Irrigated $crop Green Water evaporation",	'mm/day',	$soilRA];
+	  $data_out{$crop.'_BW_SM'}  = [$landFrac{irrCrop}{$crop}*($sMoist{irrCrop}{$crop} - $sMoistGr{irrCrop}{$crop}),
+					"Irrigated $crop Blue  Water soil moisture",	'mm',		$soilRA];
+	  $data_out{$crop.'_GW_SM'}  = [$landFrac{irrCrop}{$crop}* $sMoistGr{irrCrop}{$crop},
+					"Irrigated $crop Green Water soil moisture",	'mm',		$soilRA];
+      } }
+      if (Any{m/_rfd_AET$/} @list_out) {
+	foreach my $crop (@{$tp{rfdCrop}}) {
+	  $data_out{$crop.'_rfd_AET'}= [$landFrac{rfdCrop}{$crop}* $sMoistET{rfdCrop}{$crop},
+					"Rainfed $crop actual evapotranspiration",	'mm/day',	$soilRA];
+      } }
+      if (Any{m/_irr_AET$/} @list_out) {
+	foreach my $crop (@{$tp{irrCrop}}) {
+	  $data_out{$crop.'_irr_AET'}= [$landFrac{irrCrop}{$crop}* $sMoistET{irrCrop}{$crop},
+					"Irrigated $crop actual evapotranspiration",	'mm/day',	$soilRA];
+      } }
 			### Irrigation by crop
-    foreach my $crp (keys %{$land{irrCrop}}) {
-      $data_out{"$crp\_irrigation"} = [$irrigation{$crp}, "$crp Net Irrigation",	'mm/day',$soilRA];
-      $data_out{"$crp\_irrDemand"}  = [$irr_demand{$crp}, "$crp Net Irrigation Demand",	'mm/day',$soilRA];
-    }
+      if (Any{m/(irrigation|irrDemand)$/i} @list_out) {
+	foreach my $crp (@{$tp{irrCrop}}) {
+	  my $pd	= $crp =~ m/rice/i ? ' without paddy water' : '';
+	  $data_out{"$crp\_irrigation"}   =[$irrigation{$crp}, "$crp$pd Net Irrigation",       'mm/day', $soilRADi]; # NB Di
+	  $data_out{"$crp\_netIrrigation"}=[$irrigation{$crp},"$crp$pd Net Irrigation",        'mm/day', $soilRADi];
+	  $data_out{"$crp\_grossIrrigation"} = [$irrGrossNet_ratio *
+					    $irrigation{$crp}, "$crp$pd Gross Irrigation",     'mm/day', $soilRADi];
+	  $data_out{"$crp\_irrDemand"}	  =[$irr_demand{$crp}, "$crp$pd Net Irrigation Demand",'mm/day', $soilRADi];
+	  $data_out{"$crp\_netIrrDemand"} =[$irr_demand{$crp}, "$crp$pd Net Irrigation Demand",'mm/day', $soilRADi];
+      } }
 			### Soil moisture by crop
-    foreach my $lnd (qw(irrCrop rfdCrop fallow)) { foreach my $tp (@{$tp{$lnd}}) {
-      $data_out{"$tp\_$lnd\_soilMoistFrac"} =
-	[$sMoistFrac{$lnd}{$tp},	"Soil Moisture Fraction for $tp in $lnd land",	'fraction'];
-    } }
+      foreach my $lnd (qw(irrCrop rfdCrop fallow)) { foreach my $tp (@{$tp{$lnd}}) {
+	$data_out{"$tp\_$lnd\_soilMoistFrac"} =
+	  [$sMoistFrac{$lnd}{$tp},	"Soil Moisture Fraction for $tp in $lnd land",	'fraction'];
+      } }
 			### PET by crop
-    if (m/_PET$/ ~~ @list_out) {
-    foreach my $lnd (qw(irrCrop rfdCrop fallow)) { foreach my $tp (@{$tp{$lnd}}) {
-      $data_out{"$tp\_$lnd\_PET"} =
-	[$pet*$Kc_par{$lnd}{$tp}, "Potential Evapotranspiration for $tp in $lnd land",	'mm/day',$soilRA];
-    } } }
+      if (Any{m/_PET$/} @list_out) {
+      foreach my $lnd (qw(irrCrop rfdCrop fallow)) { foreach my $tp (@{$tp{$lnd}}) {
+	$data_out{"$tp\_$lnd\_PET"} =
+	  [$pet*$Kc_par{$lnd}{$tp}, "Potential Evapotranspiration for $tp in $lnd land",	'mm/day',$soilRA];
+      } } }
+    }
 			### Check for valid output variables (add to STRICT mode)
     if  ($n_count == $n_spinup+1 || $n_count == $n_count_done+1) {	# First time output is created
       for (my $i=0; $i<=$#list_out; $i++) {
@@ -3912,7 +4126,16 @@ EOS
 	  print "\tOutput variable \"$list_out[$i]\" does not $message: Removed from the list.\n";
 	  splice @list_out,           $i, 1;
 	  splice @{$runIO{agg_vars}}, $i, 1; $i--;
-    } } }
+      } }
+			### Same for daily data output list (but no message gets printed - not needed)
+      for (my $i=0; $i<=$#LIST_OUT; $i++) {
+	my $message =	(!exists($data_out{$LIST_OUT[$i]}))		? 'exist or valid in the data list' :
+			(    ref($data_out{$LIST_OUT[$i]}[0]) ne 'PDL')	? 'have values' : '';
+	if ($message) {
+	  splice @LIST_OUT,           $i, 1;
+	  splice @{$runIO{agg_vars}}, $i, 1; $i--;
+      } }
+    }
 			### ModFlow case: Mask out pixels outside aquifers with nodata
     if ($aqfType == 3) { foreach  my $var (grep m/^AQF_/, @list_out) {
       $data_out{$var}[0] .= $data_out{$var}[0]->setbadif(!$$AQF_DATA{mask_B});
@@ -3926,13 +4149,17 @@ EOS
 	$data_out{$list_out[$i]}[3]	= $fullRA;
       }
       else {	# Scale output if "outputScale" is requested
+			### Scale by units
+	if (my $scale	= delete($data_out{$list_out[$i]}[3]->{unit_scale})) { $data_out{$list_out[$i]}[0] *= $scale; }
+			### Scale by reference area
 	my $refArea	= $data_out{$list_out[$i]}[3]->{reference_area};
 	next if !$outputScale || $refArea =~ m/^full/;
 				# Scale all output variables (NB- do not use overloaded *=)
 	$data_out{$list_out[$i]}[0]	= $data_out{$list_out[$i]}[0] * $sRatio if $refArea =~ m/^soil/;
 	$data_out{$list_out[$i]}[0]	= $data_out{$list_out[$i]}[0] * $aRatio if $refArea =~ m/^active/;
 	$data_out{$list_out[$i]}[3]	= $fullRA;
-    } }
+      }
+    }
 			### Accumulate for monthly averages
     unless ($run_daily) {
       foreach my $var (@list_out) { if ( $mnBegCond ) {
@@ -3962,11 +4189,13 @@ EOS
       ($path,$band) = @$run_file;
        $path =~ s/.+:(.+):.+/$1/;	# Strip NetCDF extras
 
+			### Remove monthly output variables
+      
 			### Add sort order for the variables in the output NetCDF files
-      map $data_out{$list_out[$_]}[4] = $_, 0 .. $#list_out;
+      map $data_out{$LIST_OUT[$_]}[4] = $_, 0 .. $#LIST_OUT;	# LIST_OUT is for daily vars only
 
 			### Finalize the data list to write
-      my %dataToWrite = map(($_=>$data_out{$_}),@list_out);
+      my %dataToWrite = map(($_=>$data_out{$_}),@LIST_OUT);	# LIST_OUT is for daily vars only
 			### Write data to file
       write_nc($path, $band, $nc_Time, $grid, \%dataToWrite,	{TS_RESOLUTION => $run_TS, NC4 => $runIO{NC4},
 		TYPE => $ncVarType, CREDITS => $credits, CALENDAR => $runIO{calendar}, ATTRIB => $global_attrib});
@@ -3993,7 +4222,7 @@ EOS
     if ( $yrEndCond && ref($irrEqpArea) ) {
       my $path    = "$runIO{Output_dir}/yearly/irrEquipArea/irrEquipArea.nc";
       my $nc_Time = &$julian_day($date[0],7,1) - $jDate_1900;
-      write_nc($path, 0, $nc_Time, $grid,	### Appending new bands
+      write_nc($path, 0, $nc_Time, $grid,		# Appending new bands (second argument)
 		{'irrEquipArea'	=> [$irrEqpArea*$sRatio, 'Irrigation equipped area', 'fraction']},
 		{TS_RESOLUTION => 'yearly', NC4 => $runIO{NC4}, TYPE => $ncVarType, CALENDAR => $runIO{calendar},
 		 CREDITS => $credits, ATTRIB => $global_attrib});
@@ -4032,6 +4261,8 @@ EOS
 	$irrigationGrossT, $irrigationNetT, $irrPaddyT, @irrNetT, $irrFactorPct if $runIO{Irrigation};
 		### USGS Delta string
   $str .= sprintf "\tusgsDelta     = %.4f\n", $usgsDeltaT if $usgs_data;
+		### Aquifer Dry Cells status
+  $str .= $$AQF_DATA{DC};
   print $str;				# Print daily/monthly water balance
   die "\nUnknown calculation error occured resulting in illegal values of NaN or Inf in output. Aborting...\n\n"
 	if $str =~ m/NaN|Inf/;
@@ -4076,7 +4307,7 @@ EOS
     printf	"   USGS-WBM Dsch    Yr = (%.2f - %.2f), %.2f km3\n", $dischT_y,$wbm_dischT_y,$usgsDeltaT_y if $usgs_data;
     printf	"   ET Non/Irr/Rfd   Yr = (%.2f / %.2f / %.2f) km3\n",$etNonCropsT_y, $etIrrCropsT_y, $etRfdCropsT_y;
     printf	"   Reservoir Storage   =  %.2f km3 (%.1f %% of Capacity)\n", @dam_storage if $runIO{Reservoirs};
-    printf	"   Surface W Storage   =  %.2f km3\n",   ($resStorageT + $smResStrgT);
+    printf	"   Surface W Storage   =  %.2f km3\n",   ($resStorageT + $smResStrgT)*$scrPrintScale;
     printf	"   Grndwater Storage   =  %.2f km3\n\n", ($grdWater[1] * $mm_2_km3)->sum;
 
 		### End of year aquifer balances
@@ -4114,6 +4345,7 @@ EOS
 	###############################################################
 	###   Clear previous day
   $flow_outPrev	.= $flow_out;
+  $mm_2_m3_prev	.= $mm_2_m3 if $doArea;
   map shift(@{$_}), \@grdWater,\@resStorage,\@sMoist,\@surfRffStorage,\@irrRffStorage,\@smResStrg,\@irrVIS;
   foreach my $lnd (@lnd) { foreach my $tp (@{$tp{$lnd}}) {
     $sMoistPrev{$lnd}{$tp} .= $sMoist  {$lnd}{$tp}->copy;
@@ -4134,9 +4366,9 @@ EOS
 	###############################################################
 	###   Save state of the run at the end of spinup, each year, when finished, etc.
   my $stFileStr = '';
-#   die	if $date eq '1981-11-08';				# Debugging
+  # die	if $date eq '1980-01-20';				# Debugging
   if (	!$noState && (						# Flag for not writing state
-# 	 $date =~ m/1981-10-15/ ||				# Debugging
+#	 $date =~ m/1980-01-15/ ||				# Debugging
 	($n_count == $n_spinup) || ($n_count > $#$date_list) ||	#(End of spinup) || (End of run) ||
 	 $yrEndCond					     ||	# End of Year    ||
 	($dState  && ($hour == $last_hr))		     ||	#(Daily  state   && (End of Day))
@@ -4156,7 +4388,7 @@ EOS
 		### Major parameters
     writeflex("$run_state_file$sfx.dat",
 	long($j_date,$mDischargeK,@mDischargeN), @mDischarge,
-	$snowPack,@grdWater,$discharge,@resStorage,$flow_out,@sMoist,
+	$snowPack,@grdWater,$discharge,@resStorage,$flow_out,@sMoist,$sMoistFrac,
 	$InterceptionStorage,@surfRffStorage,@irrRffStorage,$ricePaddyStrg,@smResStrg,@irrVIS,$UGW,$endoStrg);
 
 		### Bucket components
@@ -4197,11 +4429,11 @@ EOS
 	   $str =~ s/'idx'.+\n//g;		# which are PDL data
 	print FILE $str;
       close FILE;
-		### Tracking components data
+			### Tracking components data
       writeflex("$run_state_file$sfx.cAqWaterP.dat",   $cAqWaterP)	if $cAqWaterP->dims;
       writeflex("$run_state_file$sfx.cAqWaterIrr.dat", $cAqWaterIrr)	if $cAqWaterIrr->dims;
 
-		### ModFlow aquifers
+			### ModFlow aquifers
       writeflex("$run_state_file$sfx.ModFlow.dat", $$AQF_DATA{Strg_B}, $$AQF_DATA{Strg_T})	if $aqfType == 3;
     }
 		### End of year balances
@@ -4451,7 +4683,7 @@ sub PET_PenmanMonteith		### All formulation by Dingman, 2008 - see eq. numbers i
 
   my $cloudFactor	= (0.9*$cloudFr)**3;					# See UNH weather station
   my $solarRad		= netSolarRadiation($grossRad, $cloudFactor, $albedo,	# Net solar radiation, MJ/m2/day
-			    0);#  0.5*$dayLen + 0.1*(1 - $dayLen));		# Soil heat flux by SZ, fracton
+			    0);#  0.5*$dayLen + 0.1*(1 - $dayLen));		# Soil heat flux by SZ, fraction
   my $solarLoss		= 4.903e-9 * $airT_K**4  *				# Net outgoing long wave solar radiation
 	(0.34 - 0.14*sqrt($PressSat*$rHumidity)) * (1.35 * ($solarRad+0.1)/($grossRad+0.1) - 0.35);	# MJ/m2/day
 										# by FAO-56 (2018) parameterization
@@ -4531,6 +4763,15 @@ sub PET_FAO_56		### FAO-56 PET method
 
 #######################################################################
 
+sub SSM_Kuzmin		# Lavrov (2023): https://waterjournal.ru/files/wj/1687500431.pdf
+{
+  my($airT, $windSpeed, $rHumidity) = @_;
+
+  return ((1.8 + $windSpeed) * (1-$rHumidity)*saturation_pressure($airT))->lclip(0); # mm/day
+}
+
+#######################################################################
+
 sub get_relHumidity		### http://www.eol.ucar.edu/projects/ceop/dm/documents/refdata_report/eqns.html
 {					# Relative humidity cannot and not allowed to be < 10 %
   my ($argument, $airT, $elev)	= @_;
@@ -4539,18 +4780,24 @@ sub get_relHumidity		### http://www.eol.ucar.edu/projects/ceop/dm/documents/refd
 			read_dateLayer (@$argument);
 
 	### Case of Relative Humidity, in % units
-  if    ($$argument[0]->{MT_attrib}{Units} eq '%') {
+  if    ($$argument[0]->{MT_attrib}{Units} =~ m/^per|^%/i) {
     return ($humidity_in/100)->lclip(0.1);
   }					# https://www.engineeringtoolbox.com/air-altitude-pressure-d_462.html
 	### Case of Specific Humidity, in kg/kg	units
-  elsif ($$argument[0]->{MT_attrib}{Units} eq 'kg/kg') {
+  elsif ($$argument[0]->{MT_attrib}{Units} =~ m/^kg/i) {
     my $atmPress=  atm_pressure($elev);					# Atmospheric pressure, kPa
-    return (($humidity_in * $atmPress / (0.378*$humidity_in + 0.622)) /	# Vapor prressure, KPa
+    return (($humidity_in * $atmPress / (0.378*$humidity_in + 0.622)) /	# Vapor pressure, KPa
 		saturation_pressure($airT))->clip(0.1, 1);		# Saturation  pressure, KPa
   }					# https://journals.ametsoc.org/view/journals/bams/86/2/bams-86-2-225.xml?tab_body=pdf
-	### Case of Dewpoint Tempeature	# see eq (3)
-  elsif ($$argument[0]->{MT_attrib}{Units} eq 'C') {
-    return (	saturation_pressure($humidity_in) /			# Vapor prressure, KPa
+	### Case of Vapor Pressure, in hPa	units
+  elsif ($$argument[0]->{MT_attrib}{Units} =~ m/^hPa/i) {
+    my $atmPress=  atm_pressure($elev);					# Atmospheric pressure, kPa
+    return ($humidity_in * 10 /						# Vapor pressure, KPa
+		saturation_pressure($airT))->clip(0.1, 1);		# Saturation  pressure, KPa
+  }					# https://journals.ametsoc.org/view/journals/bams/86/2/bams-86-2-225.xml?tab_body=pdf
+	### Case of Dew point Temperature	# see eq (3)
+  elsif ($$argument[0]->{MT_attrib}{Units} =~ m/^deg*.*C|^C/i) {
+    return (	saturation_pressure($humidity_in) /			# Vapor pressure, KPa
 		saturation_pressure($airT))->clip(0.1, 1);		# Saturation  pressure, KPa
   }
   else { die "\nUnknown case for relative humidity calculation. Aborting...\n\n"; }
@@ -4676,7 +4923,7 @@ sub endoLakeGeometry
 
 sub snowBands_init
 {
-  my ($file, $lapse, $snowFall, $snowMelt, $lat, $glArea) = @_;
+  my ($file, $lapse, $snowFall, $snowMelt, $snowEvap, $lat, $glArea) = @_;
  (my  $fileBase	= $file) =~ s/\.\w+$//;
 
 		### Check existance of the source files
@@ -4690,7 +4937,7 @@ sub snowBands_init
 		### Read raw elevation band data
   my $elevBand	= readflex(  "$fileBase.elvBands.dat");		# m
   my $elevAvrg	= readflex(  "$fileBase.elvAverg.dat");		# m
-  my($h, @band)	= read_table("$fileBase.elvBands.txt");
+  my($h, @band)	= read_table("$fileBase.elvBands.txt");		copy_spreadsheet("$fileBase.elvBands.txt", \%runIO);
   my $elevGrid	= pdl(map(($$_[$$h{Min}]+$$_[$$h{Max}])/2,@band))
 	->dummy(0,$$extent{ncols})->dummy(1,$$extent{nrows})->copybad($elevBand);
   my $airTBand	= $lapse/1000 * ($elevGrid - $elevAvrg);
@@ -4704,11 +4951,10 @@ sub snowBands_init
 	 $glArea -= $delta;
       }
     $elevBand->inplace->setvaltobad(0);
-    $elevBand = $elevBand / $elevBand->mv(2,0)->sumover;	# Re-normilize elevation bands
+    $elevBand	 .= ($elevBand) / $elevBand->mv(2,0)->sumover;	# Re-normalize elevation bands
   }
-
 		### Process elevation band data for WBM use
-  my (@indBandN,@indBandS,@elevBand,@airTBand,@snowBand,@snowFall,@snowMelt);
+  my (@indBandN,@indBandS,@elevBand,@airTBand,@snowBand,@snowFall,@snowMelt,@snowEvap);
   my  @mask	= map $elevBand(,,($_))->isgood,0..$#band; # whichND: list context deprecated-
   my  @ind	= map $_=whichND($mask[$_]),	0..$#band; # So, must use $_=whichND(...)
   for (my $i=0; $i<=$#band; $i++) {
@@ -4717,6 +4963,7 @@ sub snowBands_init
     push @snowBand, $zeroes		->indexND($ind[$i])->sever;
     push @snowFall, $snowFall		->indexND($ind[$i]);
     push @snowMelt, $snowMelt		->indexND($ind[$i]);
+    push @snowEvap, $snowEvap		->indexND($ind[$i]);
 	last if $i==$#band;
     my $stack	= $mask[$i] & $mask[$i+1];
     my $stackN	= $stack & ($lat > 0);
@@ -4725,22 +4972,23 @@ sub snowBands_init
     push @indBandS,[$stackS->indexND($ind[$i])->sever,$stackS->indexND($ind[$i+1])->sever];
   }
 
-  return \@ind,\@indBandN,\@indBandS,\@elevBand,\@airTBand,\@snowBand,\@snowFall,\@snowMelt;
+  return \@ind,\@indBandN,\@indBandS,\@elevBand,\@airTBand,\@snowBand,\@snowFall,\@snowMelt,\@snowEvap;
 }
 
 #######################################################################
 
 sub snow_balance
 {
-  my ($snowPack,$airT,$precip,$snowFallThreshold,$snowMeltThreshold) = @_;
+  my ($snowPack,$airT,$precip,$snowFallThreshold,$snowMeltThreshold,$ssm_pet) = @_;
 
   my $snowFall  = ($airT <= $snowFallThreshold) * $precip;
   my $snowMelt  =(($airT >  $snowMeltThreshold) *
 	(2.63 + 2.55*$airT + 0.0912*$airT*$precip))->hclip($snowPack * $subDi);
-  my $sPackChg  = $snowFall - $snowMelt;
+  my $snowEvap	= $ssm_pet			   ->hclip($snowPack * $subDi - $snowMelt);
+  my $sPackChg  = $snowFall - $snowMelt - $snowEvap;
      $snowPack += $sPackChg * $subDf;		### Snow pack is updated here
 
-  return $snowFall, $snowMelt, $sPackChg;
+  return $snowFall, $snowMelt, $snowEvap, $sPackChg;
 }
 
 #######################################################################
@@ -4815,13 +5063,20 @@ sub lapseDownscale_init
 
 	# Check temperature climate driver extent to match grid of its elevation dataset
   my($t_str, $l_str, $n_str) = ($$runIO{MT_airT}{Primary}, $param{climElevation}, $param{netElevation});
+  my $t_check	= GDAL_FileCheck($t_str);
+  my $t_proj	= $t_check ? 'epsg:4326' : attrib($t_str,$MT,'MT_airT->Primary')->{Projection};
+  my $t_meta	={%$meta, Projection => $t_proj};
+  print "   WARNING: The temperature climate driver projection is assumed to be EPSG:4326\n" if $t_check;
+			
   my $t_extent	=
 	isNumber($t_str) ? die("\"MT_airT\" cannot be a number with lapseDownscale option. Aborting...\n\n") :
-	get_extent(GDAL_FileCheck($t_str) ? $t_str : (new RIMS::DataSet(attrib($t_str,$MT)))->{fileList}[0][0]);
+	get_extent(GDAL_FileCheck($t_str) ? $t_str :
+		(new RIMS::DataSet(attrib($t_str,$MT,'MT_airT->Primary'))             )->{fileList}[0][0],$t_proj,{MASK=>0});
   my $l_extent	=
 	isNumber($l_str) ? die("\"lapseDownscale\" cannot be a number. Aborting...\n\n") :
-	get_extent(GDAL_FileCheck($l_str) ? $l_str : (new RIMS::DataSet(attrib($l_str,$MT)))->{fileList}[0][0],
-		$$t_extent{projection});
+	get_extent(GDAL_FileCheck($l_str) ? $l_str :
+		(new RIMS::DataSet(attrib($l_str,$MT,'lapseDownscale->climElevation')))->{fileList}[0][0],
+		$$t_extent{projection},{MASK=>0});
   die "Mismatch in \"lapseDownscale\" and \"MT_airT\" dataset spatial resolutions. Aborting...\n\n"
 	if  abs($$t_extent{cellsizeX} - $$l_extent{cellsizeX}) > 0.0001 * abs($$t_extent{cellsizeX}) ||
 	    abs($$t_extent{cellsizeY} - $$l_extent{cellsizeY}) > 0.0001 * abs($$t_extent{cellsizeY});
@@ -4829,14 +5084,15 @@ sub lapseDownscale_init
 	# Check Network elevation extent to match grid of the Network itself (flow direction)
   my $n_extent	=
 	isNumber($n_str) ? die("\"netElevation\" cannot be a number. Aborting...\n\n") :
-	get_extent(GDAL_FileCheck($n_str) ? $n_str : (new RIMS::DataSet(attrib($n_str,$MT)))->{fileList}[0][0]);
+	get_extent(GDAL_FileCheck($n_str) ? $n_str :
+		(new RIMS::DataSet(attrib($n_str,$MT,'lapseDownscale->netElevation')) )->{fileList}[0][0],{MASK=>0});
   die "Mismatch in \"netElevation\" and \"Network\" dataset spatial resolutions. Aborting...\n\n"
 	if abs($$extent{cellsizeX} - $$n_extent{cellsizeX}) > 0.0001 * $$n_extent{cellsizeX} ||
 	   abs($$extent{cellsizeY} - $$n_extent{cellsizeY}) > 0.0001 * $$n_extent{cellsizeY};
 
 		### Read data
-  my $elevPixel	= read_Layer($extent,$meta,$param{netElevation}, $MT,{RESAMPLE => 0, PATCH_VALUE => 0});  # m
-  my $elevClimt	= read_Layer($extent,$meta,$param{climElevation},$MT,{RESAMPLE => 1, PATCH_VALUE => 0});  # m
+  my $elevPixel	= read_Layer($extent,  $meta,$param{netElevation}, $MT,{RESAMPLE => 0, PATCH_VALUE => 0});  # m
+  my $elevClimt	= read_Layer($extent,$t_meta,$param{climElevation},$MT,{RESAMPLE => 1, PATCH_VALUE => 0});  # m
 
   return $lapse, $lapse/1000 * ($elevPixel - $elevClimt);
 }
@@ -4845,7 +5101,8 @@ sub lapseDownscale_init
 
 sub stock_init
 {
-  my ($hdr,@data) = read_table(shift());
+  my  $file	  = shift();
+  my ($hdr,@data) = read_table($file);		copy_spreadsheet($file, \%runIO);
   my %LiveStock;
 
   my $cCol = delete $$hdr{Stock};
@@ -4887,24 +5144,28 @@ sub runoffMask_init
 
   my @varOut = qw(dischMsk runoffMsk grndWtMsk);
   die "\nNo Runoff Masks output variables are listed (choices are: dischMsk, runoffMsk, grndWtMsk). Aborting...\n\n"
-	unless List::Util::sum(map($_~~@$list_out, @varOut));
+	unless List::Util::sum(map{ my $a=$_; (Any{m/$a/}@$list_out) ? 1 : 0; } @varOut);
 
   my (@mask, @ID);
   my %maskParams = read_param_str($runIO, 'Runoff_mask');
 
 	###############################################################
 	### Case of master mask file where pixels contain mask IDs
-  if (exists $maskParams{attFile}) {
-    die "Runoff mask file was not found...\n" unless -e $maskParams{attFile};
+  if (exists $maskParams{maskFile} and exists $maskParams{attFile}) {
+    die "\nBoth maskFile and attFile must be valid file paths in the Runoff_mask block. Aborting...\n\n"
+	unless $maskParams{maskFile} and $maskParams{attFile}; 
+    die "\nRunoff mask file was not found. Aborting...\n\n" unless -e $maskParams{attFile};
 
-    my %attr	  = read_table_hash($maskParams{attFile},$maskParams{colID});
+    my %attr	  = read_table_hash( $maskParams{attFile}, $maskParams{colID} );
+		    copy_spreadsheet($maskParams{attFile}, $runIO);
     my $maskMaster= read_GDAL($extent,$meta,0,$maskParams{maskFile},1,-9999);	# nearest neighbor
     my $maskID	  = $maskMaster->uniq;				# List of IDs from master mask
     my $attrID	  = %attr ? pdl(keys %attr) :	$maskID;	# List of IDs from attributes
     my $ID	  = $attrID->intersect(		$maskID);	# List of IDs in both above
 		### Filtering mask IDs by watershed mask, e.g. countries that share watersheds
-    if (exists $maskParams{basinIDFile}) {
-      die "Basin ID file was not found...\n" unless -e $maskParams{basinIDFile};
+    if (exists $maskParams{basinIDFile} and $maskParams{basinIDFile}) {
+      die "\nBasin ID file was not found. Aborting...\n\n" unless -e $maskParams{basinIDFile};
+
       my $basinID = read_GDAL($extent,$meta,0,$maskParams{basinIDFile},1,-9999);	# nearest neighbor
       my $crossID = pdl [];
       foreach my $id ($basinID->uniq->list) {
@@ -4922,12 +5183,13 @@ sub runoffMask_init
     map map(s/-9999/NA/,@$_), @ID;	# Replace ID -9999 with NA for "Unknown" areas (if any)
   }
 	###############################################################
-	### Case if idividual mask files where pixels contain fractions
+	### Case if individual mask files where pixels contain fractions
   elsif (exists $maskParams{maskList}) {
     die "Runoff mask attribute file was not found...\n" unless -e $maskParams{maskList};
 
     my($h,@attr)= read_table($maskParams{maskList});
     die "There is only one fraction mask in the set which has to have at least two masks. Aborting...\n\n" unless $#attr;
+	    copy_spreadsheet($maskParams{maskList}, $runIO);
     my $maskSum	= zeroes($$extent{ncols}, $$extent{nrows});
     foreach my $attrib (@attr) {
       my $data	= read_GDAL($extent,$meta,1,$$attrib[$$h{$maskParams{ColFile}}],1,0); # bi-linear; patch_val=0
@@ -4958,7 +5220,7 @@ sub runoffMask_init
   my @varADD;
   foreach my $varOut (@varOut) {
     $$runIO{Output_vars} =~ s/\s*$varOut//;
-    next unless  $varOut ~~ @$list_out;
+    next unless  Any{m/^$varOut$/} @$list_out;
 
     my ($idx)	= grep $varOut eq $$list_out[$_], 0 .. $#$list_out;	# Find index of the $varOut
     splice @$list_out, $idx, 1;						# Remove it from the @$list_out
@@ -4969,7 +5231,11 @@ sub runoffMask_init
 	### Add output variables to the Local MT
   make_dataCube($runIO, $runAttr, \@varADD, \@ID) unless $noOutput;
 
-  return pdl($mask[0]->type,@mask), \@ID, set_default($maskParams{model}, 0);
+	### Add 3d dimension to the mask in case of only one ID
+  my $mask_out	= pdl($mask[0]->type,@mask);
+     $mask_out	= $mask_out->reshape($mask_out->dims,1) unless $#mask;
+
+  return $mask_out, \@ID, set_default($maskParams{model}, 0);
 }
 
 #######################################################################
@@ -5012,7 +5278,7 @@ sub land_init
 	$$runIO{Spinup}{Start} && $$runIO{Spinup}{Start} lt $$runIO{Run_Start} && !$$runIO{Spinup}{State_ID} ?
 	$$runIO{Spinup}{Start} :  $$runIO{Run_Start}, 0,4);
 
-  print "\nInitialization of Land Cover (including crops) parameters-\n";
+  print "Initialization of Land Cover (including crops) parameters-\n";
 
 	############   Initialization of General Land   ###############
   my $rootingDepth = read_Layer($extent,$meta,$$runIO{rootingDepth},$MagicT,{PATCH_VALUE=>1000, KEY=>'rootingDepth'});
@@ -5034,7 +5300,7 @@ sub land_init
     die "Unknown collapse method. Aborting...\n\n" unless $$runIO{landCollapse} =~ m/avg|average|one|dominant/i;
     $collapse_method	= $$runIO{landCollapse} =~ m/avg|average/i ? 'average' : 'dominant';
   }
-  print "Landcover/Cropland collapse method     : $collapse_method\n";
+  print "  Landcover/Cropland collapse method     : $collapse_method\n";
 
 	###############################################################
 	############   Initialization of Land Cover types   ###########
@@ -5046,10 +5312,11 @@ sub land_init
 # 					### Presently "LandCover" cannot work together with "Irrigation"
 #     die "Presently \"LandCover\" cannot work together with \"Irrigation\"..." if $$runIO{Irrigation};
 
-    print "Initialization of Land Cover parameters:\n";
+    print "  Initialization of Land Cover parameters:\n";
     my %landCover;
 		### Read Land Cover parameter inputs
     my ($hdr,@data) = read_table($$runIO{LandCover});
+		copy_spreadsheet($$runIO{LandCover}, $runIO);
     my $cCol = delete $$hdr{Description};
     foreach my $row (@data) {
       $landCover{$$row[$cCol]}	= {map(($_ => $$row[$$hdr{$_}]), keys(%$hdr))};
@@ -5102,8 +5369,13 @@ sub land_init
 
 		### Read crop parameter inputs
     my %irrParam= read_param_str($runIO, 'Irrigation');
+    die "\nIrrigation=>{ CropParFile=>???, ... } in the WBM init file/record is required. Aborting...\n\n"
+	unless $irrParam{CropParFile};
+
     my %crop	= read_land_param($irrParam{CropParFile},	['Land_ID','Group']);
     my %cPch	= read_land_param($irrParam{CropParFilePatch},	['Land_ID','Group'])	if $irrParam{CropParFilePatch};
+    my $key_p	= 'CropParFile->';
+    my $key_s	= 'CropParFilePatch->';
 
 		#######################################################
 		### Populate Crop Parameters
@@ -5117,29 +5389,31 @@ sub land_init
       printf("\tCROP %-12s => $crp\n",$group);
 
 		### Crop land fraction within general cropland
+      my $KEY_P				= $key_p . "$group->$crp->";
+      my $KEY_S				= $key_s . "$group->$crp->";
       $crop{$group}{$crp}{$ldFr}	=
-	new RIMS::DataSet(attrib($crop{$group}{$crp}{$ldFrKey},		$MagicT),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
+	new RIMS::DataSet(attrib($crop{$group}{$crp}{$ldFrKey},	$MagicT,$KEY_P.$ldFr),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
 			### Patch
       $crop{patch}{$group}{$crp}{$ldFr}	=
-	new RIMS::DataSet(attrib($cPch{$group}{$crp}{$ldFrKey},		$MagicT),{START_YEAR_CLIP=>$yr_start})	if %cPch;
+	new RIMS::DataSet(attrib($cPch{$group}{$crp}{$ldFrKey},	$MagicT,$KEY_S.$ldFr),{START_YEAR_CLIP=>$yr_start})	if %cPch;
       push @{$$runIO{spool_list}}, [$crop{$group}{$crp}{$ldFr},
 	{PATCH_VALUE=>$crop{patch}{$group}{$crp}{$ldFr}, RESAMPLE=>0,PPATCH_VALUE=>0}];
 
 		### Crop soil moisture capacity
       $crop{$group}{$crp}{awCap}	= ($collapse_method ne 'average') ?
 	($awDelta*$crop{$group}{$crp}{RootDepth})->lclip(0) :
-	new RIMS::DataSet(attrib($crop{$group}{$crp}{RootDepth},	$MagicT),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
+	new RIMS::DataSet(attrib($crop{$group}{$crp}{RootDepth},$MagicT,$KEY_P.'RootDepth'),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
 			### Patch
       $crop{patch}{$group}{$crp}{awCap}	=
-	new RIMS::DataSet(attrib($cPch{$group}{$crp}{RootDepth},	$MagicT)) if %cPch && $collapse_method eq 'average';
+	new RIMS::DataSet(attrib($cPch{$group}{$crp}{RootDepth},$MagicT,$KEY_S.'RootDepth')) if %cPch && $collapse_method eq 'average';
       push @{$$runIO{spool_list}}, [$crop{$group}{$crp}{awCap},
 	{PATCH_VALUE=>$crop{patch}{$group}{$crp}{awCap}, RESAMPLE=>0,PPATCH_VALUE=>0}] if ref($crop{$group}{$crp}{awCap}) ne 'PDL';
 		### Crop Coefficients (Kc)
       $crop{$group}{$crp}{Kc}		=
-	new RIMS::DataSet(attrib($crop{$group}{$crp}{Kc_TS},		$MagicT),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
+	new RIMS::DataSet(attrib($crop{$group}{$crp}{Kc_TS},	$MagicT,$KEY_P.'Kc_TS'),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
 			### Patch
       $crop{patch}{$group}{$crp}{Kc}	=
-	new RIMS::DataSet(attrib($cPch{$group}{$crp}{Kc_TS},		$MagicT),{START_YEAR_CLIP=>$yr_start})	if %cPch;
+	new RIMS::DataSet(attrib($cPch{$group}{$crp}{Kc_TS},	$MagicT,$KEY_S.'Kc_TS'),{START_YEAR_CLIP=>$yr_start})	if %cPch;
       push @{$$runIO{spool_list}}, [$crop{$group}{$crp}{Kc},
 	{PATCH_VALUE=>$crop{patch}{$group}{$crp}{Kc}, RESAMPLE=>0,PPATCH_VALUE=>0}];
 
@@ -5147,10 +5421,10 @@ sub land_init
 		### Crop Depletion Factor
 	$crop{$group}{$crp}{crpDF}	= isNumber($crop{$group}{$crp}{$CDF}) ?
 	  $crop{$group}{$crp}{$CDF} * ones(double,$$extent{ncols},$$extent{nrows}) :
-	  new RIMS::DataSet(attrib($crop{$group}{$crp}{$CDF},		$MagicT),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
+	  new RIMS::DataSet(attrib($crop{$group}{$crp}{$CDF},	$MagicT,$KEY_P.$CDF),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
 			### Patch
 	$crop{patch}{$group}{$crp}{crpDF} =
-	  new RIMS::DataSet(attrib($cPch{$group}{$crp}{$CDF},		$MagicT))	if %cPch &&
+	  new RIMS::DataSet(attrib($cPch{$group}{$crp}{$CDF},	$MagicT,$KEY_S.$CDF))	if %cPch &&
 									!isNumber($crop{$group}{$crp}{$CDF});
 	push @{$$runIO{spool_list}}, [$crop{$group}{$crp}{crpDF},
 	  {PATCH_VALUE=>$crop{patch}{$group}{$crp}{crpDF}, RESAMPLE=>0,PPATCH_VALUE=>0}]
@@ -5173,10 +5447,10 @@ sub land_init
 		### Fallow land fraction within general cropland
     $crop{fallow}{land}{awCap}	= ($awDelta*$rootingDepth)->lclip(0);
     $crop{fallow}{land}{$ldFr}	= new RIMS::DataSet(attrib($crop{Fallow}{Fallow}{$ldFrKey},
-									$MagicT),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
+						$MagicT, $key_p.'Fallow->Fallow'),{START_YEAR_CLIP=>$yr_start,SP_DELTA=>1});
 			### Patch
     $crop{patch}{fallow}{land}{$ldFr} = new RIMS::DataSet(attrib($cPch{Fallow}{Fallow}{$ldFrKey},
-									$MagicT),{START_YEAR_CLIP=>$yr_start}) if %cPch;
+						$MagicT, $key_s.'Fallow->Fallow'),{START_YEAR_CLIP=>$yr_start}) if %cPch;
     push @{$$runIO{spool_list}}, [$crop{fallow}{land}{$ldFr},
 	{PATCH_VALUE=>$crop{patch}{fallow}{land}{$ldFr}, RESAMPLE=>0,PPATCH_VALUE=>0}];
 
@@ -5334,7 +5608,7 @@ sub read_land_param
 {
   my ($file,$field) = @_;
 
-  my ($hdr, @data ) = read_table($file);
+  my ($hdr, @data ) = read_table($file);	copy_spreadsheet($file, \%runIO);
   my ($id,  $group) = (delete($$hdr{$$field[0]}), delete($$hdr{$$field[1]}), delete($$hdr{Comment}));
   my  %land;
 
@@ -5472,12 +5746,12 @@ sub var_aggregate
 {
   my ($ts, $var, $data, $data_out, $date, $doOutput) = @_;
   my  $varS	 = $var.'_sigma';
-		### Aggreate
+		### Aggregate
   $$data{count}{$ts} -> inplace->lclip(1) if ref $$data{count}{$ts};
   $$data{data2}{$ts} .= 1/$$data{count}{$ts} * sqrt(($$data{count}{$ts}*$$data{data2}{$ts}-$$data{data}{$ts}**2)->lclip(0));
   $$data{data} {$ts} /=   $$data{count}{$ts};
 		### Make NC data structure
-  my $dataToWrite =  {$var	=> [$$data{data} {$ts}, @$data_out[1..3]],
+  my $dataToWrite = {$var	=> [$$data{data} {$ts}, @$data_out[1..3]],
 		     $varS	=> [$$data{data2}{$ts}, @$data_out[1..3]]};
      $$dataToWrite  {$varS}[1]	=  'Sigma of ' .  $$dataToWrite{$varS}[1];
 		### Time series range of aggregated data, path and band
@@ -5510,7 +5784,7 @@ sub reset_spinup_tracking
      $reset_Nd(,,0) .= 1;
   $skipCompBal	= 1;
 		### This function uses global scope of variables below
-  if (2 ~~ @groups) {
+  if (Any{$_==2} @groups) {
     $cRffStgP		= $reset_4c->copy;
     $cRunoffP		= $reset_4c->copy;
     $cSoilP		= $reset_4c->copy;
@@ -5521,7 +5795,7 @@ sub reset_spinup_tracking
     $cEndoP		= $endoComp?$reset_4c->copy : $reset_4c;
     $cAqWaterP		= pdl(map($px4c->copy,0..$#aqf_IDs));
   }
-  if (3 ~~ @groups) {
+  if (Any{$_==3} @groups) {
     $cRffStgIrr		= $reset_Nd->copy;
     $cRunoffIrr		= $reset_Nd->copy;
     $cSoilIrr		= $reset_Nd->copy;
@@ -5651,14 +5925,16 @@ sub compUpdate_GrWater
     $cGrWaterP		+=($GWt_infiltPrecip*$subDf) * $cSoilP;
     $cGrWaterP		.= normalizeFr( $cGrWaterP, $extent );
 				### Primary water fractions in aquifers
-    $aqfArr->update_Aqf_comp($cAqWaterP->squeeze, $Aqf_infiltPrecip*$subDf * $cSoilP, $aquiferID, $aIdx);
+    $aqfArr->update_Aqf_comp($cAqWaterP->squeeze, $Aqf_infiltPrecip*$subDf * $cSoilP, $aquiferID, $aIdx)
+	if $cAqWaterP->dims;
   }
   if ($compSwitch[3]) {		### Irrigation water fraction in ground water
     $cGrWaterIrr	*= $grdWater[1];
     $cGrWaterIrr	+=($GWt_infiltPrecip*$subDf) * $cSoilIrr;
     $cGrWaterIrr	.= normalizeFr( $cGrWaterIrr, $extent );
 				### Irrigation water fraction in virtual/lumped aquifer
-    $aqfArr->update_Aqf_comp($cAqWaterIrr->squeeze, $Aqf_infiltPrecip*$subDf * $cSoilIrr, $aquiferID, $aIdx);
+    $aqfArr->update_Aqf_comp($cAqWaterIrr->squeeze, $Aqf_infiltPrecip*$subDf * $cSoilIrr, $aquiferID, $aIdx)
+	if $cAqWaterIrr->dims;
   }
   if ($compSwitch[5] && $mskModel) {	###  Spatial  mask fractions
     $cGrWaterMsk	*= $grdWater[1];
@@ -5772,7 +6048,8 @@ sub compUpdate_VIS	### Note- $irrVIS[0] is zero ( which is OK!), if VIS is not u
     my $irrUseComp =	($IrrUseStrgLoc*$cStreamP[0] + $IrrUseStrgRmt*$cStreamP[0]->indexND($irrUseFlowRID) +
 			 $IrrUseFlowLoc*$cStreamP[1] + $IrrUseFlowRmt*$cStreamP[1]->indexND($irrUseFlowRID) +
 			 $irrUseGrwt   *$cGrWaterP   + $irrUseSIR    *$cSIR_P_prev + $irrUseExtra*$cExtra) * $subDf;
-    $irrUseComp->add_Aqf_comp($irrUseAqf*$subDf, $cAqWaterP->squeeze, $aquiferID, $aIdx);	# Aquifers
+    $irrUseComp->add_Aqf_comp($irrUseAqf*$subDf, $cAqWaterP->squeeze, $aquiferID, $aIdx)	# Aquifers
+	if $cAqWaterP->dims;
     $cVIS_P	  *= $irrVIS[0];
     $cVIS_P	  += $irrUseComp;
     $cVIS_P	  .= normalizeFr( $cVIS_P,  $extent );
@@ -5783,7 +6060,8 @@ sub compUpdate_VIS	### Note- $irrVIS[0] is zero ( which is OK!), if VIS is not u
     my $irrUseComp =	($IrrUseStrgLoc*$cStreamIrr[0] + $IrrUseStrgRmt*$cStreamIrr[0]->indexND($irrUseFlowRID) +
 			 $IrrUseFlowLoc*$cStreamIrr[1] + $IrrUseFlowRmt*$cStreamIrr[1]->indexND($irrUseFlowRID) +
 			 $irrUseGrwt   *$cGrWaterIrr   + $irrUseSIR    *$cSIR_Irr_prev + $irrUseExtra*$cExtra) * $subDf;
-    $irrUseComp->add_Aqf_comp($irrUseAqf*$subDf, $cAqWaterIrr->squeeze, $aquiferID, $aIdx);	# Aquifers
+    $irrUseComp->add_Aqf_comp($irrUseAqf*$subDf, $cAqWaterIrr->squeeze, $aquiferID, $aIdx)	# Aquifers
+	if $cAqWaterIrr->dims;
 		### Push irrigation water reuse to the water added to VIS
     foreach my $i (reverse(1 .. $cVIS_Irr->dim(2)-1)) {
       my $j = List::Util::max($i,3);
@@ -5905,7 +6183,7 @@ sub compUpdate_Returns
 	($runIO{Irrigation} ? ($irrRnffIneff + $irrFloodRice)  *$cVIS_P + $rainFloodRice*$cSoilP     :0) );
 		# Aquifers
       $cRffStgP->add_Aqf_comp($subDf * ($domReturnFr*$domUseAqf+$indReturnFr*$indUseAqf+$stkReturnFr*$stkUseAqf),
-			$cAqWaterP->squeeze, $aquiferID, $aIdx);		# Aquifers
+			$cAqWaterP->squeeze, $aquiferID, $aIdx)	if $cAqWaterP->dims;	# Aquifers
 
       $cRffStgP	   .= normalizeFr( $cRffStgP, $extent );
 
@@ -5918,7 +6196,8 @@ sub compUpdate_Returns
 	$cGrWaterP .= normalizeFr( $cGrWaterP, $extent );
 		# Aquifer Water return
 	$cPerc     *= $mm_2_m3 if $aqfType;
-	$aqfArr->update_Aqf_comp($cAqWaterP->squeeze, $Aqf_infiltRatio*$cPerc, $aquiferID, $aIdx);	# Aquifers
+	$aqfArr->update_Aqf_comp($cAqWaterP->squeeze, $Aqf_infiltRatio*$cPerc, $aquiferID, $aIdx)	# Aquifers
+		if $cAqWaterP->dims;
     } }
 				### Used water fractions in runoff storage and ground water
     if ($compSwitch[3]) {
@@ -5935,7 +6214,8 @@ sub compUpdate_Returns
       $cGrWaterIrr	  = normalizeFr( $cGrWaterIrr, $extent );
 		# Aquifer Water return
       $cPerc		 *= $mm_2_m3 if $aqfType;	# m3
-      $aqfArr->update_Aqf_comp($cAqWaterIrr->squeeze, $Aqf_infiltRatio*$cPerc, $aquiferID, $aIdx);	# Aquifers
+      $aqfArr->update_Aqf_comp($cAqWaterIrr->squeeze, $Aqf_infiltRatio*$cPerc, $aquiferID, $aIdx)	# Aquifers
+	if $cAqWaterIrr->dims;
     }
 				### Spatial mask fractions in runoff storage and ground water
     if ($compSwitch[5] && $mskModel) {
@@ -5980,14 +6260,16 @@ sub compUpdate_GrWaterIrr
     $cGrWaterP += $GWt_infltIneff*$subDf * $cRffStgP;
     $cGrWaterP .= normalizeFr( $cGrWaterP, $extent );
 			# Aquifer
-    $aqfArr->update_Aqf_comp($cAqWaterP->squeeze, $Aqf_infltIneff*$subDf*$cRffStgP, $aquiferID, $aIdx);
+    $aqfArr->update_Aqf_comp($cAqWaterP->squeeze, $Aqf_infltIneff*$subDf*$cRffStgP, $aquiferID, $aIdx)
+	if $cAqWaterP->dims;
   }
   if ($compSwitch[3]) {
     $cGrWaterIrr	*= $grdWater[1];
     $cGrWaterIrr	+= $GWt_infltIneff*$subDf * $cRffStgIrr;	### Water from Irrigation return
     $cGrWaterIrr	.= normalizeFr( $cGrWaterIrr, $extent );
 			# Aquifer
-    $aqfArr->update_Aqf_comp($cAqWaterIrr->squeeze, $Aqf_infltIneff*$subDf*$cRffStgIrr, $aquiferID, $aIdx);
+    $aqfArr->update_Aqf_comp($cAqWaterIrr->squeeze, $Aqf_infltIneff*$subDf*$cRffStgIrr, $aquiferID, $aIdx)
+	if $cAqWaterIrr->dims;
   }
   if ($compSwitch[5] && $mskModel) {
     $cGrWaterMsk *= $grdWater[1];
@@ -6019,12 +6301,12 @@ sub compBalance_Prev
   if ($compSwitch[2]) {
     unless (exists $compBal{Prm}) {					# Update previous values
       for (my $i=0; $i<$cRunoffP->dim(2); $i++ ) {
-	$compBal{Prm}{Soil_prev}[$i]	= ($sMoist[0]	  * $cSoilP	  (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Prm}{RffStg_prev}[$i]	= ($rffStorage    * $cRffStgP	  (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Prm}{SIR_prev}[$i]	= ($smResStrg[0]  * $cSIR_P	  (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Prm}{VIS_prev}[$i]	= ($irrVIS[0]	  * $cVIS_P	  (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Prm}{GrWater_prev}[$i]	= ($grdWater[0]   * $cGrWaterP    (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Prm}{Stream_prev}[$i]	= ($resStorage[0] * $cStreamP[0]->(,,($i)) * 1e-9     )->sum->at(0);
+	$compBal{Prm}{Soil_prev}[$i]	= ($sMoist[0]	  * $cSoilP	  (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Prm}{RffStg_prev}[$i]	= ($rffStorage    * $cRffStgP	  (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Prm}{SIR_prev}[$i]	= ($smResStrg[0]  * $cSIR_P	  (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Prm}{VIS_prev}[$i]	= ($irrVIS[0]	  * $cVIS_P	  (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Prm}{GrWater_prev}[$i]	= ($grdWater[0]   * $cGrWaterP    (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Prm}{Stream_prev}[$i]	= ($resStorage[0] * $cStreamP[0]->(,,($i)) * 1e-9     )->sum->at;
 	$compBal{Prm}{AqWater_prev}[$i]	= $aqfType ? 1e-9 * List::Util::sum(
 		map($$aqf_data{$_}{Storage} * $cAqWaterP(,,,($aIdx($_)))->at(0,0,$i), @aqf_IDs)) : 0;
     } }
@@ -6041,17 +6323,21 @@ sub compBalance_Prev
 	$compBal{Prm}{SIR_prev}[$i]    - ($smResStrg[0]* $cSIR_P   (,,($i)) * $mm_2_km3)->sum +
 	$compBal{Prm}{VIS_prev}[$i]    - ($irrVIS[0]   * $cVIS_P   (,,($i)) * $mm_2_km3)->sum +
 	$compBal{Prm}{GrWater_prev}[$i]- ($grdWater[0] * $cGrWaterP(,,($i)) * $mm_2_km3)->sum;
-  } } }
+    } }
+    $strDlt_P .= $doArea ? (($mm_2_m3 - $mm_2_m3_prev)/$mm_2_m3_prev - 1)   *
+	($sMoist[0]  *$cSoilP + $rffStorage*$cRffStgP  + $smResStrg[0]*$cSIR_P + $irrVIS[0]*$cVIS_P +
+	 $grdWater[0]*$cGrWaterP) : $zeroes_4->copy	if $do_strDlt;
+  }
 
   if ($compSwitch[3]) {
     unless (exists $compBal{Irr}) {					# Update previous values
       for (my $i=0; $i<$cRunoffIrr->dim(2); $i++ ) {
-	$compBal{Irr}{Soil_prev}[$i]	= ($sMoist[0]	  * $cSoilIrr	    (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Irr}{RffStg_prev}[$i]	= ($rffStorage    * $cRffStgIrr	    (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Irr}{SIR_prev}[$i]	= ($smResStrg[0]  * $cSIR_Irr	    (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Irr}{VIS_prev}[$i]	= ($irrVIS[0]	  * $cVIS_Irr	    (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Irr}{GrWater_prev}[$i]	= ($grdWater[0]   * $cGrWaterIrr    (,,($i)) * $mm_2_km3)->sum->at(0);
-	$compBal{Irr}{Stream_prev}[$i]	= ($resStorage[0] * $cStreamIrr[0]->(,,($i)) * 1e-9     )->sum->at(0);
+	$compBal{Irr}{Soil_prev}[$i]	= ($sMoist[0]	  * $cSoilIrr	    (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Irr}{RffStg_prev}[$i]	= ($rffStorage    * $cRffStgIrr	    (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Irr}{SIR_prev}[$i]	= ($smResStrg[0]  * $cSIR_Irr	    (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Irr}{VIS_prev}[$i]	= ($irrVIS[0]	  * $cVIS_Irr	    (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Irr}{GrWater_prev}[$i]	= ($grdWater[0]   * $cGrWaterIrr    (,,($i)) * $mm_2_km3)->sum->at;
+	$compBal{Irr}{Stream_prev}[$i]	= ($resStorage[0] * $cStreamIrr[0]->(,,($i)) * 1e-9     )->sum->at;
 	$compBal{Irr}{AqWater_prev}[$i]	= $aqfType ? 1e-9 * List::Util::sum(
 		map($$aqf_data{$_}{Storage} * $cAqWaterIrr(,,,($aIdx($_)))->at(0,0,$i), @aqf_IDs)) : 0;
     } }
@@ -6076,10 +6362,10 @@ sub compBalance_PrevSoil
 {
   return unless $compBalFlag;
   if ($compSwitch[2]) {
-    map $compBal{Prm}{Soil_prev}[$_] = ($sMoist[0] * $cSoilP  (,,($_)) * $mm_2_km3)->sum->at(0), 0 .. $cRunoffP  ->dim(2)-1;
+    map $compBal{Prm}{Soil_prev}[$_] = ($sMoist[0] * $cSoilP  (,,($_)) * $mm_2_km3)->sum->at, 0 .. $cRunoffP  ->dim(2)-1;
   }
   if ($compSwitch[3]) {
-    map $compBal{Irr}{Soil_prev}[$_] = ($sMoist[0] * $cSoilIrr(,,($_)) * $mm_2_km3)->sum->at(0), 0 .. $cRunoffIrr->dim(2)-1;
+    map $compBal{Irr}{Soil_prev}[$_] = ($sMoist[0] * $cSoilIrr(,,($_)) * $mm_2_km3)->sum->at, 0 .. $cRunoffIrr->dim(2)-1;
   }
   return 1;
 }
@@ -6185,10 +6471,10 @@ sub compBalance_Use
 
   if ($compSwitch[2]) {
     my $cExtra		= $zeroes_4->copy;	$cExtra(,,(3)).= 1;
-    my $idlEvapComp	= $zeroes_4->copy;
+       $dilEvapComp_P  .= $zeroes_4->copy;
 
     if ($runIO{WaterDemand}) {
-      $idlEvapComp     .=	(1  - $domReturnFr) * (
+      $dilEvapComp_P     .=	(1  - $domReturnFr) * (
 	$DomUseStrgLoc*$cStreamP[0] + $DomUseStrgRmt*$cStreamP[0]->indexND($domUseFlowRID) +
 	$DomUseFlowLoc*$cStreamP[1] + $DomUseFlowRmt*$cStreamP[1]->indexND($domUseFlowRID) +
 	$domUseGrwt   *$cGrWaterP   + $domUseExtra  *$cExtra) +
@@ -6201,12 +6487,12 @@ sub compBalance_Use
 	$StkUseFlowLoc*$cStreamP[1] + $StkUseFlowRmt*$cStreamP[1]->indexND($stkUseFlowRID) +
 	$stkUseGrwt   *$cGrWaterP   + $stkUseExtra  *$cExtra);
 		      # SIR
-      $idlEvapComp += (1 - $stkReturnFr) * $stkUseSIR  * $cSIR_P_prev if $smResFlag;
+      $dilEvapComp_P += (1 - $stkReturnFr) * $stkUseSIR  * $cSIR_P_prev if $smResFlag;
 		      # Aquifers
-      $idlEvapComp->add_Aqf_comp((1-$domReturnFr) * $domUseAqf + (1-$indReturnFr) * $indUseAqf + (1-$stkReturnFr) * $stkUseAqf, 
-		$cAqWaterP->squeeze, $aquiferID, $aIdx);
+      $dilEvapComp_P->add_Aqf_comp((1-$domReturnFr) * $domUseAqf + (1-$indReturnFr) * $indUseAqf + (1-$stkReturnFr) * $stkUseAqf, 
+		$cAqWaterP->squeeze, $aquiferID, $aIdx)	if $cAqWaterP->dims;
     }
-    map $compBal{Prm}{EvapDIL} [$_] = ($idlEvapComp(,,($_)) * $MM_2_km3)->sum,	(0 .. $cRunoffP->dim(2)-1);
+    map $compBal{Prm}{EvapDIL} [$_] = ($dilEvapComp_P(,,($_))*$MM_2_km3)->sum,	(0 .. $cRunoffP->dim(2)-1);
     map $compBal{Prm}{EvapTech}[$_] =  0,					(0 .. $cRunoffP->dim(2)-1);
 		### UGW water introduced to the system
     $compBal{Prm}{WaterIn}[3]	= (($useExtra + $irrUseExtra)*$MM_2_km3)->sum if $runIO{WaterDemand} || $runIO{Irrigation};
@@ -6233,7 +6519,7 @@ sub compBalance_Use
 			# SIR
       $idlUseComp  += $stkUseSIR  * $cSIR_Irr_prev if $smResFlag;
 			# Aquifers
-      $idlUseComp->add_Aqf_comp($useAquifer, $cAqWaterIrr->squeeze, $aquiferID, $aIdx);
+      $idlUseComp->add_Aqf_comp($useAquifer, $cAqWaterIrr->squeeze, $aquiferID, $aIdx)	if $cAqWaterIrr->dims;
     }
 		### Withdrawals for irrigation
     my  $irrUseComp =  $IrrUseStrgLoc*$cStreamIrr[0] + $IrrUseFlowLoc*$cStreamIrr[1]
@@ -6247,7 +6533,7 @@ sub compBalance_Use
     my  $irr_comp_Flow		 = $irrUseComp - $irr_comp_Grwt;
     map $$IrrReuseInGrossFlow_irr[$_-3]	= $irr_comp_Flow(,,($_)),	3..$k;
 			# Aquifers
-    $irrUseComp->add_Aqf_comp($irrUseAqf, $cAqWaterIrr->squeeze, $aquiferID, $aIdx);
+    $irrUseComp->add_Aqf_comp($irrUseAqf, $cAqWaterIrr->squeeze, $aquiferID, $aIdx)	if $cAqWaterIrr->dims;
 			# Reuse variables
     my  $irr_comp_Aqf		 = $irrUseComp - $irr_comp_Flow - $irr_comp_Grwt;
     map $$IrrReuseInGrossAqf_irr[$_-3]	= $irrUseComp(,,($_)),		3..$k;
@@ -6260,7 +6546,7 @@ sub compBalance_Use
       $compBal{Irr}{UsedIrrAqf}[$i]	= ($irr_comp_Aqf(,,($i))  * $MM_2_km3)->sum;
 
 		### Rasterized values for WBM output, mm/day
-      if ($i == 2) {	# Domestic/Industiral/Livestock (DIL)
+      if ($i == 2) {	# Domestic/Industrial/Livestock (DIL)
 	$UseReuseInGross_use		= $idlUseComp(,,($i));		# Reuse of _use by human use
 	$IrrReuseInGross_use		= $irrUseComp(,,($i));		# Reuse of _use by gross irrigation
       }
@@ -6368,7 +6654,9 @@ sub compBalance_Final
       $compBal{Prm}{EvapRiv}[$i]+= $compBal{Prm}{sirEvap}[$i] + ($$connectivity[0]->dims ? (	# Flux    term
 	  $cStreamP[1]->(,, ($i))->index2d($$connectivity[0]->((0),),$$connectivity[0]->((1),)) *
 	  $$connectivity[1]->(6,)->flat)->sum * 1e-9 : 0);
+      $compBal{Prm}{EvapSnow}[$i] = !$i ? 0 : ($snowEvap * $MM_2_km3)->sum;			# Flux    term
     }
+    $strDlt_P += $flowUseDelta*$cStreamP[1] * $dt * $m3_2_mm if $do_strDlt;	
   }
   if ($compSwitch[3]) {
 		### Calculate component balance variables
@@ -6409,7 +6697,7 @@ sub usage
   print <<EOF;
 
 Usage:
-	$app_name [-h] [-v] [-bd|bm] [-test] [-noRun] [-rm] [-rmSpool] [-bldSpool N_FORKS [NC]] [-noOutput] [-noState] [-dState] [-t THREADS] [-tz THREAD_SIZE] [-sl] [-idump] [-saveDams] [-err] [-spoolDir SPOOL_DIR] [-stateDir STATE_DIR] [-noStateID] RUN_ID
+	$app_name [-h] [-v] [-bd|bm] [-test] [-noRun] [-rm] [-rmSpool VAR_ID_RegEx] [-bldSpool N_FORKS [NC]] [-noOutput] [-noState] [-dState] [-t THREADS] [-tz THREAD_SIZE] [-sl] [-idump] [-saveDams] [-err] [-spoolDir SPOOL_DIR] [-stateDir STATE_DIR] [-noStateID] [-id NEW_ID] [-dirOut OUTPUT_DIR] RUN_ID
 
 This is PDL implementation for the University of New Hampshire Water Balance Model (WBM). Version @{[WBM_VERSION]}
 RUN_ID is the run ID from I/O spreadsheet (wbm_run_list.csv) or a model init file.
@@ -6419,13 +6707,13 @@ Options:
 h		Display this help.
 v		Verbose mode.
 bd		Perform code benchmarking for daily  intervals.
-bm		Perform code benchmark mapping. Pause using "bm.lock" file.
+bm		Perform code benchmark mapping.
+		Pause/resume it using "bm.lock" file in the output dir.
 test		Test mode: no output, WBM runs one time step only.
 noRun		No run mode: Initialization only, creates auxilary files
 		   in the output directory, but allows -bldSpool to work.
-rm		Remove and do not update existing ouput files.
-rmSpool		Remove all this run input spool files. Manual removal
-		   of selected files is recommened though.
+rm		Remove and do not update existing output files.
+rmSpool		Remove all spool files of the input variable matching VAR_ID_RegEx.
 bldSpool	Build spool files using N_FORKS and optional NC flag
 		   to generate NetCDF files in spool.
 noOutput	Do not write output files while running full TS of the model.
@@ -6435,14 +6723,20 @@ t		Number of threads to use. Default is 4.
 tz		Minimum thread size. Default is 1 Mb.
 sl		Use PDL slicing (faster when using many crops).
 saveDams	Save subset of dams within this run spatial domain.
-err		Print all GDAL relevant STDERR to screen for debugging.
 spoolDir	Overwrite path to spool     directory defined in the WBM.conf file.
 stateDir	Overwrite path to run state directory defined in the WBM.conf file.
 noStateID	Resume interrupted run for cases with State_ID in use.
+noGdalTest	Do not perform GDAL tests on NetCDF and other file format drivers.
+id		Overwrite run ID to NEW_ID		(useful for testing).
+dirOut		Overwrite path to output directory	(useful for testing).
+err		Print GDAL relevant STDERR to screen	(useful for debugging).
+rmCT		Remove and rebuild cell table		(useful for debugging).
+csvCT		Save cell table to csv file		(useful for debugging).
 
 Examples:
 	$app_name -v -rm RUN.init
 	$app_name -v -test test
+	$app_name -v -noRun -rmSpool 'merra2_' RUN.init
 	$app_name -v -noRun -bldSpool 24 false RUN.init
 
 EOF
@@ -6461,10 +6755,10 @@ pp_def('routing', HandleBad => 1,
   Pars => 'int table(k,l); int rtMethod();
 
     double c0(n,m); double c1(n,m); double c2(n,m);
-    double rnff(n,m);
+    double [io] rnff(n,m);
     double rnffFr(n,m,cc);	double rnffFrPm(n,m,cp);	double rnffIrrFr(n,m,ci);
     double rnffTw(n,m);		double rnffMsk(n,m,mm);		double rnffDIN(n,m);
-    double dschPrev(n,m);	double dschUsed(n,m);		double resStorageMusk(n,m);
+    double dschPrev(n,m);	double [io] dschUsed(n,m);	double resStorageMusk(n,m);
     double waterAgePrev(n,m);
     double dschFrPrev(n,m,cc);	double dschFrPmPrev(n,m,cp);	double dschIrrFrPrev(n,m,ci);
     double dschTwPrev(n,m);	double dschMskPrev(n,m,mm);
@@ -6476,7 +6770,7 @@ pp_def('routing', HandleBad => 1,
     int connTable(ck,cl);	double connParms(pk,cl);	int    connStack(mst);
     double waterTe(n,m);	double waterExp(n,m);
     double DIN_coef(n,m);	double DIN_slope();		int    DIN_NoSzRes();
-    double snkData( msk,nsk);   int    snkStack( nsk);
+    double [io] snkData( msk,nsk);   int    snkStack( nsk);
     double usgsData(mus,nus);   int    usgsStack(nus);
 
     double [o] dsch(n,m);	double [o] dsch_in(n,m);	double [o] waterAge(n,m);
@@ -6672,7 +6966,8 @@ pp_def('routing', HandleBad => 1,
   ////////  Water Withdrawal from Flow (irrigation and other water uses)  ////////
 
       if ($dschUsed(n=>i_in,m=>j_in) > 0) {
-	storageFlow	= $rtMethod() == 2 ? resStorage/$dt() : 0;		// Flow to drain reservoir
+	storageFlow	= resStorage/$dt();	if ($rtMethod() == 1)	// Flow to drain reservoir
+	storageFlow	= 0;						// Case of Muskingum channel geometry method
 	denominator	= $dsch(n=>i_in,m=>j_in) + storageFlow;
 	if ($dschUsed(n=>i_in,m=>j_in) > denominator) $dschUsed(n=>i_in,m=>j_in) = denominator;
 
@@ -6685,9 +6980,13 @@ pp_def('routing', HandleBad => 1,
       
   ////////  Restore Muskingum resStorage  ////////
 
-      if ($rtMethod() == 1 && !resCapacity) {
-	$dsch(n=>i_in,m=>j_in)	-= ($resStorageMusk(n=>i_in,m=>j_in) - resStorage)/$dt();	// m3/sec
-	resStorage		 =  $resStorageMusk(n=>i_in,m=>j_in);
+      if ($rtMethod() < 2 && !resCapacity) {
+	if (!$rtMethod()) {
+	  $dsch(n=>i_in,m=>j_in)-= ($resStoragePrev(n=>i_in,m=>j_in) - resStorage)/$dt();	// m3/sec
+	  resStorage		 =  $resStoragePrev(n=>i_in,m=>j_in); }
+	else {
+	  $dsch(n=>i_in,m=>j_in)-= ($resStorageMusk(n=>i_in,m=>j_in) - resStorage)/$dt();	// m3/sec
+	  resStorage		 =  $resStorageMusk(n=>i_in,m=>j_in); }
 	if ($dsch(n=>i_in,m=>j_in) < 0) {
 	  resStorage		+= $dsch(n=>i_in,m=>j_in)*$dt();
 	  $dsch(n=>i_in,m=>j_in) = 0;
@@ -6884,7 +7183,7 @@ pp_def('routing', HandleBad => 1,
       if ( resCapacity == 0 ) {			/// Rivers
 
   ////////  Muskingum Transport and Accumulation  ////////
-	if ( $rtMethod() == 1 ) {
+	if ( $rtMethod() < 2 ) {
 	  resRelease =
 	    $c0(n=>i_in,m=>j_in) * $dsch(n=>i_in, m=>j_in)	+
 	    $c1(n=>i_in,m=>j_in) * $dschPrev(n=>i_in, m=>j_in)	+
@@ -7011,10 +7310,10 @@ pp_def('snow_routing', HandleBad => 1,
 
 pp_def('demandFromStreamGwater', HandleBad => 1, NoPthread => 1,
   Pars => 'double irrDemand(n,m);
-    double groundWater(n,m);	double resStorage(n,m);    double muskMask(n,m);
-    double sirStorage(n,m);	double discharge(n,m);
+    double [io] groundWater(n,m);	double [io] resStorage(n,m);    double muskMask(n,m);
+    double [io] sirStorage(n,m);	double [io] discharge(n,m);
     int    aqfType();		int    index_ID(iAqf);	   double irrExtraCoeff(n,m);	double gwtUseC();
-    int    aquiferID(n,m);	double aqfStorage(n,m);	   double Cfd_dQ(n,m);		double aqf_data(k0,k1);
+    int    aquiferID(n,m);	double aqfStorage(n,m);	   double Cfd_dQ(n,m);		double [io] aqf_data(k0,k1);
     double mm_2_m3(n,m);	double SW_ratio(n,m);	   int    irrSearchDist(n,m);	double dt();
 
     double [o] irrStrgLoc(n,m);	double [o] irrFlowLoc(n,m);
@@ -7333,7 +7632,7 @@ pp_addhdr('
 pp_def('upstreamMask', HandleBad => 1,
   Pars => 'byte flowDir(n,m);
     int N(); int M();
-    byte [o] mask(n,m);',
+    short [o] mask(n,m);',
   Code => '
     int ind;
     int n_size = $SIZE(n);    int NN = $N();
@@ -7575,14 +7874,14 @@ pp_def('mask_union', HandleBad => 1,
 #######################################################################
 
 pp_def('aqf_RIV_update', HandleBad => 1,
-  Pars => 'double aqfArr(k,nAqf); 
-    double Qriv(n,m);		double	resStorage(n,m);  double grndWaterTw(n,m);
-    double rnffMask(n,m,mm);	int     cSwitch(cNum);
-    double streamAge(n,m);	double	cStream(n,m,cc);  double cStreamP(n,m,cp);
-    double cStreamIrr(n,m,ci);	double	cStreamTw(n,m);   double cStreamMsk(n,m,mm);
-    double cStreamDIN(n,m);	double	cStmConDIN(n,m);
-    double cAqWaterP(cp,nAqf);	double	cAqWaterIrr(ci,nAqf);
-    int    aquiferID(n,m);	int     index_ID(iAqf);',
+  Pars => 'double [io] aqfArr(k,nAqf); 
+    double      Qriv(n,m);		double	     resStorage(n,m);  double      grndWaterTw(n,m);
+    double      rnffMask(n,m,mm);	int          cSwitch(cNum);
+    double [io] streamAge(n,m);		double	[io] cStream(n,m,cc);  double [io] cStreamP(n,m,cp);
+    double [io] cStreamIrr(n,m,ci);	double	[io] cStreamTw(n,m);   double [io] cStreamMsk(n,m,mm);
+    double [io] cStreamDIN(n,m);	double	[io] cStmConDIN(n,m);
+    double [io] cAqWaterP(cp,nAqf);	double	[io] cAqWaterIrr(ci,nAqf);
+    int         aquiferID(n,m);		int          index_ID(iAqf);',
   Code => '
 		// Dimension constants
     int n_size = $SIZE(n);	int c_size = $SIZE(cc);	int p_size = $SIZE(cp);
@@ -7735,8 +8034,8 @@ pp_def('aqf_RIV_update', HandleBad => 1,
 
 pp_def('update_Aqf_comp', HandleBad => 1,
   Pars => 'double aqfArr(k,nAqf); 
-    double cAqWater(cc,nAqf);	double	cWater(n,m,cc);   
-    int    aquiferID(n,m);	int     index_ID(iAqf);',
+    double [io] cAqWater(cc,nAqf);	double	cWater(n,m,cc);   
+    int         aquiferID(n,m);		int     index_ID(iAqf);',
   Code => '
 		// Dimension constants
     int n_size = $SIZE(n);	int a_size = $SIZE(nAqf);
@@ -7787,7 +8086,7 @@ pp_def('update_Aqf_comp', HandleBad => 1,
 #######################################################################
 
 pp_def('add_Aqf_comp', HandleBad => 1,
-  Pars => 'double cWater(n,m,cc); 
+  Pars => 'double [io] cWater(n,m,cc); 
     double waterAdd(n,m);	double	cAqWater(cc,nAqf);
     int    aquiferID(n,m);	int	index_ID(iAqf);',
   Code => '

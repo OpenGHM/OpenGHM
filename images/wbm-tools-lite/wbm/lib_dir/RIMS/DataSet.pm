@@ -5,7 +5,7 @@
 #      intellectual property of the copyright holder.
 #      Any partial or complete reproduction, redistribution or modification
 #      without approval of the authors is strictly prohibited.
-#      C University of New Hampshire and Water Systems Analysis Group 2008-2021
+#      C University of New Hampshire and Water Systems Analysis Group 2008-2024
 #
 #######################################################################
 #######################################################################
@@ -18,25 +18,28 @@
 #
 #		Last Modified:
 #	Oct 2016	Spool removed
-#	Mar 2017	Convertion of non-timeseries dataset to fake 'yearly_clim'
+#	Mar 2017	Conversion of non-timeseries dataset to fake 'yearly_clim'
 #	Oct 2018	Added "UNITS" option to check/verify units of the dataset data
 #	Jul 2019	Hourly
 #	Sep 2019	Year up search and changes in date search function
-#	Nov 2022	Option for forsed spool/sparse Delta
+#	Nov 2022	Option for forced spool/sparse Delta
+#	Nov 2024	Added function for unit conversion
+#	Oct 2025	Smartmatch is replaced with a core function any()
 #
 #	Version-	(YY.M.#)	# Number is zero-based
-my $version =		'22.12.0';	# Version. Note- update version variable below
+my $version =		'25.10.0';	# Version. Note- update version variable below
 #
 #######################################################################
 
 package RIMS::DataSet;
 
 use strict;
+use List::Util;
 use Time::JulianDay;
 use Time::DaysInMonth;
 use RIMS qw/check_MT_date make_date_list make_file_list make_date_layers set_default/;
 
-our $VERSION	= '22.12.0';
+our $VERSION	= $version;
 
 no if $] >= 5.017011, warnings => 'experimental::smartmatch';
 
@@ -86,18 +89,18 @@ sub new
   if ($TS_res_min) {	my @TS_list;
     foreach my $ts (qw(daily monthly yearly)) { push @TS_list,$ts; last if $TS_res_min =~ m/$ts/i; }
     die "Unknown TS resolution \"$TS_res_min\" in MIN_TS_RES option for the DataSet object. Aborting...\n"
-	unless m/$TS_res_min/i ~~ @TS_list;
+	unless List::Util::any{m/$TS_res_min/i} @TS_list;
     die sprintf("Dataset ID: \"%s\". TS resolution is \"%s\" while requested minimum is \"%s\"). Aborting...\n",
-      $$metadata{Code_Name}, $$metadata{Time_Series}, $TS_res_min) unless m/$TS/ ~~ @TS_list;
+      $$metadata{Code_Name}, $$metadata{Time_Series}, $TS_res_min) unless List::Util::any{m/$TS/} @TS_list;
   }
 	### Check/verify dataset maximum temporal resolution
   if ($TS_res_max) {	my @TS_list;
    (my $TS = $$metadata{Time_Series}) =~ s/_clim$//i;
     foreach my $ts (qw(yearly monthly daily)) { push @TS_list,$ts; last if $TS_res_max =~ m/$ts/i; }
     die "Unknown TS resolution \"$TS_res_max\" in MAX_TS_RES option for the DataSet object. Aborting...\n"
-	unless m/$TS_res_max/i ~~ @TS_list;
+	unless List::Util::any{m/$TS_res_max/i} @TS_list;
     die sprintf("Dataset ID: \"%s\". TS resolution is \"%s\" while requested maximum is \"%s\"). Aborting...\n",
-      $$metadata{Code_Name}, $$metadata{Time_Series}, $TS_res_max) unless m/$TS/ ~~ @TS_list;
+      $$metadata{Code_Name}, $$metadata{Time_Series}, $TS_res_max) unless List::Util::any{m/$TS/} @TS_list;
   }
 	### Check forsed spool/sparse Delta option
   $spDelta	= 1	if $$metadata{Time_Series} =~ m/^daily$/i && $$metadata{Processing} =~ m/SpDelta/i;
@@ -134,6 +137,29 @@ sub new
 
   my $object = bless $self,$class;
   return $object;
+}
+
+#######################################################################
+################	Public Functions	#######################
+
+sub fix_units
+{
+  my $self	= shift;
+  my $units	= shift;	return 0 if  $self->{MT_attrib}{Units} =~ m/^$units/i;
+  my $units_in	= shift;
+  my $scale	= shift;
+  my $offset	= shift;
+  my $status	= 0;
+			### Unit conversion
+  for (my $i=0; $i<=$#$units_in; $i++) {
+    if($self->{MT_attrib}{Orig_Units}	=~ m/^$$units_in[$i]/i) {
+       $self->{MT_attrib}{Units}	=  $units;
+       $self->{MT_attrib}{Var_Scale}	=  $$scale[ $i];
+       $self->{MT_attrib}{Var_Offset}	=  $$offset[$i];	$status++;
+  } }
+  die "\nOrig_Units => \"".join('|',@$units_in).'" are not found in the coversion list for "' .
+	$self->{ID} . "\" dataset. Aborting...\n\n"	unless $status;
+  return 1;
 }
 
 #######################################################################
@@ -284,7 +310,7 @@ sub rmFiles
 }
 
 #######################################################################
-################	Priviate Functions	#######################
+################	Private Functions	#######################
 
 sub isNumber
 {
