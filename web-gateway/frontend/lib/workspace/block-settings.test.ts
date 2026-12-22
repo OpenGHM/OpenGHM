@@ -38,6 +38,14 @@ describe("the settings a reservoir descriptor holds", () => {
     expect(descriptorOf(reservoirs, { Reservoirs: "" })?.name).toBe("HydConDams");
   });
 
+  it("lists the block a module that is on carries, which is offered no other descriptor", () => {
+    const on = { ...reservoirs, candidates: null, block: { name: "HydConDams", values: { File: "/wbm/data/dams/d.csv", Lon: "Lon" } } } as ParamModule;
+    const found = descriptorOf(on, null);
+    expect(found?.name).toBe("HydConDams");
+    expect(blockRows(on, found!.block ?? null).map((r) => r.label)).toEqual(["Reservoir file", "Longitude column"]);
+    expect(descriptorOf({ ...reservoirs, candidates: null } as ParamModule, null)).toBeNull();
+  });
+
   it("has nothing to list without a block", () => {
     expect(blockRows(reservoirs, null)).toEqual([]);
   });

@@ -1,13 +1,17 @@
 import { allFields, type CustomParams, type ParamModule } from "@/lib/workspace/model-parameters";
 
-/** The descriptor the draft has chosen for a block module (its key's value), else the one the snapshot reads now. */
-export function descriptorOf(mod: ParamModule, custom: CustomParams | null) {
+/** The descriptor the draft has chosen for a block module (its key's value), else the one the snapshot reads now:
+ *  among the candidates of a module being switched on, else the one a module that is on carries (`block`). */
+export function descriptorOf(
+  mod: ParamModule,
+  custom: CustomParams | null,
+): { name: string; block?: Record<string, string> | null } | null {
   const candidates = mod.candidates ?? [];
   const chosen = custom?.[mod.path];
   return (
     (typeof chosen === "string" && chosen !== "" ? candidates.find((c) => c.value === chosen) : undefined) ??
     candidates.find((c) => c.current) ??
-    null
+    (mod.block ? { name: mod.block.name, block: mod.block.values } : null)
   );
 }
 

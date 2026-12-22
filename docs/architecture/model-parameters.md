@@ -732,7 +732,9 @@ WBM can use, the Model card shows it as a choice (label "Dam database", the dam 
 its input to the draft's list. Nothing is written beside it: the settings below the module (`File`, `SkipLines`, the column
 names, `IrrFrequency`, ...) are the descriptor's, served as neither editable nor required, and a save that sets one while the
 module is switched on is refused. Each block candidate carries `block`, the descriptor's top-level text keys, and the
-process drawer lists those the tree names, under the tree's labels and read-only, for the descriptor the draft chose. A descriptor is a usable candidate when its block has `File` and `SkipLines`, the table
+process drawer lists those the tree names, under the tree's labels and read-only, for the descriptor the draft chose. A
+module that is on is served no candidates (it is switched off, not given another descriptor) and carries `block` itself,
+`{name, values}` of the descriptor its key names, when that descriptor is among the files read. A descriptor is a usable candidate when its block has `File` and `SkipLines`, the table
 `File` names is in the descriptor's own input, `SkipLines` is a whole number, and the table's header (read after `SkipLines`
 lines, and not as ASCII, since WBM reads this table with `CHECK_ASCII => 0`) has a column for each name the block gives to `ID`,
 `Lon`, `Lat`, `CatchArea`, `Capacity`, `Area`, `StartYear`, `EndYear` and `Purpose`; WBM looks each up by `$$header{name}`

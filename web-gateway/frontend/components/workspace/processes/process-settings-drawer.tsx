@@ -66,7 +66,7 @@ export function ProcessSettingsDrawer({
   };
   // A module whose key holds a descriptor's path (`Reservoirs`) has its settings in that file: the run reads them as
   // they are, so the drawer shows the descriptor's values and edits none of them.
-  const fromDescriptor = mod.candidates?.[0]?.kind === "block";
+  const fromDescriptor = mod.candidates?.[0]?.kind === "block" || mod.block != null;
   const descriptor = fromDescriptor ? descriptorOf(mod, staged.custom) : null;
   const descriptorRows = descriptor ? blockRows(mod, descriptor.block ?? null) : [];
   const dirty =

@@ -1302,6 +1302,19 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
             return _choices_json(node, values, choices, resolved)
         return _choices_json(node, values, choices, resolved) if chooses(node, values) else None
 
+    def module_block(node: Node) -> dict | None:
+        """For a block module that is on (`Reservoirs`): the descriptor it reads now, as `{name, values}` (its
+        block's settings), which the module shows and does not edit. None when the module is off, is no block
+        module, or its descriptor is not among the model inputs read."""
+        if choices is None or node.kind != "module" or file_kind(node) != "block":
+            return None
+        if module_state(node.path, values) != "on":
+            return None
+        current = current_candidate(file_choices(node, choices, resolved), node, values)
+        if current is None or not current.block:
+            return None
+        return {"name": current.name, "values": dict(current.block)}
+
     def one(node: Node) -> dict:
         if node.kind == "group":
             return {
@@ -1327,6 +1340,8 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
                 # a module whose own key is the dataset (`openWaterEvap`) is switched on by choosing one;
                 # one that is on and marked `subcategory` (`Impervious`) is offered the datasets of it
                 "candidates": module_candidates(node),
+                # a block module that is on: the descriptor it reads now and that descriptor's settings
+                "block": module_block(node),
                 # a module that is itself a dataset and is on: the dataset it reads now (the snapshot's own value,
                 # which need not be one of the candidates), as text; a constant is its number
                 "current": current_text(node, values) if state == "on" and node.type == "dataset" else None,

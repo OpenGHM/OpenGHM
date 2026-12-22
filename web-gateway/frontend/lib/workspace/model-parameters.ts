@@ -172,6 +172,8 @@ export interface ParamModule {
   /** A module that is itself a dataset (`Impervious`) is switched on by choosing one of these
    *  (datasets in its unit), or by a constant where `edit_as` is `"number"`. */
   candidates?: DatasetCandidate[] | null;
+  /** A block module that is on (`Reservoirs`): the descriptor it reads now and its block's settings, shown and not edited. */
+  block?: { name: string; values: Record<string, string> } | null;
   edit_as?: "number" | null;
   /** The bounds of the constant a module that is itself a dataset takes (`Impervious`: 0 to 1). */
   min?: number | null;
