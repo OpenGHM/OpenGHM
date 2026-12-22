@@ -737,6 +737,15 @@ def test_glacier_area_and_volume_may_start_a_year_after_the_run_as_wbm_looks_the
     assert "no data for 2000-01-01" in found[0].message
 
 
+def test_a_year_on_from_the_last_year_a_date_can_hold_is_no_date_rather_than_an_error():
+    # A run to 9999-12-31 asks for 10000-12-31 when it looks a glacier date up a year on; `date` cannot
+    # write it, and the check answered 500. A leap day moves to the 28th, as before.
+    assert cr._shift_year(date(2000, 5, 1), 1) == date(2001, 5, 1)
+    assert cr._shift_year(date(2000, 2, 29), 1) == date(2001, 2, 28)
+    assert cr._shift_year(date(9999, 12, 31), 1) is None
+    assert cr._shift_year(date(1, 1, 1), -1) is None
+
+
 def test_snow_elevation_bands_need_their_three_files_next_to_the_network(bucket):
     values = cr.apply_changes(v2_values(), {"snowBands": "1"})
     snapshot_id, doc, loaded = snapshot_of("v2")

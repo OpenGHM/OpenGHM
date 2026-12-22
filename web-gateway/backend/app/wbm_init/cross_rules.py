@@ -1505,11 +1505,15 @@ def _series(init: model_input.InitFile) -> Series | Unchecked | Issue:
     )
 
 
-def _shift_year(d: date, years: int) -> date:
+def _shift_year(d: date, years: int) -> date | None:
+    """`d` moved by whole years, or None when that year is past what `date` can write (9999)."""
+    year = d.year + years
+    if not date.min.year <= year <= date.max.year:
+        return None
     try:
-        return d.replace(year=d.year + years)
+        return d.replace(year=year)
     except ValueError:  # February 29
-        return d.replace(year=d.year + years, day=28)
+        return d.replace(year=year, day=28)
 
 
 def _resolve(s: Series, d: date, monthly_run: bool) -> tuple[int, int, int] | None:
@@ -2046,7 +2050,8 @@ def _plan(ctx: Ctx, target: Target, window: Window | None, issues: list[Issue]) 
     for d in dates:
         key = _resolve(series, d, monthly_run)
         if key is None and target.years_up and not series.clim:
-            key = _resolve(series, _shift_year(d, 1), monthly_run)
+            later = _shift_year(d, 1)
+            key = _resolve(series, later, monthly_run) if later is not None else None
         if key is None:
             unresolved.append(d)
         else:

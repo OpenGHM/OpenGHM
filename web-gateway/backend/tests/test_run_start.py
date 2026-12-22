@@ -168,6 +168,14 @@ def test_the_suggestion_is_the_nearest_allowed_start_inside_the_coverage():
     assert violation.message.endswith("Start on 2001-01-01 instead.")
 
 
+def test_the_last_year_a_date_can_hold_has_no_later_start_to_suggest():
+    # 9999-12-31 is a date a browser's date input accepts; its next January 1 is year 10000, which
+    # `date` cannot write. That used to raise, and the save answered 500.
+    assert run_start.nearest_valid_start("year", "9999-12-31") == "9999-01-01"
+    assert run_start.nearest_valid_start("month", "9999-12-31") == "9999-12-01"
+    assert run_start.check_run_start("year", "9999-12-31").suggested_start == "9999-01-01"
+
+
 # ---- reading the init, once per snapshot --------------------------------------
 
 

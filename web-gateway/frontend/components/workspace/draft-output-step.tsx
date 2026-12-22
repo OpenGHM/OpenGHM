@@ -1,5 +1,6 @@
 "use client";
 
+import { switchBackOnForOutputs } from "@/lib/workspace/process-list";
 import { Fragment } from "react";
 import { DraftPanel } from "@/components/workspace/draft-section";
 import { DraftStepHeading } from "@/components/workspace/draft-step-heading";
@@ -120,11 +121,18 @@ export function DraftOutputStep({
         tracking={tracking}
         error={serverErrors.variables ?? customErrors?.[MONTHLY_PATH] ?? null}
         onChange={(names, months) => {
-          if (!monthlyOf || months === undefined) return set({ variables: orderVariables(names, snapshotVariableOrder(ctx)) });
+          // an output a module the draft switched off unlocks brings the module back: the backend refuses the switch-off
+          const revived = tree ? switchBackOnForOutputs(tree, parameters.custom_params, names, opened) : parameters.custom_params;
+          if (!monthlyOf || months === undefined) {
+            return set({
+              variables: orderVariables(names, snapshotVariableOrder(ctx)),
+              ...(revived !== parameters.custom_params ? { custom_params: revived } : {}),
+            });
+          }
           const daily = names.filter((n) => !months.includes(n));
           set({
             variables: orderVariables(daily, snapshotVariableOrder(ctx)),
-            custom_params: withMonthly(monthlyOf, parameters.custom_params, months),
+            custom_params: withMonthly(monthlyOf, revived, months),
           });
         }}
       />

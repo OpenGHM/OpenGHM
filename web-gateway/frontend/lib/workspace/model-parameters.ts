@@ -268,7 +268,7 @@ export function numberProblem(field: ParamField, text: string | null | undefined
   // A dataset edited as a constant also holds a dataset path once one is chosen (one of the field's datasets, or the
   // snapshot's own): that is not judged. Any other text is a constant the person typed, and has to be a number.
   if (constant && t !== UNREADABLE_NUMBER && !NUMBER_TEXT.test(t)) {
-    const dataset = t === field.current || (field.candidates ?? []).some((c) => c.value === t) || (!hasCandidates(field) && t.includes("/"));
+    const dataset = t === field.current || (field.candidates ?? []).some((c) => c.value === t) || (!hasCandidates(field) && t.startsWith("/"));
     if (dataset) return null;
   }
   const whole = field.type === "int";

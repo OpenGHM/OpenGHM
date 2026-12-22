@@ -170,3 +170,9 @@ def test_a_delete_of_a_draft_a_submit_claimed_is_still_a_409(client, db, draft, 
     _stale_read(monkeypatch, before)
     response = client.delete(URL, headers=HEADERS)
     assert response.status_code == 409 and response.json()["detail"]["code"] == "job_changed"
+
+
+def test_a_copy_of_a_copy_counts_up_instead_of_piling_suffixes(client, db, draft):
+    for source, expected in (("River basin (copy)", "River basin (copy 2)"), ("River basin (copy 2)", "River basin (copy 3)")):
+        draft["about"] = {"name": source}
+        assert client.post(f"{URL}/duplicate", headers=HEADERS).json()["about"]["name"] == expected

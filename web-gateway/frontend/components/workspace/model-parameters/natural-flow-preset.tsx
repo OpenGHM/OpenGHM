@@ -148,7 +148,16 @@ export function NaturalFlowPreset({
       )}
 
       {asking && removed.length > 0 && (
-        <div role="group" aria-label="Confirm the natural-flow baseline" className="space-y-2 border-t border-border/60 pt-2.5">
+        <div
+          role="group"
+          aria-label="Confirm the natural-flow baseline"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setAsking(false);
+            }
+          }}
+          className="space-y-2 border-t border-border/60 pt-2.5">
           <p className="text-[13px] text-foreground">
             This also removes {removed.length === 1 ? "an output variable that needs" : `${removed.length} output variables that need`}{" "}
             these modules:{" "}

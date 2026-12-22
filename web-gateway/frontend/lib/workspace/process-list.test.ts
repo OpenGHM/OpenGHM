@@ -11,8 +11,9 @@ import {
   sentenceCase,
   triggerText,
   type ProcessEntry,
+  switchBackOnForOutputs,
 } from "@/lib/workspace/process-list";
-import { allModules, numberProblem, type DerivedModule, type ModelParameters } from "@/lib/workspace/model-parameters";
+import { allModules, moduleIsOn, numberProblem, switchOffModule, type DerivedModule, type ModelParameters } from "@/lib/workspace/model-parameters";
 import { fakeParamField, fakeIrrigationTree, fakeModelParameters, fakeOnModuleDatasetTree, fakeSwitchOnTree } from "@/lib/workspace/fixtures";
 
 const WATER_AGE: DerivedModule = { key: "water_age", name: "Water age", doc: null, on_if: { output_match: "^streamAge$" } };
@@ -68,6 +69,31 @@ describe("the processes of a draft", () => {
     glaciers.unlocks_outputs = ["glMelt", "glArea"];
     expect(byName(processEntries(tree, null, ["discharge"]), glaciers.name).lockedBy).toEqual([]);
     expect(byName(processEntries(tree, null, ["discharge", "glMelt"]), glaciers.name).lockedBy).toEqual(["glMelt"]);
+  });
+
+  it("keeps the glaciers on while a primary-source glacier tracking output is listed, as the backend refuses to switch them off", () => {
+    const tree = fakeModelParameters();
+    const glaciers = allModules(tree.groups)[0];
+    glaciers.path = "Glaciers";
+    glaciers.unlocks_outputs = ["glMelt"];
+    expect(byName(processEntries(tree, null, ["discharge", "runoff_pg"]), glaciers.name).lockedBy).toEqual(["runoff_pg"]);
+    expect(byName(processEntries(tree, null, ["glMelt", "soilMoist_pg", "runoff_ps"]), glaciers.name).lockedBy).toEqual(["glMelt", "soilMoist_pg"]);
+    // another module is not held by a `_pg` output
+    const other = allModules(tree.groups).find((m) => m.path !== "Glaciers");
+    if (other) expect(byName(processEntries(tree, null, ["runoff_pg"]), other.name).lockedBy).not.toContain("runoff_pg");
+  });
+
+  it("brings back a module the draft switched off when an output it unlocks is ticked again", () => {
+    const tree = fakeModelParameters();
+    const mod = allModules(tree.groups).find((m) => m.state === "on");
+    if (!mod) throw new Error("the fixture has no module that is on");
+    mod.unlocks_outputs = ["irrigationGrwt"];
+    const off = switchOffModule(null, mod);
+    expect(moduleIsOn(mod, off)).toBe(false);
+    const back = switchBackOnForOutputs(tree, off, ["discharge", "irrigationGrwt"]);
+    expect(moduleIsOn(mod, back)).toBe(true);
+    // an output no module needs leaves the switch-off as it was
+    expect(switchBackOnForOutputs(tree, off, ["discharge"])).toBe(off);
   });
 
   it("lists a derived process only while the draft's output variables turn it on, naming them, and never offers it to add", () => {

@@ -318,10 +318,14 @@ class RunStartViolation:
 
 
 def _candidates(alignment: str, d: date) -> list[date]:
+    """The two allowed starts around `d`. Past the last year `date` can write (9999) the
+    later one does not exist, so it is left out rather than raised."""
     if alignment == "year":
-        return [date(d.year, 1, 1), date(d.year + 1, 1, 1)]
-    nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
-    return [date(d.year, d.month, 1), nxt]
+        years = [d.year, d.year + 1]
+        return [date(y, 1, 1) for y in years if y <= date.max.year]
+    next_year, next_month = d.year + (d.month == 12), d.month % 12 + 1
+    later = [date(next_year, next_month, 1)] if next_year <= date.max.year else []
+    return [date(d.year, d.month, 1), *later]
 
 
 def nearest_valid_start(

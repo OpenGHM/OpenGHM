@@ -345,6 +345,9 @@ def _new_draft_document(
     }
 
 
+_COPY_SUFFIX = re.compile(r" \(copy(?: (\d+))?\)$")
+
+
 def _duplicate_document(
     source: dict,
     *,
@@ -363,9 +366,13 @@ def _duplicate_document(
     `dataset_title` is read from the snapshot again by the caller, not copied."""
     about = copy.deepcopy(source.get("about"))
     if about and about.get("name"):
-        suffix = " (copy)"
+        # a copy of a copy counts up ("X (copy)" -> "X (copy 2)") rather than piling suffixes
+        base, number = about["name"], 1
+        if (m := _COPY_SUFFIX.search(base)) and m.start() > 0:
+            base, number = base[: m.start()], int(m.group(1) or 1) + 1
+        suffix = " (copy)" if number == 1 else f" (copy {number})"
         # the copy's name stays within the limit a name may have: the source's is cut, not the suffix
-        about["name"] = f"{about['name'][: MAX_ABOUT_NAME_LENGTH - len(suffix)].rstrip()}{suffix}"
+        about["name"] = f"{base[: MAX_ABOUT_NAME_LENGTH - len(suffix)].rstrip()}{suffix}"
     return _new_draft_document(
         job_id=job_id,
         # a copy starts from what its source did, a code version as much as a snapshot (ADR 0050)

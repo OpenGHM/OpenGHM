@@ -31,6 +31,7 @@ import {
   isFileField,
   isSwitchedOn,
   moduleIsOn,
+  resetModule,
   type CustomParams,
   type DerivedModule,
   type ModelParameters,
@@ -189,6 +190,33 @@ export function firstSentence(text: string | null | undefined): string | null {
   return text.split(/(?<=[.!?])\s+/)[0] ?? text;
 }
 
+/** The glacier module and the suffix of the outputs that track its water: the backend's `_GLACIER_MODULE` and
+ *  `_GLACIER_TRACKING_SUFFIX`. */
+const GLACIER_MODULE = "Glaciers";
+const GLACIER_TRACKING_SUFFIX = "_pg";
+
+/**
+ * `custom` with back on every module the snapshot has on that the draft switched off while one of `names` needs it
+ * (an output the module unlocks, or a glacier tracking `*_pg` output for the glaciers). The backend refuses a switch-off
+ * next to such an output, so ticking one in Outputs brings its module back rather than leaving a refused save.
+ */
+export function switchBackOnForOutputs(
+  tree: ModelParameters,
+  custom: CustomParams | null,
+  names: readonly string[],
+  opened?: ReadonlySet<string>
+): CustomParams | null {
+  let next = custom;
+  for (const mod of allModules(tree.groups)) {
+    if (mod.state !== "on" || moduleIsOn(mod, next, opened)) continue;
+    const unlocked = new Set(mod.unlocks_outputs ?? []);
+    if (names.some((name) => unlocked.has(name) || (mod.path === GLACIER_MODULE && name.endsWith(GLACIER_TRACKING_SUFFIX)))) {
+      next = resetModule(next, mod);
+    }
+  }
+  return next;
+}
+
 /**
  * Every process of the tree for the draft as it stands, in the tree's order, the processes an output turns on after.
  * `opened` are the modules switched on that have nothing chosen yet (`moduleIsOn`).
@@ -202,7 +230,12 @@ export function processEntries(
   const modules = allModules(tree.groups).map((mod): ProcessEntry => {
     const on = moduleIsOn(mod, custom, opened);
     const switchedOff = mod.state === "on" && !on;
-    const lockedBy = on ? (mod.unlocks_outputs ?? []).filter((name) => variables.includes(name)) : [];
+    const unlocked = new Set(mod.unlocks_outputs ?? []);
+    // the backend also refuses to switch the glaciers off while a primary-source glacier tracking output (`*_pg`) is
+    // listed (`validate._outputs_need`), though the tree does not say the module unlocks it
+    const lockedBy = on
+      ? variables.filter((name) => unlocked.has(name) || (mod.path === GLACIER_MODULE && name.endsWith(GLACIER_TRACKING_SUFFIX)))
+      : [];
     const changed = switchedOff || isSwitchedOn(mod, custom, opened) || (mod.path in (custom ?? {}));
     const base = { id: mod.path, name: mod.name, doc: mod.doc, mod, derived: null, lockedBy, changed };
     if (on) return { ...base, state: "on", needs: null, reason: null };

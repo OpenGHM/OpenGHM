@@ -552,6 +552,11 @@ describe("numberProblem", () => {
     expect(numberProblem(constant, UNREADABLE_NUMBER)).toBe("Use a number like 0.5 or 2e-3.");
     expect(numberProblem(constant, "/wbm/data_init/soil/awc.init")).toBeNull();
     expect(numberProblem(f({ type: "dataset", edit_as: "number" }), "-5")).toBeNull();
+    // text with a slash in it is a dataset path only when it starts with one: a fraction typed into a constant is not
+    // a number, and the backend refuses it on save
+    expect(numberProblem(f({ type: "dataset", edit_as: "number" }), "1/2")).toBe("Use a number like 0.5 or 2e-3.");
+    expect(numberProblem(f({ type: "dataset", edit_as: "number" }), "1/2/3")).toBe("Use a number like 0.5 or 2e-3.");
+    expect(numberProblem(f({ type: "dataset", edit_as: "number" }), "/wbm/data/x/x.init")).toBeNull();
   });
 
   it("judges text typed beside a field's datasets as a constant: anything but a number or one of them is refused", () => {
