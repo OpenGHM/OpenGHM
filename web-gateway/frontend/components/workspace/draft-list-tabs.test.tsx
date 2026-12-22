@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { DraftSearchInput, DraftSearchProvider } from "@/components/workspace/draft-search";
 import { DraftListTabs } from "@/components/workspace/draft-list-tabs";
 import { STATUS_TABS, listHref, tabForStatus } from "@/lib/jobs/filters";
 
@@ -7,6 +8,11 @@ const status = { pending: false };
 vi.mock("next/link", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/link")>()),
   useLinkStatus: () => status,
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+  usePathname: () => "/workspace",
 }));
 
 afterEach(() => {
@@ -117,5 +123,18 @@ describe("the list's URLs", () => {
     expect(listHref("FAILED", 1)).toBe("/workspace?status=FAILED");
     expect(listHref("FAILED", 3)).toBe("/workspace?status=FAILED&page=3");
     expect(listHref(undefined, 2)).toBe("/workspace?page=2");
+  });
+});
+
+describe("the tab bar beside the search box", () => {
+  it("keeps what the box says in every tab's link, even before the pause has put it in the address", () => {
+    render(
+      <DraftSearchProvider>
+        <DraftSearchInput />
+        <DraftListTabs active={tabForStatus(undefined)} stats={STATS} view={{ size: 25 }} />
+      </DraftSearchProvider>
+    );
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zz" } });
+    expect(links().find((a) => a.textContent?.startsWith("Failed"))?.getAttribute("href")).toBe("/workspace?status=FAILED&size=25&q=zz");
   });
 });

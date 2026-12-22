@@ -1232,13 +1232,15 @@ class ComputeEstimateResponse(BaseModel):
     #: The run's estimated peak memory.
     memory_bytes: int
     #: `measured`: the snapshot's own run, scaled to the draft's days; `scaled_network`: also
-    #: scaled to another river network by cells; `network_not_estimated`: another network whose
+    #: scaled to another river network by cells; `network_not_larger`: another network with no more
+    #: cells than the snapshot's, kept at the snapshot's measured run (never scaled down);
+    #: `network_not_estimated`: another network whose
     #: cells (or the snapshot's) are not recorded, so its cost is not in the numbers.
     #: `cells`: a draft that starts from a WBM code version (ADR 0050), where no run is measured: the
     #: numbers are cells x seconds per cell-day x days plus a start-up cost, from constants measured on
     #: module-free runs, and the first run of the draft is its measurement. `reference` is `{}`,
     #: `reference_days` equals `simulated_days`, and `cells` and `modules` say what was costed.
-    basis: Literal["measured", "scaled_network", "network_not_estimated", "cells"]
+    basis: Literal["measured", "scaled_network", "network_not_larger", "network_not_estimated", "cells"]
     simulated_days: int
     reference_days: int
     #: The walltime was cut to one job's limit; the run continues in a next job (ADR 0037).

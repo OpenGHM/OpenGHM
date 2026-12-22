@@ -45,12 +45,12 @@ describe("the Can run column", () => {
   });
 });
 
-describe("the columns at tablet widths", () => {
-  it("hides Organization and Joined between sm and lg, not Actions", () => {
+describe("the columns below 2xl", () => {
+  it("hides Organization and Joined between sm and 2xl, not Actions", () => {
     render(<UsersTable users={[user()]} currentUserId="x" canManage />);
-    for (const name of ["Organization", "Joined"]) {
-      expect(screen.getByRole("columnheader", { name }).className).toContain("sm:max-lg:hidden");
-    }
+    // at 1280 px the table scrolled sideways inside its card while either was shown
+    expect(screen.getByRole("columnheader", { name: "Joined" }).className).toContain("sm:max-2xl:hidden");
+    expect(screen.getByRole("columnheader", { name: "Organization" }).className).toContain("sm:max-2xl:hidden");
     expect(screen.getByRole("columnheader", { name: "Actions" }).className).not.toContain("hidden");
   });
 });

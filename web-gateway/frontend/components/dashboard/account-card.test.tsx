@@ -109,4 +109,20 @@ describe("the profile edit form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ada");
   });
+
+  it("puts the focus in the name field, so Escape works at once", () => {
+    render(<AccountCard profile={profile} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+  });
+
+  it("closes the password form with Escape, focus in its first field", () => {
+    render(<AccountCard profile={{ ...profile, has_password: true }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    const current = screen.getByLabelText("Current password");
+    expect(document.activeElement).toBe(current);
+    fireEvent.change(current, { target: { value: "x" } });
+    fireEvent.keyDown(current, { key: "Escape" });
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+  });
 });

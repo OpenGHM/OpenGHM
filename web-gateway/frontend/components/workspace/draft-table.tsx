@@ -20,7 +20,7 @@ import { SessionExpiredBanner } from "@/components/workspace/session-expired-ban
 import { COLUMNS } from "@/components/workspace/draft-columns";
 import { DraftDeleteButton } from "@/components/workspace/draft-delete-button";
 import { GlyphTile, HEADER_ROW, ListEmptyCard, ROW_CARD } from "@/components/workspace/list-card";
-import { matchesQuery } from "@/components/workspace/search-field";
+import { matchesWords } from "@/lib/jobs/search";
 import { useDraftSearch } from "@/components/workspace/draft-search";
 import { displayStatus, type DisplayStatus } from "@/lib/jobs/display-status";
 import { displayName, listName } from "@/lib/jobs/display-name";
@@ -120,7 +120,7 @@ export function DraftTable({
   // The backend has searched every page for `applied`; its rows are shown as they came. While the box
   // says something newer, the table narrows them as you type, until that search is answered.
   const rows =
-    query.trim() === applied ? jobs : jobs.filter((job) => matchesQuery(`${displayName(job)} ${job.sim_id ?? ""}`, query));
+    query.trim() === applied ? jobs : jobs.filter((job) => matchesWords(`${displayName(job)} ${job.sim_id ?? ""} ${job.slug ?? ""} ${job.id.slice(0, 8)}`, query));
 
   return (
     <div className="flex flex-col gap-3.5">

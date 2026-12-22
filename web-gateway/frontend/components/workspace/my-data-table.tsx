@@ -9,7 +9,8 @@ import { clampClass } from "@/components/common/clamped-name";
 import { GlyphTile, HEADER_ROW, ListEmptyCard, ROW_CARD } from "@/components/workspace/list-card";
 import { ListToolbar } from "@/components/workspace/list-toolbar";
 import { MyDataKindTabs, pushOnPlainClick } from "@/components/workspace/my-data-kind-tabs";
-import { SearchField, matchesQuery } from "@/components/workspace/search-field";
+import { matchesWords } from "@/lib/jobs/search";
+import { SearchField } from "@/components/workspace/search-field";
 import { VisibilityBadge } from "@/components/workspace/visibility-badge";
 import { coverageLine, detailHref, kindLabel } from "@/lib/repository/catalogue-format";
 import type { MineItem } from "@/lib/repository/types";
@@ -67,7 +68,7 @@ export function MyDataTable({ items }: { items: MineItem[] }) {
   const [query, setQuery] = useState("");
   const counts = countByKind(items);
   const ofKind = filterByKind(items, kind);
-  const rows = ofKind.filter((item) => matchesQuery(`${item.about.name} ${item.id}`, query));
+  const rows = ofKind.filter((item) => matchesWords(`${item.about.name} ${item.id}`, query));
   const tab = KIND_TABS.find((t) => t.value === kind) ?? KIND_TABS[0];
 
   return (

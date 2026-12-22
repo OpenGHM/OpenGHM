@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useDraftSearch } from "@/components/workspace/draft-search";
 import { LinkPending } from "@/components/ui/link-pending";
 import {
   SEGMENTED_LIST,
@@ -44,6 +47,10 @@ export function DraftListTabs({
   /** The page size and order, which a click on a tab keeps. */
   view?: ListView;
 }) {
+  // A tab keeps what the box says, even before the pause has put it in the address.
+  const { query, settle } = useDraftSearch();
+  const typed = query.trim();
+  const tabView = { ...view, q: typed || undefined };
   return (
     <nav aria-label="Filter snapshot drafts" className={SEGMENTED_TRACK}>
       <ul className={SEGMENTED_LIST}>
@@ -52,7 +59,8 @@ export function DraftListTabs({
           return (
             <li key={tab.label} className="shrink-0">
               <Link
-                href={listHref(tab.value, 1, view)}
+                href={listHref(tab.value, 1, tabView)}
+                onClick={settle}
                 aria-current={selected ? "page" : undefined}
                 className={segmentClass(selected)}
               >

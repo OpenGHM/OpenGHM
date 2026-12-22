@@ -274,6 +274,16 @@ describe("an opened sampling", () => {
     vi.unstubAllGlobals();
   });
 
+  it("tells a failed download beside the Download buttons, not at the top of the page", async () => {
+    await open(sampling({ state: "done", result: doneResult }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 502 })));
+    const button = await screen.findByRole("button", { name: "series.csv" });
+    fireEvent.click(button);
+    const alert = await screen.findByRole("alert");
+    expect(alert.parentElement?.contains(button)).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it("says why a result could not be read and still lists the points", async () => {
     api.fetchPointSamplingResult.mockResolvedValue({ ok: false, reason: "error", status: 413, code: "result_too_large", message: "raw" });
     await open(sampling({ state: "done", result: doneResult }));

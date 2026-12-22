@@ -289,13 +289,35 @@ describe("the list's search", () => {
 
   it("asks the backend, which searches every page, after a pause, and starts again from page 1", () => {
     vi.useFakeTimers();
-    nav.search.value = "status=FAILED&page=3";
+    window.history.replaceState(null, "", "/workspace?status=FAILED&page=3");
     setup([job("a", "COMPLETED")]);
     type("conus");
     expect(nav.replace).not.toHaveBeenCalled();
     act(() => void vi.advanceTimersByTime(400));
     expect(nav.replace).toHaveBeenCalledWith("/workspace?status=FAILED&q=conus");
     vi.useRealTimers();
+  });
+
+  it("keeps a tab clicked during the pause: the search is added to the address as it is then", () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, "", "/workspace?size=25");
+    setup([job("a", "COMPLETED")]);
+    type("zz");
+    window.history.replaceState(null, "", "/workspace?status=FAILED&size=25"); // the tab was clicked
+    act(() => void vi.advanceTimersByTime(400));
+    expect(nav.replace).toHaveBeenCalledWith("/workspace?status=FAILED&size=25&q=zz");
+    window.history.replaceState(null, "", "/");
+    vi.useRealTimers();
+  });
+
+  it("matches every word of the search, in any order, and the id shown on the row", () => {
+    setup([job("abcdef12-0000", "COMPLETED", { about: { name: "CONUS tutorial" } }), job("b", "FAILED", { about: { name: "Global run" } })]);
+    type("tutorial   conus");
+    expect(items()).toHaveLength(1);
+    type("abcdef12");
+    expect(items()).toHaveLength(1);
+    type("water tracking");
+    expect(screen.getByText(/No snapshot draft matches/)).toBeTruthy();
   });
 
   it("goes back to the whole list at once when the box is emptied", () => {

@@ -14,4 +14,10 @@ describe("ServerPagination", () => {
     expect(screen.getByRole("link", { name: /Previous/ }).getAttribute("href")).toBe("/x?page=6");
     expect(screen.queryByRole("link", { name: /Next/ })).toBeNull();
   });
+
+  it("is one tab stop for each of Previous and Next: a link, with no button inside it", () => {
+    render(<ServerPagination page={2} totalPages={5} basePath="/x" />);
+    expect(screen.getByRole("link", { name: /Previous/ }).querySelector("button")).toBeNull();
+    expect(screen.getByRole("link", { name: /Next/ }).querySelector("button")).toBeNull();
+  });
 });

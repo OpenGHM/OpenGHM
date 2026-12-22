@@ -105,6 +105,8 @@ export function PointSamplingDetail({
   const [busy, setBusy] = useState<"cancel" | "delete" | "download" | null>(null);
   const [downloadingFile, setDownloadingFile] = useState<PointSamplingFile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A failed download is told beside the Download buttons: the page is long, and the top of it is out of view there.
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -139,7 +141,7 @@ export function PointSamplingDetail({
 
   const download = async (file: PointSamplingFile) => {
     if (busy) return;
-    setError(null);
+    setDownloadError(null);
     setBusy("download");
     setDownloadingFile(file);
     try {
@@ -149,7 +151,7 @@ export function PointSamplingDetail({
         const body = (await response.json().catch(() => null)) as { detail?: { code?: string; message?: string }; code?: string; message?: string } | null;
         const code = body?.detail?.code ?? body?.code;
         const message = body?.detail?.message ?? body?.message;
-        setError(
+        setDownloadError(
           describePointSamplingFailure(
             response.status === 401
               ? { ok: false, reason: "session_expired" }
@@ -161,7 +163,7 @@ export function PointSamplingDetail({
       }
       saveBlob(await response.blob(), `${sampling.id}-${file}`);
     } catch {
-      setError(`Could not download ${file}. Try again in a moment.`);
+      setDownloadError(`Could not download ${file}. Try again in a moment.`);
     } finally {
       if (mounted.current) {
         setBusy(null);
@@ -254,6 +256,7 @@ export function PointSamplingDetail({
                 </li>
               ))}
             </ul>
+            {downloadError && <ErrorBox>{downloadError}</ErrorBox>}
             <p className="text-[13px] text-muted-foreground">
               The files are kept on Anvil in the run&apos;s work folder, <code className="font-mono">{FOLDER_OF(sampling.id)}</code>, and are
               deleted with the run. The run&apos;s file list shows its output folder only, not this one, so download them here.

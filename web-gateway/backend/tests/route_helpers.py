@@ -117,6 +117,10 @@ def _matches(doc: dict, query: dict) -> bool:
             if not any(_matches(doc, branch) for branch in cond):
                 return False
             continue
+        if key == "$and":
+            if not all(_matches(doc, branch) for branch in cond):
+                return False
+            continue
         found = _lookup(doc, key)
         value = None if found is _ABSENT else found
         cond = bson_roundtrip(cond)

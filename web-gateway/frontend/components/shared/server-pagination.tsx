@@ -36,12 +36,12 @@ export function ServerPagination({
       {page > 1 ? (
         // Past the last page (a mangled or stale link), "Previous" is the last
         // page, not the one before the number in the URL.
-        <Link href={hrefFor(Math.min(page - 1, totalPages))}>
-          <Button variant="ghost" size="sm" className="max-sm:h-10">
+        <Button asChild variant="ghost" size="sm" className="max-sm:h-10">
+          <Link href={hrefFor(Math.min(page - 1, totalPages))}>
             <ChevronLeft className="mr-1 size-4" />
             Previous
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       ) : (
         <Button variant="ghost" size="sm" disabled className="max-sm:h-10">
           <ChevronLeft className="mr-1 size-4" />
@@ -52,12 +52,12 @@ export function ServerPagination({
         Page {page} of {totalPages}
       </span>
       {page < totalPages ? (
-        <Link href={hrefFor(page + 1)}>
-          <Button variant="ghost" size="sm" className="max-sm:h-10">
+        <Button asChild variant="ghost" size="sm" className="max-sm:h-10">
+          <Link href={hrefFor(page + 1)}>
             Next
             <ChevronRight className="ml-1 size-4" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       ) : (
         <Button variant="ghost" size="sm" disabled className="max-sm:h-10">
           Next

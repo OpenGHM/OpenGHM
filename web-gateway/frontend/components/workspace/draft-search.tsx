@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { SearchField } from "@/components/workspace/search-field";
 
 interface SearchState {
@@ -11,10 +11,12 @@ interface SearchState {
   /** What the list on screen was searched for: the address's `?q=`. While the box says something else,
    *  the rows are the previous search's, and the table narrows them as you type. */
   applied: string;
+  /** A tab was clicked: its link already carries what the box says, so the pause has nothing left to ask. */
+  settle: () => void;
 }
 
 /** Without a provider (a table rendered on its own) nothing is searched. */
-const SearchContext = createContext<SearchState>({ query: "", setQuery: () => {}, applied: "" });
+const SearchContext = createContext<SearchState>({ query: "", setQuery: () => {}, applied: "", settle: () => {} });
 
 /** How long the box waits after a keystroke before it asks the backend. */
 const SEARCH_PAUSE_MS = 350;
@@ -32,7 +34,6 @@ export function DraftSearchProvider({ children, applied = "" }: { children: Reac
   const [query, setQuery] = useState(applied);
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const asked = useRef(applied);
 
   // The address changed from outside (Back, a link, Clear search): the box follows it.
@@ -46,8 +47,11 @@ export function DraftSearchProvider({ children, applied = "" }: { children: Reac
     const wanted = query.trim();
     if (wanted === asked.current) return;
     const send = () => {
+      if (asked.current === wanted) return;
       asked.current = wanted;
-      const params = new URLSearchParams(searchParams.toString());
+      // The address as it is when the pause ends, not as it was at the keystroke: a tab clicked
+      // meanwhile has changed it, and its status must survive.
+      const params = new URLSearchParams(window.location.search);
       if (wanted) params.set("q", wanted);
       else params.delete("q");
       params.delete("page");
@@ -61,11 +65,15 @@ export function DraftSearchProvider({ children, applied = "" }: { children: Reac
     }
     const timer = setTimeout(send, SEARCH_PAUSE_MS);
     return () => clearTimeout(timer);
-    // searchParams is read when the timer fires; a change to it must not restart the pause.
+    // A change to the address must not restart the pause.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  return <SearchContext.Provider value={{ query, setQuery, applied }}>{children}</SearchContext.Provider>;
+  const settle = () => {
+    asked.current = query.trim();
+  };
+
+  return <SearchContext.Provider value={{ query, setQuery, applied, settle }}>{children}</SearchContext.Provider>;
 }
 
 export function useDraftSearch(): SearchState {

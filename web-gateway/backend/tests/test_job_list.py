@@ -170,3 +170,18 @@ def test_stats_count_only_what_the_search_matches(client, db, owner_headers):
     stats = client.get("/api/v1/jobs/stats?q=conus", headers=owner_headers).json()
     assert (stats["total"], stats["draft"], stats["failed"]) == (2, 1, 1)
     assert client.get("/api/v1/jobs/stats", headers=owner_headers).json()["total"] == 3
+
+
+def test_list_search_takes_every_word_in_any_order_and_the_id_prefix(client, db, owner_headers):
+    for i in range(3):
+        _seed(db, f"{i}abc1234-0000", OWNER, "DRAFT", created=i, updated=i)
+    db.jobs.docs["0abc1234-0000"]["about"] = {"name": "CONUS tutorial"}
+    db.jobs.docs["1abc1234-0000"]["about"] = {"name": "Global run"}
+    db.jobs.docs["1abc1234-0000"]["dataset_title"] = "CONUS 2000"
+
+    assert _ids(client.get("/api/v1/jobs?q=tutorial%20%20CONUS", headers=owner_headers)) == ["0abc1234-0000"]
+    assert _ids(client.get("/api/v1/jobs?q=conus%202000", headers=owner_headers)) == ["1abc1234-0000"]
+    assert _ids(client.get("/api/v1/jobs?q=conus%20nothing", headers=owner_headers)) == []
+    assert _ids(client.get("/api/v1/jobs?q=1abc1234", headers=owner_headers)) == ["1abc1234-0000"]
+    stats = client.get("/api/v1/jobs/stats?q=tutorial%20conus", headers=owner_headers).json()
+    assert stats["total"] == 1

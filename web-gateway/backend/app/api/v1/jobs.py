@@ -3025,17 +3025,28 @@ async def list_jobs(
 
 
 def _match_search(query: dict, q: str | None) -> None:
-    """Narrow `query` to the jobs whose name, slug, run id or snapshot title holds `q` (case-insensitive, literal), the
-    search of the list and of its counts alike."""
-    needle = (q or "").strip()
-    if needle:
-        pattern = {"$regex": re.escape(needle), "$options": "i"}
-        query["$or"] = [
-            {"about.name": pattern},
-            {"slug": pattern},
-            {"sim_id": pattern},
-            {"dataset_title": pattern},
-        ]
+    """Narrow `query` to the jobs that match every whitespace-separated word of `q`, in any order (case-insensitive,
+    literal): a word matches when the name, slug, run id or snapshot title holds it, or when the draft's id starts with
+    it (the 8 characters a row shows). The search of the list and of its counts alike."""
+    words = (q or "").split()
+    if not words:
+        return
+    clauses = []
+    for word in words:
+        escaped = re.escape(word)
+        pattern = {"$regex": escaped, "$options": "i"}
+        clauses.append(
+            {
+                "$or": [
+                    {"about.name": pattern},
+                    {"slug": pattern},
+                    {"sim_id": pattern},
+                    {"dataset_title": pattern},
+                    {"_id": {"$regex": f"^{escaped}", "$options": "i"}},
+                ]
+            }
+        )
+    query.setdefault("$and", []).extend(clauses)
 
 
 # ---------------------------------------------------------------------------

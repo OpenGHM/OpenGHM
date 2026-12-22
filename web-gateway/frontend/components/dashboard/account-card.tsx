@@ -79,6 +79,14 @@ export function AccountCard({
     setEditing(false);
   }
 
+  function handleCancelPassword() {
+    setShowPasswordForm(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError("");
+  }
+
   function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     if (pending) return;
@@ -140,6 +148,7 @@ export function AccountCard({
                 <Label htmlFor="account-name">Name</Label>
                 <Input
                   id="account-name"
+                  autoFocus
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={100}
@@ -240,7 +249,13 @@ export function AccountCard({
           {profile.has_password && (
             <div className="border-t border-border pt-5">
               {showPasswordForm ? (
-                <form onSubmit={handleChangePassword} className="space-y-3">
+                <form
+                  onSubmit={handleChangePassword}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && !pending) handleCancelPassword();
+                  }}
+                  className="space-y-3"
+                >
                   {/* Gives a password manager the account this password belongs to. */}
                   <input
                     type="text"
@@ -256,6 +271,7 @@ export function AccountCard({
                     <Label htmlFor="current-password">Current password</Label>
                     <Input
                       id="current-password"
+                      autoFocus
                       type="password"
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
@@ -300,13 +316,7 @@ export function AccountCard({
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => {
-                        setShowPasswordForm(false);
-                        setCurrentPassword("");
-                        setNewPassword("");
-                        setConfirmPassword("");
-                        setPasswordError("");
-                      }}
+                      onClick={handleCancelPassword}
                       disabled={pending}
                     >
                       Cancel

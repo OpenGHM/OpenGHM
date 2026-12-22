@@ -287,3 +287,11 @@ describe("the section", () => {
     expect(redirectToSignIn).toHaveBeenCalledWith("/workspace/data");
   });
 });
+
+describe("the search box", () => {
+  it("matches every word, in any order, with extra spaces", () => {
+    render(<MyDataTable items={[SNAP, SNAP2]} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "run   second" } });
+    expect(rows()).toHaveLength(1);
+  });
+});
