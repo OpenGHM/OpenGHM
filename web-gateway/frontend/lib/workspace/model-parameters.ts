@@ -74,6 +74,9 @@ export interface DatasetCandidate {
   linked?: boolean;
   /** Only on the candidates of a file field (ADR 0047): what kind of file it is. */
   kind?: "raster" | "table" | "block";
+  /** Only on a `block` candidate (`Reservoirs`): the descriptor's top-level text keys, the settings the run reads from
+   *  it. They are shown, not edited. */
+  block?: Record<string, string> | null;
   /** Only on a file candidate that is a river network its model input lists (`networks[]`): what the
    *  entry states. Either is null when it does not say. */
   network?: { resolution: { value: number; unit: string } | null; cells: number | null } | null;

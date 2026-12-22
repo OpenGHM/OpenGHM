@@ -1449,6 +1449,9 @@ def test_reservoirs_is_offered_with_the_dam_descriptor_of_the_catalogue(api, hyd
     (candidate,) = module["candidates"]
     assert candidate["value"] == DAMS and candidate["kind"] == "block" and candidate["disabled"] is None
     assert candidate["linked"] is False and candidate["model_input"]["id"] == HYDRO
+    # the descriptor's own settings come with it, for the wizard to show
+    assert candidate["block"]["File"] == "/wbm/data/dams/HydConDams_Global_2021_v2.0.csv"
+    assert candidate["block"]["Lon"] == "Lon" and "SkipLines" in candidate["block"]
     # the settings are the descriptor's: none is edited or required on the card
     for path in ("Reservoirs.File", "Reservoirs.SkipLines", "Reservoirs.ID", "Reservoirs.Lon"):
         assert fields[path]["editable"] is False and not fields[path]["required"], path

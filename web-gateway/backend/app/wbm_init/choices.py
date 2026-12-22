@@ -93,6 +93,9 @@ class Candidate:
     #: that holds the data file itself (`NETCDF:<file>:<variable>`) is matched to it by (`reads_file`).
     file: str = ""
     var: str = ""
+    #: A block candidate (`Reservoirs`): the descriptor's top-level keys that hold text, in file order: the settings the
+    #: run reads from it, which the wizard shows and does not edit. Empty for any other candidate.
+    block: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

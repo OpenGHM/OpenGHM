@@ -287,6 +287,7 @@ async def _block_candidate(
     code = str(entry.get("code") or "")
     name = str(entry.get("name") or code or relative.rsplit("/", 1)[-1]).strip()
     reason: str | None = None
+    block: tuple[tuple[str, str], ...] = ()
     try:
         init = await model_input.read_init(location)
     except model_input.NotFound:
@@ -295,6 +296,7 @@ async def _block_candidate(
         init, reason = None, f"Its init file cannot be read ({exc})."
     if init is not None:
         code = init.get("Code_Name") or code
+        block = tuple((k, v) for k, v in init.values.items() if isinstance(v, str))
         if tree.feature(version, "data_init_code_name_and_ascii") and (
             (init.has("Code_Name") and init.get("Code_Name") != init.name) or not init.is_ascii
         ):
@@ -326,7 +328,7 @@ async def _block_candidate(
     return choices_mod.Candidate(
         path, code, name, "", "", reason, None, (), mi_id, info[0], info[1],
         str(entry.get("subcategory") or ""), None, linked, "block", _label_of(entry), f"{mi_id}/{relative}",
-        category=str(entry.get("category") or ""), spatial=info[2],
+        category=str(entry.get("category") or ""), spatial=info[2], block=block,
     )
 
 

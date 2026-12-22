@@ -1144,6 +1144,9 @@ def _choices_json(node: Node, values: dict, choices: Choices, resolved: Resolved
         if file_kind(node) is not None:
             item["disabled"] = file_reason(node, c, choices, resolved)
             item["kind"] = c.file_kind
+            if c.file_kind == "block":
+                # the settings the run reads from the descriptor, shown on the module and not edited
+                item["block"] = dict(c.block)
             if c.network is not None:
                 net = c.network
                 item["network"] = {

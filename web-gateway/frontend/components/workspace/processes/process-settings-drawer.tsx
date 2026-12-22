@@ -9,6 +9,7 @@ import {
   type ProcessFieldsContext,
 } from "@/components/workspace/processes/process-fields";
 import { sameColumnProblems } from "@/lib/workspace/process-list";
+import { blockRows, descriptorOf } from "@/lib/workspace/block-settings";
 import { forksHaveProblems, withTrimmedUnits, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
   allFields,
@@ -63,10 +64,11 @@ export function ProcessSettingsDrawer({
         forks: forks === undefined ? now.forks : forks,
       })),
   };
-  // A module whose key holds a descriptor's path (`Reservoirs`) has its settings in that file, which the gateway does not
-  // read: listing them would only say "Not set". The drawer says where they are instead.
-  const descriptor = mod.candidates?.[0]?.kind === "block" ? (mod.candidates.find((c) => c.current) ?? null) : null;
+  // A module whose key holds a descriptor's path (`Reservoirs`) has its settings in that file: the run reads them as
+  // they are, so the drawer shows the descriptor's values and edits none of them.
   const fromDescriptor = mod.candidates?.[0]?.kind === "block";
+  const descriptor = fromDescriptor ? descriptorOf(mod, staged.custom) : null;
+  const descriptorRows = descriptor ? blockRows(mod, descriptor.block ?? null) : [];
   const dirty =
     JSON.stringify(staged.custom ?? null) !==
       JSON.stringify(ctx.custom ?? null) ||
@@ -97,8 +99,21 @@ export function ProcessSettingsDrawer({
         <p role="note" className="text-[14px] leading-normal text-muted-foreground">
           {mod.name} reads its settings (the file, its columns, the search distance) from{" "}
           {descriptor ? <span className="font-medium text-foreground">{descriptor.name}</span> : "its descriptor"}, a
-          file of the model input. The run uses it as it is, so they are not listed or changed here.
+          file of the model input. The run uses them as they are, so they are shown here and not changed.
         </p>
+      )}
+      {descriptorRows.length > 0 && (
+        <dl
+          aria-label={`Settings of ${descriptor?.name ?? mod.name}`}
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-x-4 gap-y-2 rounded-card bg-muted/40 p-4 text-[14px]"
+        >
+          {descriptorRows.map(({ path, label, value }) => (
+            <div key={path} className="contents">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 break-words font-mono text-[13px] text-foreground">{value}</dd>
+            </div>
+          ))}
+        </dl>
       )}
       <ShowAdvancedSwitch
         checked={showAdvanced}
