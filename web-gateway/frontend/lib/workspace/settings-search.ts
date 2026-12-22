@@ -291,7 +291,7 @@ export function searchSettings(
   }
   // a section whose best match is a name match is listed before one that only mentions the words; ties keep the page's order
   groups.sort((a, b) => a.best - b.best);
-  return { groups: groups.map(({ best: _best, ...group }) => group), shown: kept.length, more: scored.length - kept.length };
+  return { groups: groups.map(({ section, label, entries }) => ({ section, label, entries })), shown: kept.length, more: scored.length - kept.length };
 }
 
 /** What a pick does, given what the page shows now. */

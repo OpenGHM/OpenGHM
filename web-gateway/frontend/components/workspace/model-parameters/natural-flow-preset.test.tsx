@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NaturalFlowPreset } from "@/components/workspace/model-parameters/natural-flow-preset";
 import type { ParamModule } from "@/lib/workspace/model-parameters";
@@ -16,10 +16,12 @@ describe("the natural-flow baseline after one process is switched back on by its
   it("names only what is still off and puts that process's outputs back", () => {
     const calls: unknown[][] = [];
     // the page: the baseline switches both off and removes their outputs; a row's own Undo switches one back on
-    let setState: (s: { mods: ParamModule[]; variables: string[] }) => void = () => undefined;
+    const page: { set: (s: { mods: ParamModule[]; variables: string[] }) => void } = { set: () => undefined };
     function Page() {
       const [state, set] = useState({ mods: [IRR, RES], variables: ["irrigationFlux", "reservoirStorage", "runoff"] });
-      setState = set;
+      useEffect(() => {
+        page.set = set;
+      }, []);
       return (
         <NaturalFlowPreset
           mods={state.mods}
@@ -41,7 +43,7 @@ describe("the natural-flow baseline after one process is switched back on by its
     expect(screen.getByRole("status").textContent).toContain("Switched off: Irrigated Crops, Reservoirs.");
     calls.length = 0;
     // the Irrigated Crops row's own Undo: the module is on again, the outputs are still removed
-    act(() => setState({ mods: [IRR], variables: ["runoff"] }));
+    act(() => page.set({ mods: [IRR], variables: ["runoff"] }));
     expect(calls).toEqual([[null, null, ["runoff", "irrigationFlux"]]]);
     const note = screen.getByRole("status").textContent ?? "";
     expect(note).toContain("Switched off: Reservoirs.");

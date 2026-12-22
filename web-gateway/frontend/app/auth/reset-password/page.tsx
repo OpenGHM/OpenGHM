@@ -3,7 +3,6 @@
 import { Suspense, useState } from "react";
 import { AuthFormSkeleton } from "@/components/auth/auth-loading";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

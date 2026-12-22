@@ -11,6 +11,7 @@ export function clampedQuery(
   if (!answer || !Number.isFinite(page)) return null;
   const last = Math.max(1, answer.totalPages);
   if (page <= last) return null;
-  const { page: _dropped, ...rest } = raw;
+  const rest = { ...raw };
+  delete rest.page;
   return last === 1 ? rest : { ...rest, page: String(last) };
 }

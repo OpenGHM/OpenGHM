@@ -298,7 +298,11 @@ export function VariablesChooser({
   const setStepMany = (names: readonly string[], isMonthly: boolean) => {
     if (monthlySet === null) return;
     const next = new Set(monthlySet);
-    for (const n of names) if (chosen.has(n)) (isMonthly ? next.add(n) : next.delete(n));
+    for (const n of names) {
+      if (!chosen.has(n)) continue;
+      if (isMonthly) next.add(n);
+      else next.delete(n);
+    }
     emit([...selected], next);
   };
 

@@ -118,10 +118,6 @@ describe("typing into a number field whose snapshot value is a number", () => {
 
 describe("a number the draft has typed that the backend would refuse", () => {
   const type = (input: HTMLElement, text: string) => fireEvent.change(input, { target: { value: text } });
-  const unreadable = (input: HTMLInputElement) => {
-    Object.defineProperty(input, "validity", { value: { badInput: true }, configurable: true });
-    type(input, "");
-  };
   const alpha = { ...field("wbmParam.alpha"), current: "0.5", min: 0, max: 1 } as ParamField;
 
   it("says a number above the maximum or below the minimum is outside, in the backend's words", () => {

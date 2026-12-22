@@ -106,7 +106,9 @@ export function TreeBrowser({
   // Closing the preview returns focus to the row that opened it (the dialog
   // has no trigger to return it to, the URL opened it).
   const lastFile = useRef<string | null>(null);
-  if (file) lastFile.current = file;
+  useEffect(() => {
+    if (file) lastFile.current = file;
+  }, [file]);
   const focusOpener = () => {
     const path = lastFile.current;
     if (!path) return false;

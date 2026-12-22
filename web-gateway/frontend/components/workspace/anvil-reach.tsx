@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -61,12 +61,12 @@ export function useReportAnvil(source: string, unreachable: boolean): void {
 /** Runs `again` each time the notice's Retry is pressed (not on mount). */
 export function useOnAnvilRetry(again: () => void): void {
   const token = useContext(Context)?.retryToken ?? 0;
-  const [seen, setSeen] = useState(token);
+  const seen = useRef(token);
   useEffect(() => {
-    if (token === seen) return;
-    setSeen(token);
+    if (token === seen.current) return;
+    seen.current = token;
     again();
-  }, [token, seen, again]);
+  }, [token, again]);
 }
 
 /** The one message when Anvil cannot be reached, with the one Retry. Nothing while it can. */

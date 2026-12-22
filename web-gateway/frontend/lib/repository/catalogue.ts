@@ -391,7 +391,6 @@ export const MAX_SEARCH_LENGTH = 200;
 
 /** A search as typed or linked: control characters (`%00`) dropped, cut to `MAX_SEARCH_LENGTH`. */
 export function sanitizeSearchQuery(q: string): string {
-  // eslint-disable-next-line no-control-regex
   return q.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, MAX_SEARCH_LENGTH);
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
+import { useId, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, Lock, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -96,19 +96,17 @@ export function NumberBox({
   placeholder?: string;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
-  // Set by this box's own typing, for the render that carries its effect on `value`.
+  // Set by this box's own typing until the `value` it hands up arrives: that change is not one from outside.
   const [own, setOwn] = useState(false);
   // A new `value` from outside (a reset, an undo) drops a typed text that no longer stands for it; adjusted while
   // rendering, the way React documents for state that follows a prop.
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
     setSeen(value);
-    if (!own && typed !== null && typed !== value && !sameNumberText(typed, value)) setTyped(null);
-  }
-  useEffect(() => {
     if (own) setOwn(false);
-  }, [own]);
-  const shown = typed !== null && (own || typed === "" || typed === value || sameNumberText(typed, value)) ? typed : value;
+    else if (typed !== null && typed !== value && !sameNumberText(typed, value)) setTyped(null);
+  }
+  const shown = typed !== null && (typed === "" || typed === value || sameNumberText(typed, value)) ? typed : value;
   return (
     <Input
       id={id}

@@ -1,7 +1,7 @@
 "use client";
 
 /** The filter widgets: what a group of `CATALOGUE_FILTER_GROUPS` is made of. `CatalogueFilterBody` picks one. */
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -232,9 +232,13 @@ function CategoryRow({
 }) {
   const hasSelected = subs.some((o) => nested.selected.includes(o.value));
   const [open, setOpen] = useState(hasSelected);
-  useEffect(() => {
+  // A selection made elsewhere (the URL, a chip) opens the row: adjusted
+  // while rendering, not in an effect, so it opens in the same paint.
+  const [wasSelected, setWasSelected] = useState(hasSelected);
+  if (hasSelected !== wasSelected) {
+    setWasSelected(hasSelected);
     if (hasSelected) setOpen(true);
-  }, [hasSelected]);
+  }
   const listId = useId();
   const Chevron = open ? ChevronDown : ChevronRight;
   const toggle = (value: string) =>
