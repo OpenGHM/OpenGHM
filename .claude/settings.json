@@ -15,8 +15,7 @@
       "Bash(kubectl --context=anvil -n openghm apply:*)",
       "Read(./.claude/settings.local.json)",
       "Read(./ops/k8s/prod/secrets.yml)",
-      "Read(./ops/secrets/*)",
-      "Read(./**/*.env)"
+      "Read(./ops/secrets/*)"
     ]
   }
 }
