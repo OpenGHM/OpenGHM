@@ -131,6 +131,17 @@ def test_a_value_outside_its_range_min_or_max_is_refused():
     assert check({"MT_Precip.Scale": "-0.5"})["MT_Precip.Scale"] == "Must be at least 0."
 
 
+def test_values_that_cannot_be_physical_are_refused():
+    # a negative rate or coefficient, and a reference year no calendar has
+    for path in ("Irrigation.irrAppRate", "wbmParam.openWtrCoeff"):
+        assert check({path: "-1"})[path] == "Must be at least 0."
+        assert check({path: "0"}) == {}
+    for path in ("Irrigation.irrGrwthRefYr", "Irrigation.crpGrwthRefYr"):
+        assert check({path: "-1"})[path] == "Must be between 1800 and 2300."
+        assert check({path: "2"})[path] == "Must be between 1800 and 2300."
+        assert check({path: "2005"}) == {}
+
+
 def test_a_value_outside_its_options_is_refused():
     message = check({"wbmParam.Infiltration": "Richards"})["wbmParam.Infiltration"]
     assert message == "Choose one of: FrAMES, HBV."

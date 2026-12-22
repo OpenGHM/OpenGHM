@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ChoiceSettingRow } from "@/components/workspace/setting-choice-row";
+import { RowNotesProvider, warningsByPath } from "@/components/workspace/row-notes";
 import { fakeParamField } from "@/lib/workspace/fixtures";
 
 afterEach(cleanup);
@@ -136,5 +137,25 @@ describe("a choice row", () => {
   it("shows what the backend said about it", () => {
     choice({ error: "PET must be one of the options." });
     expect(screen.getByText("PET must be one of the options.").className).toContain("text-destructive");
+  });
+});
+
+describe("a choice row and the warnings of the checks", () => {
+  it("says a warning about its own key under its value, in the warning colour, and nothing for another key", () => {
+    const notes = warningsByPath([
+      { rule: "muskingum_fallback_22", level: "warn", message: "WBM 22.1.1 does not run Muskingum routing together with Irrigation: it uses LRR routing instead.", paths: ["PET", "Irrigation"] },
+      { rule: "muskingum_note", level: "info", message: "Muskingum suits coarse grids only.", paths: ["PET"] },
+      { rule: "other", level: "warn", message: "About another key.", paths: ["Elsewhere"] },
+    ]);
+    render(
+      <ul>
+        <RowNotesProvider value={notes}>
+          <ChoiceSettingRow title="Evapotranspiration method" field={PET} custom={null} fromCode={false} onApply={() => {}} onReset={() => {}} />
+        </RowNotesProvider>
+      </ul>
+    );
+    expect(screen.getByText(/does not run Muskingum routing together with Irrigation/)).toBeTruthy();
+    expect(screen.queryByText(/coarse grids/)).toBeNull();
+    expect(screen.queryByText(/another key/)).toBeNull();
   });
 });

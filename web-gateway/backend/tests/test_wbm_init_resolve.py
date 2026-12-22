@@ -24,7 +24,7 @@ NODE_KEYS = {
     "group": {"kind", "key", "label", "doc", "tier", "children"},
     "module": {
         "kind", "key", "name", "doc", "tier", "path", "state", "switch_off", "switch_on",
-        "switch_on_reason", "switch_on_hidden", "unlocks_outputs", "edit_as", "forkable", "candidates", "current", "children",
+        "switch_on_reason", "switch_on_hidden", "unlocks_outputs", "edit_as", "min", "max", "forkable", "candidates", "current", "children",
     },
     "field": {
         "kind", "key", "label", "doc", "tier", "path", "type", "editable", "edit_as", "forkable", "covers_part", "same_grid", "required",

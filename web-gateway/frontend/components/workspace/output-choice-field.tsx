@@ -253,7 +253,9 @@ export function PostProcessingBody({
                   id={badgeId}
                   className="rounded-full bg-warning/10 px-2 py-0.5 text-[13px] font-semibold text-warning"
                 >
-                  Not available yet
+                  {/* beside an off, locked switch it says the choice is not offered; beside a switch that is on (a stored choice
+                      that can still be turned off) it is only the time estimate that is missing */}
+                  {checked ? "Run time not estimated yet" : "Not available yet"}
                 </span>
               )}
             </div>

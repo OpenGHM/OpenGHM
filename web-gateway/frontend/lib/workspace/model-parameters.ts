@@ -170,6 +170,9 @@ export interface ParamModule {
    *  (datasets in its unit), or by a constant where `edit_as` is `"number"`. */
   candidates?: DatasetCandidate[] | null;
   edit_as?: "number" | null;
+  /** The bounds of the constant a module that is itself a dataset takes (`Impervious`: 0 to 1). */
+  min?: number | null;
+  max?: number | null;
   /** A module that is itself a dataset and that the snapshot has on: what its key holds now (the snapshot's
    *  dataset path, which need not be one of `candidates`, or its constant). Null or absent otherwise. */
   current?: string | null;
@@ -530,6 +533,15 @@ export function isSwitchedOn(
   return mod.state === "off" && moduleIsOn(mod, custom, opened);
 }
 
+/** A constant as the init writes it: `00012` and `1e3` are `12` and `1000`, `1e-3` is `0.001`. Text that is no finite
+ *  number is returned as it is. */
+export function normalNumber(text: string): string {
+  const t = text.trim();
+  return isPlainNumber(t) ? String(Number(t)) : text;
+}
+
+const isPlainNumber = (t: string): boolean => /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t) && Number.isFinite(Number(t));
+
 /** A value as a person reads it: an option's label, a flag as On/Off, and the
  *  unit after a number. `null` is "Not set". */
 export function displayValue(field: ParamField, value: string | number | null): string {
@@ -545,6 +557,10 @@ export function displayValue(field: ParamField, value: string | number | null): 
     if (text === "1") return "On";
     if (text === "0") return "Off";
     return text;
+  }
+  // A constant given to a dataset field is shown as the init writes it ("00012" is 12).
+  if (field.edit_as === "number" && isPlainNumber(text.trim())) {
+    return `${normalNumber(text)}${field.unit ? ` ${field.unit}` : ""}`;
   }
   // A path (a dataset a constant replaces) is no number: no unit after it.
   if (valueType(field) === "number" || field.type === "int") {

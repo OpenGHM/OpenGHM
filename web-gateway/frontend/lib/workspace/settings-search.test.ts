@@ -257,4 +257,26 @@ describe("what a pick does", () => {
     const { groups } = searchSettings(index, "irrig");
     expect(groups.map((g) => g.entries[0].label)).toEqual(["Irrigated Crops", "Land cover aggregation"]);
   });
+
+  it("lists a process before a setting of it when both start with the query (alphabetical order would not)", () => {
+    const entry = (id: string, label: string, kind: SearchEntry["kind"]): SearchEntry => ({
+      id, label, keys: [id], kind, section: "processes", anchor: "rivers_groundwater", target: { kind: "section" }, haystack: label.toLowerCase(),
+    });
+    const index = [entry("g", "Irrigated area growth rate", "setting"), entry("c", "Irrigated Crops", "process"), entry("y", "Irrigated area reference year", "setting")];
+    expect(labels(searchSettings(index, "irrig").groups[0]!.entries)).toEqual([
+      "Irrigated Crops",
+      "Irrigated area growth rate",
+      "Irrigated area reference year",
+    ]);
+  });
+
+  it("finds the Compute section by what is in it: cores, memory, the time limit, the input cache", () => {
+    const index = buildSearchIndex(null);
+    for (const query of ["cores", "memory", "walltime", "time limit", "cache"]) {
+      const { groups } = searchSettings(index, query);
+      expect(groups.map((g) => g.section), query).toContain("compute");
+    }
+    const hit = searchSettings(index, "cores").groups.find((g) => g.section === "compute")!.entries[0]!;
+    expect(resolveTarget(hit, STATE)).toEqual({ kind: "section" });
+  });
 });

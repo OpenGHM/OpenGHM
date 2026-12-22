@@ -1274,7 +1274,7 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   toolkit's cache holds the draft's spool variant), null when there is no such entry or it is not
   shorter; it informs the display, and asks SLURM for something only through a submit's own spool
   check (below); `basis` says whether it is
-  `measured`, `scaled_network` or `network_not_estimated` (another network whose cells are not
+  `measured`, `scaled_network` (a larger network), `network_not_larger` (another network with no more cells: the measured run is kept, never scaled down) or `network_not_estimated` (another network whose cells are not
   recorded);
 - a submit of a snapshot with a usable `measured.again` asks the toolkit once more, fresh (ADR 0049
   section 4: `spool_check.check(fresh=True)`, at most 20 s, soft), whether the cache holds the

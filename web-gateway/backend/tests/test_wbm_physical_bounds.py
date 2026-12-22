@@ -22,6 +22,7 @@ BOUNDS = {
     "wbmParam.groundWatBETA": (0, None),
     "DIN.luSub": (0, 1),
     "DIN.luAgr": (0, 1),
+    "Impervious": (0, 1),
 }
 
 
@@ -55,3 +56,15 @@ def test_a_save_with_a_negative_value_gets_one_message_at_the_key():
     assert out["wbmParam.endorheicBuffer"] == "Must be at least 0."
     assert out["wbmParam.groundWatBETA"] == "Must be at least 0."
     assert check({"wbmParam.endorheicBuffer": "0"}, M, WYOMING).get("wbmParam.endorheicBuffer") is None
+
+
+def test_a_module_that_takes_a_constant_serves_its_bounds():
+    """The input box of `Impervious` (a module that is itself a dataset) reads its bounds from the served module."""
+    def modules(nodes):
+        for n in nodes:
+            if n.get("kind") == "module":
+                yield n
+            yield from modules(n.get("children") or [])
+
+    served = {m["path"]: m for m in modules(tree.render(tree.resolve("26.10.0"), {}))}
+    assert (served["Impervious"]["min"], served["Impervious"]["max"]) == (0, 1)

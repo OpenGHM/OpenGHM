@@ -122,6 +122,10 @@ function SearchButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** The name as the last crumb: a name of hundreds of characters is cut with an ellipsis, so the trail never runs past the band. */
+export const CRUMB_NAME_MAX = 60;
+export const crumbName = (name: string): string => (name.length > CRUMB_NAME_MAX ? `${name.slice(0, CRUMB_NAME_MAX).trimEnd()}…` : name);
+
 /**
  * The navy band of the settings page: the breadcrumb, the draft's name, "Not saved" for a draft nobody has
  * saved, what it is based on (the snapshot, linked, and its WBM version) and the buttons (`actions`: Cancel or
@@ -202,7 +206,7 @@ export function DraftHero({
                   { label: "New snapshot", href: "/workspace/new" },
                   { label: source.kind === "code" ? "Start from scratch" : "From a published snapshot" },
                 ]
-              : draftBreadcrumb(name)
+              : draftBreadcrumb(crumbName(name))
           }
         />
         {banners}

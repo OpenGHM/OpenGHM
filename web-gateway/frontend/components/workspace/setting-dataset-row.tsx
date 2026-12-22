@@ -9,7 +9,7 @@ import type { HelpSection } from "@/lib/workspace/wizard-help";
 import { coverageMark, judgesCoverage, refKey, type DatasetRef } from "@/lib/workspace/dataset-coverage";
 import { useDatasetCoverage } from "@/lib/workspace/use-dataset-coverage";
 import { forkSummary, type DatasetFork } from "@/lib/workspace/dataset-forks";
-import { isFileField, type ParamField } from "@/lib/workspace/model-parameters";
+import { isFileField, normalNumber, type ParamField } from "@/lib/workspace/model-parameters";
 
 /** The first sentence of the tree's help for a field: what it is, in one line. */
 export function firstSentence(text: string | null | undefined): string | null {
@@ -103,7 +103,7 @@ export function DatasetSettingRow({
       dataPath={field.path}
       help={help}
       title={title}
-      value={constant ? `${row.value}${field.unit ? ` ${field.unit}` : ""}` : rowName(row)}
+      value={constant ? `${normalNumber(row.value)}${field.unit ? ` ${field.unit}` : ""}` : rowName(row)}
       meta={constant ? "A constant: one value everywhere" : describeCoverageMeta(candidate, field.unit)}
       was={row.changed && !fromCode ? wasName : null}
       changed={changed}

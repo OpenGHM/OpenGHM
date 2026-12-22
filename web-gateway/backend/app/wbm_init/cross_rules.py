@@ -1057,6 +1057,26 @@ def _din_outputs_din_block(ctx: Ctx) -> Iterable[Issue]:
         )
 
 
+@rule("din_land_fractions_sum")
+def _din_land_fractions_sum(ctx: Ctx) -> Iterable[Issue]:
+    """The developed and agricultural land fractions are shares of the same cell, so two constants add to at most 1
+    (WBM does not stop: it normalises them in `$propSub` and `$propAgr`, wbm.pl 1757-1760, and the result is not what
+    two fractions summing above 1 were meant to say). A raster or data init is not read here."""
+    total = 0.0
+    for path in ("DIN.luSub", "DIN.luAgr"):
+        text = ctx.text(path).strip()
+        try:
+            total += float(text)
+        except ValueError:
+            return
+    if ctx.on("DIN") and total > 1 + 1e-9:
+        yield Issue(
+            f"The developed ({ctx.text('DIN.luSub').strip()}) and agricultural ({ctx.text('DIN.luAgr').strip()}) land "
+            "fractions of the DIN block add to more than 1: they are shares of the same cell. Lower one of them.",
+            ("DIN.luSub", "DIN.luAgr"),
+        )
+
+
 @rule("din_block_without_output")
 def _din_block_without_output(ctx: Ctx) -> Iterable[Issue]:
     if ctx.on("DIN") and not any(n.startswith("DIN") for n in ctx.outputs):

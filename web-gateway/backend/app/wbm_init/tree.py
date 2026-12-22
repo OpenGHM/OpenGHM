@@ -409,6 +409,7 @@ def resolve(version: str) -> Resolved:
                 key = raw.get("group") or raw.get("module") or raw.get("key") or ""
                 label = raw.get("name") or raw.get("label") or _label(key)
                 if is_module:
+                    mod_low, mod_high = _bounds(raw)
                     node = Node(
                         "module", key, label, _pick(raw.get("doc"), version), shown, tuple(children), path,
                         raw.get("type"), editable=raw.get("editable") == "switch_off",
@@ -418,6 +419,9 @@ def resolve(version: str) -> Resolved:
                         same_grid=tuple(_pick(raw.get("same_grid"), version) or ()),
                         no_category=raw.get("no_category") is True,
                         covers_part=raw.get("covers_part") is True,
+                        # a module that is itself a dataset taking a number (`Impervious`) bounds its constant
+                        min=mod_low,
+                        max=mod_high,
                     )
                     fields[path] = node
                 elif children:
@@ -1314,6 +1318,8 @@ def render(resolved: Resolved, values: dict, choices: Choices | None = None) -> 
                 "switch_on_hidden": node.no_category and state == "off",
                 "unlocks_outputs": list(node.unlocks_outputs),
                 "edit_as": "number" if node.type == "dataset" and "number" in node.accepts else None,
+                "min": node.min,
+                "max": node.max,
                 "forkable": forkable(node),
                 # a module whose own key is the dataset (`openWaterEvap`) is switched on by choosing one;
                 # one that is on and marked `subcategory` (`Impervious`) is offered the datasets of it

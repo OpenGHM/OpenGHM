@@ -49,6 +49,7 @@ export function SettingDrawer({
   applyLabel = "Apply",
   className,
   canApply = true,
+  whyNot,
   onApply,
   onClose,
   children,
@@ -67,6 +68,9 @@ export function SettingDrawer({
   className?: string;
   /** Apply has nothing to do until something is staged. */
   canApply?: boolean;
+  /** Why Apply is off when something staged cannot be applied: said in the footer beside the buttons, so a disabled Apply
+   *  is never silent. Nothing is said while Apply is on. */
+  whyNot?: string | null;
   /** Returns false to keep the drawer open (what was staged cannot be applied yet and the body says why). */
   onApply: () => unknown;
   onClose: () => void;
@@ -88,6 +92,13 @@ export function SettingDrawer({
           if (onApply() === false) return;
           onClose();
         }}
+        onOpenAutoFocus={(event) => {
+          // a drawer of radio choices opens on the one in force, so the arrow keys move from it (the first radio would wrap)
+          const checked = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+          if (!checked) return;
+          event.preventDefault();
+          checked.focus();
+        }}
         onCloseAutoFocus={(event) => {
           if (opener?.isConnected) {
             event.preventDefault();
@@ -102,7 +113,12 @@ export function SettingDrawer({
           {description && <SheetDescription>{description}</SheetDescription>}
         </SheetHeader>
         <SheetBody {...helpProps} className="space-y-4 px-7 py-[22px] sm:px-7">{children}</SheetBody>
-        <SheetFooter className="justify-end gap-2.5 px-7 py-4 sm:px-7">
+        <SheetFooter className="items-center justify-end gap-2.5 px-7 py-4 sm:px-7">
+          {!canApply && whyNot && (
+            <p role="status" className="mr-auto min-w-0 text-[13.5px] leading-snug text-muted-foreground">
+              {whyNot}
+            </p>
+          )}
           <Button type="button" variant="outline" className="min-h-10 rounded-2xl px-4 text-[14.5px] font-semibold" onClick={onClose}>
             Cancel
           </Button>

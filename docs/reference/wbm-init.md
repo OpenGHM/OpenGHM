@@ -752,6 +752,7 @@ ends too early (`v2_dates_short`, `v2_dates_short_real2`), a Msk output without 
 - `msk_outputs_runoff_mask_pairing`: block => Msk output: measured w_mask_noout (SLURM 21521393); Msk output => block: measured v2_ov_msk_real (SLURM 21521414); -test misses the second (v2_ov_msk, SLURM 21521393)
 - `din_outputs_din_block`: measured: v2_ov_din2, SLURM 21521414; W:730-736
 - `din_block_without_output`: W:730, 763
+- `din_land_fractions_sum`: wbm.pl 1757-1760 (the two fractions are shares of one cell, normalised by their sum)
 - `irr_outputs_without_irrigation`: W:984; measured: v2_ov_irr, SLURM 21521393
 - `comp_balance_tracking`: W:988-989
 - `output_vars_self_added`: W:4960-4967, 4985-4999

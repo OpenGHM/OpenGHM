@@ -83,7 +83,7 @@ def failed(checks: cr.Checks) -> dict[str, cr.Finding]:
 
 def test_every_rule_id_of_the_tree_is_evaluated_or_listed_as_not_evaluated():
     ids = {r["id"] for v in tree.code_versions() for r in tree.cross_rules(v)}
-    assert len(ids) == 52
+    assert len(ids) == 53
     registered = [set(cr.EVALUATORS), set(cr.FILE_RULES), set(cr.NOT_EVALUATED)]
     for i, one in enumerate(registered):
         for other in registered[i + 1 :]:
@@ -307,6 +307,7 @@ def rule_cases():
         ("msk_outputs_runoff_mask_pairing", {"Output_vars": "runoff dischMsk"}, "dischMsk needs the Runoff_mask block"),
         ("msk_outputs_runoff_mask_pairing", {"Runoff_mask.maskFile": "/wbm/data/m.asc"}, "needs at least one of dischMsk, runoffMsk and grndWtMsk"),
         ("din_outputs_din_block", {"Output_vars": "runoff DIN_Load"}, "DIN_Load needs the DIN block"),
+        ("din_land_fractions_sum", {"DIN.luSub": "0.9", "DIN.luAgr": "0.9"}, "add to more than 1"),
         ("irr_outputs_without_irrigation", {"Output_vars": "runoff runoff_irr discharge_rlt"}, "runoff_irr, discharge_rlt"),
         ("pg_without_glaciers", {"Output_vars": "runoff runoff_pg"}, "runoff_pg"),
         ("comp_balance_tracking", {"wbmParam.compBalance": "1"}, "compBalance is 1"),
@@ -322,6 +323,11 @@ def rule_cases():
 def test_a_rule_fails_on_what_it_is_about(rule, change, sentence):
     found = say(rule, make_ctx(cr.apply_changes(v2_values(), change)))
     assert sentence in found, f"{rule}: {found!r}"
+
+
+def test_din_land_fractions_that_fit_in_one_cell_are_not_a_finding():
+    values = cr.apply_changes(v2_values(), {"DIN.luSub": "0.4", "DIN.luAgr": "0.6"})
+    assert say("din_land_fractions_sum", make_ctx(values)) == ""
 
 
 def test_every_rule_passes_on_each_published_run():

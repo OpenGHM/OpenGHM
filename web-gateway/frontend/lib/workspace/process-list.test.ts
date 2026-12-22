@@ -3,15 +3,17 @@ import {
   filterProcesses,
   matchingVariables,
   needsText,
+  ownDatasetField,
   processCounts,
   processEntries,
   processValue,
+  sameColumnProblems,
   sentenceCase,
   triggerText,
   type ProcessEntry,
 } from "@/lib/workspace/process-list";
-import { allModules, type DerivedModule, type ModelParameters } from "@/lib/workspace/model-parameters";
-import { fakeIrrigationTree, fakeModelParameters, fakeOnModuleDatasetTree, fakeSwitchOnTree } from "@/lib/workspace/fixtures";
+import { allModules, numberProblem, type DerivedModule, type ModelParameters } from "@/lib/workspace/model-parameters";
+import { fakeParamField, fakeIrrigationTree, fakeModelParameters, fakeOnModuleDatasetTree, fakeSwitchOnTree } from "@/lib/workspace/fixtures";
 
 const WATER_AGE: DerivedModule = { key: "water_age", name: "Water age", doc: null, on_if: { output_match: "^streamAge$" } };
 const RUNOFF_SOURCE: DerivedModule = {
@@ -117,6 +119,15 @@ describe("what a process needs and reads", () => {
     expect(needsText(fakeOnModuleDatasetTree(), evap)).toBe("Needs a dataset");
   });
 
+  it("gives a module's own constant the module's bounds", () => {
+    const tree = fakeOnModuleDatasetTree();
+    const impervious = { ...allModules(tree.groups).find((m) => m.path === "Impervious")!, min: 0, max: 1 };
+    const own = ownDatasetField(impervious)!;
+    expect([own.min, own.max]).toEqual([0, 1]);
+    expect(numberProblem(own, "2")).toBe("Must be between 0 and 1.");
+    expect(numberProblem(own, "0.4")).toBeNull();
+  });
+
   it("says a module that is itself a dataset with none published can be given only a constant", () => {
     const tree = fakeOnModuleDatasetTree();
     const impervious = { ...allModules(tree.groups).find((m) => m.path === "Impervious")!, state: "off" as const, candidates: [] };
@@ -163,8 +174,22 @@ describe("the drawer's counts, filters and search", () => {
     expect(filterProcesses(entries, "all", "glaciers").map((e) => e.name)).toEqual(["Runoff from Glaciated Areas"]);
     expect(filterProcesses(entries, "all", "impervious").map((e) => e.mod?.path)).toEqual(["Impervious"]);
     expect(filterProcesses(entries, "all", "  GLACIER MELT ").map((e) => e.name)).toEqual(["Runoff from Glaciated Areas"]);
+    expect(filterProcesses(entries, "all", "surface  IMPERVIOUS").map((e) => e.mod?.path)).toEqual(["Impervious"]);
+    expect(filterProcesses(entries, "all", "impervious nitrogen")).toEqual([]);
     expect(filterProcesses(entries, "all", "_rr").map((e) => e.name)).toEqual([]);
     expect(processCounts(processEntries(tree, null, ["streamAge"]))).toMatchObject({ can_add: 3, unavailable: 1 });
     expect(filterProcesses(entries, "on", "glaciers")).toEqual([]);
+  });
+});
+
+describe("sameColumnProblems", () => {
+  const id = fakeParamField("Runoff_mask.colID", { type: "column", current: "" });
+  const name = fakeParamField("Runoff_mask.colName", { type: "column", current: "" });
+  it("refuses the same column for the ID and the name, and nothing else", () => {
+    expect(sameColumnProblems([id, name], { "Runoff_mask.colID": "Min", "Runoff_mask.colName": "Min" })).toEqual({
+      "Runoff_mask.colName": "Choose a column other than the ID column (Min).",
+    });
+    expect(sameColumnProblems([id, name], { "Runoff_mask.colID": "Min", "Runoff_mask.colName": "name" })).toEqual({});
+    expect(sameColumnProblems([id, name], null)).toEqual({});
   });
 });

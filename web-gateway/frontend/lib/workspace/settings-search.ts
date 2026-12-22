@@ -55,6 +55,15 @@ const SLOT_ENTRIES: Readonly<Record<string, { label: string; keys: readonly stri
   postprocessing: { label: "Post-processing", keys: ["PostProcessing.Run"] },
 };
 
+/** What the Compute section holds: it has no row of the tree, so the search lists what a person looks for there and leads
+ *  to the section (cores, the memory they give, the time limit, the input cache). */
+const COMPUTE_ENTRIES: readonly { id: string; label: string; keys: readonly string[]; words: string }[] = [
+  { id: "cores", label: "Cores", keys: ["slurm_config.cores"], words: "cpu processors parallel slurm" },
+  { id: "memory", label: "Memory", keys: [], words: "ram gigabytes gb out of memory cores give" },
+  { id: "walltime", label: "Estimated run time and time limit", keys: ["slurm_config.walltime"], words: "walltime wall time duration how long limit slurm" },
+  { id: "cache", label: "Input cache", keys: [], words: "spool cache inputs again faster" },
+];
+
 const lower = (...parts: readonly (string | null | undefined)[]): string =>
   parts
     .filter((part): part is string => !!part)
@@ -88,6 +97,20 @@ export function buildSearchIndex(tree: ModelParameters | null): SearchEntry[] {
       anchor: sec.anchor,
       target: { kind: "section" },
       haystack: lower(sec.label, "section"),
+    });
+  }
+
+  const compute = section("compute");
+  for (const item of COMPUTE_ENTRIES) {
+    entries.push({
+      id: `compute:${item.id}`,
+      label: item.label,
+      keys: item.keys,
+      kind: "setting",
+      section: compute.id,
+      anchor: compute.anchor,
+      target: { kind: "section" },
+      haystack: lower(item.label, ...item.keys, item.words, "compute"),
     });
   }
 
@@ -208,6 +231,10 @@ export function buildSearchIndex(tree: ModelParameters | null): SearchEntry[] {
   return entries;
 }
 
+/** Among entries of the same score, a section or a process (what a name is about) comes before a setting, a setting before a
+ *  coefficient, and a coefficient before a parameter: "irrig" lists the Irrigated Crops process before its growth rate. */
+const KIND_RANK: Readonly<Record<SearchKind, number>> = { section: 0, process: 0, setting: 1, coefficient: 2, parameter: 3 };
+
 /** The score of an entry for the words of a query, or null when a word is missing: a label that starts with the query,
  *  then one that contains it, then an init key, then anything else the entry says. Lower is better. */
 function score(entry: SearchEntry, words: readonly string[], whole: string): number | null {
@@ -247,7 +274,13 @@ export function searchSettings(
     const s = score(entry, words, whole);
     return s === null ? [] : [{ entry, s }];
   });
-  scored.sort((a, b) => a.s - b.s || a.entry.label.localeCompare(b.entry.label));
+  scored.sort(
+    (a, b) =>
+      a.s - b.s ||
+      KIND_RANK[a.entry.kind] - KIND_RANK[b.entry.kind] ||
+      a.entry.label.length - b.entry.label.length ||
+      a.entry.label.localeCompare(b.entry.label)
+  );
   const kept = scored.slice(0, MAX_RESULTS);
   const groups: (SearchGroup & { best: number })[] = [];
   for (const sec of SETTINGS_SECTIONS) {

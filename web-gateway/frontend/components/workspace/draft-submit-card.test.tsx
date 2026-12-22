@@ -792,12 +792,25 @@ describe("DraftSubmitCard: the changed model parameters", () => {
     flush.mockResolvedValue({ ok: true, job: withChanges(CHANGED), withheld: [] });
     card({ modelParameters: { status: "ready", tree: fakeModelParameters() } });
     await openDialog();
-    const row = within(dialog()).getByText("Model parameters").closest("div") as HTMLElement;
-    expect(within(row).getByText("3 changed")).toBeTruthy();
-    expect(within(row).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Runoff from Glaciated Areas· switched offGlaciers",
+    // grouped as the settings page groups them, not as one "Model parameters" lump: a row for each section
+    const titles = Array.from(dialog().querySelectorAll("dt")).map((dt) => dt.textContent);
+    expect(titles).toEqual([
+      "Model Snapshot",
+      "Run period",
+      "Output variables (2)",
+      "Post-processing",
+      "Land surface and soil",
+      "Processes",
+      "Cores",
+      "Estimated run time",
+    ]);
+    const rowOf = (title: string) => within(dialog()).getByText(title).closest("div") as HTMLElement;
+    expect(within(rowOf("Land surface and soil")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Infiltration method· HBVwbmParam.Infiltration",
       "Runoff storage limit· 500 mmwbmParam.maxRffStorage",
+    ]);
+    expect(within(rowOf("Processes")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Runoff from Glaciated Areas· switched offGlaciers",
     ]);
   });
 
@@ -809,7 +822,7 @@ describe("DraftSubmitCard: the changed model parameters", () => {
     flush.mockResolvedValue({ ok: true, job: withChanges(switchedOn), withheld: [] });
     card({ modelParameters: { status: "ready", tree: fakeSwitchOnTree() } });
     await openDialog();
-    const row = within(dialog()).getByText("Model parameters").closest("div") as HTMLElement;
+    const row = within(dialog()).getByText("Processes").closest("div") as HTMLElement;
     expect(within(row).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Runoff from Glaciated Areas· switched onGlaciers",
       "Glacier area fraction· Glacier area fraction, 1 kmGlaciers.glArea= /wbm/data_init/glaciers/area_1km.init",
@@ -829,7 +842,7 @@ describe("DraftSubmitCard: the changed model parameters", () => {
     flush.mockResolvedValue({ ok: true, job, withheld: [] });
     card({ modelParameters: { status: "ready", tree: fakeForkTree() } });
     await openDialog();
-    const row = within(dialog()).getByText("Model parameters").closest("div") as HTMLElement;
+    const row = within(dialog()).getByText("Climate").closest("div") as HTMLElement;
     expect(within(row).getByText("1 changed")).toBeTruthy();
     expect(within(row).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Primary dataset· copy of merra2_prectotcorr_d.init, Var_Scale 95040MT_Precip.Primary= /wbm/data/climate/precip/merra2_prectotcorr_d.init",

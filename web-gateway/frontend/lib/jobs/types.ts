@@ -420,7 +420,7 @@ export interface InitPreview {
 /** `ComputeEstimateResponse` (app/models/job.py): the request of a draft and why. `walltime` is
  *  SLURM `--time` syntax with 80% headroom; `estimated_seconds` is the run without headroom.
  *  `basis`: `measured` is the snapshot's own run scaled to the draft's days, `scaled_network` also
- *  scaled to another river network, `network_not_estimated` another network whose cost is not in
+ *  scaled to another river network, `network_not_larger` another network with no more cells, kept at the measured run, `network_not_estimated` another network whose cost is not in
  *  the numbers, `cells` a run no one has measured (a code-basis draft): estimated from the network's
  *  cells and the days, with constants measured on module-free runs. `capped`: the walltime was cut to one job's limit, the run continues in a next job. */
 export interface ComputeEstimate {
@@ -434,7 +434,7 @@ export interface ComputeEstimate {
    *  (shorter than `estimated_seconds`); absent or null when unknown. Never what SLURM is asked. */
   estimated_seconds_again?: number | null;
   memory_bytes: number;
-  basis: "measured" | "scaled_network" | "network_not_estimated" | "cells";
+  basis: "measured" | "scaled_network" | "network_not_larger" | "network_not_estimated" | "cells";
   /** Only on the `cells` basis (a draft that starts from a WBM code version, ADR 0050): the river
    *  network's cells the run was costed on, and the modules that added to its cost. */
   cells?: number;

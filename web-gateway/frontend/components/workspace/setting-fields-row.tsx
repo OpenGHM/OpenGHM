@@ -139,7 +139,12 @@ export function FieldsDrawer({
   onApply: (custom: CustomParams | null) => void;
   onClose: () => void;
 }) {
-  const [staged, setStaged] = useState<CustomParams | null>(custom);
+  const [staged, setStagedNow] = useState<CustomParams | null>(custom);
+  const [touched, setTouched] = useState(false);
+  const setStaged = (next: CustomParams | null) => {
+    setTouched(true);
+    setStagedNow(next);
+  };
   const env: ShowEnv = { tree, custom: staged, opened: new Set(), chosen: {} };
   const shown = pruneInapplicable(fields, env, errors, parent) as ParamField[];
   const scope = scopeOf(fields, env, parent);
@@ -166,6 +171,9 @@ export function FieldsDrawer({
       return message ? [[f.path, message] as const] : [];
     })
   );
+  const refused = Object.keys(problems).length + Object.keys(numbers).length > 0;
+  // an emptied constant is the snapshot's dataset again, so what was typed and then cleared leaves nothing to apply
+  const whyNot = refused ? "Apply is off until the field marked in red is fixed." : (touched && !dirty ? "Nothing is changed: an empty box keeps the dataset it had." : null);
   return (
     <SettingDrawer
       eyebrow={eyebrow}
@@ -173,6 +181,7 @@ export function FieldsDrawer({
       title={title}
       returnTo={id}
       canApply={dirty && Object.keys(problems).length === 0 && Object.keys(numbers).length === 0}
+      whyNot={whyNot}
       onApply={() => onApply(staged)}
       onClose={onClose}
     >

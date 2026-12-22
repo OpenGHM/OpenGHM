@@ -53,8 +53,8 @@ const GROUPS: readonly {
 
 /**
  * The drawer that lists every process of this WBM version (ADR 0055): those that are on, those that can be added with
- * the data the repository publishes, and those that are not available yet and why. A process an output turns on is not
- * here: it is chosen in Outputs.
+ * the data the repository publishes, and those that are not available yet and why. A process an output turns on is
+ * listed as On, marked From an output (it is changed in Outputs), so the On count is the Processes section's.
  * A search looks in names, init keys and what a process needs; the filters show one kind, each with its count. Add opens
  * the process's card in place (`ProcessAddCard`); nothing is written until that card's Add, which writes it and closes the drawer. It is a dialog: focus stays
  * in it, Escape closes it, and focus returns to the "Add a process" button.
@@ -87,6 +87,13 @@ export function ProcessesDrawer({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         className="sm:max-w-[720px]"
+        // Escape leaves an open Add card first; the drawer closes on the next one
+        onEscapeKeyDown={(event) => {
+          if (adding !== null) {
+            event.preventDefault();
+            setAdding(null);
+          }
+        }}
         onCloseAutoFocus={(event) => {
           if (opener?.isConnected) {
             event.preventDefault();

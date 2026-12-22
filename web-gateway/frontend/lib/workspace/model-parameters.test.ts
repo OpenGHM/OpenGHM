@@ -13,6 +13,7 @@ import {
   defaultDiffers,
   describeChanges,
   displayValue,
+  normalNumber,
   effectiveValue,
   hasCandidates,
   indexByPath,
@@ -46,6 +47,7 @@ import {
   TABLE_OTHER,
   TABLE_STATE,
   fakeModelParameters,
+  fakeParamField,
   fakeRunoffMaskTree,
   fakeStepTree,
   fakeSwitchOnTree,
@@ -602,5 +604,17 @@ describe("text typed for a number", () => {
   it("says text WBM cannot read (not ASCII) is refused, for any value", () => {
     expect(customValueProblem("café ☃ ok")).toMatch(/ASCII/);
     expect(customValueProblem("plain text")).toBeNull();
+  });
+});
+
+describe("a constant given to a dataset field is shown as the init writes it", () => {
+  const field = { ...fakeParamField("rootingDepth", { type: "dataset", edit_as: "number", unit: "mm", current: null }) };
+  it("normalises 00012, 1e3 and 1e-3, with the unit", () => {
+    expect(displayValue(field, "00012")).toBe("12 mm");
+    expect(displayValue(field, "1e3")).toBe("1000 mm");
+    expect(displayValue(field, "1e-3")).toBe("0.001 mm");
+    expect(displayValue(field, "12")).toBe("12 mm");
+    expect(normalNumber("00012")).toBe("12");
+    expect(normalNumber("/wbm/data/x.tif")).toBe("/wbm/data/x.tif");
   });
 });

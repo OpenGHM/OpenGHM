@@ -58,12 +58,12 @@ function changes(props: Partial<React.ComponentProps<typeof DraftChangesTab>> = 
 const row = (label: string) => screen.getByText(label, { selector: "dt" }).parentElement as HTMLElement;
 
 describe("DraftChangesTab: run settings", () => {
-  it("lists a changed run period under its step, with what the snapshot had and an Edit link to it", () => {
+  it("lists a changed run period under When, the section that edits it, with what the snapshot had and an Edit link to it", () => {
     const handlers = changes();
-    const line = row("Where and when");
+    const line = row("When");
     expect(within(line).getByText(/2001-03-01 → 2001-06-30/)).toBeTruthy();
     expect(within(line).getByText(/was: 2001-01-01 → 2001-12-31/)).toBeTruthy();
-    fireEvent.click(within(line).getByRole("button", { name: /Edit where and when/ }));
+    fireEvent.click(within(line).getByRole("button", { name: /Edit when/ }));
     expect(handlers.onEditStep).toHaveBeenCalledWith("when", "start");
     expect(within(row("Outputs")).getByText(/\+runoff/)).toBeTruthy();
   });
@@ -118,10 +118,13 @@ describe("DraftChangesTab: what the draft changes", () => {
 
     it("lists each parameter by its name and a readable value, with the key under it, once the tree is known", () => {
       withChanges({ status: "ready", tree: fakeModelParameters() });
-      const list = row("Land surface and soil");
-      expect(within(list).getByText("3 changed")).toBeTruthy();
-      expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      // a module is edited in Processes, the soil settings in Land surface and soil: each under its section
+      expect(within(row("Processes")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
         "Runoff from Glaciated Areas· switched offGlaciers",
+      ]);
+      const list = row("Land surface and soil");
+      expect(within(list).getByText("2 changed")).toBeTruthy();
+      expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
         "Infiltration method· HBVwbmParam.Infiltration",
         "Runoff storage limit· 500 mmwbmParam.maxRffStorage",
       ]);
@@ -141,7 +144,7 @@ describe("DraftChangesTab: what the draft changes", () => {
           },
         },
       });
-      const list = row("Land surface and soil");
+      const list = row("Processes");
       expect(within(list).getByText("3 changed")).toBeTruthy();
       expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
         "Runoff from Glaciated Areas· switched onGlaciers",
@@ -170,8 +173,8 @@ describe("DraftChangesTab: what the draft changes", () => {
         "Primary dataset· copy of merra2_prectotcorr_d.init, Var_Scale 95040, Units mm/dayMT_Precip.Primary= /wbm/data/climate/precip/merra2_prectotcorr_d.init",
         "Precipitation scale factor· 1.2MT_Precip.Scale",
       ]);
-      expect(within(row("Land surface and soil")).getByText("1 changed")).toBeTruthy();
-      expect(within(row("Land surface and soil")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect(within(row("Processes")).getByText("1 changed")).toBeTruthy();
+      expect(within(row("Processes")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
         "Glacier area fraction· copy of irrEfficiency.init (repaired)Glaciers.glArea= /wbm/data_init/irrigation/irrEfficiency.init",
       ]);
     });

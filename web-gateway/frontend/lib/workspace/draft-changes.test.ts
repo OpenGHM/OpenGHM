@@ -20,7 +20,7 @@ const parameters = (custom_params: JobParameters["custom_params"]): JobParameter
 
 describe("draftChanges", () => {
   it("has none for a draft that changes nothing", () => {
-    expect(draftChanges(ctx, parameters(null), null)).toEqual({ changes: [], byStep: [], run: [], modelInputs: false, count: 0 });
+    expect(draftChanges(ctx, parameters(null), null)).toEqual({ changes: [], byStep: [], sections: [], run: [], modelInputs: false, count: 0 });
   });
 
   it("counts a changed parameter and files it under the step that holds its key", () => {
@@ -30,6 +30,23 @@ describe("draftChanges", () => {
     expect(result.changes.map((c) => c.path)).toEqual(["wbmParam.alpha"]);
     expect(result.byStep).toHaveLength(1);
     expect(result.byStep[0].changes).toEqual(result.changes);
+  });
+
+  it("groups by the settings page's sections: a coefficient is under Model parameters, a land key under Land surface and soil, the period under When", () => {
+    const tree = fakeModelParameters();
+    const result = draftChanges(
+      ctx,
+      { ...parameters({ "wbmParam.alpha": "8", rootingDepth: "500" }), temporal_range_end: "2001-06-30" },
+      tree
+    );
+    const sections = Object.fromEntries(result.sections.map((s) => [s.id, s.changes.map((c) => c.path)]));
+    expect(sections.parameters).toEqual(["wbmParam.alpha"]);
+    expect(sections.land ?? []).not.toContain("wbmParam.alpha");
+    expect(result.sections.find((s) => s.id === "when")?.run.map((r) => r.field)).toEqual(["start"]);
+    expect(result.sections.map((s) => s.title)).toContain("Model parameters");
+    // in the page's order
+    const order = result.sections.map((s) => s.id);
+    expect(order.indexOf("when")).toBeLessThan(order.indexOf("parameters"));
   });
 
   it("files a key the tree does not place under Land surface and soil, and counts it", () => {

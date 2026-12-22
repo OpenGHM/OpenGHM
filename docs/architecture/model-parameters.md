@@ -545,6 +545,10 @@ checked against `images/wbm-tools-lite/wbm/model/wbm.pl` and `RIMS/WBM.pm`
 | `wbmParam.endorheicBuffer` | at least 0 | A distance in km; WBM takes it down to whole cells, at least one, so a negative value only hid an error |
 | `wbmParam.groundWatBETA` | at least 0 | A release rate: `baseFlow = storage * beta` is taken out of groundwater, so a negative value would add water from nothing. No upper bound: see below |
 | `DIN.luSub`, `DIN.luAgr` | 0 to 1 | Land-use fractions; WBM multiplies them by 100 to percent (`wbm.pl`, DIN block) |
+| `Impervious` (a constant) | 0 to 1 | The fraction of a cell that sheds its water as runoff; 0 means the module is off. A `range` on the module bounds its constant, which the tree serves on the module like a field's |
+
+One fraction is held by a cross rule (it reads two keys, not one): `din_land_fractions_sum` (error) refuses constant
+`DIN.luSub` and `DIN.luAgr` that add to more than 1, being shares of the same cell.
 
 Left without a bound: the upper end of `wbmParam.groundWatBETA`. It is a per-day share of the storage, and a value
 above 1 per day removes more than the storage holds, but WBM has no clip there and the sub-daily step

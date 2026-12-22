@@ -446,7 +446,7 @@ tree:
               doc: "Empty uses all land covers or crops, 'average' averages them, 'dominant' uses the dominant type of each cell. Read only together with LandCover or Irrigation." }
           - { module: land_cover_et, wbm: LandCover, no_category: true, name: "Land Cover-based ET", type: file, tier: advanced, editable: switch_off, accepts: [file], on_if: key_present,
               doc: "CSV file with a column named Description. Turns on land covers for the processes that use them. Only the spelling LandCover is read." }
-          - { module: impervious_surface_runoff, wbm: Impervious, subcategory: "Impervious surfaces", name: "Impervious Surface Runoff", type: dataset, tier: advanced, editable: switch_off, unit: fraction, fit: unit, accepts: [init, number, raster], on_if: key_present,
+          - { module: impervious_surface_runoff, wbm: Impervious, subcategory: "Impervious surfaces", name: "Impervious Surface Runoff", type: dataset, tier: advanced, editable: switch_off, unit: fraction, fit: unit, accepts: [init, number, raster], on_if: key_present, range: [0, 1],
               doc: "Static or time series. A static value is a number, raster or data .init; a time series only a data .init. 0 counts as off." }
       - group: glaciers
         label: "Glaciers"
@@ -513,7 +513,7 @@ tree:
       - group: open_water
         label: "Open water"
         children:
-          - { key: open_water_coeff, tier: advanced, wbm: wbmParam.openWtrCoeff, label: "Open-water evaporation coefficient", type: number, editable: true, default: 1,
+          - { key: open_water_coeff, tier: advanced, wbm: wbmParam.openWtrCoeff, label: "Open-water evaporation coefficient", type: number, editable: true, default: 1, min: 0,
               doc: "Open-water evaporation as a multiple of PET, used when no openWaterEvap dataset is given." }
           - module: open_water_flush_routing
             wbm: openWater
@@ -683,7 +683,7 @@ tree:
                       "22.1.1": "Share of irrigation application losses, after evaporation, that percolates to groundwater; the rest becomes surface runoff."
                   - { key: daily_irr, wbm: Irrigation.dailyIrr, label: "Irrigation demand mode", type: enum, editable: true, default: 0, options: {0: "By crop depletion factor", 1: Daily},
                       doc: "Not compatible with process-based irrigation efficiency." }
-                  - { key: app_rate_max, wbm: Irrigation.irrAppRate, label: "Maximum application rate", type: number, tier: advanced, editable: true, default: 50, unit: mm/day }
+                  - { key: app_rate_max, wbm: Irrigation.irrAppRate, label: "Maximum application rate", type: number, tier: advanced, editable: true, default: 50, unit: mm/day, min: 0 }
                   - { key: tech_delivery_file, wbm: Irrigation.IrrTechDeliveryFile, label: "Delivery technology file", type: file, tier: advanced, accepts: [file],
                       doc: "Delivery parameters for efficiency- or process-based modeling." }
                   - { key: tech_application_file, wbm: Irrigation.IrrTechApplicationFile, label: "Application technology file", type: file, tier: advanced, accepts: [file] }
@@ -698,11 +698,11 @@ tree:
                 children:
                   - { key: irr_area_growth, wbm: Irrigation.irrAreaGrwth, label: "Irrigated area growth rate", type: number, editable: true, default: 0, unit: "1/yr",
                       doc: "Recommended 0.01179274." }
-                  - { key: irr_growth_ref_year, wbm: Irrigation.irrGrwthRefYr, label: "Irrigated area reference year", type: int, editable: true,
+                  - { key: irr_growth_ref_year, wbm: Irrigation.irrGrwthRefYr, label: "Irrigated area reference year", type: int, editable: true, range: [1800, 2300],
                       doc: "Reference year, if the data is not a time series." }
                   - { key: crop_area_growth, wbm: Irrigation.crpAreaGrwth, label: "Crop area growth rate", type: number, editable: true, default: 0, unit: "1/yr",
                       doc: "Recommended 0.0023744." }
-                  - { key: crop_growth_ref_year, wbm: Irrigation.crpGrwthRefYr, label: "Crop area reference year", type: int, editable: true }
+                  - { key: crop_growth_ref_year, wbm: Irrigation.crpGrwthRefYr, label: "Crop area reference year", type: int, editable: true, range: [1800, 2300] }
           - { key: irr_gamma, tier: advanced, wbm: wbmParam.irrGm, label: "Soil moisture gamma (irrigation)", type: bool01, editable: true, default: 0,
               doc: "Soil moisture gamma function for irrigated crops." }
           - module: water_demand
@@ -750,7 +750,7 @@ tree:
                       doc: "Share of the service water that returns to the water cycle, for the two livestock use layers. WBM keeps it between 0.1 and 0.95. WBM 26.10.0 only." }
                   - { key: search_km, wbm: WaterDemand.StkSearchDist, label: "Livestock search distance", type: number, editable: true, default_from: Irrigation.IrrSearchDist, unit: km, empty_is_value: true,
                       doc: "Omitted when empty." }
-                  - { key: ref_year, wbm: WaterDemand.StkRefYear, label: "Livestock reference year", type: int, editable: true, default: 2005, empty_is_value: true,
+                  - { key: ref_year, wbm: WaterDemand.StkRefYear, label: "Livestock reference year", type: int, editable: true, default: 2005, range: [1800, 2300], empty_is_value: true,
                       doc: "Omitted when empty." }
       - group: infrastructure
         label: "Reservoirs and transfers"
@@ -1136,6 +1136,7 @@ cross_rules:
   - { id: block_table_columns, level: error, rule: "reservoirs or inter_basin_transfers is on -> the columns the block names (the type: column children, such as id, lon, lat) are in the header of its file after skip_lines lines; WBM reads the first column for a name it does not find" }
   - { id: msk_outputs_runoff_mask_pairing, level: error, rule: "at least one of dischMsk, runoffMsk, grndWtMsk is in outputs.output_variables.variables <=> source_water_by_land_area (the Runoff_mask block) is on" }
   - { id: din_outputs_din_block, level: error, rule: "any output name starts with DIN -> din_tracking is on (the DIN block is set, with lu_sub and lu_agr)" }
+  - { id: din_land_fractions_sum, level: error, rule: "din_tracking is on and DIN.luSub and DIN.luAgr are both constant numbers -> their sum is at most 1 (they are fractions of the same cell)" }
   - { id: din_block_without_output, level: warn, rule: "din_tracking is on and no output name starts with DIN: WBM ignores the block" }
   - { id: irr_outputs_without_irrigation, level: warn, rule: "an output name ends with _irr|_pst|_use|_rlt and irrigated_crops is off: WBM drops the variables silently" }
   - { id: pg_without_glaciers, level: warn, rule: "an output name ends with _pg and glaciated_area_runoff is off (the manual says glacier melt can only be tracked when glacier water is provided; WBM's behaviour is not established)" }

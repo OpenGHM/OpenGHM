@@ -233,7 +233,8 @@ def test_wyoming_on_the_global_network_adds_the_per_cell_difference():
 def test_a_network_smaller_than_the_snapshots_is_never_below_its_own_cost():
     own = ce.estimate(snapshot(), shape())
     smaller = ce.estimate(snapshot(), shape(network=MERRIMACK))
-    assert smaller.basis == "scaled_network"
+    # it is not "scaled": nothing was raised, the measured run is kept
+    assert smaller.basis == "network_not_larger"
     assert (smaller.cores, smaller.walltime, smaller.memory_bytes) == (own.cores, own.walltime, own.memory_bytes)
 
 

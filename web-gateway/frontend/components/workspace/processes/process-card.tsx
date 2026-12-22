@@ -81,12 +81,12 @@ export function ProcessCard({
         <span
           className={cn(
             BADGE,
-            entry.state === "on" && !entry.cancelled
+            entry.state === "on" && !entry.cancelled && !entry.derived
               ? "bg-success/10 text-success"
               : "bg-muted text-muted-foreground",
           )}
         >
-          {entry.state === "on" && !entry.cancelled ? "On" : "Off"}
+          {entry.derived ? "From an output" : entry.state === "on" && !entry.cancelled ? "On" : "Off"}
         </span>
       )}
     </li>

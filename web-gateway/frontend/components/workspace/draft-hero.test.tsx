@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 
 vi.mock("@/components/landing/header", () => ({ Header: () => null }));
 
-import { DraftHero, tabId, tabPanelId } from "@/components/workspace/draft-hero";
+import { DraftHero, crumbName, tabId, tabPanelId } from "@/components/workspace/draft-hero";
 import { WizardHelpProvider } from "@/components/workspace/wizard-help-context";
 
 afterEach(cleanup);
@@ -35,6 +35,16 @@ describe("DraftHero", () => {
     hero();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("My run");
     expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toContain("My run");
+  });
+
+  it("cuts a very long name with an ellipsis in the breadcrumb, and keeps all of it in the title", () => {
+    const long = "L".repeat(300);
+    expect(crumbName(long)).toBe(`${"L".repeat(60)}…`);
+    expect(crumbName("My run")).toBe("My run");
+    hero({ name: long });
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" }).textContent!;
+    expect(crumbs.length).toBeLessThan(100);
+    expect(crumbs).toContain("…");
   });
 
   it("gives the title the band's whole width: the buttons are not beside it", () => {

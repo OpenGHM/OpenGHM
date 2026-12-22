@@ -232,6 +232,7 @@ export function AllParametersDrawer({
       returnTo={ALL_PARAMETERS_ID}
       className="sm:max-w-[600px]"
       canApply={dirty && Object.keys(numberProblems).length === 0}
+      whyNot={Object.keys(numberProblems).length > 0 ? "Apply is off until the field marked in red is fixed." : null}
       onApply={() => onApply(staged, forks === null ? null : [...forks])}
       onClose={onClose}
     >

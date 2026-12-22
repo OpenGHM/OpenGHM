@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import type { HelpSection } from "@/lib/workspace/wizard-help";
 import { SettingRow, RowPill } from "@/components/workspace/setting-row";
+import { useRowWarning } from "@/components/workspace/row-notes";
 import { SettingDrawer } from "@/components/workspace/setting-drawer";
 import { cn } from "@/lib/utils";
 import { displayValue, effectiveValue, isChanged, type CustomParams, type ParamField } from "@/lib/workspace/model-parameters";
@@ -37,6 +38,8 @@ export function ChoiceSettingRow({
   onReset: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // what the checks warn about this key (a warning, not a refusal: the run still goes)
+  const warning = useRowWarning(field.path);
   const own = effectiveValue(field, custom);
   const defaultValue = field.default === null || field.default === undefined ? null : String(field.default);
   const shown = own ?? defaultValue;
@@ -58,6 +61,7 @@ export function ChoiceSettingRow({
         was={changed && !fromCode && snapshot !== null ? displayValue(field, snapshot) : null}
         changed={changed && !fromCode}
         error={error}
+        warning={error ? null : warning}
         onReset={changed ? onReset : null}
         action={{ label: "Change", onClick: () => setOpen(true), expanded: open }}
       />

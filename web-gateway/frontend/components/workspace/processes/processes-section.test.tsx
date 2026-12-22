@@ -17,6 +17,7 @@ import {
   fakeOnModuleDatasetTree,
   fakeSwitchOnTree,
   EVAP_ALT,
+  fakeReservoirsTree,
 } from "@/lib/workspace/fixtures";
 import {
   allModules,
@@ -378,19 +379,41 @@ describe("the Processes section: Add a process", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a process" }));
   const drawer = () => screen.getByRole("dialog", { name: "Add a process" });
 
+  it("finds a process by words in any order", () => {
+    section(fakeSwitchOnTree());
+    open();
+    fireEvent.change(within(drawer()).getByRole("searchbox", { name: "Search processes" }), {
+      target: { value: "surface impervious" },
+    });
+    expect(within(drawer()).getByText("Impervious surface runoff")).toBeTruthy();
+  });
+
+  it("closes the Add card on Escape first, the drawer on the next", () => {
+    section(fakeSwitchOnTree());
+    open();
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Add Runoff from Glaciated Areas" }));
+    expect(within(drawer()).getByRole("group", { name: "Runoff from Glaciated Areas" })).toBeTruthy();
+    fireEvent.keyDown(drawer(), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Add a process" })).toBeTruthy();
+    expect(within(drawer()).queryByRole("group", { name: "Runoff from Glaciated Areas" })).toBeNull();
+    fireEvent.keyDown(drawer(), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Add a process" })).toBeNull();
+  });
+
   it("lists every process of the version with a count in each filter, grouped by state", () => {
     section(withDerived(fakeSwitchOnTree()), {
       variables: ["discharge", "streamAge"],
     });
     open();
-    // Water age is on because of an output: it is not in this list
+    // Water age is on because of an output: it is listed as On, From an output, so the On count is the section's
     expect(
-      within(drawer()).getByText(/^All 4 processes\. /),
+      within(drawer()).getByText(/^All 5 processes\. /),
     ).toBeTruthy();
     const chip = (name: RegExp) =>
       within(drawer()).getByRole("button", { name });
-    expect(chip(/^All/).textContent).toContain("4");
-    expect(chip(/^On/).textContent).toContain("0");
+    expect(chip(/^All/).textContent).toContain("5");
+    expect(chip(/^On/).textContent).toContain("1");
+    expect(within(drawer()).getByText("From an output")).toBeTruthy();
     expect(chip(/^Can be added/).textContent).toContain("3");
     expect(within(drawer()).queryByRole("button", { name: /^Turned on by an output/ })).toBeNull();
     expect(chip(/^Not available yet/).textContent).toContain("1");
@@ -399,6 +422,7 @@ describe("the Processes section: Add a process", () => {
         .getAllByRole("heading", { level: 3 })
         .map((h) => h.textContent),
     ).toEqual([
+      "On1",
       "Can be added3",
       "Not available yet1",
     ]);
@@ -690,5 +714,20 @@ describe("the Processes section: the river routing method", () => {
   it("is not here: it is a row of Where and when", () => {
     section(fakeModelParameters());
     expect(screen.queryByRole("list", { name: "River routing" })).toBeNull();
+  });
+});
+
+describe("the Reservoirs drawer", () => {
+  it("says where the settings are instead of listing every one as Not set", () => {
+    const tree = fakeReservoirsTree();
+    const mod = allModules(tree.groups)[0];
+    mod.state = "on";
+    mod.switch_off = true;
+    mod.candidates![0].current = true;
+    section(tree, {});
+    fireEvent.click(screen.getByRole("button", { name: "Edit Reservoirs" }));
+    const drawer = screen.getByRole("dialog");
+    expect(within(drawer).getByRole("note").textContent).toMatch(/reads its settings .* from Hydrologically Consistent Dams Database v2\.0/);
+    expect(within(drawer).queryByText("Not set")).toBeNull();
   });
 });

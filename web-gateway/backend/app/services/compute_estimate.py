@@ -146,7 +146,7 @@ RUNOFF_MASK_FALLBACK_POLYGONS = 100
 #: box of the Global 5 arc-minute network, the largest the catalogue has.
 RUNOFF_MASK_FALLBACK_PIXELS = 7_516_800
 
-Basis = Literal["measured", "scaled_network", "network_not_estimated", "cells"]
+Basis = Literal["measured", "scaled_network", "network_not_larger", "network_not_estimated", "cells"]
 
 _RSS_RE = re.compile(r"^(\d+(?:\.\d+)?)([KMGT]?)$")
 _UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
@@ -411,7 +411,8 @@ def estimate(
             basis = "network_not_estimated"
         else:
             memory += max(0.0, BYTES_PER_CELL * max(0, shape.cells - shape.snapshot_cells))
-            basis = "scaled_network"
+            # a network with no more cells adds nothing: the run stays the snapshot's measured one, never scaled down
+            basis = "scaled_network" if shape.cells > shape.snapshot_cells else "network_not_larger"
     extra = job_script.post_processing_walltime(dict(snapshot)) if post_processing else None
     extra_seconds = job_script.parse_slurm_time(extra) if extra is not None else 0
     time = _total_time(snapshot, elapsed, reference_days, days, shape, extra_seconds)

@@ -20,7 +20,7 @@ import { chooseChange } from "@/lib/workspace/dataset-choices";
 import type { DatasetFork } from "@/lib/workspace/dataset-forks";
 import { cn } from "@/lib/utils";
 import { alsoSet, isFilled, stageAdd } from "@/lib/workspace/process-add";
-import { sentenceCase, requiredChoices } from "@/lib/workspace/process-list";
+import { sentenceCase, requiredChoices, sameColumnProblems } from "@/lib/workspace/process-list";
 
 /** The box every status icon of the card sits in: the height of the label's first line, so both states line up. */
 const ICON_BOX = "grid size-5 shrink-0 place-items-center rounded-full";
@@ -55,7 +55,7 @@ export function ProcessAddCard({
   const fields = requiredChoices(ctx.tree, mod, custom, ctx.coefficients);
   const left = fields.filter((f) => !isFilled(f, custom));
   // a number the draft typed that WBM would refuse (outside its bounds, or text the box could not read) is not added
-  const problems = changedNumberProblems(fields, custom);
+  const problems = { ...changedNumberProblems(fields, custom), ...sameColumnProblems(fields, custom) };
   const problem = fields.find((f) => problems[f.path] !== undefined);
   const also = alsoSet(ctx.tree, ctx.custom, custom, mod);
   const choose = left[0];

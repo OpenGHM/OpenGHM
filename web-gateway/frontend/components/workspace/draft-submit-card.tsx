@@ -437,6 +437,7 @@ export function DraftSubmitCard({
                 saved.parameters.forks,
                 saved.basis?.kind === "code"
               )}
+              tree={modelParameters?.status === "ready" ? modelParameters.tree : null}
               modelInputs={saved.model_input_ids}
               // a draft from a WBM code version has no snapshot list to differ from: every input is its own choice
               {...(saved.dataset_id && saved.basis?.kind !== "code" ? { datasetId: saved.dataset_id } : { baseModelInputs: [] })}

@@ -1,6 +1,13 @@
-import { customStep } from "@/lib/workspace/draft-checks";
+import { customAnchor, customStep } from "@/lib/workspace/draft-checks";
 import type { DraftContext, DraftLocal } from "@/lib/workspace/draft-state";
-import { DRAFT_STEPS, type DraftStep } from "@/lib/workspace/draft-wizard";
+import {
+  DRAFT_STEPS,
+  SETTINGS_SECTIONS,
+  sectionOfStep,
+  type Anchor,
+  type DraftStep,
+  type SectionId,
+} from "@/lib/workspace/draft-wizard";
 import { runsClimatology } from "@/lib/jobs/compute";
 import { listDiffers } from "@/lib/workspace/dataset-choices";
 import {
@@ -27,6 +34,10 @@ export interface DraftChanges {
   changes: ChangedEntry[];
   /** The same by the step that holds each key, in the steps' order, steps without a change left out. */
   byStep: { step: DraftStep; changes: ChangedEntry[] }[];
+  /** The same by the settings page's section (Where, Climate, When, Land surface and soil, Processes, Model parameters,
+   *  Outputs), in the page's order, sections without a change left out: the grouping the Changes tab and the Run
+   *  dialog use, so a parameter is named under the section where it is edited. */
+  sections: ChangeSection[];
   /** The run settings that differ from the snapshot's, in the order the settings page shows them. Empty for a
    *  draft from a WBM code version, which has no snapshot to differ from. */
   run: RunChange[];
@@ -35,6 +46,41 @@ export interface DraftChanges {
   /** How many: what the tab and the Run panel say. A dataset swapped for another repoints its parameters, so it
    *  is among them and the model inputs are not counted again. */
   count: number;
+}
+
+/** The changes of one section of the settings page. */
+export interface ChangeSection {
+  id: SectionId;
+  /** The section's name on the page ("Land surface and soil"). */
+  title: string;
+  /** What the section's Edit link names (`?step=`). */
+  anchor: Anchor;
+  run: RunChange[];
+  changes: ChangedEntry[];
+}
+
+/** The section of the settings page that edits a parameter key: where the page draws it (a calibration coefficient is
+ *  in Model parameters, a module and what is below it in Processes, a spin-up key in When), not the tree's group. */
+export const sectionOfPath = (path: string, tree: ModelParameters | null): SectionId =>
+  sectionOfStep(customAnchor([path], tree));
+
+/**
+ * `changes` and the run settings grouped by the section of the settings page that edits each, in the page's order,
+ * sections with nothing left out. The run period is in When, the output variables and post-processing in Outputs.
+ */
+export function changeSections(
+  changes: readonly ChangedEntry[],
+  run: readonly RunChange[],
+  tree: ModelParameters | null,
+): ChangeSection[] {
+  const runSection = (r: RunChange): SectionId => (r.field === "start" ? "when" : "outputs");
+  return SETTINGS_SECTIONS.map((section) => ({
+    id: section.id as SectionId,
+    title: section.label as string,
+    anchor: section.anchor as Anchor,
+    run: run.filter((r) => runSection(r) === section.id),
+    changes: changes.filter((c) => sectionOfPath(c.path, tree) === section.id),
+  })).filter((section) => section.run.length > 0 || section.changes.length > 0);
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
@@ -120,6 +166,7 @@ export function draftChanges(
   return {
     changes,
     byStep,
+    sections: changeSections(changes, run, tree),
     run,
     modelInputs,
     count: changes.length + run.length + (modelInputs ? 1 : 0),

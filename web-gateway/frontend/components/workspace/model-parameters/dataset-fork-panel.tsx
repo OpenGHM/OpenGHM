@@ -134,13 +134,16 @@ export function DatasetForkPanel({
   const factorBad = factor.trim() !== "" && product === null;
   const factorId = `${id}-factor`;
 
-  // Text that is no number leaves Var_Scale as it was, and is flagged under the box.
+  // Text that is no number is kept as Var_Scale itself, so the copy is invalid (Apply stays off, as for a bad
+  // Var_Scale) and both boxes flag it: the factor is never dropped silently.
   const multiply = (text: string) => {
     const made = scaleFromFactor(originalScale, text);
-    const nextScale = text.trim() === "" ? "" : (made ?? scale);
+    const nextScale = text.trim() === "" ? "" : (made ?? text.trim());
     const kept = nextScale !== scale ? write("Var_Scale", nextScale) : set;
     setTyped({ text, scale: kept.Var_Scale ?? "" });
   };
+
+  const blocked = factorBad || FORK_KEYS.some((key) => forkValueProblem(key, set[key] ?? "") !== null);
 
   return (
     <div
@@ -261,6 +264,11 @@ export function DatasetForkPanel({
           );
         })}
       </div>
+      {blocked && (
+        <p role="alert" className="text-[13px] font-medium text-destructive">
+          Fix the value marked above before using this dataset.
+        </p>
+      )}
     </div>
   );
 }

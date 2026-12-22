@@ -87,6 +87,29 @@ export function customAnchor(paths: readonly string[], tree: ModelParameters | n
   return FIELD_STEP.custom;
 }
 
+/**
+ * A dataset coverage finding as a person would say it. The backend names the dataset by its code and the init key that
+ * reads it, and the file by its container path ("The dataset glacier_RDI40_6min_1981_m read by Glaciers.glMelt has no file
+ * for 1981-01-01: /wbm/data/glaciers/glacier_RDI40_6min_1981_m.nc is not in the snapshot's model inputs. Its files run
+ * up to 1980-12-31."): the field's own name stands for both ("Glacier runoff has no file for 1981-01-01. Its files run
+ * up to 1980-12-31."), one sentence for each dataset. A message of another shape is returned as it is.
+ */
+export function readableCoverage(message: string, tree: ModelParameters | null): string {
+  const found = /^The dataset (\S+) read by (\S+?)(?: \([^)]*\))? has no (file|data) (for|at its Start_Date) (.+?)(?:: ([\s\S]*))?$/.exec(message);
+  if (!found) return message;
+  const [, code, key, what, how, when, rest] = found;
+  const node = tree ? indexByPath(tree).get(key) : undefined;
+  // a dataset field is named by what it holds ("Glacier runoff", the subcategory of its datasets), as its row is, not by its role ("Primary dataset")
+  const label = node ? (node.kind === "module" ? node.name : (node.candidates?.find((c) => c.subcategory)?.subcategory ?? node.label)) : `The dataset ${code}`;
+  if (how === "for") {
+    // "<path> is not in the snapshot's model inputs. Its files run up to D." / "it covers SPAN."
+    const tail = rest?.replace(/^\S+ is not in the snapshot's model inputs\.\s*/, "").trim() ?? "";
+    return `${label} has no ${what} for ${when}.${tail ? ` ${tail.replace(/^it covers/, "It covers")}` : ""}`;
+  }
+  // at its Start_Date: WBM opens the first file to read the grid
+  return `${label} has no file at its start ${when}, and WBM opens it to read the grid.`;
+}
+
 /** The errors among the checks as problems the submit card lists: each with a Fix link
  *  to the field that mends it, or none when no field does. */
 export function checkProblems(
@@ -100,6 +123,7 @@ export function checkProblems(
       const text = requiredProblemText(error.paths[0] ?? "", error.message, tree);
       return { step: customAnchor(error.paths, tree), label: text.label, message: text.message };
     }
+    const said = readableCoverage(error.message, tree);
     const field = checkField(error.paths, customParams);
     if (field === "custom") {
       // The backend refuses a key with a bare message ("Must be between 0 and 1."): with two keys refused, the lines
@@ -107,10 +131,10 @@ export function checkProblems(
       const named = error.rule === INVALID_CUSTOM_PARAMS && error.paths.length === 1 ? error.paths[0] : null;
       const node = named !== null && tree ? indexByPath(tree).get(named) : undefined;
       const label = named === null ? undefined : node ? (node.kind === "module" ? node.name : node.label) : named;
-      return { field, step: customAnchor(error.paths, tree), message: error.message, ...(label ? { label } : {}) };
+      return { field, step: customAnchor(error.paths, tree), message: said, ...(label ? { label } : {}) };
     }
-    if (field) return { field, step: FIELD_STEP[field], message: error.message };
-    return { step: customAnchor(error.paths, tree), message: error.message };
+    if (field) return { field, step: FIELD_STEP[field], message: said };
+    return { step: customAnchor(error.paths, tree), message: said };
   });
 }
 
@@ -132,9 +156,12 @@ const EMPTY_LIST_WORDS = [
 
 /** What the checks say about the run period, one text for each date input: the messages of
  *  the findings that concern that date, joined. Null when nothing does. */
-export function dateMessages(findings: readonly CheckFinding[]): { start: string | null; end: string | null } {
+export function dateMessages(
+  findings: readonly CheckFinding[],
+  tree: ModelParameters | null = null
+): { start: string | null; end: string | null } {
   const about = (path: string) => {
-    const messages = findings.filter((f) => f.paths.includes(path)).map((f) => f.message);
+    const messages = findings.filter((f) => f.paths.includes(path)).map((f) => readableCoverage(f.message, tree));
     return messages.length > 0 ? messages.join(" ") : null;
   };
   return { start: about(RUN_START), end: about(RUN_END) };

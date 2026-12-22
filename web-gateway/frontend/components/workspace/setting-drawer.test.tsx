@@ -129,6 +129,33 @@ describe("the drawer of a setting", () => {
     expect(onApply).toHaveBeenCalledTimes(1);
   });
 
+  it("opens on the checked radio of a list of choices, not the first", async () => {
+    render(
+      <SettingDrawer title="Pick" returnTo="row-1" onApply={() => {}} onClose={() => {}}>
+        <div role="radiogroup" aria-label="Choice">
+          <input type="radio" name="c" aria-label="One" />
+          <input type="radio" name="c" aria-label="Two" defaultChecked />
+        </div>
+      </SettingDrawer>
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Two")));
+  });
+
+  it("says in its footer why Apply is off when the caller gives a reason, and only while it is off", () => {
+    const { rerender } = render(
+      <SettingDrawer title="Pick" canApply={false} whyNot="Fix the red field." onApply={() => {}} onClose={() => {}}>
+        <input aria-label="Value" />
+      </SettingDrawer>
+    );
+    expect(screen.getByRole("status").textContent).toBe("Fix the red field.");
+    rerender(
+      <SettingDrawer title="Pick" canApply whyNot="Fix the red field." onApply={() => {}} onClose={() => {}}>
+        <input aria-label="Value" />
+      </SettingDrawer>
+    );
+    expect(screen.queryByText("Fix the red field.")).toBeNull();
+  });
+
   it("leaves Enter on a button alone", () => {
     const onApply = vi.fn();
     render(<Harness onApply={onApply} />);

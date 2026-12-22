@@ -72,8 +72,8 @@ export const MAX_SPINUP_LOOPS = 50;
  */
 export function fieldsProblem(path: string, value: string | null): string | null {
   if (path !== "Spinup.Loops" || value === null) return null;
-  // an emptied box is no count: the spin-up would silently be off, so it is asked for (0 says "no spin-up")
-  if (value.trim() === "") return "Enter the number of spin-up loops, or 0 for no spin-up.";
+  // an emptied box is the key removed from the init ("Remove from init", or clearing the box): WBM's default, 0 loops, applies
+  if (value.trim() === "") return null;
   const n = Number(value.trim());
   if (!Number.isFinite(n)) return null;
   if (n < 0) return "The number of spin-up loops cannot be negative. Use 0 for no spin-up.";

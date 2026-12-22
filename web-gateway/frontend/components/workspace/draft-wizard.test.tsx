@@ -862,8 +862,9 @@ describe("model parameters are saved like the run period", () => {
       job: { ...JOB, parameters: { ...JOB.parameters, custom_params: { "wbmParam.alpha": "7" } } },
     });
     fireEvent.click(tab("Changes"));
-    // each step that holds a change has a line of its own, named as the step is
-    const row = (await screen.findByText("Land surface and soil", { selector: "dt" })).closest("div")!;
+    // each section that holds a change has a line of its own, named as the settings page names it: a calibration
+    // coefficient is edited in Model parameters
+    const row = (await screen.findByText("Model parameters", { selector: "dt" })).closest("div")!;
     await waitFor(() => expect(within(row).getByText("Soil moisture drying coefficient")).toBeTruthy());
     expect(within(row).getByText("wbmParam.alpha")).toBeTruthy();
     expect(screen.queryByText(/can't run yet/)).toBeNull();

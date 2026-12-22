@@ -97,10 +97,50 @@ describe("the fields drawer on text that is not a number", () => {
     expect(onApply).toHaveBeenCalledWith({ "wbmParam.alpha": "3" });
   });
 
-  it("holds Apply for an emptied spin-up loops box, with a message", () => {
-    drawer({ ...loops, current: "1", min: 0, max: 5 });
-    fireEvent.change(screen.getByLabelText("Spin-up loops"), { target: { value: "" } });
-    expect(screen.getByText("Enter the number of spin-up loops, or 0 for no spin-up.")).toBeTruthy();
+  it("lets Remove from init (an empty box) be applied: WBM's default applies, and the box is not called invalid", () => {
+    const onApply = drawer({ ...loops, current: "1", min: 0, max: 5, required: false });
+    fireEvent.click(screen.getByRole("button", { name: "Remove from init: Spin-up loops" }));
+    expect(screen.getByText(/Removed from the init/)).toBeTruthy();
+    expect(screen.queryByText(/Enter the number of spin-up loops/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onApply).toHaveBeenCalledWith({ "Spinup.Loops": "" });
+  });
+});
+
+describe("a disabled Apply says why", () => {
+  const alpha = allFields(fakeModelParameters().groups).find((f) => f.path === "wbmParam.alpha")!;
+  const either: ParamField = {
+    ...alpha,
+    path: "wbmParam.infiltrFrac",
+    label: "Groundwater infiltration fraction",
+    type: "dataset",
+    edit_as: "number",
+    min: 0,
+    max: 1,
+    current: "/wbm/data_init/a.init",
+    candidates: null,
+  };
+
+  it("says in the footer that a number too large to hold is why Apply is off, for a plain number and a dataset-or-number", () => {
+    drawer({ ...alpha, current: "5", min: 0, min_exclusive: true });
+    fireEvent.change(screen.getByLabelText("Soil moisture drying coefficient"), { target: { value: "1e400" } });
+    expect(screen.getByText("The number is too large.")).toBeTruthy();
+    expect(screen.getByText(/Apply is off until the field marked in red is fixed/)).toBeTruthy();
+    cleanup();
+    drawer(either);
+    fireEvent.change(screen.getByLabelText(/Groundwater infiltration fraction/), { target: { value: "1e400" } });
+    expect(screen.getByText("The number is too large.")).toBeTruthy();
+    expect(screen.getByText(/Apply is off until the field marked in red is fixed/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says an emptied dataset-or-number box leaves nothing to apply", () => {
+    drawer(either);
+    const box = screen.getByLabelText(/Groundwater infiltration fraction/);
+    fireEvent.change(box, { target: { value: "0.4" } });
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(box, { target: { value: "" } });
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/an empty box keeps the dataset it had/)).toBeTruthy();
   });
 });

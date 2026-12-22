@@ -8,6 +8,7 @@ import {
   advancedTotal,
   type ProcessFieldsContext,
 } from "@/components/workspace/processes/process-fields";
+import { sameColumnProblems } from "@/lib/workspace/process-list";
 import { forksHaveProblems, withTrimmedUnits, type DatasetFork } from "@/lib/workspace/dataset-forks";
 import {
   allFields,
@@ -62,6 +63,10 @@ export function ProcessSettingsDrawer({
         forks: forks === undefined ? now.forks : forks,
       })),
   };
+  // A module whose key holds a descriptor's path (`Reservoirs`) has its settings in that file, which the gateway does not
+  // read: listing them would only say "Not set". The drawer says where they are instead.
+  const descriptor = mod.candidates?.[0]?.kind === "block" ? (mod.candidates.find((c) => c.current) ?? null) : null;
+  const fromDescriptor = mod.candidates?.[0]?.kind === "block";
   const dirty =
     JSON.stringify(staged.custom ?? null) !==
       JSON.stringify(ctx.custom ?? null) ||
@@ -77,6 +82,7 @@ export function ProcessSettingsDrawer({
       canApply={
         dirty &&
         Object.keys(changedNumberProblems(allFields(nodes), staged.custom)).length === 0 &&
+        Object.keys(sameColumnProblems(allFields(nodes), staged.custom)).length === 0 &&
         !forksHaveProblems(staged.forks)
       }
       onApply={() =>
@@ -87,13 +93,20 @@ export function ProcessSettingsDrawer({
       }
       onClose={onClose}
     >
+      {fromDescriptor && (
+        <p role="note" className="text-[14px] leading-normal text-muted-foreground">
+          {mod.name} reads its settings (the file, its columns, the search distance) from{" "}
+          {descriptor ? <span className="font-medium text-foreground">{descriptor.name}</span> : "its descriptor"}, a
+          file of the model input. The run uses it as it is, so they are not listed or changed here.
+        </p>
+      )}
       <ShowAdvancedSwitch
         checked={showAdvanced}
-        total={advancedTotal(nodes, ctx)}
+        total={fromDescriptor ? 0 : advancedTotal(nodes, ctx)}
         onChange={setShowAdvanced}
       />
       <ProcessFields
-        nodes={nodes}
+        nodes={fromDescriptor ? [] : nodes}
         own={own}
         parent={mod.key}
         ctx={staging}

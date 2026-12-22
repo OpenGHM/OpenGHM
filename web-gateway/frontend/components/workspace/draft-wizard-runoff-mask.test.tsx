@@ -193,7 +193,7 @@ describe("a new snapshot draft that adds source water tracking by land area", ()
     });
   });
 
-  it("writes nothing until Add: the choices are staged on the card, and the Changes tab lists them under Outputs once added", async () => {
+  it("writes nothing until Add: the choices are staged on the card, and the Changes tab lists them under Processes, where the process is edited, once added", async () => {
     const card = await openRunoffMask();
     pick(card, POLYGON_ID, "Other mask");
     fireEvent.change(within(card).getByLabelText("ID column"), { target: { value: "ID" } });
@@ -202,7 +202,7 @@ describe("a new snapshot draft that adds source water tracking by land area", ()
     fireEvent.click(addButton());
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
-    const dt = await screen.findByText("Outputs", { selector: "dt" });
+    const dt = await screen.findByText("Processes", { selector: "dt" });
     expect((dt.parentElement as HTMLElement).textContent).toContain("Other mask");
   });
 });

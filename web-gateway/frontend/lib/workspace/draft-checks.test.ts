@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CheckFinding } from "@/lib/jobs/types";
-import { checkField, checkProblems, customAnchor, customStep, dateMessages, withoutRepeats } from "./draft-checks";
-import { fakeParamField } from "./fixtures";
-import { changedPaths, type ModelParameters } from "./model-parameters";
+import { checkField, checkProblems, customAnchor, customStep, dateMessages, readableCoverage, withoutRepeats } from "./draft-checks";
+import { fakeModelParameters, fakeParamField } from "./fixtures";
+import { allFields, changedPaths, type ModelParameters } from "./model-parameters";
 
 /** A tree whose top-level groups are steps and whose fields are the given init key paths (ADR 0052). */
 const treeOf = (steps: Record<string, string[]>): ModelParameters => ({
@@ -236,5 +236,48 @@ describe("withoutRepeats", () => {
   it("keeps a problem of the same field that says something else", () => {
     const other = { ...own, message: "Output variables must be names." };
     expect(withoutRepeats([own], [other])).toEqual([own, other]);
+  });
+});
+
+describe("readableCoverage", () => {
+  const tree = fakeModelParameters();
+  const RAW =
+    "The dataset glacier_RDI40_6min_1981_m read by Glaciers.glMelt has no file for 1981-01-01: " +
+    "/wbm/data/glaciers/glacier_RDI40_6min_1981_m.nc is not in the snapshot's model inputs. Its files run up to 1980-12-31.";
+
+  it("names the dataset by what its field holds, with no container path and no dataset code", () => {
+    expect(readableCoverage(RAW, tree)).toBe("Glacier melt has no file for 1981-01-01. Its files run up to 1980-12-31.");
+  });
+
+  it("names a dataset field by the subcategory of its datasets when they have one, as its row does", () => {
+    const named = structuredClone(tree);
+    const field = allFields(named.groups).find((f) => f.path === "Glaciers.glMelt")!;
+    field.candidates = [{ ...(field.candidates?.[0] ?? ({ value: "x", label: "x", disabled: null } as never)), subcategory: "Glacier runoff" }];
+    expect(readableCoverage(RAW, named)).toBe("Glacier runoff has no file for 1981-01-01. Its files run up to 1980-12-31.");
+  });
+
+  it("says a date the dataset does not cover and what it covers, and the first file WBM needs", () => {
+    expect(
+      readableCoverage("The dataset g read by Glaciers.glMelt has no data for 1975-01-01: it covers Jan 1980 \u2013 Dec 2012.", tree)
+    ).toBe("Glacier melt has no data for 1975-01-01. It covers Jan 1980 \u2013 Dec 2012.");
+    expect(
+      readableCoverage(
+        "The dataset g read by Glaciers.glMelt has no file at its Start_Date (1980-01-01): WBM opens /wbm/x.nc when it starts, to read the grid, and it is not in the snapshot's model inputs.",
+        tree
+      )
+    ).toBe("Glacier melt has no file at its start (1980-01-01), and WBM opens it to read the grid.");
+  });
+
+  it("leaves another message, and a key the tree does not have, as the dataset's code", () => {
+    expect(readableCoverage("Output_vars is empty.", tree)).toBe("Output_vars is empty.");
+    expect(readableCoverage(RAW.replace("Glaciers.glMelt", "Nope.key"), tree)).toMatch(/^The dataset glacier_RDI40_6min_1981_m has no file for 1981-01-01\./);
+  });
+
+  it("is said in the date fields and the submit problems, one sentence for each dataset", () => {
+    const two = [finding(["MT_Code_Name.Run_Start"], RAW), finding(["MT_Code_Name.Run_Start"], RAW.replace("glMelt", "glRatio"))];
+    const text = dateMessages(two, tree).start!;
+    expect(text).not.toContain("/wbm/");
+    expect(text).toContain("Glacier melt has no file for 1981-01-01. Its files run up to 1980-12-31.");
+    expect(checkProblems([finding(["MT_Code_Name.Run_Start"], RAW)], null, tree)[0]!.message).not.toContain("/wbm/");
   });
 });

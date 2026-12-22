@@ -48,6 +48,28 @@ function panel(props: Partial<Parameters<typeof DatasetForkPanel>[0]> = {}) {
   return { onChange, ...view };
 }
 
+/** The panel with its copy held by the test, as a row holds it. */
+function controlled(initial: DatasetFork | null = null) {
+  const onChange = vi.fn();
+  function Held() {
+    const [fork, setFork] = useState<DatasetFork | null>(initial);
+    return (
+      <DatasetForkPanel
+        datasetId="snap-1"
+        path="MT_Precip.Primary"
+        original={FORK_PRECIP_INIT}
+        fork={fork}
+        onChange={(next) => {
+          onChange(next);
+          setFork(next);
+        }}
+      />
+    );
+  }
+  render(<Held />);
+  return { onChange };
+}
+
 describe("isDataInit", () => {
   it("is true for a data init under /wbm/data or /wbm/data_init, and for nothing else", () => {
     expect(isDataInit(FORK_PRECIP_INIT)).toBe(true);
@@ -267,12 +289,13 @@ describe("the multiplier of Var_Scale", () => {
     expect(multiplier().value).toBe("0.5");
   });
 
-  it("keeps what is typed while it is not yet a number, and flags it, leaving Var_Scale alone", async () => {
-    const { onChange } = await open();
+  it("keeps what is typed while it is not yet a number, flags it, and makes the copy invalid so Apply stays off", async () => {
+    const { onChange } = controlled({ path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "95040" } });
+    await waitFor(() => expect(screen.getByText("86400")).toBeTruthy());
     fireEvent.change(multiplier(), { target: { value: "1e" } });
     expect(multiplier().value).toBe("1e");
     expect(multiplier().getAttribute("aria-invalid")).toBe("true");
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith({ path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "1e" } });
   });
 });
 
@@ -342,11 +365,19 @@ describe("Units and the multiplier of a copy", () => {
   });
 
   it("says text in the multiplier is not a number, and does not make it a Var_Scale of 0", async () => {
-    const { onChange } = panel({ fork: { path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "95040" } } });
+    const { onChange } = controlled({ path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "95040" } });
     await waitFor(() => expect(screen.getByText("86400")).toBeTruthy());
     fireEvent.change(screen.getByLabelText(/Or set Var_Scale to the original times/), { target: { value: "abc" } });
     expect(screen.getAllByText("Use a number like 1.1 or 2e-3.").length).toBeGreaterThan(0);
     expect(screen.getByLabelText(/Or set Var_Scale to the original/).getAttribute("aria-invalid")).toBe("true");
-    expect(onChange).not.toHaveBeenCalled();
+    // The text is kept as Var_Scale so the copy is invalid and Apply stays off (forksHaveProblems), not dropped.
+    expect(onChange).toHaveBeenLastCalledWith({ path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Var_Scale: "abc" } });
+  });
+
+  it("says why a 500-character Units blocks the copy", async () => {
+    panel({ fork: { path: "MT_Precip.Primary", original: FORK_PRECIP_INIT, set: { Units: "m".repeat(500) } } });
+    await waitFor(() => expect(screen.getByText("86400")).toBeTruthy());
+    expect(screen.getByText("At most 256 characters.")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/Fix the value marked above/);
   });
 });

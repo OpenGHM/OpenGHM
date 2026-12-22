@@ -24,6 +24,7 @@ import {
   allFields,
   allModules,
   derivedModuleOn,
+  effectiveValue,
   hasCandidates,
   isColumnField,
   isConstantForDataset,
@@ -120,8 +121,8 @@ export function ownDatasetField(mod: ParamModule): ParamField | null {
     default: null,
     unit: null,
     options: null,
-    min: null,
-    max: null,
+    min: mod.min ?? null,
+    max: mod.max ?? null,
     calibration: null,
     calibration_source: null,
     show_if: null,
@@ -245,12 +246,30 @@ export function processCounts(entries: readonly ProcessEntry[]): Record<ProcessF
 
 /** The entries a search and a filter leave: the search looks in the name, the init key and what it needs or says. */
 export function filterProcesses(entries: readonly ProcessEntry[], filter: ProcessFilter, query: string): ProcessEntry[] {
-  const q = query.trim().toLowerCase();
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return entries.filter((entry) => {
     if (filter !== "all" && filterOf(entry.state) !== filter) return false;
-    if (q === "") return true;
-    return [entry.name, entry.mod?.path, entry.mod?.key, entry.derived?.key, entry.needs, entry.reason, entry.doc].some(
-      (text) => text != null && text.toLowerCase().includes(q)
-    );
+    if (words.length === 0) return true;
+    const texts = [entry.name, entry.mod?.path, entry.mod?.key, entry.derived?.key, entry.needs, entry.reason, entry.doc]
+      .filter((text): text is string => text != null)
+      .map((text) => text.toLowerCase());
+    // every word must be somewhere in the entry, in any order
+    return words.every((word) => texts.some((text) => text.includes(word)));
   });
+}
+
+/** The column of a polygon table that holds the IDs (`colID`) and the one that holds the names (`colName`) must differ:
+ *  WBM leaves the ID column out of the attributes it looks names up in. The message, by the path of the name column,
+ *  when the draft picks the same one for both (the backend's `runoff_mask_columns` refuses it too). */
+export function sameColumnProblems(fields: readonly ParamField[], custom: CustomParams | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of fields) {
+    if (!name.path.endsWith(".colName")) continue;
+    const id = fields.find((f) => f.path === `${name.path.slice(0, -".colName".length)}.colID`);
+    if (!id) continue;
+    const a = (effectiveValue(id, custom) ?? "").trim();
+    const b = (effectiveValue(name, custom) ?? "").trim();
+    if (a !== "" && a === b) out[name.path] = `Choose a column other than the ID column (${a}).`;
+  }
+  return out;
 }

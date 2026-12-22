@@ -20,6 +20,7 @@ import { processRowId } from "@/components/workspace/processes/process-row";
 import { ProcessesSection } from "@/components/workspace/processes/processes-section";
 import { RunPanel } from "@/components/workspace/run-panel";
 import { DraftModelInputsProvider } from "@/components/workspace/draft-model-inputs";
+import { RowNotesProvider, warningsByPath } from "@/components/workspace/row-notes";
 import { ShowAdvancedProvider } from "@/components/workspace/settings-advanced";
 import { SettingsNav } from "@/components/workspace/settings-nav";
 import { RevealProvider, type RevealRequest } from "@/components/workspace/settings-reveal";
@@ -240,6 +241,7 @@ export function DraftSettingsPage({
   const continueTo = useCallback((next: Essential) => {
     if (!revealSetting(next.rowId, { open: true })) scrollToStep(ESSENTIAL_ANCHOR[next.id]);
   }, []);
+  const rowNotes = useMemo(() => (checks.status === "ready" ? warningsByPath(checks.warnings) : {}), [checks]);
   const treeProps = {
     ctx,
     datasetId,
@@ -258,6 +260,7 @@ export function DraftSettingsPage({
     <SettingsPageProvider value>
       <ShowAdvancedProvider value={{ showAdvanced, setShowAdvanced }}>
       <DraftModelInputsProvider value={local.modelInputIds}>
+      <RowNotesProvider value={rowNotes}>
       <RevealProvider value={request}>
       <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-5 xl:grid-cols-[200px_minmax(0,1fr)_320px]">
         <div
@@ -300,7 +303,7 @@ export function DraftSettingsPage({
                 customErrors={rowErrors}
                 customError={wholeSetError("region_period")}
                 startRefusal={startRefusal}
-                checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
+                checks={checks.status === "ready" ? dateMessages(checks.errors, tree) : undefined}
                 estimate={estimate}
                 modelParameters={modelParameters}
                 onRetryModelParameters={onRetryModelParameters}
@@ -324,7 +327,7 @@ export function DraftSettingsPage({
                 customErrors={rowErrors}
                 customError={wholeSetError("region_period")}
                 startRefusal={startRefusal}
-                checks={checks.status === "ready" ? dateMessages(checks.errors) : undefined}
+                checks={checks.status === "ready" ? dateMessages(checks.errors, tree) : undefined}
                 estimate={estimate}
                 modelParameters={modelParameters}
                 onRetryModelParameters={onRetryModelParameters}
@@ -463,6 +466,7 @@ export function DraftSettingsPage({
       </div>
       <SettingsSearch open={searchOpen} onOpenChange={onSearchOpenChange} index={searchIndex} onPick={pick} />
       </RevealProvider>
+      </RowNotesProvider>
       </DraftModelInputsProvider>
       </ShowAdvancedProvider>
       {/* Below xl the Run panel follows the sections: this bar keeps its verdict and a way to it in reach. */}

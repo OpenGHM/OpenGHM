@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { pathWithQuery } from "@/lib/auth-redirect";
 import { isUnauthorizedError, redirectToSignIn, workspaceSession } from "@/lib/auth-guard";
@@ -12,6 +13,7 @@ import { WizardLayout } from "@/components/workspace/wizard-layout";
 import { fetchJobs } from "@/lib/jobs/actions";
 import { fetchModelInputIds, fetchSnapshots } from "@/lib/repository/actions";
 import { parsePickerFilters, toURLSearchParams } from "@/lib/repository/url-filters";
+import { clampedQuery } from "@/lib/workspace/clamp-page";
 import type { CatalogueResponse } from "@/lib/repository/types";
 
 export const metadata: Metadata = { title: "Choose a snapshot | OpenGHM" };
@@ -49,6 +51,10 @@ export default async function ChooseSnapshotPage({
   }
 
   const [data, modelInputIds] = await Promise.all([snapshotsRead, modelInputIdsRead]);
+
+  // a page past the last one is the last page, not a count above "nothing published" with no pager
+  const clamped = clampedQuery(rawParams, filters.page, data);
+  if (clamped) redirect(pathWithQuery("/workspace/new/snapshots", clamped));
 
   return (
     <div className="flex min-h-screen flex-col">

@@ -16,7 +16,8 @@ import { describeBytes, storageLine } from "@/lib/jobs/storage";
 import type { ActionFailure, ComputeEstimate, PostProcessingChoice, StorageCheck } from "@/lib/jobs/types";
 import { ChangeList } from "@/components/workspace/model-parameters/change-list";
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
-import type { ChangedEntry } from "@/lib/workspace/model-parameters";
+import type { ChangedEntry, ModelParameters } from "@/lib/workspace/model-parameters";
+import { changeSections } from "@/lib/workspace/draft-changes";
 
 /** The words a person reads when a submit does not go through. The backend's
  *  own `message` is kept where it is already plain and carries the detail
@@ -89,6 +90,7 @@ export function SubmitSummary({
   variables,
   output = "standard",
   changes = [],
+  tree = null,
   modelInputs = null,
   baseModelInputs,
   datasetId,
@@ -109,6 +111,9 @@ export function SubmitSummary({
   output?: PostProcessingChoice;
   /** `describeChanges` of the draft's `custom_params` and dataset copies; empty, no row. */
   changes?: readonly ChangedEntry[];
+  /** The snapshot's parameter tree: with it the changes are listed under the settings page's sections (Land surface and
+   *  soil, Model parameters), without it as one row. */
+  tree?: ModelParameters | null;
   /** The run's own list of model inputs (ADR 0046), drawn when it differs from `baseModelInputs`. */
   modelInputs?: readonly string[] | null;
   /** The snapshot's own list, to tell what the draft changed. */
@@ -152,12 +157,20 @@ export function SubmitSummary({
             <ModelInputChanges ids={modelInputs} base={baseModelInputs} datasetId={datasetId} />
           </SummaryRow>
         )}
-        {changes.length > 0 && (
-          <SummaryRow label="Model parameters">
-            {changes.length} changed
-            <ChangeList changes={changes} />
-          </SummaryRow>
-        )}
+        {changes.length > 0 &&
+          (tree
+            ? changeSections(changes, [], tree).map((section) => (
+                <SummaryRow key={section.id} label={section.title}>
+                  {section.changes.length} changed
+                  <ChangeList changes={section.changes} />
+                </SummaryRow>
+              ))
+            : (
+                <SummaryRow label="Model parameters">
+                  {changes.length} changed
+                  <ChangeList changes={changes} />
+                </SummaryRow>
+              ))}
         <SummaryRow label="Cores">
           {estimate ? estimate.cores : (cores ?? "Not known")}
           <Recommendation show={estimate !== null}>{estimate && describeEstimateMemory(estimate)}</Recommendation>

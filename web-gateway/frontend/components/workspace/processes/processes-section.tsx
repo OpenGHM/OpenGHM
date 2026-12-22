@@ -74,7 +74,9 @@ export function ProcessesSection({
   const forks = parameters.forks ?? null;
   // an output written monthly only turns on what a daily one does (WBM 26.10.0 adds `Output_vars_m` to `Output_vars`)
   const monthly = monthlyNames(monthlyField(tree), custom);
-  const written = useMemo(() => allOutputNames(parameters.variables, monthly), [parameters.variables, monthly.join(" ")]);
+  const monthlyKey = monthly.join(" ");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `monthly` is a new array each render; its names are the key
+  const written = useMemo(() => allOutputNames(parameters.variables, monthly), [parameters.variables, monthlyKey]);
   const coefficients = useMemo(
     () =>
       new Set(
@@ -249,7 +251,7 @@ export function ProcessesSection({
       </fieldset>
       {adding && (
         <ProcessesDrawer
-          entries={entries.filter((e) => !e.derived)}
+          entries={entries}
           ctx={ctx}
           onAdd={added}
           onClose={() => setAdding(false)}

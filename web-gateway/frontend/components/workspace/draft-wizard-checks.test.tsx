@@ -81,6 +81,8 @@ const COVERAGE = {
   message: "The dataset merra2_prectotcorr_d read by MT_Precip.Primary has no file for 2002-01-01: /wbm/data/climate/precip/2002/x.nc is not in the snapshot's model inputs.",
   paths: ["MT_Precip.Primary", "MT_Code_Name.Run_End"],
 };
+/** What the person reads of it (the field's name when the tree is loaded): no container path. */
+const COVERAGE_TEXT = "The dataset merra2_prectotcorr_d has no file for 2002-01-01.";
 const MSK = {
   rule: "msk_outputs_runoff_mask_pairing",
   level: "error" as const,
@@ -141,10 +143,10 @@ describe("Review, with the checks of the rules", () => {
     stored();
     expect(screen.getByText(/Checking that the datasets cover the run/)).toBeTruthy();
     // said at the run period and listed with what stands in the way of the submit
-    await waitFor(() => expect(within(section("when")).getByText(COVERAGE.message)).toBeTruthy());
+    await waitFor(() => expect(within(section("when")).getByText(COVERAGE_TEXT)).toBeTruthy());
     expect(submit().disabled).toBe(true);
     expect(screen.getByText("Fix this to submit:")).toBeTruthy();
-    expect(screen.getAllByText(COVERAGE.message)).toHaveLength(2);
+    expect(screen.getAllByText(COVERAGE_TEXT)).toHaveLength(2);
     expect(screen.queryByText(/Checking that the datasets cover the run/)).toBeNull();
   });
 
@@ -215,8 +217,8 @@ describe("Region and period, with the checks of the rules", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("End")));
     expect(screen.getByLabelText("End").getAttribute("aria-invalid")).toBe("true");
     // the Fix link opened the run period's drawer, and the message is beside the date in it (and on the row)
-    expect(within(section("when")).getByText(new RegExp(COVERAGE.message.slice(0, 30)))).toBeTruthy();
-    expect(within(screen.getByRole("dialog")).getByText(COVERAGE.message).id).toMatch(/-end-error$/);
+    expect(within(section("when")).getByText(new RegExp(COVERAGE_TEXT.slice(0, 30)))).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText(COVERAGE_TEXT).id).toMatch(/-end-error$/);
     expect(screen.getByLabelText("Start").getAttribute("aria-invalid")).toBeNull();
   });
 
@@ -242,7 +244,7 @@ describe("Region and period, with the checks of the rules", () => {
     // staged in the drawer: nothing is asked until Apply
     expect(draftChecks).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: /^(Apply|Use this (dataset|file|region))$/ }));
-    expect(screen.queryByText(COVERAGE.message)).toBeNull();
+    expect(screen.queryByText(COVERAGE_TEXT)).toBeNull();
     // nothing was saved: the question is the parameters on screen
     await waitFor(() => expect(draftChecks).toHaveBeenCalledTimes(2));
     expect(draftChecks.mock.calls[1][1]).toEqual({ ...PARAMETERS, temporal_range_end: "2001-06-30" });

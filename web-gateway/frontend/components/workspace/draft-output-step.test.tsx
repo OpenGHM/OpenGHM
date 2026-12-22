@@ -695,6 +695,16 @@ describe("the draft output step: the Post-processing choice", () => {
     expect(box().getAttribute("aria-describedby")).toContain(why.parentElement!.id);
   });
 
+  it("says the missing time estimate, not 'Not available yet', beside a stored climatology that is on", () => {
+    step({
+      parameters: { ...PARAMETERS, post_processing: "climatology" },
+      ctx: { dataset: fakeDataset({ ...dataset, climatologyAvailable: false }), snapshotState: "found" },
+    });
+    expect(box().checked).toBe(true);
+    expect(screen.queryByText("Not available yet")).toBeNull();
+    expect(screen.getByText("Run time not estimated yet")).toBeTruthy();
+  });
+
   it("lets a stored climatology be unchecked while it is off", () => {
     const view = step({
       ctx: { dataset: fakeDataset({ ...dataset, climatologyAvailable: false }), snapshotState: "found" },

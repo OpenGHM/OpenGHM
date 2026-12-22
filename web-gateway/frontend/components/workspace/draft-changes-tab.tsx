@@ -21,28 +21,7 @@ import type {
   DraftField,
   DraftLocal,
 } from "@/lib/workspace/draft-state";
-import {
-  DRAFT_STEPS,
-  SETTINGS_SECTIONS,
-  STEP_LABELS,
-  sectionOfStep,
-  WHEN_ANCHOR,
-  type Anchor,
-  type DraftStep,
-} from "@/lib/workspace/draft-wizard";
-
-/** Where the run period of a step is edited: the run period is in When, not in the section of the group's first key. */
-const sectionAnchorOf = (step: DraftStep): Anchor => (step === "region_period" ? WHEN_ANCHOR : step);
-
-/** A step as the settings page names it: its section ("Climate"), and the step too where a section holds two
- *  ("Processes · Water use"). */
-function stepTitle(step: DraftStep): string {
-  // the tab groups by the tree's groups: `region_period` holds the run period (When) as well as the region (Where)
-  if (step === "region_period") return "Where and when";
-  const section = SETTINGS_SECTIONS.find((s) => s.id === sectionOfStep(step));
-  if (!section) return STEP_LABELS[step];
-  return section.steps.length > 1 ? `${section.label} · ${STEP_LABELS[step]}` : section.label;
-}
+import type { Anchor } from "@/lib/workspace/draft-wizard";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 
 function EditLink({
@@ -118,7 +97,7 @@ export function DraftChangesTab({
   const { parameters } = local;
   const tree =
     modelParameters?.status === "ready" ? modelParameters.tree : null;
-  const { byStep, run, count } = draftChanges(
+  const { sections, count } = draftChanges(
     ctx,
     parameters,
     tree,
@@ -172,23 +151,17 @@ export function DraftChangesTab({
                   />
                 </Row>
               )}
-              {DRAFT_STEPS.map((step) => ({
-                step,
-                run: run.filter((r) => r.step === step),
-                changes: byStep.find((e) => e.step === step)?.changes ?? [],
-              }))
-                .filter((e) => e.run.length > 0 || e.changes.length > 0)
-                .map(({ step, run: runChanges, changes }) => (
+              {sections.map(({ id, title, anchor, run: runChanges, changes }) => (
                   <Row
-                    key={step}
-                    label={stepTitle(step)}
+                    key={id}
+                    label={title}
                     edit={
                       <EditLink
-                        step={changes.length === 0 && runChanges.length > 0 ? sectionAnchorOf(step) : step}
+                        step={anchor}
                         field={
                           changes.length === 0 ? runChanges[0].field : "custom"
                         }
-                        label={`${stepTitle(step).toLowerCase()} ${changes.length === 0 ? "settings" : "parameters"}`}
+                        label={`${title.toLowerCase()} ${changes.length === 0 ? "settings" : "parameters"}`}
                         onEditStep={onEditStep}
                       />
                     }
