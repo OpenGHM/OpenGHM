@@ -32,6 +32,15 @@ describe("periodMessages", () => {
     expect(messages.suggestion).toBe("2001-01-01");
   });
 
+  it("says a date outside the period the run must lie in, before the checks are asked", () => {
+    const climate = { ...base, dataset: null, coverage: { start: "1980-01-01", end: "2024-12-31" }, coverageOf: "the climate data" as const };
+    expect(periodMessages({ ...climate, start: "1979-01-01" }).start).toBe("This is before the climate data begins, on 1980-01-01.");
+    expect(periodMessages({ ...climate, end: "2025-06-30" }).end).toBe("This is after the climate data ends, on 2024-12-31.");
+    expect(periodMessages({ ...climate, start: "1980-01-01", end: "2024-12-31" })).toEqual({ start: null, end: null, suggestion: null });
+    // a snapshot's own period is where it ran, not a bound
+    expect(periodMessages({ ...climate, coverageOf: "the snapshot", end: "2025-06-30" }).end).toBeNull();
+  });
+
   it("says a date that does not exist and an end before the start", () => {
     expect(periodMessages({ ...base, start: "" }).start).toBe("Pick a start date.");
     expect(periodMessages({ ...base, end: "" }).end).toBe("Pick an end date.");

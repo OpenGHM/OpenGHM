@@ -212,7 +212,7 @@ export function ScratchStartCard({
           needs.
         </p>
         <ul className="flex flex-wrap gap-1.5">
-          {["Essentials filled in order", "Same settings screen", "Or edit the .init as text"].map((t) => (
+          {["Essentials filled in order", "Same settings screen", "Preview the .init it writes"].map((t) => (
             <li key={t} className={TAG}>
               {t}
             </li>

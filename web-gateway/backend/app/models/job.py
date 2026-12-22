@@ -679,6 +679,7 @@ class JobDB(BaseModel):
 #: are generous, and only keep one request from storing an unbounded document.
 MAX_SLUG_LENGTH = 200
 MAX_ABOUT_NAME_LENGTH = 300
+MAX_ABOUT_DESCRIPTION_LENGTH = 10_000
 MAX_ABOUT_LIST_ITEMS = 50
 
 
@@ -704,10 +705,12 @@ def strip_about_text(v: Any) -> Any:
 
 def about_bounds_problem(v: Any) -> tuple[str, str] | None:
     """`(field, message)` for an `about` (a model with the spec's fields) past the gateway's own bounds on
-    what a person types (the schema sets none): a name is at most `MAX_ABOUT_NAME_LENGTH` characters, the lists
-    at most `MAX_ABOUT_LIST_ITEMS`, and a related link is an http(s) address. None when it is within them."""
+    what a person types (the schema sets none): a name is at most `MAX_ABOUT_NAME_LENGTH` characters, a description
+    at most `MAX_ABOUT_DESCRIPTION_LENGTH`, the lists at most `MAX_ABOUT_LIST_ITEMS`, and a related link is an http(s) address. None when it is within them."""
     if isinstance(getattr(v, "name", None), str) and len(v.name) > MAX_ABOUT_NAME_LENGTH:
         return "name", f"about.name must be at most {MAX_ABOUT_NAME_LENGTH} characters"
+    if isinstance(getattr(v, "description", None), str) and len(v.description) > MAX_ABOUT_DESCRIPTION_LENGTH:
+        return "description", f"about.description must be at most {MAX_ABOUT_DESCRIPTION_LENGTH} characters"
     for key in ("tags", "creator", "keywords", "relatedLink", "isBasedOn"):
         items = getattr(v, key, None)
         if items is not None and len(items) > MAX_ABOUT_LIST_ITEMS:

@@ -15,7 +15,7 @@ from test_code_basis import (  # noqa: F401
 )
 from test_publish_code import ABOUT as PUBLISH_ABOUT, DICTIONARY_TEXT, compose, job as code_job
 
-from app.models.job import MAX_ABOUT_LIST_ITEMS, MAX_ABOUT_NAME_LENGTH
+from app.models.job import MAX_ABOUT_DESCRIPTION_LENGTH, MAX_ABOUT_LIST_ITEMS, MAX_ABOUT_NAME_LENGTH
 from app.services import compute_estimate, publish
 
 UTC = timezone.utc
@@ -72,6 +72,7 @@ def test_an_output_variable_missing_from_the_dictionary_refuses_the_compose_and_
         ({"name": "   "}, "about.name"),
         ({"description": "\n \t"}, "about.description"),
         ({"name": "n" * (MAX_ABOUT_NAME_LENGTH + 1)}, "about.name"),
+        ({"description": "d" * (MAX_ABOUT_DESCRIPTION_LENGTH + 1)}, "about.description"),
         ({"keywords": [f"k{i}" for i in range(MAX_ABOUT_LIST_ITEMS + 1)]}, "about.keywords"),
         ({"keywords": ["  "]}, "about.keywords.0"),
         ({"name": "\u200b\u200b"}, "about.name"),
@@ -120,6 +121,17 @@ def test_a_draft_cannot_save_a_name_that_is_invisible_or_reorders_text(name):
     with pytest.raises(ValidationError, match="about.name"):
         SimulationUpdateRequest(about={"name": name})
     assert SimulationUpdateRequest(about={"name": "Wyoming \u200d test"}).about is not None
+
+
+def test_a_draft_cannot_save_a_description_past_its_bound():
+    """BUG (fixed): a draft's description had no bound, so one PATCH stored a 5 MB description in the job."""
+    from pydantic import ValidationError
+
+    from app.models.job import SimulationUpdateRequest
+
+    with pytest.raises(ValidationError, match="about.description"):
+        SimulationUpdateRequest(about={"description": "d" * (MAX_ABOUT_DESCRIPTION_LENGTH + 1)})
+    assert SimulationUpdateRequest(about={"description": "d" * MAX_ABOUT_DESCRIPTION_LENGTH}).about is not None
 
 
 def test_a_related_link_that_is_a_web_address_is_kept():

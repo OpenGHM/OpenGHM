@@ -602,6 +602,8 @@ describe("what the server answers", () => {
     name("Run");
     await save(result);
     expect(result.current.state).toEqual({ kind: "gone" });
+    // nothing a save could keep: leaving is not held back
+    expect(result.current.unsaved).toBe(false);
     await save(result);
     expect(update).toHaveBeenCalledTimes(1);
   });

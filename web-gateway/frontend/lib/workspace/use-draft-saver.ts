@@ -411,7 +411,9 @@ export function useDraftSaver({
   const pending = patch !== null && !stalled;
   const failure = engine.failure?.localKey === localKey ? engine.failure : null;
   // A hook that is suspended or `disabled` saves nothing and owes nothing, so it asks nothing.
-  const unsaved = !engine.suspended && !disabled && (pending || engine.inflight || withheld.length > 0 || failure !== null);
+  // A deleted draft (`gone`) holds nothing a save could keep, so leaving it loses nothing that staying would.
+  const unsaved =
+    !engine.suspended && !disabled && engine.halt !== "gone" && (pending || engine.inflight || withheld.length > 0 || failure !== null);
 
   // The browser's own "leave this page?" prompt, only while it matters.
   useEffect(() => {

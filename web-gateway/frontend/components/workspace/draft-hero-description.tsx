@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { draftField } from "@/components/workspace/draft-field";
+import { MAX_DESCRIPTION_LENGTH } from "@/lib/workspace/draft-state";
 
 /**
  * The draft's description under its name in the band, edited in place like the name (`HeroName`): muted text with a
@@ -52,6 +53,7 @@ function DescriptionBox({ value, onChange }: { value: string; onChange: (descrip
         autoFocus
         rows={3}
         value={value}
+        maxLength={MAX_DESCRIPTION_LENGTH}
         aria-label="Description of the snapshot draft"
         placeholder="What is this snapshot draft for?"
         {...draftField("description")}
@@ -89,7 +91,7 @@ function DescriptionBox({ value, onChange }: { value: string; onChange: (descrip
   }
   return (
     <div className="flex min-w-0 max-w-[760px] items-start gap-1.5">
-      {/* Six lines at most: the description has no length limit, and a long one must not push the settings off the
+      {/* Six lines at most: a description may be 10,000 characters, and a long one must not push the settings off the
           screen. The pencil opens all of it. */}
       <p className="line-clamp-6 min-w-0 py-1.5 text-[14.5px] leading-snug whitespace-pre-line text-white/70 [overflow-wrap:anywhere]">
         {value}

@@ -81,10 +81,19 @@ describe("checkProblems", () => {
         TREE
       )
     ).toEqual([
-      { field: "custom", step: "when", message: "s" },
+      { field: "custom", step: "when", label: "Spin-up", message: "s" },
       { field: "custom", step: "climate", message: "p" },
       { field: "custom", step: "land", message: "a" },
     ]);
+  });
+
+  it("files a dataset that does not cover the spin-up under the spin-up, in When", () => {
+    const glacier = finding(["Glaciers.glMelt", "Spinup.End", "Glaciers.glVolume"], "g");
+    expect(checkProblems([glacier], { "Spinup.Start": "2013-01-01", "Spinup.End": "2013-12-31" }, TREE)).toEqual([
+      { field: "custom", step: "when", label: "Spin-up", message: "g" },
+    ]);
+    // a key the draft changed itself is what the finding is about
+    expect(checkProblems([glacier], { "Spinup.End": "2013-12-31", "Glaciers.glMelt": "x" }, TREE)[0].label).toBeUndefined();
   });
 
   it("names the key a refusal of the parameters is about, so two refused keys can be told apart", () => {
@@ -271,6 +280,16 @@ describe("readableCoverage", () => {
   it("leaves another message, and a key the tree does not have, as the dataset's code", () => {
     expect(readableCoverage("Output_vars is empty.", tree)).toBe("Output_vars is empty.");
     expect(readableCoverage(RAW.replace("Glaciers.glMelt", "Nope.key"), tree)).toMatch(/^The dataset glacier_RDI40_6min_1981_m has no file for 1981-01-01\./);
+  });
+
+  it("says each dataset of a message that joins several", () => {
+    const joined =
+      "The dataset merra2_prectotcorr_d read by Glaciers.glMelt has no data for 2025-01-01: it covers 1 Jan 1980 \u2013 31 Dec 2024. " +
+      "The dataset merra2_t2m_d read by Nope.key has no data for 2025-01-01: it covers 1 Jan 1980 \u2013 31 Dec 2024.";
+    expect(readableCoverage(joined, tree)).toBe(
+      "Glacier melt has no data for 2025-01-01. It covers 1 Jan 1980 \u2013 31 Dec 2024. " +
+        "The dataset merra2_t2m_d has no data for 2025-01-01. It covers 1 Jan 1980 \u2013 31 Dec 2024."
+    );
   });
 
   it("is said in the date fields and the submit problems, one sentence for each dataset", () => {

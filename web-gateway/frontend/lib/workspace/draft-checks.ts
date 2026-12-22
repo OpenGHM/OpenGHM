@@ -95,6 +95,10 @@ export function customAnchor(paths: readonly string[], tree: ModelParameters | n
  * up to 1980-12-31."), one sentence for each dataset. A message of another shape is returned as it is.
  */
 export function readableCoverage(message: string, tree: ModelParameters | null): string {
+  // The backend joins the findings of one rule into one message, a sentence for each dataset ("The dataset a read by
+  // X has no data for D: it covers S. The dataset b read by Y has no data for D: it covers S."): each is said on its own.
+  const sentences = message.split(/(?<=\.)\s+(?=The dataset \S+ read by )/);
+  if (sentences.length > 1) return sentences.map((s) => readableCoverage(s, tree)).join(" ");
   const found = /^The dataset (\S+) read by (\S+?)(?: \([^)]*\))? has no (file|data) (for|at its Start_Date) (.+?)(?:: ([\s\S]*))?$/.exec(message);
   if (!found) return message;
   const [, code, key, what, how, when, rest] = found;
@@ -131,11 +135,22 @@ export function checkProblems(
       const named = error.rule === INVALID_CUSTOM_PARAMS && error.paths.length === 1 ? error.paths[0] : null;
       const node = named !== null && tree ? indexByPath(tree).get(named) : undefined;
       const label = named === null ? undefined : node ? (node.kind === "module" ? node.name : node.label) : named;
+      // A finding that is the draft's only because of a spin-up date (a dataset that does not cover the spin-up) is
+      // mended in When, and is about the spin-up, not about the model parameters it would otherwise be filed under.
+      if (named === null && bySpinup(error.paths, customParams)) {
+        return { field, step: WHEN_ANCHOR, label: "Spin-up", message: said };
+      }
       return { field, step: customAnchor(error.paths, tree), message: said, ...(label ? { label } : {}) };
     }
     if (field) return { field, step: FIELD_STEP[field], message: said };
     return { step: customAnchor(error.paths, tree), message: said };
   });
+}
+
+/** Whether a finding concerns the draft only through a spin-up key: it names one, and no other key the draft changed. */
+function bySpinup(paths: readonly string[], customParams: Record<string, string> | null): boolean {
+  const spinup = (p: string) => p.startsWith("Spinup.");
+  return paths.some(spinup) && !paths.some((p) => !spinup(p) && customParams !== null && p in customParams);
 }
 
 /** `own` followed by the `checked` problems that say something `own` does not already say (the same field and the

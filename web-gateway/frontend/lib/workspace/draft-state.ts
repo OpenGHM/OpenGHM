@@ -136,6 +136,10 @@ const clone = <T>(value: T): T => structuredClone(value);
 /** The longest draft name the backend stores (`MAX_ABOUT_NAME_LENGTH`), in characters as Python counts them. */
 export const MAX_NAME_LENGTH = 300;
 
+/** The longest description the backend stores (`MAX_ABOUT_DESCRIPTION_LENGTH`). The box takes no more: a textarea's
+ *  limit counts UTF-16 units, never fewer than the characters Python counts, so what it takes is never refused. */
+export const MAX_DESCRIPTION_LENGTH = 10_000;
+
 /** A typed name cut to `MAX_NAME_LENGTH` characters (code points, so an emoji is one), so a name the backend would
  *  refuse is never sent and silently lost from a new draft. */
 export function clampName(name: string): string {

@@ -35,6 +35,8 @@ export function periodMessages({
   serverErrors,
   checks,
   settled = true,
+  coverage = null,
+  coverageOf = "the snapshot",
 }: {
   dataset: Dataset | null;
   start: string;
@@ -43,20 +45,32 @@ export function periodMessages({
   serverErrors: { start?: string; end?: string };
   checks?: { start: string | null; end: string | null };
   settled?: boolean;
+  /** The period the climate data covers, when it is known: a date outside it is said at once, as the checks would. */
+  coverage?: { start: string; end: string } | null;
+  coverageOf?: "the climate data" | "the snapshot";
 }): PeriodMessages {
+  const outside = (date: string, before: boolean): string | null => {
+    // only the climate data is a period a run must lie in; a snapshot's own period is where it ran, and a draft may leave it
+    if (!coverage || coverageOf !== "the climate data" || !isRealDate(date)) return null;
+    if (before && date < coverage.start) return `This is before the climate data begins, on ${coverage.start}.`;
+    if (!before && date > coverage.end) return `This is after the climate data ends, on ${coverage.end}.`;
+    return null;
+  };
   const startProblem =
     checkRunStartFor(dataset, start) ?? (settled && startRefusal ? serverStartProblem(startRefusal) : null);
   const aggregation = checkAggregationWindowFor(dataset, start, end);
   const startText = !isRealDate(start)
     ? "Pick a start date."
-    : (startProblem?.short ??
+    : (outside(start, true) ??
+      startProblem?.short ??
       aggregation.startShort ??
       (settled ? (serverErrors.start ?? checks?.start ?? null) : null));
   const endText = !isRealDate(end)
     ? "Pick an end date."
     : isRealDate(start) && start > end
       ? "The end date is before the start date."
-      : (aggregation.endShort ?? (settled ? (serverErrors.end ?? checks?.end ?? null) : null));
+      : (outside(end, false) ??
+        aggregation.endShort ?? (settled ? (serverErrors.end ?? checks?.end ?? null) : null));
   return {
     start: startText,
     end: endText,
