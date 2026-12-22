@@ -292,8 +292,13 @@ describe("TreeBrowser preview", () => {
     expect(nav.currentEntry.url).toContain("?file=metadata.json");
     expect(within(dialog).getByTestId("preview-text").textContent).toBe("line one\nline two");
     expect(within(dialog).getByTestId("line-numbers").textContent).toBe("1\n2");
-    expect(within(dialog).getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
-      `${BASE}metadata.json`
+    // The sheet's Download saves like the row icon (JSON is read by the page), it does not open a tab.
+    expect(within(dialog).queryByRole("link", { name: "Download" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
+    await waitFor(() =>
+      expect(start).toHaveBeenLastCalledWith(
+        expect.objectContaining({ filename: "metadata.json", url: `${BASE}metadata.json`, direct: true })
+      )
     );
   });
 
@@ -335,7 +340,7 @@ describe("TreeBrowser preview", () => {
     setup(`${PATHNAME}?file=SHA256SUMS`);
     await screen.findByText("No preview for this file");
     expect(screen.queryByTestId("preview-text")).toBeNull();
-    expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(`${BASE}SHA256SUMS`);
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
   });
 
   it("shows no preview for a file the listing says is not previewable, whatever the backend answers", async () => {
@@ -366,7 +371,7 @@ describe("TreeBrowser preview", () => {
     await screen.findByText("This file is not in the tree.");
     expect(screen.getByRole("link", { name: "Back to the root of the tree" })).toBeTruthy();
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).queryByRole("link", { name: "Download" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Download" })).toBeNull();
   });
 
   it("closes on Escape by pushing the folder's URL without ?file=, and Back reopens it", async () => {
@@ -398,9 +403,7 @@ describe("TreeBrowser preview", () => {
     await screen.findByText("other.init");
     expect(fetchTreeListing).toHaveBeenCalledWith("snapshot", "snap-1", "wbm_init/");
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
-      `${BASE}wbm_init/later.init`
-    );
+    expect(within(dialog).getByRole("button", { name: "Download" })).toBeTruthy();
   });
 });
 
@@ -440,7 +443,7 @@ describe("TreeBrowser missing ?file=", () => {
     await screen.findByText("metadata.json");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("This file is not in the tree.")).toBeTruthy();
-    expect(within(dialog).queryByRole("link", { name: "Download" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Download" })).toBeNull();
     // The path is the title already: it is not said twice.
     expect(within(dialog).getByText("x.nc").className).toContain("font-mono");
     expect(within(dialog).getAllByText("x.nc").filter((e) => !e.className.includes("sr-only"))).toHaveLength(1);

@@ -91,4 +91,15 @@ describe("the download dialog", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByText("Select less.")).toBeTruthy();
   });
+
+  it("offers Try again after a failure, but not after one that retrying cannot change", async () => {
+    let run = begin();
+    await end(run, { phase: "failed", message: "Network." });
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    cleanup();
+    run = begin();
+    await end(run, { phase: "failed", message: "Too big.", retryable: false });
+    expect(screen.getByText("Too big.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
 });

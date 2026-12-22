@@ -6,6 +6,7 @@ import {
   countMoreFilters,
   formatResolutionRange,
   hasActiveFilters,
+  hasSearchWords,
   humanizeForcing,
   humanizeTag,
   formatTags,
@@ -323,5 +324,19 @@ describe("an unknown category", () => {
     const chips = activeFilterChips(filters({ category: ["Nope"] }), FACETS);
     expect(chips.map((c) => c.label)).toEqual(["Category: Nope"]);
     expect(chips[0].remove).toEqual({ category: [] });
+  });
+});
+
+describe("hasSearchWords", () => {
+  it.each([["'", false], ['"', false], ["\u201c\u201d", false], [", -", false], ["a", true], ["Grogan, D", true], ["日本語", true], ["_", true]])(
+    "%j -> %s",
+    (q, expected) => {
+      expect(hasSearchWords(q)).toBe(expected);
+    }
+  );
+
+  it("gives a punctuation-only search no chip", () => {
+    const chips = activeFilterChips(filters({ searchQuery: "'" }), FACETS);
+    expect(chips.find((c) => c.id === "q")).toBeUndefined();
   });
 });

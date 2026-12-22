@@ -113,8 +113,8 @@ function TagChip({
 
 function MoreChip({ count, hidden }: { count: number; hidden: string[] }) {
   return (
-    <li title={hidden.join(", ")} className="px-1 text-[11.5px] text-muted-foreground">
-      +{count} more
+    <li title={hidden.join(", ")} className="cursor-default px-1 text-[11.5px] text-muted-foreground select-none">
+      +{count} more<span className="sr-only">: {hidden.join(", ")}</span>
     </li>
   );
 }
@@ -166,8 +166,11 @@ function SubcategoryChips({
         );
       })}
       {more > 0 && (
-        <li title={hidden.join(", ")} className="px-0.5 py-0.5 text-[11.5px] leading-4 text-muted-foreground">
-          +{more} more
+        <li
+          title={hidden.join(", ")}
+          className="cursor-default px-0.5 py-0.5 text-[11.5px] leading-4 text-muted-foreground select-none"
+        >
+          +{more} more<span className="sr-only">: {hidden.join(", ")}</span>
         </li>
       )}
     </ul>

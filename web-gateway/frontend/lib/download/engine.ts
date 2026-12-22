@@ -47,7 +47,8 @@ export type DownloadState =
   | { phase: "downloading"; received: number; total: number | null; bytesPerSecond: number }
   | { phase: "handed-off" }
   | { phase: "done"; filename: string }
-  | { phase: "failed"; message: string };
+  /** `retryable` is false when asking again cannot change the answer (a selection that is too big). */
+  | { phase: "failed"; message: string; retryable?: boolean };
 
 export type Where = "disk" | "memory" | "native";
 
@@ -69,6 +70,22 @@ export function chooseWhere(
 export function failureMessage(status: number, body: unknown): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   return refusalMessage(body) ?? "The download could not be prepared. Try again.";
+}
+
+/** True for a refusal that stays the same however often it is asked: the selection is too big. */
+export function isFinalRefusal(body: unknown): boolean {
+  if (!body || typeof body !== "object") return false;
+  const record = body as { code?: unknown; detail?: unknown };
+  const detail = record.detail && typeof record.detail === "object" ? (record.detail as { code?: unknown }) : null;
+  return record.code === "selection_too_large" || detail?.code === "selection_too_large";
+}
+
+/** The failed state for a refused request: a too-big selection says what to do instead of offering a retry. */
+function refusedState(status: number, body: unknown): DownloadState {
+  const message = failureMessage(status, body);
+  if (!isFinalRefusal(body)) return { phase: "failed", message };
+  const guidance = "Retrying will not help: select fewer files and download them in parts (the files page shows an S3 command for that).";
+  return { phase: "failed", message: message.endsWith(guidance) ? message : `${message.replace(/\.?$/, ".")} ${guidance}`, retryable: false };
 }
 
 function saveBlob(blob: Blob, filename: string): void {
@@ -95,11 +112,11 @@ function cookieHas(token: string): boolean {
 }
 
 /** The refusal a hidden frame loaded instead of a download, if that is what it holds. */
-function refusalIn(frame: HTMLIFrameElement): string | null {
+function refusalIn(frame: HTMLIFrameElement): DownloadState | null {
   try {
     const text = frame.contentDocument?.body?.textContent;
     if (!text) return null;
-    return failureMessage(0, JSON.parse(text));
+    return refusedState(0, JSON.parse(text));
   } catch {
     return null;
   }
@@ -137,8 +154,8 @@ function runNative(job: DownloadJob, signal: AbortSignal, report: (s: DownloadSt
       if (cookieHas(token)) finish({ phase: "handed-off" });
     }, 400);
     frame.addEventListener("load", () => {
-      const message = refusalIn(frame);
-      if (message) finish({ phase: "failed", message });
+      const refused = refusalIn(frame);
+      if (refused) finish(refused);
     });
     signal.addEventListener("abort", onAbort, { once: true });
     document.body.append(frame, form);
@@ -188,7 +205,7 @@ export async function runDownload(
     if (!response.ok || !response.body) {
       const body: unknown = await response.json().catch(() => null);
       await writable?.abort().catch(() => {});
-      report({ phase: "failed", message: failureMessage(response.status, body) });
+      report(refusedState(response.status, body));
       return;
     }
     const filename = filenameFromDisposition(response.headers.get("content-disposition"), job.filename);

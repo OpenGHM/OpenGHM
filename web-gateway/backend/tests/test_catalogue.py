@@ -291,7 +291,8 @@ def test_year_overlap_both_kinds_and_missing_coverage(items):
     got = _run(items, year_start=2012, year_end=2012)
     assert set(_ids(got)) == {ZETA_ID, MI1_ID, MI2_ID}
     assert set(_ids(_run(items, year_end=2000))) == {GLOBAL_ID, WYOMING_ID, V2_ID, MI1_ID, MI2_ID}
-    assert set(_ids(_run(items, year_start=2020))) == set()
+    # A start past the last covered year (2019) is that year, as the page shows it (see the clamping test).
+    assert set(_ids(_run(items, year_start=2020))) == set(_ids(_run(items, year_start=2019)))
     assert SOIL_ID in _ids(_run(items))
 
 
@@ -715,3 +716,34 @@ def test_route_box_rejects_with_a_clear_message(http, params, message):
 def test_route_box_non_numeric_is_422(http):
     assert http.get("/api/v1/repository/catalogue", params={
         "north": "x", "south": 0, "east": 1, "west": 0}).status_code == 422
+
+
+# ---- round 10: punctuation, out-of-range years, resolution tolerance ------
+
+
+@pytest.mark.parametrize("q", ["'", '"', "\u201c\u201d", ",", " - ", "' \""])
+def test_a_query_of_only_punctuation_has_no_words_and_filters_nothing(items, q):
+    assert set(_ids(_run(items, q=q))) == set(_ids(_run(items)))
+
+
+def test_punctuation_never_sticks_to_a_search_word(items):
+    creator = next(i for i in items if i.id == ZETA_ID).about.creator[0].name.split()
+    assert ZETA_ID in _ids(_run(items, q=f"{creator[-1]}, {creator[0][0]}"))
+    assert ZETA_ID in _ids(_run(items, q=f"{creator[0]}, zeta"))
+    assert _ids(_run(items, q="zeta, nosuchword")) == []
+
+
+def test_years_outside_the_catalogue_are_clamped_like_the_page_shows_them(items):
+    bounds = _run(items).facets.yearBounds
+    top, bottom = bounds.max, bounds.min
+    assert set(_ids(_run(items, year_start=top + 1))) == set(_ids(_run(items, year_start=top)))
+    assert set(_ids(_run(items, year_end=bottom - 1))) == set(_ids(_run(items, year_end=bottom)))
+    assert _ids(_run(items, year_start=top + 1)) != []
+    assert set(_ids(_run(items, year_start=bottom - 50, year_end=top + 50))) == set(_ids(_run(items, year_start=bottom, year_end=top)))
+
+
+def test_a_resolution_matches_within_a_relative_tolerance(items):
+    exact = set(_ids(_run(items, spatial_res_min=5 / 60, spatial_res_max=5 / 60)))
+    assert exact
+    assert set(_ids(_run(items, spatial_res_min=0.0833, spatial_res_max=0.0833))) == exact
+    assert _ids(_run(items, spatial_res_min=0.09, spatial_res_max=0.09)) == []

@@ -6,7 +6,7 @@ import { BACKEND_URL, getBackendAuth } from "@/lib/api-client";
  * body through as it arrives; the browser never calls FastAPI. The backend
  * decides who may read the log and how large a file it will send: what it
  * refuses with (404 `log_missing`, 413 `log_too_large`, 502
- * `anvil_unreachable`) comes back unchanged, status and JSON.
+ * `anvil_unreachable`, told as 503 like the other routes that read Anvil) comes back with its JSON.
  *
  * `?job=<number>` names the job of a simulation run by several (ADR 0037) whose
  * stdout or stderr is wanted; without it the backend reads the current job.
@@ -68,5 +68,20 @@ export async function GET(
   }
   out.set("Cache-Control", "no-store");
 
-  return new Response(upstream.body, { status: upstream.status, headers: out });
+  // Anvil being down is 503 on every other route that reads it (files, folder, output); the
+  // backend's log download says 502, so it is told the same way here, body unchanged.
+  let status = upstream.status;
+  let body: BodyInit | null = upstream.body;
+  if (status === 502) {
+    const text = await upstream.text();
+    body = text;
+    try {
+      const parsed = JSON.parse(text) as { detail?: { code?: unknown } };
+      if (parsed?.detail?.code === "anvil_unreachable") status = 503;
+    } catch {
+      // Not JSON: it is passed on as it came.
+    }
+  }
+
+  return new Response(body, { status, headers: out });
 }

@@ -42,6 +42,18 @@ def test_a_range_of_years_that_ends_before_it_starts_is_a_422(http, monkeypatch,
     assert http.get(f"{REPO}{path}", params={"year_end": 2000}).status_code == 200
 
 
+def test_a_resolution_range_that_ends_finer_than_it_starts_is_a_422(http, monkeypatch):
+    async def none():
+        return []
+
+    monkeypatch.setattr(repository_router, "_load_catalogue", none)
+    response = http.get(f"{REPO}/catalogue", params={"spatial_res_min": 5, "spatial_res_max": 1})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "invalid_resolution_range"
+    assert http.get(f"{REPO}/catalogue", params={"spatial_res_min": 1, "spatial_res_max": 1}).status_code == 200
+    assert http.get(f"{REPO}/catalogue", params={"spatial_res_min": 5}).status_code == 200
+
+
 # ---- 13. a path or cursor the bucket cannot answer ----------------------------------------------------------
 
 #: a C0 control, DEL, a C1 control, the two non-characters, each as it arrives in a query string

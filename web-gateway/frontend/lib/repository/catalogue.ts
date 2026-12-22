@@ -395,6 +395,14 @@ export function sanitizeSearchQuery(q: string): string {
   return q.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, MAX_SEARCH_LENGTH);
 }
 
+/**
+ * Whether a search holds a word: the backend searches the letters, digits and underscores of it,
+ * so a query of only quotes or punctuation searches nothing and is no filter.
+ */
+export function hasSearchWords(q: string): boolean {
+  return /[\p{L}\p{N}_]/u.test(q);
+}
+
 // ─── Active-filter chips ─────────────────────────────────────────────────────
 
 export interface ActiveFilterChip {
@@ -415,7 +423,7 @@ export function activeFilterChips(
   const chips: ActiveFilterChip[] = [];
 
   const q = filters.searchQuery.trim();
-  if (q) chips.push({ id: "q", label: `Search: ‘${q}’`, remove: { searchQuery: "" } });
+  if (q && hasSearchWords(q)) chips.push({ id: "q", label: `Search: ‘${q}’`, remove: { searchQuery: "" } });
 
   for (const key of CATALOGUE_FACET_KEYS) {
     if (key in fixed) continue;

@@ -118,6 +118,21 @@ describe("the log download route", () => {
     expect(res.headers.get("content-disposition")).toBeNull();
   });
 
+  it("tells Anvil being down as 503, like the files routes, with the backend's body", async () => {
+    const body = { detail: { code: "anvil_unreachable", message: "Anvil could not be reached." } };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(body, { status: 502 })));
+    const res = await call("stdout");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual(body);
+  });
+
+  it("leaves another 502 as it is", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("bad gateway", { status: 502 })));
+    const res = await call("stdout");
+    expect(res.status).toBe(502);
+    expect(await res.text()).toBe("bad gateway");
+  });
+
   it("says so when the backend cannot be reached", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED")));
     const res = await call("stdout");

@@ -116,6 +116,15 @@ describe("the years in the URL", () => {
   });
 });
 
+describe("the resolution in the URL", () => {
+  it("drops a pasted range that ends finer than it starts, as it does for years", () => {
+    const parsed = parseCatalogueFilters(new URLSearchParams("spatial_res_min=5&spatial_res_max=1"));
+    expect([parsed.spatialResMin, parsed.spatialResMax]).toEqual([null, null]);
+    const kept = parseCatalogueFilters(new URLSearchParams("spatial_res_min=0.5&spatial_res_max=0.5"));
+    expect([kept.spatialResMin, kept.spatialResMax]).toEqual([0.5, 0.5]);
+  });
+});
+
 describe("the region box in the URL", () => {
   it("writes and reads the four edges under the API's own parameter names", () => {
     const qs = catalogueFiltersToParams(FULL);

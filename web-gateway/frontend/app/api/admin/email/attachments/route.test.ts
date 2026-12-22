@@ -31,8 +31,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the email attachment upload route", () => {
-  it("answers 401 session_expired without calling the backend when there is no session", async () => {
-    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false });
+  it("answers 401 not_signed_in without calling the backend when there never was a session", async () => {
+    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false, hadSession: false });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await POST(upload());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ code: "not_signed_in" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("answers 401 session_expired when the session's token is dead", async () => {
+    getBackendAuth.mockResolvedValue({ headers: {}, authenticated: false, hadSession: true });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const res = await POST(upload());

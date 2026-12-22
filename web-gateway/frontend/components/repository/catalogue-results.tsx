@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { CircleAlert, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { hasActiveFilters } from "@/lib/repository/catalogue";
+import { hasActiveFilters, hasSearchWords } from "@/lib/repository/catalogue";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { cn } from "@/lib/utils";
 import type {
@@ -39,7 +39,7 @@ function ResultCount({
   busy: boolean;
   error: boolean;
 }) {
-  const q = searchQuery.trim();
+  const q = hasSearchWords(searchQuery) ? searchQuery.trim() : "";
   return (
     <div
       aria-live="polite"

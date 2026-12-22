@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { BACKEND_URL, getBackendAuth } from "@/lib/api-client";
+import { signInRefusal } from "@/lib/repository/output-proxy";
 import { MAX_UPLOAD_BYTES } from "@/lib/community/admin-format";
 
 /**
@@ -23,9 +24,9 @@ function json(status: number, code: string, message: string): Response {
 
 export async function POST(request: Request): Promise<Response> {
   const session = await auth();
-  const { headers, authenticated } = await getBackendAuth();
+  const { headers, authenticated, hadSession } = await getBackendAuth();
   if (!authenticated) {
-    return json(401, "session_expired", "Your session has expired. Sign in again.");
+    return signInRefusal(hadSession);
   }
   if (session?.user?.role !== "admin" && session?.user?.role !== "staff") {
     return json(403, "permission_required", "Only admins and staff can upload files.");

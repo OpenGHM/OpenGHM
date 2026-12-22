@@ -106,6 +106,11 @@ export function parseCatalogueFilters(params: URLSearchParams): CatalogueFilterS
     state.yearStart = null;
     state.yearEnd = null;
   }
+  // The same for a resolution range that ends finer than it starts.
+  if (state.spatialResMin !== null && state.spatialResMax !== null && state.spatialResMin > state.spatialResMax) {
+    state.spatialResMin = null;
+    state.spatialResMax = null;
+  }
   for (const key of CATALOGUE_FACET_KEYS) state[key] = allValues(params, key);
   // An unknown `type` would make the backend answer 422 for the whole page.
   state.type = state.type.filter((v) => (CATALOGUE_KINDS as readonly string[]).includes(v));

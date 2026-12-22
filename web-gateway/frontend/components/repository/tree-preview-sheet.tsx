@@ -12,10 +12,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CopyUrlButton } from "@/components/repository/tree-file-actions";
+import { CopyUrlButton, useFileDownload } from "@/components/repository/tree-file-actions";
 import { pushOnPlainClick } from "@/components/workspace/my-data-kind-tabs";
 import { displayText } from "@/lib/repository/tree-browse";
-import type { TreeErrorCode, TreePreview } from "@/lib/repository/types";
+import type { FileSource, TreeErrorCode, TreePreview } from "@/lib/repository/types";
 import { formatBytes } from "@/lib/workspace/format";
 
 /** What the sheet shows of the file: the preview's state. */
@@ -38,6 +38,8 @@ export function TreePreviewSheet({
   url,
   view,
   rootHref,
+  source,
+  size,
   onClose,
   onRetry,
   onCloseFocus,
@@ -48,6 +50,10 @@ export function TreePreviewSheet({
   view: PreviewView;
   /** The URL of the tree's root, which a missing or invalid path links to. */
   rootHref: string;
+  /** What the tree belongs to: the download goes the same way as the row icon's. */
+  source: { kind: FileSource; id: string };
+  /** The file's size when known (the listing or the preview tells it), else 0. */
+  size: number;
   onClose: () => void;
   onRetry: () => void;
   /** Where focus goes when the sheet closes; return true when it was put somewhere. */
@@ -56,6 +62,8 @@ export function TreePreviewSheet({
   // A file known to be missing or malformed has nothing to download (an unreachable store may still have it).
   const missing = view.status === "error" && view.code !== "preview_unavailable";
   const name = file ? file.slice(file.lastIndexOf("/") + 1) : "";
+  const download = useFileDownload();
+  const folder = file ? file.slice(0, file.lastIndexOf("/") + 1) : "";
   return (
     <Sheet open={file !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
@@ -85,10 +93,12 @@ export function TreePreviewSheet({
         {url && !missing && (
           <SheetFooter className="justify-end">
             <CopyUrlButton url={url} label={name} />
-            <Button variant="outline" size="sm" asChild>
-              <a href={url} target="_blank" rel="noopener noreferrer">
-                Download
-              </a>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => download(source.kind, source.id, folder, { name, size, url })}
+            >
+              Download
             </Button>
           </SheetFooter>
         )}

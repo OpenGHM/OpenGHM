@@ -18,7 +18,28 @@ function knownId(kind: TreeKind, id: string): boolean {
   return (kind === "snapshot" ? SNAPSHOT_ID : MODEL_INPUT_ID).test(id);
 }
 
-export function relay(upstream: Response, download: boolean, token?: string | null): Response {
+/**
+ * A refusal in the gateway's own shape. The backend's 404 of an unknown id is FastAPI's
+ * `{"detail": "..."}`; the gateway's refusals are `{code, message}`, so a plain string detail is
+ * restated as one (a structured `detail` already carries a code and passes unchanged).
+ */
+async function ownShape(upstream: Response, out: Headers): Promise<Response | null> {
+  if (upstream.ok || !(upstream.headers.get("content-type") ?? "").includes("json")) return null;
+  const text = await upstream.text();
+  try {
+    const body = JSON.parse(text) as { detail?: unknown };
+    if (typeof body?.detail === "string") {
+      out.set("Content-Type", "application/json");
+      const code = upstream.status === 404 ? "not_found" : upstream.status === 422 ? "invalid_request" : "refused";
+      return Response.json({ code, message: body.detail }, { status: upstream.status, headers: out });
+    }
+  } catch {
+    // Not JSON after all: passed on as it came.
+  }
+  return new Response(text, { status: upstream.status, headers: out });
+}
+
+export async function relay(upstream: Response, download: boolean, token?: string | null): Promise<Response> {
   const out = new Headers();
   const contentType = upstream.headers.get("content-type");
   if (contentType) out.set("Content-Type", contentType);
@@ -33,6 +54,8 @@ export function relay(upstream: Response, download: boolean, token?: string | nu
   if (upstream.ok && download && token && /^[A-Za-z0-9]{1,40}$/.test(token)) {
     out.append("Set-Cookie", `ghm-dl=${token}; Path=/; Max-Age=120; SameSite=Lax`);
   }
+  const refusal = await ownShape(upstream, out);
+  if (refusal) return refusal;
   // The body is the backend's own stream, passed on as it arrives: never buffered here.
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
@@ -68,7 +91,7 @@ export async function proxyFolder(request: Request, kind: TreeKind, id: string):
   if (!knownId(kind, id)) return proxyRefusal(404, "not_found", "There is no such snapshot or model input.");
   const query = new URLSearchParams({ path: new URL(request.url).searchParams.get("path") ?? "" });
   try {
-    return relay(await fetch(`${BACKEND_URL}${treeRoute(kind, id)}/files/folder?${query}`, {
+    return await relay(await fetch(`${BACKEND_URL}${treeRoute(kind, id)}/files/folder?${query}`, {
       cache: "no-store",
       signal: request.signal,
     }), false);
@@ -89,7 +112,7 @@ export async function proxyArchive(request: Request, kind: TreeKind, id: string)
   if (!selection) return proxyRefusal(422, "invalid_selection", SELECTION_MESSAGE);
   const { folder, names } = selection;
   try {
-    return relay(
+    return await relay(
       await fetchArchive(`${BACKEND_URL}${treeRoute(kind, id)}/files/archive`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -12,6 +12,7 @@ function Slider({
   min = 0,
   max = 100,
   thumbLabels,
+  valueText,
   onKeyDownCapture,
   onValueChange,
   onValueCommit,
@@ -20,6 +21,8 @@ function Slider({
 }: React.ComponentProps<typeof SliderPrimitive.Root> & {
   /** Accessible name of each thumb, in order ("Minimum year", "Maximum year"). */
   thumbLabels?: string[]
+  /** How a thumb's value is read aloud when it is not the number itself ("5.0 arc-minutes"). */
+  valueText?: (value: number) => string
 }) {
   const _values = React.useMemo(
     () =>
@@ -84,6 +87,7 @@ function Slider({
           data-slot="slider-thumb"
           key={index}
           aria-label={thumbLabels?.[index]}
+          aria-valuetext={valueText ? valueText(_values[index]) : undefined}
           className="block size-4 shrink-0 rounded-full border-[3px] border-primary bg-white ring-ring/50 transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
         />
       ))}

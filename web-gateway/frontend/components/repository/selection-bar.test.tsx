@@ -223,6 +223,8 @@ describe("the selection bar", () => {
     expect(await screen.findByText(/The size of deep\/ could not be checked\./)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(download().disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toContain("size unknown");
+    expect(screen.getByRole("status").textContent).not.toContain("0 B");
     answer({ "d/deep/": summary(2048) });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findAllByText(/2\.0 KB/);

@@ -358,6 +358,19 @@ def _check_years(year_start: int | None, year_end: int | None) -> None:
         )
 
 
+def _check_resolutions(spatial_res_min: float | None, spatial_res_max: float | None) -> None:
+    """422 `invalid_resolution_range` for a range whose finest end is coarser than its coarsest end, as a
+    reversed year range is refused (and not quietly kept to match nothing)."""
+    if spatial_res_min is not None and spatial_res_max is not None and spatial_res_min > spatial_res_max:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_resolution_range",
+                "message": f"spatial_res_min ({spatial_res_min}) must not be above spatial_res_max ({spatial_res_max}).",
+            },
+        )
+
+
 @router.get("/datasets", response_model=RepositoryListResponse)
 async def list_datasets(
     q: str | None = Query(default=None, description="Full-text search (about.name, about.description, about.keywords)"),
@@ -422,6 +435,7 @@ async def list_catalogue(
     ``west`` select by overlap with the spatial coverage; a partial or invalid
     box is 422 ``invalid_bounding_box``."""
     _check_years(year_start, year_end)
+    _check_resolutions(spatial_res_min, spatial_res_max)
     try:
         box = parse_box(north, south, east, west)
     except InvalidBoundingBox as exc:

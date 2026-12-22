@@ -98,6 +98,19 @@ describe("runDownload through memory", () => {
     expect(saved).toEqual([]);
   });
 
+  it("gives guidance instead of a retry for a selection that is too large", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ detail: { code: "selection_too_large", message: "Select less." } }, { status: 413 })
+      )
+    );
+    await runDownload({ title: "t", filename: "a.zip", url: "/x" }, new AbortController().signal, report);
+    const last = states.at(-1);
+    expect(last).toMatchObject({ phase: "failed", retryable: false });
+    expect((last as { message: string }).message).toMatch(/Select less\. Retrying will not help: select fewer files/);
+  });
+
   it("fails, and saves nothing, when the body ends short of its length", async () => {
     vi.stubGlobal(
       "fetch",

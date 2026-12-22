@@ -218,6 +218,8 @@ export function TreeBrowser({
         url={missingFile ? null : url}
         view={previewView}
         rootHref={rootHref}
+        source={{ kind, id }}
+        size={open?.size ?? (preview.view.status === "ready" ? preview.view.preview.size : 0)}
         onClose={close}
         onRetry={preview.retry}
         onCloseFocus={focusOpener}

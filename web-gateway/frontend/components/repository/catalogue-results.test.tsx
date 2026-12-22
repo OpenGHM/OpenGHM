@@ -52,6 +52,12 @@ describe("CatalogueResults header", () => {
     expect(count.textContent).toBe("1 result for ‘storage’");
   });
 
+  it("does not say 'results for' a search that holds no word, such as a lone quote", () => {
+    setup(response([snapshotItem()], { totalCount: 11 }), filters({ searchQuery: "'" }));
+    const count = screen.getByText("11").closest("[aria-live]")!;
+    expect(count.textContent).toBe("11 results");
+  });
+
   it("holds the count, the sort and the view switch in one bar at the top of the results column", () => {
     const { container } = setup(response([snapshotItem()]));
     const section = container.querySelector("section")!;

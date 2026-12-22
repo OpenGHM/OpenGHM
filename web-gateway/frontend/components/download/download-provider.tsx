@@ -374,7 +374,7 @@ function DownloadDialogBody({
           </Button>
         ) : (
           <>
-            {state.phase === "failed" && (
+            {state.phase === "failed" && state.retryable !== false && (
               <Button type="button" variant="outline" onClick={onRetry}>
                 <RotateCcw aria-hidden="true" />
                 Try again

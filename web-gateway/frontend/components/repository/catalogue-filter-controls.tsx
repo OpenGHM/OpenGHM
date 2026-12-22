@@ -12,6 +12,8 @@ import { SPATIAL_RES_PRESETS } from "@/lib/repository/data";
 import {
   RESOLUTION_UNITS,
   formatResolution,
+  resolutionValueText,
+  sameResolution,
   type ResolutionUnit,
 } from "@/lib/repository/resolution";
 import {
@@ -345,6 +347,8 @@ function YearInput({
   max,
   emptyAs,
   disabled,
+  invalid = false,
+  describedBy,
   onCommit,
 }: {
   id: string;
@@ -355,6 +359,9 @@ function YearInput({
   /** What an emptied box means: the bound it stands for (no bound on this side). */
   emptyAs: number;
   disabled: boolean;
+  /** The typed year puts the range backwards: the box is marked and `describedBy` says why. */
+  invalid?: boolean;
+  describedBy?: string;
   onCommit: (year: number) => void;
 }) {
   const [text, setText] = useState(String(value));
@@ -391,6 +398,8 @@ function YearInput({
         step={1}
         value={text}
         disabled={disabled}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? describedBy : undefined}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -438,6 +447,20 @@ export function YearRangeFilter({
       yearEnd: b >= bounds.max ? null : b,
     });
 
+  // A year typed on the wrong side of the other bound is not applied, and the other bound is not
+  // moved to fit it: the box says the range is backwards until either side changes.
+  const [reversed, setReversed] = useState<{ side: "from" | "to"; start: number | null; end: number | null } | null>(null);
+  const reversedNow = reversed !== null && reversed.start === start && reversed.end === end ? reversed.side : null;
+  const typed = (side: "from" | "to", year: number) => {
+    const backwards = side === "from" ? year > shown[1] : year < shown[0];
+    if (backwards) {
+      setReversed({ side, start, end });
+      return;
+    }
+    setReversed(null);
+    commit(side === "from" ? year : shown[0], side === "from" ? shown[1] : year);
+  };
+
   // Ids of its own: the picker has this control in its panel and in its dialog at once.
   const inputId = useId();
   return (
@@ -449,7 +472,10 @@ export function YearRangeFilter({
         value={shown}
         disabled={disabled}
         thumbLabels={["Earliest year", "Latest year"]}
-        onValueChange={([a, b]) => setDragged({ values: [a, b], start, end })}
+        onValueChange={([a, b]) => {
+          setReversed(null);
+          setDragged({ values: [a, b], start, end });
+        }}
         onValueCommit={([a, b]) => {
           setDragged(null);
           commit(a, b);
@@ -465,7 +491,9 @@ export function YearRangeFilter({
           max={bounds.max}
           emptyAs={bounds.min}
           disabled={disabled}
-          onCommit={(year) => commit(year, Math.max(year, shown[1]))}
+          invalid={reversedNow === "from"}
+          describedBy={`${inputId}-reversed`}
+          onCommit={(year) => typed("from", year)}
         />
         <span aria-hidden="true" className="text-muted-foreground/70">
           →
@@ -478,9 +506,18 @@ export function YearRangeFilter({
           max={bounds.max}
           emptyAs={bounds.max}
           disabled={disabled}
-          onCommit={(year) => commit(Math.min(year, shown[0]), year)}
+          invalid={reversedNow === "to"}
+          describedBy={`${inputId}-reversed`}
+          onCommit={(year) => typed("to", year)}
         />
       </div>
+      {reversedNow && (
+        <p id={`${inputId}-reversed`} role="alert" className="text-xs text-destructive">
+          {reversedNow === "from"
+            ? "The start year is after the end year, so it is not applied."
+            : "The end year is before the start year, so it is not applied."}
+        </p>
+      )}
     </div>
   );
 }
@@ -533,8 +570,8 @@ export function ResolutionFilter({
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5">
         {SPATIAL_RES_PRESETS.map((p) => {
-          const active = lo === p.degrees && hi === p.degrees;
-          const count = counts ? (counts.find((c) => c.degrees === p.degrees)?.count ?? 0) : null;
+          const active = sameResolution(lo, p.degrees) && sameResolution(hi, p.degrees);
+          const count = counts ? (counts.find((c) => sameResolution(c.degrees, p.degrees))?.count ?? 0) : null;
           // A preset nothing matches is a dead end; the one in use stays clickable to turn it off.
           const dead = count === 0 && !active;
           return (
@@ -603,6 +640,7 @@ export function ResolutionFilter({
           step={RES_SLIDER.step}
           value={[lo, hi]}
           thumbLabels={["Finest resolution", "Coarsest resolution"]}
+          valueText={(degrees) => resolutionValueText(degrees, unit)}
           onValueChange={([a, b]) => setDragged({ values: [a, b], min, max })}
           onValueCommit={([a, b]) => {
             setDragged(null);

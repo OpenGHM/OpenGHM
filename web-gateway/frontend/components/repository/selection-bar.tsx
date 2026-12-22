@@ -112,7 +112,13 @@ export function SelectionBar({
           {names.length.toLocaleString("en-US")} selected
           <span className="font-normal text-muted-foreground">
             {" · "}
-            {totals.status === "checking" ? "checking size…" : totals.status === "incomplete" ? "too many files" : size}
+            {totals.status === "checking"
+              ? "checking size…"
+              : totals.status === "incomplete"
+                ? "too many files"
+                : totals.status === "failed"
+                  ? "size unknown"
+                  : size}
           </span>
         </span>
         <button

@@ -10,6 +10,7 @@ import type { ModelParameters } from "@/lib/workspace/model-parameters";
 import {
   CATALOGUE_FACET_KEYS,
   CATALOGUE_PAGE_SIZE,
+  hasSearchWords,
   sanitizeSearchQuery,
   SNAPSHOT_PICKER_FIXED_FILTERS,
   SNAPSHOT_PICKER_PAGE_SIZE,
@@ -55,7 +56,7 @@ export async function fetchCatalogue(
   };
 
   const q = sanitizeSearchQuery(filters.searchQuery).trim();
-  if (q) params.q = q;
+  if (q && hasSearchWords(q)) params.q = q;
   for (const key of CATALOGUE_FACET_KEYS) {
     if (filters[key].length > 0) params[key] = filters[key];
   }

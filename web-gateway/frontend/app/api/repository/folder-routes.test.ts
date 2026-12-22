@@ -121,6 +121,17 @@ describe("the archive routes", () => {
     expect((await snapshotArchive(form("", ["a"]), params(ID))).status).toBe(429);
   });
 
+  it("restate the backend's plain-string detail (an id of the other kind) as the gateway's own {code, message}", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => Response.json({ detail: "Model input 'x' not found" }, { status: 404 }))
+    );
+    for (const res of [await modelInputFolder(new Request(`http://app.test/f?path=`), params(ID)), await modelInputArchive(form("", ["a"]), params(ID))]) {
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ code: "not_found", message: "Model input 'x' not found" });
+    }
+  });
+
   it("try again after a 429 archive_busy, and give the browser the ZIP of the second try", async () => {
     const fetchMock = vi
       .fn()

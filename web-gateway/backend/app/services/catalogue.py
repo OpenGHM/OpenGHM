@@ -9,6 +9,8 @@ spec examples (``tests/test_catalogue.py``). The semantics are written once, in
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from math import ceil
@@ -162,8 +164,10 @@ def _text_fields(item: Item) -> tuple[str, str, list[str]]:
 
 
 def _search_words(q: str) -> list[str]:
-    """The words of a search: lower-cased, surrounding quotes stripped."""
-    return q.strip().strip("\"'\u201c\u201d\u2018\u2019").lower().split()
+    """The words of a search: lower-cased runs of letters, digits and underscores, so punctuation
+    (quotes, the comma of ``Grogan, D``) never sticks to a word. A query of only punctuation has no
+    words and filters nothing."""
+    return re.findall(r"\w+", q.lower())
 
 
 def _matches_q(item: Item, q_lower: str) -> bool:
@@ -229,13 +233,28 @@ def _matches_box(item: Item, box: BoundingBox | None) -> bool:
     )
 
 
+#: Resolutions are compared to this relative tolerance: 5 arc-minutes is 0.08333... degrees and a
+#: link that writes 0.0833 means the same resolution.
+RESOLUTION_REL_TOL = 1e-3
+
+
+def _res_at_least(r: float, lo: float) -> bool:
+    return r >= lo or math.isclose(r, lo, rel_tol=RESOLUTION_REL_TOL)
+
+
+def _res_at_most(r: float, hi: float) -> bool:
+    return r <= hi or math.isclose(r, hi, rel_tol=RESOLUTION_REL_TOL)
+
+
 def _matches_resolution(item: Item, lo: float | None, hi: float | None) -> bool:
     """A snapshot has one resolution; a model input matches when any of its
-    networks' resolutions is in range, and one with none never does."""
+    networks' resolutions is in range (within ``RESOLUTION_REL_TOL`` of an end), and one with none
+    never does."""
     if lo is None and hi is None:
         return True
     return any(
-        (lo is None or r >= lo) and (hi is None or r <= hi) for r in _resolutions_degrees(item)
+        (lo is None or _res_at_least(r, lo)) and (hi is None or _res_at_most(r, hi))
+        for r in _resolutions_degrees(item)
     )
 
 
@@ -426,8 +445,22 @@ def paginate_catalogue(
     )
 
 
+def clamp_years(query: CatalogueQuery, bounds: YearBounds | None) -> CatalogueQuery:
+    """The year filter as the page shows it: a year outside the years the catalogue covers is the
+    nearest one inside (``year_start=2025`` over a catalogue ending 2024 is 2024), so the results
+    are those of the range on screen."""
+    if bounds is None:
+        return query
+
+    def clamp(year: int | None) -> int | None:
+        return None if year is None else min(bounds.max, max(bounds.min, year))
+
+    return replace(query, year_start=clamp(query.year_start), year_end=clamp(query.year_end))
+
+
 def build_catalogue(
     items: list[Item], query: CatalogueQuery, *, sort: str = "relevance", page: int = 1, page_size: int = 10
 ) -> CatalogueResponse:
+    query = clamp_years(query, year_bounds(items))
     matched = sort_catalogue(filter_catalogue(items, query), sort, query.q)
     return paginate_catalogue(matched, build_facets(items, query), page=page, page_size=page_size)

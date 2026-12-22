@@ -366,11 +366,28 @@ describe("CatalogueSidebar temporal coverage", () => {
     expect(onChange).toHaveBeenLastCalledWith({ yearStart: 1995, yearEnd: null });
   });
 
-  it("moves the other end along when From passes To", () => {
+  it("does not move the other end when From passes To: it says the range is backwards and applies nothing", () => {
     const { onChange } = setup(filters({ yearStart: 1995, yearEnd: 2000 }));
     fireEvent.change(year("From"), { target: { value: "2010" } });
     fireEvent.blur(year("From"));
-    expect(onChange).toHaveBeenCalledWith({ yearStart: 2010, yearEnd: 2010 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(year("From").getAttribute("aria-invalid")).toBe("true");
+    expect(year("To").value).toBe("2000");
+    expect(screen.getByRole("alert").textContent).toContain("start year is after the end year");
+  });
+
+  it("does not move the start when To is typed below it, and clears the message once the range is right", () => {
+    const { onChange } = setup(filters({ yearStart: 2005 }));
+    fireEvent.change(year("To"), { target: { value: "1999" } });
+    fireEvent.blur(year("To"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(year("From").value).toBe("2005");
+    expect(year("To").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByRole("alert").textContent).toContain("end year is before the start year");
+    fireEvent.change(year("To"), { target: { value: "2010" } });
+    fireEvent.blur(year("To"));
+    expect(onChange).toHaveBeenCalledWith({ yearStart: 2005, yearEnd: 2010 });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
@@ -485,6 +502,18 @@ describe("CatalogueSidebar spatial resolution", () => {
     fireEvent.click(screen.getByRole("button", { name: "Arc-minutes" }));
     expect(pressed("Degrees")).toBe("false");
     expect(pressed("Arc-minutes")).toBe("true");
+  });
+
+  it("marks the 5 arc-min preset on for a link's 0.0833 and reads each thumb in the shown unit", () => {
+    setup(res(0.0833, 0.0833));
+    const g = resGroup();
+    expect(within(g).getByRole("button", { name: /^5 arc-min/ }).getAttribute("aria-pressed")).toBe("true");
+    const finest = () => screen.getByRole("slider", { name: "Finest resolution" });
+    expect(finest().getAttribute("aria-valuetext")).toBe("0.0833 degrees");
+    fireEvent.click(screen.getByRole("button", { name: "Arc-minutes" }));
+    expect(finest().getAttribute("aria-valuetext")).toBe("5.0 arc-minutes");
+    fireEvent.click(screen.getByRole("button", { name: "Arc-seconds" }));
+    expect(finest().getAttribute("aria-valuetext")).toBe("300 arc-seconds");
   });
 
   it("writes the range in the chosen unit and reports nothing when the unit changes", () => {

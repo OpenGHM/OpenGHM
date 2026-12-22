@@ -195,6 +195,9 @@ describe("CatalogueCard for a model input", () => {
     expect(screen.getByText("elevation")).toBeTruthy();
     expect(screen.queryByText("lakes")).toBeNull();
     expect(screen.getByText("+1 more").title).toBe("lakes");
+    // Not a control: plain text that names what it hides for a screen reader.
+    expect(screen.getByText("+1 more").closest("li")?.textContent).toContain(": lakes");
+    expect(screen.getByText("+1 more").closest("button, a")).toBeNull();
     expect(screen.getAllByRole("img")[0].getAttribute("aria-label")).toContain("(Regional)");
   });
 
