@@ -54,6 +54,7 @@ describe("a save that works", () => {
       ok: true,
       job: named(created, "Run A"),
       notSaved: [],
+      customKeys: [],
       patchError: null,
     });
     expect(saver.created()?.id).toBe("draft-1");
@@ -64,7 +65,7 @@ describe("a save that works", () => {
     const result = await saver.save("snap-1", base(), CTX);
     expect(derive).toHaveBeenCalledTimes(1);
     expect(update).not.toHaveBeenCalled();
-    expect(result).toEqual({ ok: true, job: created, notSaved: [], patchError: null });
+    expect(result).toEqual({ ok: true, job: created, notSaved: [], customKeys: [], patchError: null });
   });
 
   it("is nothing until it is asked: building a saver calls no one", () => {
@@ -119,6 +120,7 @@ describe("a create that works and a fill that does not", () => {
       ok: true,
       job: created,
       notSaved: ["cores", "name", "description"],
+      customKeys: [],
       patchError: "Server error",
     });
     // The draft is real and is remembered.
@@ -149,7 +151,7 @@ describe("a create that works and a fill that does not", () => {
     const first = await saver.save("snap-1", local, CTX);
     expect(first).toMatchObject({ ok: true, patchError: "Server error" });
     const second = await saver.save("snap-1", local, CTX);
-    expect(second).toEqual({ ok: true, job: named(created, "Run A"), notSaved: [], patchError: null });
+    expect(second).toEqual({ ok: true, job: named(created, "Run A"), notSaved: [], customKeys: [], patchError: null });
 
     expect(derive).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledTimes(2);
@@ -179,7 +181,7 @@ describe("a create that works and a fill that does not", () => {
     expect(update).toHaveBeenCalledTimes(2);
     expect(update.mock.calls[0][1]).toHaveProperty("parameters");
     expect(update.mock.calls[1][1]).toEqual({ about: { name: "Run A" } });
-    expect(result).toMatchObject({ ok: true, notSaved: ["start"], patchError: null });
+    expect(result).toMatchObject({ ok: true, notSaved: ["start"], customKeys: [], patchError: null });
   });
 
   it("withholds only the model parameter the server refuses: the name and the other values are still saved", async () => {
@@ -206,7 +208,7 @@ describe("a create that works and a fill that does not", () => {
     expect(update).toHaveBeenCalledTimes(2);
     expect(update.mock.calls[1][1].about).toEqual({ name: "Run A" });
     expect(update.mock.calls[1][1].parameters?.custom_params).toEqual({ "wbmParam.alpha": "6" });
-    expect(result).toMatchObject({ ok: true, notSaved: ["custom"], patchError: null });
+    expect(result).toMatchObject({ ok: true, notSaved: ["custom"], customKeys: ["wbmParam.infiltrFrac"], patchError: null });
   });
 
   it("withholds a start that does not suit the snapshot, saves the rest, and names the start", async () => {
@@ -219,7 +221,7 @@ describe("a create that works and a fill that does not", () => {
     const result = await saver.save("snap-1", local, CTX);
     expect(update).toHaveBeenCalledTimes(1);
     expect(update.mock.calls[0][1]).toEqual({ about: { name: "Run A" } });
-    expect(result).toMatchObject({ ok: true, notSaved: ["start"], patchError: null });
+    expect(result).toMatchObject({ ok: true, notSaved: ["start"], customKeys: [], patchError: null });
   });
 });
 
@@ -259,6 +261,9 @@ describe("describeNotSaved", () => {
   it("says the draft exists and which settings are missing, in the wizard's words", () => {
     expect(describeNotSaved(["start", "cores"])).toBe(
       "The snapshot draft was saved, but these settings weren't: Start date, Cores. Open it to set them again."
+    );
+    expect(describeNotSaved(["custom"], ["Irrigation", "X.y"], (k) => (k === "Irrigation" ? "Irrigated crops" : null))).toBe(
+      "The snapshot draft was saved, but these settings weren't: Model parameters (Irrigated crops, X.y). Open it to set them again."
     );
   });
 });

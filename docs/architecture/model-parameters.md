@@ -266,7 +266,8 @@ is chosen, and an Edit that opens the chooser (`VariablesChooser`: search, group
 a drawer. On WBM 26.10.0 each chosen variable there has a Daily / Monthly choice (`Output_vars_m`, written monthly only: smaller
 output): the draft's `variables` keep the daily names and the monthly ones are the `custom_params` entry `Output_vars_m`
 (`lib/workspace/monthly-outputs.ts`), a name in one list and never both, and at least one stays daily because WBM needs a non-empty
-`Output_vars`. The backend takes that list as editable (names WBM accepts on the version, none twice, none also daily, up to 8192
+`Output_vars`. A published snapshot's metadata marks the monthly ones `monthlyOnly` (`simulation.outputVariables`), and a draft of it starts with
+the others as its `variables`. The backend takes that list as editable (names WBM accepts on the version, none twice, none also daily, up to 8192
 characters; an output there counts for the module switch-off and process checks as a daily one does). 22.1.1 and 23.9.0 have no such key,
 so the drawer offers no choice and says so. The post-processing row keeps the rule of the checkbox it replaces (not for a draft from a WBM code version; off
 and without a button for an init with no post-processing block; "Not available yet" and a drawer that only explains while

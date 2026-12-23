@@ -115,6 +115,14 @@ def test_the_simulation_is_made_of_the_drafts_choices():
     assert sim["activeProcesses"] == []                        # no module on, no tracking output
 
 
+def test_a_monthly_only_output_is_recorded_and_marked():
+    sim = compose(values={"Network": NETWORK, "Output_vars_m": "glMelt runoff"})["simulation"]
+    # a name in both lists is daily
+    assert [(v["name"], v.get("monthlyOnly")) for v in sim["outputVariables"]] == [
+        ("runoff", None), ("discharge", None), ("glMelt", True)
+    ]
+
+
 def test_the_uses_are_the_code_versions_and_the_drafts_inputs():
     uses = compose()["uses"]
     assert uses["container"] == CONTAINER

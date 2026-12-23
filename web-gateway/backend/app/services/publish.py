@@ -240,6 +240,13 @@ def run_compute(base: Mapping[str, Any], entry: dict, first: bool, asked_walltim
     return out
 
 
+def _output_variable(described: Mapping[str, Any], monthly_only: bool) -> dict[str, Any]:
+    """An entry of `simulation.outputVariables`, marked `monthlyOnly` only when the run writes it monthly only
+    (the base may have written it otherwise)."""
+    entry = {key: value for key, value in described.items() if key != "monthlyOnly"}
+    return {**entry, "monthlyOnly": True} if monthly_only else entry
+
+
 def compose_metadata(
     *,
     base: dict,
@@ -289,7 +296,9 @@ def compose_metadata(
     simulation = document.get("simulation") or {}
     parameters = job.get("parameters") or {}
     described = {v.get("name"): v for v in simulation.get("outputVariables") or []}
-    asked = list(dict.fromkeys(parameters.get("variables") or []))
+    daily = list(dict.fromkeys(parameters.get("variables") or []))
+    monthly = job_script.monthly_only_names(parameters, base)
+    asked = [*daily, *monthly]
     unknown = [name for name in asked if name not in described]
     if unknown:
         raise ComposeError(
@@ -305,7 +314,7 @@ def compose_metadata(
         "start": parameters.get("temporal_range_start"),
         "end": parameters.get("temporal_range_end"),
     }
-    simulation["outputVariables"] = [copy.deepcopy(described[name]) for name in asked]
+    simulation["outputVariables"] = [_output_variable(described[name], name in monthly) for name in asked]
     if simulation.get("inputVariables"):
         simulation["inputVariables"] = derive_input_variables(
             simulation["inputVariables"], parameters, facts or {}
@@ -482,7 +491,9 @@ def compose_code_metadata(
     # A draft that lists none runs on the tree's own `Output_vars` (`compose.compose` writes it), so that is what
     # the snapshot records: refusing it here would only be known after the run.
     listed = parameters.get("variables") or str(values.get("Output_vars") or "").split()
-    asked = list(dict.fromkeys(listed))
+    daily = list(dict.fromkeys(listed))
+    monthly = [n for n in dict.fromkeys(str(values.get("Output_vars_m") or "").split()) if n not in daily]
+    asked = [*daily, *monthly]
     lacking = [name for name in asked if name not in dictionary]
     if not asked or lacking:
         raise problem(
@@ -548,7 +559,7 @@ def compose_code_metadata(
             "temporalCoverage": {"start": start, "end": end},
             "inputVariables": input_variables,
             "activeProcesses": active_processes(resolved, values, asked),
-            "outputVariables": [dict(dictionary[name]) for name in asked],
+            "outputVariables": [_output_variable(dictionary[name], name in monthly) for name in asked],
             "recommendedCompute": compute,
         },
         "uses": {

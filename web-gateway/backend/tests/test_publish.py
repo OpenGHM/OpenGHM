@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from app.models.generated.snapshot import OpenGHMSnapshotMetadata
-from app.services import publish
+from app.services import job_script, publish
 
 BASE = json.loads(
     (Path(__file__).resolve().parents[3] / "schemas" / "snapshot-spec" / "examples" / "wbm_storage_v2.0.0.json").read_text()
@@ -153,6 +153,30 @@ def test_the_period_and_the_output_variables_are_the_drafts():
     # the base's own entry of each variable asked for, in the draft's order
     by_name = {v["name"]: v for v in BASE["simulation"]["outputVariables"]}
     assert doc["simulation"]["outputVariables"] == [by_name["discharge"], by_name["runoff"]]
+
+
+def test_a_monthly_only_output_is_recorded_and_marked():
+    monthly = {**job()["parameters"], "variables": ["discharge"], "custom_params": {"Output_vars_m": "runoff"}}
+    doc = compose(job=job(parameters=monthly))
+    OpenGHMSnapshotMetadata.model_validate(doc)
+    assert [(v["name"], v.get("monthlyOnly")) for v in doc["simulation"]["outputVariables"]] == [
+        ("discharge", None), ("runoff", True)
+    ]
+    # a draft of that snapshot starts with the daily one, and keeps the monthly one unless it chose its own list
+    assert job_script.snapshot_defaults(doc).variables == ["discharge"]
+    kept = {**monthly, "custom_params": None}
+    assert [v.get("monthlyOnly") for v in compose(base=doc, job=job(parameters=kept))["simulation"]["outputVariables"]] == [None, True]
+    daily = {**monthly, "variables": ["discharge", "runoff"], "custom_params": {"Output_vars_m": ""}}
+    again = compose(base=doc, job=job(parameters=daily))["simulation"]["outputVariables"]
+    assert [v["name"] for v in again] == ["discharge", "runoff"] and not any("monthlyOnly" in v for v in again)
+
+
+def test_no_daily_output_is_refused_in_the_words_of_what_is_missing():
+    params = job_script.snapshot_defaults(BASE)
+    for custom, words in (({"Output_vars_m": "runoff"}, "Keep at least one output variable daily"), (None, "Choose at least one")):
+        asked = params.model_copy(update={"variables": [], "custom_params": custom})
+        with pytest.raises(job_script.SubmitInputError, match=words):
+            job_script.run_overrides(asked, BASE)
 
 
 def test_everything_else_of_the_simulation_and_the_uses_are_the_bases():

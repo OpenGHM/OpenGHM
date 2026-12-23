@@ -218,7 +218,8 @@ def _reasons(
                 "a later end needs a new simulation.",
             )
         )
-    published = [v["name"] for v in simulation.get("outputVariables") or []]
+    # a variable published monthly only does not answer a draft that asks for it daily
+    published = [v["name"] for v in simulation.get("outputVariables") or [] if not v.get("monthlyOnly")]
     missing = [v for v in parameters.variables if v not in published]
     if missing:
         reasons.append(
@@ -335,8 +336,10 @@ async def answer(
                 date.fromisoformat(parameters.temporal_range_end).year + 1,
             )
         )
-        variables = parameters.variables or [
-            v["name"] for v in simulation.get("outputVariables") or []
+        described = simulation.get("outputVariables") or []
+        variables = [
+            *(parameters.variables or [v["name"] for v in described if not v.get("monthlyOnly")]),
+            *(v["name"] for v in described if v.get("monthlyOnly")),
         ]
         run, files = _select(
             await list_output(snapshot_id),

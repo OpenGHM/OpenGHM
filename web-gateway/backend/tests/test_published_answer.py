@@ -193,6 +193,14 @@ def test_fewer_variables_are_answered(bucket):
     ]
 
 
+def test_a_variable_published_monthly_only_comes_along_but_does_not_answer_a_daily_ask(bucket):
+    snapshot = v2_snapshot()
+    next(v for v in snapshot["simulation"]["outputVariables"] if v["name"] == "runoff")["monthlyOnly"] = True
+    answer = run(params(variables=["discharge", "streamAge"]), snapshot=snapshot)
+    assert answer.answered and ("monthly", "runoff") in [(f.group, f.variable) for f in answer.files]
+    assert codes(run(params(), snapshot=snapshot)) == ["variables_not_published"]
+
+
 def test_no_variable_asks_for_every_published_one(bucket):
     answer = run(params(variables=[]))
     assert answer.answered and len(answer.files) == 14

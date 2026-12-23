@@ -127,6 +127,16 @@ describe("the run details card", () => {
     expect(screen.getByRole("button", { name: "Show fewer" }).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("lists the variables written monthly only with the daily ones, marked", () => {
+    const base = previewDraftJob("completed").parameters;
+    const job = previewDraftJob("completed", {
+      overrides: { parameters: { ...base, variables: ["discharge"], custom_params: { Output_vars_m: "runoff" } } },
+    });
+    details(job, null);
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.getByText("monthly only").parentElement?.textContent).toBe("runoffmonthly only");
+  });
+
   it("gives each output variable a chip with a swatch from the categorical colours, in turn", () => {
     details(previewDraftJob("completed"), null);
     const chips = ["discharge", "runoff", "streamAge"].map((v) => screen.getByText(v));

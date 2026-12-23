@@ -31,9 +31,10 @@ import {
 } from "@/lib/jobs/compute";
 import type { ActionResult, ComputeEstimate, Job, PostProcessingChoice, StorageCheck, StorageRun, SubmitError } from "@/lib/jobs/types";
 import type { DraftField, SubmitProblem } from "@/lib/workspace/draft-state";
-import { FIELD_LABELS, type Anchor } from "@/lib/workspace/draft-wizard";
+import { FIELD_LABELS, withheldNames, type Anchor } from "@/lib/workspace/draft-wizard";
 import { basisTitleOf } from "@/lib/jobs/basis";
-import { describeChanges } from "@/lib/workspace/model-parameters";
+import { describeChanges, labelOfKey } from "@/lib/workspace/model-parameters";
+import { monthlyField, monthlyNames } from "@/lib/workspace/monthly-outputs";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
 import type { FlushResult } from "@/lib/workspace/use-draft-saver";
 import type { SpoolCheckState } from "@/lib/workspace/use-spool-check";
@@ -195,7 +196,7 @@ export function DraftSubmitCard({
       setStage("idle");
     } else if (result.withheld.length > 0) {
       setError(
-        `These aren't saved, so nothing was submitted: ${result.withheld.map((f) => FIELD_LABELS[f]).join(", ")}. Fix them, then submit again.`
+        `These aren't saved, so nothing was submitted: ${withheldNames(result.withheld, result.customKeys, (key) => labelOfKey(modelParameters?.status === "ready" ? modelParameters.tree : null, key))}. Fix them, then submit again.`
       );
       setStage("idle");
     } else {
@@ -430,6 +431,10 @@ export function DraftSubmitCard({
               start={saved.parameters.temporal_range_start}
               end={saved.parameters.temporal_range_end}
               variables={saved.parameters.variables}
+              monthly={monthlyNames(
+                monthlyField(modelParameters?.status === "ready" ? modelParameters.tree : null),
+                saved.parameters.custom_params
+              )}
               output={saved.parameters.post_processing ?? snapshotOutput}
               changes={describeChanges(
                 saved.parameters.custom_params,

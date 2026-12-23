@@ -322,7 +322,7 @@ the same claim as for a snapshot basis, and runs the same `openghm snapshot publ
 `wbm-code/wbm/<version>/` instead of a base. `publish.compose_code_metadata` writes the document from scratch, so nothing
 is inherited and **there is no `about.isBasedOn`**: `simulation.init` is `<sim id>.init`; `temporalCoverage` the draft's
 period; `inputVariables` one entry per forcing role the draft chose a dataset for, from its model inputs' metadata (the
-min/max air-temperature form has no role in the closed vocabulary and gets none); `outputVariables` the draft's own, from
+min/max air-temperature form has no role in the closed vocabulary and gets none); `outputVariables` the draft's own, the ones written monthly only marked `monthlyOnly`, from
 the version's `model/WBM_dataCube_expand.csv` (read over HTTPS; first row of a repeated name); `activeProcesses` the
 modules the composed init has on (their names in the parameter tree) and the processes its outputs turn on;
 `spatialCoverage` and `resolution` the chosen network's `networks[]` entry; `recommendedCompute` the run's own
@@ -1310,7 +1310,7 @@ The job records `sim_id`, `slurm_job_id`, `toolkit` (home and commit),
 model input and says whether the snapshot's published output answers it: no
 model input, spatial domain, custom parameters or dataset copies of its own, the period inside
 `simulation.temporalCoverage` (a later start included), and every variable
-among `simulation.outputVariables`, and no climatology the snapshot's own init did not
+among the `simulation.outputVariables` not marked `monthlyOnly`, and no climatology the snapshot's own init did not
 ask for (a draft that asks for `standard` is answered by a climatology snapshot, whose daily, monthly and
 yearly files are a subset of what it published). Otherwise it gives one reason code per
 difference: `model_input_override`, `spatial_domain`, `custom_params` (also for a draft that copies a dataset),

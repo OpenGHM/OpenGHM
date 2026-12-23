@@ -184,7 +184,7 @@ Every field in it except `recommendedCompute` is derived mechanically from the
 | `inputVariables` | the `MT_*` time series the `.init` names — see [the role vocabulary](#forcing-roles) |
 | `spatialCoverage` | the `.asc` header of the file `Network` points at: `xllcorner`, `yllcorner`, `ncols`/`nrows` × `cellsize`. `projection` comes from the `.init`'s `Projection`, [recognised rather than transcribed](#spatialcoverage) |
 | `resolution` | the same header's `cellsize`, converted to `{ value, unit }` — 0.08333° → `{ 5, "arc-minute" }` |
-| `outputVariables` | `Output_vars`, looked up in `model/WBM_dataCube_expand.csv` for `Full_name` and `Org_units` |
+| `outputVariables` | `Output_vars` and, on WBM 26.10.0, `Output_vars_m` (each of these with `"monthlyOnly": true`; one in both is daily), looked up in `model/WBM_dataCube_expand.csv` for `Full_name` and `Org_units` |
 | `activeProcesses` | which optional keys carry a value (`Reservoirs`, `Glaciers`, `Irrigation`, `Runoff_mask`, …), plus the suffixes present in `Output_vars`: `*_ps`/`_pg`/`_pr`/`_pu` mean primary water source tracking, `*_irr`/`_pst`/`_rlt` mean irrigation water re-use tracking |
 
 `recommendedCompute` is the exception: a person's estimate for whoever

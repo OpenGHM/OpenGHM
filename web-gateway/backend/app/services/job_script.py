@@ -1002,8 +1002,22 @@ def snapshot_defaults(snapshot: dict) -> JobParameters:
     return JobParameters(
         temporal_range_start=str(temporal.get("start", "")),
         temporal_range_end=str(temporal.get("end", "")),
-        variables=[v["name"] for v in simulation.get("outputVariables", [])],
+        # the draft's `variables` are the daily names: a monthly-only one stays in the init's own `Output_vars_m`
+        variables=[v["name"] for v in simulation.get("outputVariables", []) if not v.get("monthlyOnly")],
     )
+
+
+def monthly_only_names(parameters: Mapping[str, Any], snapshot: Mapping[str, Any]) -> list[str]:
+    """The output variables a draft writes monthly only: its own `Output_vars_m` (`""` removes the
+    snapshot's), else those the snapshot's `outputVariables` mark `monthlyOnly`. One that is daily too is daily."""
+    custom = parameters.get("custom_params") or {}
+    if MONTHLY_OUTPUT_KEY in custom:
+        names = (custom[MONTHLY_OUTPUT_KEY] or "").split()
+    else:
+        described = (snapshot.get("simulation") or {}).get("outputVariables") or []
+        names = [v["name"] for v in described if v.get("monthlyOnly")]
+    daily = parameters.get("variables") or []
+    return [name for name in dict.fromkeys(names) if name not in daily]
 
 
 @dataclass(frozen=True)
@@ -1067,7 +1081,7 @@ def run_overrides(
     if start > end:
         raise SubmitInputError("The run start must not be after the run end.")
     if not parameters.variables:
-        raise SubmitInputError("Choose at least one output variable.")
+        raise SubmitInputError(_no_daily_variable(bool(monthly_only_names(parameters.model_dump(), snapshot))))
     if not all(_VARIABLE_RE.match(n) for n in parameters.variables):
         raise SubmitInputError(
             "Output variables must be names made of letters, digits and underscores."
@@ -1150,9 +1164,16 @@ def run_input_problems(parameters: JobParameters, snapshot: dict) -> list[InputP
             _check_date(kind, value)
         except SubmitInputError as exc:
             out.append(InputProblem("run_period_invalid", str(exc), (key,)))
-    monthly = ((parameters.custom_params or {}).get(MONTHLY_OUTPUT_KEY) or "").strip() != ""
+    monthly = bool(monthly_only_names(parameters.model_dump(), snapshot))
     out.extend(variable_problems(parameters.variables, model_code_version(snapshot), required=True, monthly=monthly))
     return out
+
+
+def _no_daily_variable(monthly: bool) -> str:
+    """Why a draft with no daily output variable cannot run; `monthly` says it has monthly-only ones."""
+    if monthly:
+        return "Keep at least one output variable daily: WBM needs one in its main list."
+    return "Choose at least one output variable."
 
 
 def variable_problems(
@@ -1162,13 +1183,8 @@ def variable_problems(
     a name WBM does not write. `monthly` says the monthly-only list is not empty, so the daily list being
     empty is said with the monthly-only words (the client's own check says the same)."""
     if not variables:
-        message = (
-            "Keep at least one output variable daily: WBM needs one in its main list."
-            if monthly
-            else "Choose at least one output variable."
-        )
         return (
-            [InputProblem("output_variables_required", message, (OUTPUT_VARS_KEY,))]
+            [InputProblem("output_variables_required", _no_daily_variable(monthly), (OUTPUT_VARS_KEY,))]
             if required
             else []
         )

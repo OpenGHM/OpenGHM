@@ -18,6 +18,7 @@ import { ChangeList } from "@/components/workspace/model-parameters/change-list"
 import { ModelInputChanges } from "@/components/workspace/model-input-changes";
 import type { ChangedEntry, ModelParameters } from "@/lib/workspace/model-parameters";
 import { changeSections } from "@/lib/workspace/draft-changes";
+import { allOutputNames, describeOutputNames } from "@/lib/workspace/monthly-outputs";
 
 /** The words a person reads when a submit does not go through. The backend's
  *  own `message` is kept where it is already plain and carries the detail
@@ -88,6 +89,7 @@ export function SubmitSummary({
   start,
   end,
   variables,
+  monthly = [],
   output = "standard",
   changes = [],
   tree = null,
@@ -107,6 +109,8 @@ export function SubmitSummary({
   start: string;
   end: string;
   variables: string[];
+  /** The ones written monthly only, which are not in `variables`. */
+  monthly?: readonly string[];
   /** What the run computes: the draft's choice, else the snapshot's own. */
   output?: PostProcessingChoice;
   /** `describeChanges` of the draft's `custom_params` and dataset copies; empty, no row. */
@@ -148,8 +152,8 @@ export function SubmitSummary({
         <SummaryRow label="Run period">
           {start} to {end}
         </SummaryRow>
-        <SummaryRow label={`Output variables (${variables.length})`}>
-          {variables.length > 0 ? variables.join(", ") : "None chosen"}
+        <SummaryRow label={`Output variables (${allOutputNames(variables, monthly).length})`}>
+          {describeOutputNames(variables, monthly) || "None chosen"}
         </SummaryRow>
         <SummaryRow label="Post-processing">{describeOutput(output)}</SummaryRow>
         {modelInputs && modelInputs.length > 0 && (

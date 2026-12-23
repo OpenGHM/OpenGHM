@@ -15,6 +15,14 @@ import {
   type ChangedEntry,
   type ModelParameters,
 } from "@/lib/workspace/model-parameters";
+import {
+  MONTHLY_PATH,
+  chosenMonthly,
+  describeOutputNames,
+  markedMonthly,
+  monthlyField,
+  snapshotMonthly,
+} from "@/lib/workspace/monthly-outputs";
 
 /** A run setting (period, output variables, post-processing) that differs from the snapshot's. */
 export interface RunChange {
@@ -83,12 +91,27 @@ export function changeSections(
   })).filter((section) => section.run.length > 0 || section.changes.length > 0);
 }
 
-const sameSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((x) => b.includes(x));
+/** What the output variables of the draft differ by: added, removed, or written at another time step; "" when nothing. */
+function outputChange(
+  own: { daily: readonly string[]; monthly: readonly string[] },
+  now: { daily: readonly string[]; monthly: readonly string[] },
+): string {
+  const had = [...own.daily, ...own.monthly];
+  const has = [...now.daily, ...now.monthly];
+  const list = [
+    ...now.daily.filter((v) => !had.includes(v)).map((v) => `+${v}`),
+    ...now.monthly.filter((v) => !had.includes(v)).map((v) => `+${v} (monthly only)`),
+    ...had.filter((v) => !has.includes(v)).map((v) => `−${v}`),
+  ].join(", ");
+  const toMonthly = now.monthly.filter((v) => own.daily.includes(v)).join(", ");
+  const toDaily = now.daily.filter((v) => own.monthly.includes(v)).join(", ");
+  return [list, toMonthly && `now monthly only: ${toMonthly}`, toDaily && `now daily: ${toDaily}`].filter(Boolean).join("; ");
+}
 
 function runChanges(
   dataset: NonNullable<DraftContext["dataset"]>,
   parameters: DraftLocal["parameters"],
+  tree: ModelParameters | null,
 ): RunChange[] {
   const out: RunChange[] = [];
   const { start, end } = dataset.simulation.temporalCoverage;
@@ -104,19 +127,23 @@ function runChanges(
       was: `${start} → ${end}`,
     });
   }
-  const own = dataset.simulation.outputVariables.map((v) => v.name);
-  if (!sameSet(parameters.variables, own)) {
-    const added = parameters.variables.filter((v) => !own.includes(v));
-    const removed = own.filter((v) => !parameters.variables.includes(v));
+  const described = dataset.simulation.outputVariables;
+  const ownMonthly = tree ? snapshotMonthly(monthlyField(tree)) : markedMonthly(described);
+  const own = {
+    daily: described.filter((v) => !v.monthlyOnly).map((v) => v.name),
+    monthly: ownMonthly,
+  };
+  const value = outputChange(own, {
+    daily: parameters.variables,
+    monthly: chosenMonthly(parameters.custom_params, ownMonthly),
+  });
+  if (value !== "") {
     out.push({
       field: "variables",
       step: "outputs",
       label: "Output variables",
-      value: [
-        ...added.map((v) => `+${v}`),
-        ...removed.map((v) => `−${v}`),
-      ].join(", "),
-      was: own.join(", "),
+      value,
+      was: describeOutputNames(own.daily, own.monthly),
     });
   }
   const ownRuns = runsClimatology(null, dataset.postProcessing);
@@ -141,18 +168,19 @@ export function draftChanges(
   tree: ModelParameters | null,
   modelInputIds: readonly string[] | null = null,
 ): DraftChanges {
+  const dataset = ctx.code ? null : ctx.dataset;
+  const run = dataset ? runChanges(dataset, parameters, tree) : [];
+  // the monthly-only list is part of the output variables' own change, not a second one
   const changes = describeChanges(
     parameters.custom_params,
     tree,
     parameters.forks,
     !!ctx.code,
-  );
+  ).filter((c) => !(dataset && c.path === MONTHLY_PATH));
   const byStep = DRAFT_STEPS.map((step) => ({
     step,
     changes: changes.filter((c) => customStep([c.path], tree) === step),
   })).filter((entry) => entry.changes.length > 0);
-  const dataset = ctx.code ? null : ctx.dataset;
-  const run = dataset ? runChanges(dataset, parameters) : [];
   // a swapped dataset repoints its parameters, which are counted above: its model input is not counted again
   const modelInputs =
     !!dataset &&

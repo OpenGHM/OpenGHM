@@ -9,6 +9,7 @@ interface Variable {
   name: string;
   fullName: string;
   unit: string;
+  monthlyOnly?: boolean | null;
 }
 
 const INITIAL_ROWS = 5;
@@ -45,7 +46,10 @@ export function OutputVariablesTable({ variables }: { variables: Variable[] }) {
                     className="block size-3 rounded-[4px]"
                   />
                 </TableCell>
-                <TableCell className="py-3 font-mono text-[13px] font-medium">{v.name}</TableCell>
+                <TableCell className="py-3 font-mono text-[13px] font-medium">
+                  {v.name}
+                  {v.monthlyOnly && <span className="ml-2 font-sans font-normal text-muted-foreground">monthly only</span>}
+                </TableCell>
                 <TableCell className="font-mono text-[13px] text-foreground/75">{v.unit}</TableCell>
                 <TableCell className="whitespace-normal text-foreground/90">{v.fullName}</TableCell>
               </TableRow>

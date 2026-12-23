@@ -107,7 +107,7 @@ export function DraftOutputStep({
       .map((name) => ({ name, title: null, listed: false })),
   ];
 
-  const snapshotNames = dataset?.simulation.outputVariables.map((v) => v.name) ?? [];
+  const snapshotNames = dataset?.simulation.outputVariables.filter((v) => !v.monthlyOnly).map((v) => v.name) ?? [];
   const slots = {
     variables: (
       <OutputVariablesRow

@@ -17,6 +17,7 @@ import { runsClimatology, submitBlockedReason } from "@/lib/jobs/compute";
 import { fetchDatasetById } from "@/lib/repository/actions";
 import type { Dataset } from "@/lib/repository/types";
 import type { DraftContext } from "@/lib/workspace/draft-state";
+import { markedMonthly } from "@/lib/workspace/monthly-outputs";
 import { canonicalId, decodeSegment } from "@/lib/workspace/route-param";
 import { parseAnchor, recommendedComputeFor } from "@/lib/workspace/draft-wizard";
 
@@ -123,6 +124,7 @@ export default async function JobDetailPage({
         postProcessing={runsClimatology(job.parameters.post_processing, base?.postProcessing)}
         baseAbout={base?.about ?? null}
         coverage={base?.simulation.temporalCoverage ?? null}
+        snapshotMonthly={markedMonthly(base?.simulation.outputVariables ?? [])}
         access={{ owner, publisher: owner || (await currentRole()) === "admin" }}
       />
       <Footer />

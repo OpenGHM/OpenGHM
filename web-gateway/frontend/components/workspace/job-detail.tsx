@@ -38,6 +38,7 @@ export function JobDetail({
   postProcessing = false,
   baseAbout = null,
   coverage = null,
+  snapshotMonthly,
   preview = false,
   access,
   previewLogs,
@@ -57,6 +58,8 @@ export function JobDetail({
   /** The base snapshot's temporal coverage, which the Run details card draws
    *  the run period against; null when the snapshot could not be read. */
   coverage?: { start: string; end: string } | null;
+  /** The output variables the base snapshot writes monthly only. */
+  snapshotMonthly?: readonly string[];
   /** What the viewer may do to this job; everything when absent (the design preview). */
   access?: JobAccess;
   /** Fixture data: nothing is polled and the dialogs send nothing. */
@@ -105,7 +108,7 @@ export function JobDetail({
           label="Run details"
           below="flow"
           lead={<JobStatusSummary job={job} viewerEmail={viewerEmail} preview={preview} />}
-          aside={<RunDetailsCard job={job} recommended={recommended} postProcessing={postProcessing} coverage={coverage} />}
+          aside={<RunDetailsCard job={job} recommended={recommended} postProcessing={postProcessing} coverage={coverage} snapshotMonthly={snapshotMonthly} />}
         >
           <AnvilNotice />
           <RunOutput jobId={job.id} preview={preview} />

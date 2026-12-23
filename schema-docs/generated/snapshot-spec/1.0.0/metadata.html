@@ -2372,7 +2372,7 @@
             />
         </svg>
     <a href="#simulation_outputVariables" onclick="anchorLink('simulation_outputVariables')">outputVariables</a></div><span class="badge badge-dark value-type">Type: array of object</span><br/>
-<span class="description"><p>What the run computes: one entry per name in the .init's Output_vars, resolved through the model's variable dictionary — see metadata-format.md.</p>
+<span class="description"><p>What the run computes: one entry per name in the .init's Output<em>vars and, on WBM 26.10.0, Output</em>vars_m, resolved through the model's variable dictionary — see metadata-format.md.</p>
 </span>
         
 
@@ -2577,6 +2577,61 @@
         </div>
     </div>
 </div>
+<div class="accordion" id="accordionsimulation_outputVariables_items_monthlyOnly">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_outputVariables_items_monthlyOnly">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_outputVariables_items_monthlyOnly"
+                        aria-expanded="" aria-controls="simulation_outputVariables_items_monthlyOnly" onclick="setAnchor('#simulation_outputVariables_items_monthlyOnly')"><span class="property-name">monthlyOnly</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_outputVariables_items_monthlyOnly"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_outputVariables_items_monthlyOnly"
+             data-parent="#accordionsimulation_outputVariables_items_monthlyOnly">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_outputVariables" onclick="anchorLink('simulation_outputVariables')">outputVariables</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_outputVariables_items" onclick="anchorLink('simulation_outputVariables_items')">outputVariables items</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_outputVariables_items_monthlyOnly" onclick="anchorLink('simulation_outputVariables_items_monthlyOnly')">monthlyOnly</a></div><span class="badge badge-dark value-type">Type: boolean</span><br/>
+<span class="description"><p>true: written once a month only (the .init's Output<em>vars</em>m). Absent means it is written at the run's output time step (Output_vars).</p>
+</span>
+        
+
+        
+        
+
+        
+            </div>
+        </div>
+    </div>
+</div>
         </div>
     </div>
             </div>
@@ -2754,6 +2809,662 @@
     <a href="#simulation_recommendedCompute_postProcessingWalltime" onclick="anchorLink('simulation_recommendedCompute_postProcessingWalltime')">postProcessingWalltime</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
 <span class="description"><p>How long the toolkit's post-processing step (PostProcessing.pl with Run =&gt; 1, one fork per core) took on the reference period at <code>cores</code> cores, measured the way <code>walltime</code> is. It is the time a run that asks for climatology needs on top of <code>walltime</code>. Absent means it was not measured: a draft cannot then ask for climatology, and a toolkit run that post-processes warns and uses <code>walltime</code> alone.</p>
 </span><a href="#simulation_recommendedCompute_walltime" onclick="anchorLink('simulation_recommendedCompute_walltime')" class="ref-link">Same definition as walltime</a>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured" onclick="setAnchor('#simulation_recommendedCompute_measured')"><span class="property-name">measured</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured"
+             data-parent="#accordionsimulation_recommendedCompute_measured">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a></div><span class="badge badge-dark value-type">Type: object</span><br/>
+<span class="description"><p>What runs of this snapshot's own configuration took on Anvil, one entry per kind of run. <code>first</code> is a run whose spool variant the toolkit's cache did not hold (its days downloaded or built, its glAreaFrac.tif built); <code>again</code> is one that linked them all. Observations, each with the job that gave them; <code>cores</code> and <code>walltime</code> above stay the recommendation. Either entry may be absent.</p>
+</span> <span class="badge badge-info no-additional">No Additional Properties</span>
+        
+
+        
+        
+
+        
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first" onclick="setAnchor('#simulation_recommendedCompute_measured_first')"><span class="property-name">first</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a></div><span class="badge badge-dark value-type">Type: object</span><br/>
+<span class="description"><p>One measured run: the period it simulated and what it cost, as sacct reports it for the run's own step.</p>
+</span>
+
+     <span class="badge badge-info no-additional">No Additional Properties</span>
+        
+
+        
+        
+
+        
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_period">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_period">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_period"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_period" onclick="setAnchor('#simulation_recommendedCompute_measured_first_period')"><span class="property-name">period</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_period"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_period"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_period">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_period" onclick="anchorLink('simulation_recommendedCompute_measured_first_period')">period</a></div><span class="badge badge-dark value-type">Type: object</span><br/>
+<span class="description"><p>The run period, shaped like temporalCoverage.</p>
+</span> <span class="badge badge-info no-additional">No Additional Properties</span>
+        
+
+        
+        
+
+        
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_period_start">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_period_start">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_period_start"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_period_start" onclick="setAnchor('#simulation_recommendedCompute_measured_first_period_start')"><span class="property-name">start</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_period_start"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_period_start"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_period_start">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_period" onclick="anchorLink('simulation_recommendedCompute_measured_first_period')">period</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_period_start" onclick="anchorLink('simulation_recommendedCompute_measured_first_period_start')">start</a></div><span class="badge badge-dark value-type">Type: string</span><span class="badge badge-info value-type">Format: date</span><br/>
+
+        
+
+        
+        
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_period_end">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_period_end">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_period_end"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_period_end" onclick="setAnchor('#simulation_recommendedCompute_measured_first_period_end')"><span class="property-name">end</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_period_end"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_period_end"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_period_end">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_period" onclick="anchorLink('simulation_recommendedCompute_measured_first_period')">period</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_period_end" onclick="anchorLink('simulation_recommendedCompute_measured_first_period_end')">end</a></div><span class="badge badge-dark value-type">Type: string</span><span class="badge badge-info value-type">Format: date</span><br/>
+
+        
+
+        
+        
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_simulatedDays">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_simulatedDays">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_simulatedDays"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_simulatedDays" onclick="setAnchor('#simulation_recommendedCompute_measured_first_simulatedDays')"><span class="property-name">simulatedDays</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_simulatedDays"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_simulatedDays"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_simulatedDays">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_simulatedDays" onclick="anchorLink('simulation_recommendedCompute_measured_first_simulatedDays')">simulatedDays</a></div><span class="badge badge-dark value-type">Type: integer</span><br/>
+<span class="description"><p>Spin-up days times loops plus the run period's days: the days WBM steps through.</p>
+</span>
+        
+
+        
+        <p><span class="badge badge-light restriction numeric-restriction" id="simulation_recommendedCompute_measured_first_simulatedDays_number">Value must be greater or equal to <code>1</code></span></p>
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_cores">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_cores">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_cores"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_cores" onclick="setAnchor('#simulation_recommendedCompute_measured_first_cores')"><span class="property-name">cores</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_cores"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_cores"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_cores">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_cores" onclick="anchorLink('simulation_recommendedCompute_measured_first_cores')">cores</a></div><span class="badge badge-dark value-type">Type: integer</span><br/>
+<span class="description"><p>Cores the run's job was given.</p>
+</span>
+        
+
+        
+        <p><span class="badge badge-light restriction numeric-restriction" id="simulation_recommendedCompute_measured_first_cores_number">Value must be greater or equal to <code>1</code></span></p>
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_elapsedWalltime">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_elapsedWalltime">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_elapsedWalltime"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_elapsedWalltime" onclick="setAnchor('#simulation_recommendedCompute_measured_first_elapsedWalltime')"><span class="property-name">elapsedWalltime</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_elapsedWalltime"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_elapsedWalltime"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_elapsedWalltime">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_elapsedWalltime" onclick="anchorLink('simulation_recommendedCompute_measured_first_elapsedWalltime')">elapsedWalltime</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
+<span class="description"><p>The run step's elapsed time (sacct Elapsed).</p>
+</span><a href="#simulation_recommendedCompute_walltime" onclick="anchorLink('simulation_recommendedCompute_walltime')" class="ref-link">Same definition as walltime</a>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_maxRss">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_maxRss">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_maxRss"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_maxRss" onclick="setAnchor('#simulation_recommendedCompute_measured_first_maxRss')"><span class="property-name">maxRss</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_maxRss"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_maxRss"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_maxRss">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_maxRss" onclick="anchorLink('simulation_recommendedCompute_measured_first_maxRss')">maxRss</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
+<span class="description"><p>The run step's peak resident memory in sacct's form (MaxRSS): digits with an optional K, M, G or T suffix, e.g. 2638092K.</p>
+</span><span class="pattern-value" id="simulation_recommendedCompute_measured_first_maxRss_pattern">Must match regular expression: <code>^[0-9]+[KMGT]?$</code></span>
+        
+
+        
+        
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_first_slurmJobId">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_first_slurmJobId">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_first_slurmJobId"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_first_slurmJobId" onclick="setAnchor('#simulation_recommendedCompute_measured_first_slurmJobId')"><span class="property-name">slurmJobId</span> <span class="badge badge-warning required-property">Required</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_first_slurmJobId"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_first_slurmJobId"
+             data-parent="#accordionsimulation_recommendedCompute_measured_first_slurmJobId">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')">first</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_first_slurmJobId" onclick="anchorLink('simulation_recommendedCompute_measured_first_slurmJobId')">slurmJobId</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
+<span class="description"><p>The SLURM job or step that gave the numbers, e.g. 22370486.0.</p>
+</span><span class="pattern-value" id="simulation_recommendedCompute_measured_first_slurmJobId_pattern">Must match regular expression: <code>^[0-9]+(_[0-9]+)?(\.[A-Za-z0-9]+)?$</code></span>
+        
+
+        
+        
+
+        
+            </div>
+        </div>
+    </div>
+</div>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="accordion" id="accordionsimulation_recommendedCompute_measured_again">
+    <div class="card">
+        <div class="card-header" id="headingsimulation_recommendedCompute_measured_again">
+            <h2 class="mb-0">
+                <button class="btn btn-link property-name-button" type="button" data-toggle="collapse" data-target="#simulation_recommendedCompute_measured_again"
+                        aria-expanded="" aria-controls="simulation_recommendedCompute_measured_again" onclick="setAnchor('#simulation_recommendedCompute_measured_again')"><span class="property-name">again</span></button>
+            </h2>
+        </div>
+
+        <div id="simulation_recommendedCompute_measured_again"
+             class="collapse property-definition-div" aria-labelledby="headingsimulation_recommendedCompute_measured_again"
+             data-parent="#accordionsimulation_recommendedCompute_measured_again">
+            <div class="card-body pl-5">
+
+    <div class="breadcrumbs">root
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation" onclick="anchorLink('simulation')">simulation</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute" onclick="anchorLink('simulation_recommendedCompute')">recommendedCompute</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured" onclick="anchorLink('simulation_recommendedCompute_measured')">measured</a>
+        <svg width="1em" height="1em" viewBox="0 0 16 16" class="bi bi-arrow-right-short" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+            <path
+                fill-rule="evenodd"
+                d="M4 8a.5.5 0 0 1 .5-.5h5.793L8.146 5.354a.5.5 0 1 1 .708-.708l3 3a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708-.708L10.293 8.5H4.5A.5.5 0 0 1 4 8z"
+            />
+        </svg>
+    <a href="#simulation_recommendedCompute_measured_again" onclick="anchorLink('simulation_recommendedCompute_measured_again')">again</a></div><span class="badge badge-dark value-type">Type: object</span><br/>
+<span class="description"><p>One measured run: the period it simulated and what it cost, as sacct reports it for the run's own step.</p>
+</span><a href="#simulation_recommendedCompute_measured_first" onclick="anchorLink('simulation_recommendedCompute_measured_first')" class="ref-link">Same definition as first</a>
+            </div>
+        </div>
+    </div>
+</div>
             </div>
         </div>
     </div>
@@ -3101,7 +3812,7 @@
             />
         </svg>
     <a href="#uses_modelCode" onclick="anchorLink('uses_modelCode')">modelCode</a></div><span class="badge badge-dark value-type">Type: object</span><br/>
-<span class="description"><p>The WBM code this snapshot runs: model/ and utilities/, pinned by tree hash (ADR 0032). The hash is the identity; name and version say where the bytes are published, under wbm-code/&lt;name&gt;/&lt;version&gt;/. <code>openghm snapshot validate</code>, <code>fetch</code> and <code>publish</code> refuse a tree whose code does not hash to treeHash.</p>
+<span class="description"><p>The WBM code this snapshot runs: model/ and utilities/, and lib_dir/ when the release has one, pinned by tree hash (ADR 0032, ADR 0051). The hash is the identity; name and version say where the bytes are published, under wbm-code/&lt;name&gt;/&lt;version&gt;/. <code>openghm snapshot validate</code>, <code>fetch</code> and <code>publish</code> refuse a tree whose code does not hash to treeHash.</p>
 </span> <span class="badge badge-info no-additional">No Additional Properties</span>
         
 
@@ -3241,7 +3952,7 @@
             />
         </svg>
     <a href="#uses_modelCode_treeHash" onclick="anchorLink('uses_modelCode_treeHash')">treeHash</a></div><span class="badge badge-dark value-type">Type: string</span><br/>
-<span class="description"><p>sha256 of the sorted '&lt;sha256&gt;  &lt;path&gt;' lines of every file under model/ and utilities/, skipping any _Inline directory (ADR 0008, ADR 0032). The exact recipe is in ADR 0032; <code>openghm code hash &lt;dir&gt;</code> prints it.</p>
+<span class="description"><p>sha256 of the sorted '&lt;sha256&gt;  &lt;path&gt;' lines of every file under model/, utilities/ and lib_dir/ (each one that is present), skipping any _Inline directory (ADR 0008, ADR 0032, ADR 0051). The exact recipe is in ADR 0032; <code>openghm code hash &lt;dir&gt;</code> prints it.</p>
 </span><span class="pattern-value" id="uses_modelCode_treeHash_pattern">Must match regular expression: <code>^[0-9a-f]{64}$</code></span>
         
 

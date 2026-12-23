@@ -862,3 +862,9 @@ export function calibrationBar(
     outside: now !== null && (now < lo || now > hi),
   };
 }
+
+/** The name the tree gives an init key; null where it has none, or the tree is not loaded. */
+export function labelOfKey(tree: ModelParameters | null, key: string): string | null {
+  const node = tree ? indexByPath(tree).get(key) : undefined;
+  return node && "label" in node ? node.label : (node?.name ?? null);
+}

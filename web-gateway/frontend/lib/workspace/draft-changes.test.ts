@@ -55,6 +55,37 @@ describe("draftChanges", () => {
     expect(result.byStep.map((e) => e.step)).toEqual(["land"]);
   });
 
+  describe("outputs written monthly only", () => {
+    const outputs = (custom: JobParameters["custom_params"], variables: string[], dataset = ctx.dataset) =>
+      draftChanges({ dataset, snapshotState: "found" }, { ...parameters(custom), variables }, null);
+
+    it("says a daily variable became monthly only, once, and not that it was removed", () => {
+      const result = outputs({ Output_vars_m: "discharge" }, []);
+      expect(result.run.map((r) => r.value)).toEqual(["now monthly only: discharge"]);
+      expect(result.changes).toEqual([]);
+      expect(result.count).toBe(1);
+    });
+
+    it("marks an added one, and reads the ones the snapshot itself writes monthly", () => {
+      expect(outputs({ Output_vars_m: "runoff" }, ["discharge"]).run[0].value).toBe("+runoff (monthly only)");
+      const base = fakeDataset();
+      const dataset = {
+        ...base,
+        simulation: {
+          ...base.simulation,
+          outputVariables: [
+            ...base.simulation.outputVariables,
+            { name: "runoff", fullName: "Runoff", unit: "mm/day", monthlyOnly: true },
+          ] as typeof base.simulation.outputVariables,
+        },
+      };
+      expect(outputs(null, ["discharge"], dataset).count).toBe(0);
+      const back = outputs({ Output_vars_m: "" }, ["discharge", "runoff"], dataset).run[0];
+      expect(back.value).toBe("now daily: runoff");
+      expect(back.was).toBe("discharge, runoff (monthly only)");
+    });
+  });
+
   describe("run settings against the snapshot", () => {
     const withRun = (over: Partial<JobParameters>): JobParameters => ({ ...parameters(null), ...over });
 

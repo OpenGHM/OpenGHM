@@ -54,3 +54,19 @@ export const allOutputNames = (daily: readonly string[], monthly: readonly strin
   ...daily,
   ...monthly.filter((n) => !daily.includes(n)),
 ];
+
+/** The names a snapshot's metadata marks as written monthly only (`simulation.outputVariables[].monthlyOnly`). */
+export const markedMonthly = (variables: readonly { name: string; monthlyOnly?: boolean | null }[]): string[] =>
+  variables.filter((v) => v.monthlyOnly).map((v) => v.name);
+
+/**
+ * The monthly-only names of a draft or a run where its parameter tree may not be at hand: its own list, else
+ * `own`, what its snapshot writes monthly only.
+ */
+export function chosenMonthly(custom: CustomParams | null | undefined, own: readonly string[]): string[] {
+  return custom != null && Object.prototype.hasOwnProperty.call(custom, MONTHLY_PATH) ? split(custom[MONTHLY_PATH]) : [...own];
+}
+
+/** "runoff, discharge (monthly only)": every output, with the monthly-only ones marked. */
+export const describeOutputNames = (daily: readonly string[], monthly: readonly string[]): string =>
+  allOutputNames(daily, monthly).map((n) => (daily.includes(n) ? n : `${n} (monthly only)`)).join(", ");

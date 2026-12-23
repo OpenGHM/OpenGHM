@@ -24,6 +24,7 @@ import { filesGone } from "@/lib/jobs/storage";
 import { runPeriodLabel } from "@/lib/jobs/run-period-label";
 import { waitingSince } from "@/lib/workspace/job-runs";
 import { secondsBetween, shortDuration } from "@/lib/workspace/timeline";
+import { allOutputNames, chosenMonthly } from "@/lib/workspace/monthly-outputs";
 import { useNow } from "@/lib/workspace/use-now";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +91,7 @@ const NOTE = "ml-1.5 text-[13px] font-normal text-muted-foreground";
 const TILE_NOTE = "block font-sans text-[12.5px] font-normal text-hero-foreground-muted";
 
 /** The output variables: how many, the first few, and the rest on request. */
-function Variables({ variables }: { variables: string[] }) {
+function Variables({ variables, monthly }: { variables: string[]; monthly: readonly string[] }) {
   const [all, setAll] = useState(false);
   const regionId = useId();
   const shown = all ? variables : variables.slice(0, VARIABLES_SHOWN);
@@ -106,6 +107,7 @@ function Variables({ variables }: { variables: string[] }) {
           >
             <span aria-hidden="true" className={cn("size-[7px] shrink-0 rounded-[2px]", colour.swatch)} />
             {v}
+            {monthly.includes(v) && <span className="font-sans text-[12.5px] text-muted-foreground">monthly only</span>}
           </span>
         );
       })}
@@ -203,6 +205,7 @@ export function RunDetailsCard({
   recommended,
   postProcessing = false,
   coverage = null,
+  snapshotMonthly = [],
 }: {
   job: Job;
   recommended: Recommended | null;
@@ -210,6 +213,8 @@ export function RunDetailsCard({
   /** The base snapshot's temporal coverage, which the run period is drawn
    *  against as a small bar; null when the snapshot could not be read. */
   coverage?: { start: string; end: string } | null;
+  /** The output variables the base snapshot writes monthly only: the run's too, unless it chose its own. */
+  snapshotMonthly?: readonly string[];
 }) {
   const { view, live, status, startedAt, completedAt } = useLiveJobContext();
   const { parameters, slurm_config: config } = job;
@@ -245,6 +250,8 @@ export function RunDetailsCard({
   const coresNote = compute.cores !== null && compute.coresSource === "snapshot" ? "(recommended)" : null;
   const domain = parameters.spatial_domain;
   const customParams = parameters.custom_params;
+  const monthly = chosenMonthly(customParams, snapshotMonthly).filter((v) => !parameters.variables.includes(v));
+  const written = allOutputNames(parameters.variables, monthly);
   const workDir = view.work_dir ?? job.work_dir;
   const files = view.files ?? job.files;
   // A completed run's results (and their path) are the status summary's.
@@ -302,9 +309,9 @@ export function RunDetailsCard({
               </span>
             </InfoRow>
           )}
-          {parameters.variables.length > 0 && (
+          {written.length > 0 && (
             <InfoRow label="Output variables">
-              <Variables variables={parameters.variables} />
+              <Variables variables={written} monthly={monthly} />
             </InfoRow>
           )}
           {/* Only when the draft chose: the snapshot's own is not known here. */}

@@ -174,7 +174,7 @@ export interface Simulation {
   ];
   activeProcesses: string[];
   /**
-   * What the run computes: one entry per name in the .init's Output_vars, resolved through the model's variable dictionary — see metadata-format.md.
+   * What the run computes: one entry per name in the .init's Output_vars and, on WBM 26.10.0, Output_vars_m, resolved through the model's variable dictionary — see metadata-format.md.
    *
    * @minItems 1
    */
@@ -189,6 +189,10 @@ export interface Simulation {
        * The dictionary's Org_units[0] — the native unit, not an aggregated one.
        */
       unit: string;
+      /**
+       * true: written once a month only (the .init's Output_vars_m). Absent means it is written at the run's output time step (Output_vars).
+       */
+      monthlyOnly?: boolean;
     },
     ...{
       name: string;
@@ -200,6 +204,10 @@ export interface Simulation {
        * The dictionary's Org_units[0] — the native unit, not an aggregated one.
        */
       unit: string;
+      /**
+       * true: written once a month only (the .init's Output_vars_m). Absent means it is written at the run's output time step (Output_vars).
+       */
+      monthlyOnly?: boolean;
     }[]
   ];
   recommendedCompute: {

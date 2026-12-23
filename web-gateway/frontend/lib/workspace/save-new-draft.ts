@@ -22,6 +22,7 @@ import type { ActionResult, Job, DraftUpdateRequest } from "@/lib/jobs/types";
 import { customParamErrors, INVALID_CUSTOM_PARAMS } from "@/lib/workspace/model-parameters";
 import {
   buildDraftPatch,
+  customErrorsFor,
   refuseCustom,
   refuseGroups,
   refuseStart,
@@ -31,7 +32,7 @@ import {
   type DraftLocal,
   type ServerRefusals,
 } from "@/lib/workspace/draft-state";
-import { FIELD_LABELS } from "@/lib/workspace/draft-wizard";
+import { withheldNames } from "@/lib/workspace/draft-wizard";
 
 export interface SaveNewDraftDeps {
   /** `deriveDraft`: creates the stored draft. */
@@ -51,6 +52,8 @@ export type SaveNewDraftResult =
       job: Job;
       /** Fields of the screen that `job` does not hold. Empty when all is saved. */
       notSaved: DraftField[];
+      /** The init keys of the model parameters the server refused, when `notSaved` has "custom" for that. */
+      customKeys: string[];
       /** Why the settings could not be sent, or null when they were (and
        *  `notSaved` is then only what the server would not take). */
       patchError: string | null;
@@ -143,7 +146,13 @@ export function createNewDraftSaver(deps: SaveNewDraftDeps) {
             : refuseGroups(refusals, patch, { message: result.message, code: result.code, paths: result.fields });
     }
 
-    return { ok: true, job: current, notSaved: unsavedFields(local, current, ctx), patchError };
+    return {
+      ok: true,
+      job: current,
+      notSaved: unsavedFields(local, current, ctx),
+      customKeys: Object.keys(customErrorsFor(refusals, local)),
+      patchError,
+    };
   }
 
   return {
@@ -161,6 +170,10 @@ export function createNewDraftSaver(deps: SaveNewDraftDeps) {
 }
 
 /** The sentence for the toast of a draft that was saved without some settings. */
-export function describeNotSaved(fields: readonly DraftField[]): string {
-  return `The snapshot draft was saved, but these settings weren't: ${fields.map((f) => FIELD_LABELS[f]).join(", ")}. Open it to set them again.`;
+export function describeNotSaved(
+  fields: readonly DraftField[],
+  customKeys: readonly string[] = [],
+  labelOf?: (key: string) => string | null
+): string {
+  return `The snapshot draft was saved, but these settings weren't: ${withheldNames(fields, customKeys, labelOf)}. Open it to set them again.`;
 }

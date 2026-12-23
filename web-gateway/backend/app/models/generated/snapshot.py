@@ -173,6 +173,10 @@ class OutputVariable(BaseModel):
         ...,
         description="The dictionary's Org_units[0] — the native unit, not an aggregated one.",
     )
+    monthlyOnly: bool | None = Field(
+        None,
+        description="true: written once a month only (the .init's Output_vars_m). Absent means it is written at the run's output time step (Output_vars).",
+    )
 
 
 class Units(Enum):
@@ -404,7 +408,7 @@ class Simulation(BaseModel):
     activeProcesses: list[ActiveProcess]
     outputVariables: list[OutputVariable] = Field(
         ...,
-        description="What the run computes: one entry per name in the .init's Output_vars, resolved through the model's variable dictionary — see metadata-format.md.",
+        description="What the run computes: one entry per name in the .init's Output_vars and, on WBM 26.10.0, Output_vars_m, resolved through the model's variable dictionary — see metadata-format.md.",
         min_length=1,
     )
     recommendedCompute: RecommendedCompute

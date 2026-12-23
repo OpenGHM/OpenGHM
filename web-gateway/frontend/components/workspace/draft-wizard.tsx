@@ -59,7 +59,8 @@ import { checkProblems, customAnchor, withoutRepeats } from "@/lib/workspace/dra
 import { basisOf, basisRef, parseBasisRef } from "@/lib/jobs/basis";
 import { missingByPath, PERIOD_REQUIRED } from "@/lib/workspace/code-basis";
 import { draftChanges } from "@/lib/workspace/draft-changes";
-import { changedPaths, hasCandidates, indexByPath } from "@/lib/workspace/model-parameters";
+import { changedPaths, hasCandidates, indexByPath, labelOfKey } from "@/lib/workspace/model-parameters";
+import { allOutputNames, monthlyField, monthlyNames } from "@/lib/workspace/monthly-outputs";
 import { STEP_ROWS } from "@/lib/workspace/setting-rows";
 import { runFigures } from "@/lib/workspace/run-figures";
 import { sectionBadges } from "@/lib/workspace/section-badges";
@@ -590,7 +591,10 @@ function WizardBody({
         cores: figures.cores,
         problemSteps,
         periodChanged: changes.run.some((r) => r.field === "start"),
-        variables: local.parameters.variables,
+        variables: allOutputNames(
+          local.parameters.variables,
+          monthlyNames(monthlyField(tree), local.parameters.custom_params)
+        ),
       }),
     [tree, local.parameters.custom_params, local.parameters.variables, checks, isCode, figures.cores, problemSteps, changes.run]
   );
@@ -630,7 +634,7 @@ function WizardBody({
     const result = await newDraft.save(local);
     if (result === null || !result.ok) return false;
     writeDraftCache(result.job);
-    if (result.notSaved.length > 0) toast.error(describeNotSaved(result.notSaved));
+    if (result.notSaved.length > 0) toast.error(describeNotSaved(result.notSaved, result.customKeys, (key) => labelOfKey(tree, key)));
     else toast.success("Snapshot draft saved");
     setDeparting(true);
     guard.stay();
@@ -662,11 +666,7 @@ function WizardBody({
     }
     if (!result.ok) return false;
     if (result.withheld.length > 0) {
-      const index = tree ? indexByPath(tree) : null;
-      toast.error(describeWithheld(result.withheld, result.customKeys, (key) => {
-          const node = index?.get(key);
-          return node && "label" in node ? node.label : (node?.name ?? null);
-        }));
+      toast.error(describeWithheld(result.withheld, result.customKeys, (key) => labelOfKey(tree, key)));
       return false;
     }
     toast.success("Snapshot draft saved");
@@ -737,7 +737,7 @@ function WizardBody({
       toast.error(`The snapshot draft was created, but its settings could not be saved: ${result.patchError}`);
       return { ok: false };
     }
-    return { ok: true, job: result.job, withheld: result.notSaved };
+    return { ok: true, job: result.job, withheld: result.notSaved, customKeys: result.customKeys };
   };
   const newSubmit = async (opts?: { rerun?: boolean }): Promise<ActionResult<Job>> => {
     submitFailure.current = null;
