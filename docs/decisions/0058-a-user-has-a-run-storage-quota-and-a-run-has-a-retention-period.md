@@ -6,6 +6,9 @@
 | **Date** | 2026-12-05 |
 | **Affects** | `web-gateway/backend/app/services/run_storage.py`, `retention.py`, `job_script.py`, `slurm.py`, `background_sync.py`, `app/api/v1/jobs.py`, `repository.py`, `users.py`, `app/core/config.py`, `app/models/job.py`, `user.py`; `web-gateway/frontend` (Review card, run page, runs list, admin user page); [`../architecture/gateway.md`](../architecture/gateway.md); builds on [ADR 0023](0023-simulation-output-stays-on-scratch.md), [ADR 0024](0024-who-may-run-a-simulation.md), [ADR 0026](0026-how-a-job-verdict-is-reached.md), [ADR 0037](0037-a-run-longer-than-one-job-continues-in-the-next-job.md), [ADR 0048](0048-a-draft-asks-slurm-for-what-its-snapshots-measured-run-needed.md) |
 
+**Temporary change, 2026-12-24:** `RUN_RETENTION_DAYS` is 30, not the 14 decided below. It goes back to 14 in January 2027.\
+While it is 30, Anvil's per-file purge can remove a run's oldest files before the gateway removes the run.
+
 ## Context
 
 Every run executes as the one shared account `x-openghm` and writes to `ANVIL_OUTPUT_BASE/<sim_id>` on Anvil scratch

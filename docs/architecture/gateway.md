@@ -1715,7 +1715,7 @@ the status that was read: when it removes nothing because a submit claimed the d
 meanwhile the answer is 409 `job_changed`, with no `job_deleted` event; when another delete won
 the race and the draft is gone, 404. Anvil purges scratch files untouched for 30 days
 (per file, so a run can be left half there), and a daily check sets `files: purged` on a job whose work directory is gone.
-The gateway also deletes a finished run's directories itself, `RUN_RETENTION_DAYS` (14) after it ended, and keeps the
+The gateway also deletes a finished run's directories itself, `RUN_RETENTION_DAYS` (30 for now, temporary since 2026-12-24; back to 14 in January 2027) after it ended, and keeps the
 document (`files: expired`): see "Run storage" below.
 
 **Run storage** ([ADR 0058](../decisions/0058-a-user-has-a-run-storage-quota-and-a-run-has-a-retention-period.md)).

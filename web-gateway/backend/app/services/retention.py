@@ -1,7 +1,7 @@
 """How long a finished run's files stay on Anvil scratch (ADR 0058).
 
 Anvil purges scratch files nobody touched for 30 days, per file, which can leave half a run. The
-gateway deletes a finished run's directories itself, `RUN_RETENTION_DAYS` (14) after it ended, so a
+gateway deletes a finished run's directories itself, `RUN_RETENTION_DAYS` after it ended, so a
 run is whole until it is gone and even the oldest file of a continued run goes before Anvil's purge.
 The job document stays: `files` becomes `expired`, with `files_expired_at`, and the run's page says so.
 

@@ -220,9 +220,10 @@ class Settings(BaseSettings):
     RUN_STORAGE_QUOTA_BYTES: int = 1_000_000_000_000
     RUN_STORAGE_QUOTA_FILES: int = 10_000
     # The gateway deletes a finished run's directories on scratch this many days after it ended, keeping
-    # the job document (`files: expired`). Shorter than Anvil's own 30-day purge, which works per file
-    # and can leave half a run, so a run is whole until it is gone.
-    RUN_RETENTION_DAYS: int = 14
+    # the job document (`files: expired`). Meant to be 14: shorter than Anvil's own 30-day purge,
+    # which works per file and can leave half a run, so a run is whole until it is gone.
+    # TEMPORARY since 2026-12-24: 30. Set it back to 14 in January 2027 (ADR 0058).
+    RUN_RETENTION_DAYS: int = 30
     # After a removal that failed, the sweep waits this long before trying that run again.
     RUN_RETENTION_RETRY_SECONDS: int = 3600
     # At most this many runs are removed in one sweep, so one tick never holds the SSH connection long.

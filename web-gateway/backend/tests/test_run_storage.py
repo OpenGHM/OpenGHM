@@ -279,7 +279,7 @@ def test_a_run_past_its_time_loses_its_files_and_keeps_its_document(db, anvil):
 
 @pytest.mark.parametrize("status", ["COMPLETED", "FAILED", "CANCELLED"])
 def test_every_finished_status_expires(db, anvil, status):
-    run_of(db, "job-1", status, ended_days_ago=15)
+    run_of(db, "job-1", status, ended_days_ago=settings.RUN_RETENTION_DAYS + 1)
     sweep()
     assert db.jobs.docs["job-1"]["files"] == "expired"
 
@@ -300,7 +300,7 @@ def test_a_run_inside_its_time_is_left_alone(db, anvil):
     ids=["held by an administrator", "being published", "continuing"],
 )
 def test_a_run_that_something_needs_is_never_removed(db, anvil, extra):
-    run_of(db, "job-1", ended_days_ago=40, **extra)
+    run_of(db, "job-1", ended_days_ago=settings.RUN_RETENTION_DAYS + 26, **extra)
     sweep()
     assert anvil.commands == [] and db.jobs.docs["job-1"]["files"] == "present"
 
@@ -313,16 +313,16 @@ def test_a_running_job_is_never_removed_however_old(db, anvil):
 
 def test_a_failed_publish_gets_its_own_window_from_when_it_failed(db, anvil):
     failed = {"state": "failed", "snapshot_id": "x", "attempts": 1, "finished_at": NOW - timedelta(days=2)}
-    run_of(db, "job-1", ended_days_ago=30, publish=failed)
+    run_of(db, "job-1", ended_days_ago=settings.RUN_RETENTION_DAYS + 16, publish=failed)
     sweep()
     assert anvil.commands == []  # two days after its publish failed, the owner may still retry
-    db.jobs.docs["job-1"]["publish"]["finished_at"] = NOW - timedelta(days=20)
+    db.jobs.docs["job-1"]["publish"]["finished_at"] = NOW - timedelta(days=settings.RUN_RETENTION_DAYS + 6)
     sweep()
     assert db.jobs.docs["job-1"]["files"] == "expired"
 
 
 def test_a_work_dir_that_is_not_the_runs_own_is_refused_and_the_document_is_not_marked(db, anvil):
-    run_of(db, "job-1", ended_days_ago=30, work_dir=f"{OUTPUT_BASE}/someone-elses")
+    run_of(db, "job-1", ended_days_ago=settings.RUN_RETENTION_DAYS + 16, work_dir=f"{OUTPUT_BASE}/someone-elses")
     sweep()
     assert anvil.commands == []
     doc = db.jobs.docs["job-1"]
@@ -330,7 +330,7 @@ def test_a_work_dir_that_is_not_the_runs_own_is_refused_and_the_document_is_not_
 
 
 def test_a_failed_removal_is_tried_again_only_after_the_wait(db, anvil):
-    run_of(db, "job-1", ended_days_ago=30)
+    run_of(db, "job-1", ended_days_ago=settings.RUN_RETENTION_DAYS + 16)
     anvil.results.append((lambda c: c.startswith("[ -L"), (1, "", "Permission denied")))
     sweep()
     assert db.jobs.docs["job-1"]["files"] == "present"
@@ -346,8 +346,8 @@ def test_a_failed_removal_is_tried_again_only_after_the_wait(db, anvil):
 
 
 def test_an_anvil_that_cannot_be_reached_ends_the_pass_and_marks_nothing(db, anvil):
-    run_of(db, "job-1", ended_days_ago=30)
-    run_of(db, "job-2", ended_days_ago=30, work_dir=f"{OUTPUT_BASE}/sim-job-2")
+    run_of(db, "job-1", ended_days_ago=settings.RUN_RETENTION_DAYS + 16)
+    run_of(db, "job-2", ended_days_ago=settings.RUN_RETENTION_DAYS + 16, work_dir=f"{OUTPUT_BASE}/sim-job-2")
     anvil.results.append((lambda c: True, SSHTransportError("no route")))
     sweep()
     assert all(d["files"] == "present" for d in db.jobs.docs.values())
@@ -357,19 +357,19 @@ def test_an_anvil_that_cannot_be_reached_ends_the_pass_and_marks_nothing(db, anv
 def test_one_pass_removes_at_most_a_batch(db, anvil, monkeypatch):
     monkeypatch.setattr(settings, "RUN_RETENTION_BATCH", 2)
     for n in range(4):
-        run_of(db, f"job-{n}", ended_days_ago=30, work_dir=f"{OUTPUT_BASE}/sim-job-{n}")
+        run_of(db, f"job-{n}", ended_days_ago=settings.RUN_RETENTION_DAYS + 16, work_dir=f"{OUTPUT_BASE}/sim-job-{n}")
     sweep()
     assert sorted(d["files"] for d in db.jobs.docs.values()) == ["expired", "expired", "present", "present"]
 
 
 def test_the_shared_caches_are_never_named_in_a_removal(db, anvil):
-    run_of(db, "job-1", ended_days_ago=30)
+    run_of(db, "job-1", ended_days_ago=settings.RUN_RETENTION_DAYS + 16)
     sweep()
     assert all(settings.ANVIL_CACHE_DIR not in c for c in anvil.commands)
 
 
 def test_an_expired_run_says_so_where_it_is_read(client, db):
-    run_of(db, "job-1", ended_days_ago=30)
+    run_of(db, "job-1", ended_days_ago=settings.RUN_RETENTION_DAYS + 16)
     db.jobs.docs["job-1"]["files"] = "expired"
     db.jobs.docs["job-1"]["files_expired_at"] = NOW
     body = client.get("/api/v1/jobs/job-1", headers=HEADERS).json()
