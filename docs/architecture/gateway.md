@@ -2190,7 +2190,8 @@ every call.
 `granularity` (`day` or `week`) and `tz`, an IANA zone for the bucket boundaries;
 `/metrics/job-status` counts drafts by status, over `days` or all time, with every
 status present at zero. `GET /admin/system` answers environment, version, uptime, a
-MongoDB ping (2 s) and the state of the SLURM client without connecting to Anvil,
+MongoDB ping (2 s), whether Anvil answered the gateway the last time it used its SSH
+connection and when (read from memory: the page does not connect),
 whether CILogon's handoff secret, Resend and reCAPTCHA are set and whether mock auth
 is on, and a few runtime settings; it never repeats an exception's text. `GET
 /health` is the unauthenticated probe: `{status, environment}`.

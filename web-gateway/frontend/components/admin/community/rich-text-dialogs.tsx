@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { FileUploadButton } from "@/components/admin/community/file-upload-button";
 import { FieldError } from "@/components/admin/community/form-bits";
 import { ImagePreview } from "@/components/admin/community/image-field";
+import { insertImage } from "@/lib/admin/insert-image";
 import { isAllowedImageSrc, normalizeLinkInput } from "@/lib/community/admin-richtext";
 
 /** The link dialog: set, change or remove the address of the selected text. */
@@ -172,7 +173,7 @@ function ImageForm({ editor, onClose }: { editor: Editor; onClose: () => void })
     const attrs = { src: src.trim(), alt: alt.trim(), title: caption.trim() };
     // The caption is the image's `title`; an empty one is dropped when the document is normalized.
     if (editing) editor.chain().focus().updateAttributes("image", attrs).run();
-    else editor.chain().focus().setImage(attrs).run();
+    else insertImage(editor, attrs);
     onClose();
   };
 

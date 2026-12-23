@@ -34,13 +34,20 @@ async def _check_mongo() -> DependencyHealth:
 
 
 async def _check_slurm() -> DependencyHealth:
-    # Deliberately does not connect — see slurm.client_state()'s docstring.
-    state = slurm.client_state()
-    if state == "unconfigured":
+    # Deliberately does not connect — see slurm.last_contact()'s docstring.
+    if not slurm.ssh_configured():
         return DependencyHealth(name="slurm", status="unconfigured", detail="Anvil SSH credentials not set.")
-    if state == "idle":
-        return DependencyHealth(name="slurm", status="degraded", detail="Client not warm; next submission will connect.")
-    return DependencyHealth(name="slurm", status="ok")
+    contact = slurm.last_contact()
+    if contact is None:
+        return DependencyHealth(
+            name="slurm", status="degraded", detail="Anvil has not been contacted since the gateway started."
+        )
+    at = f"{contact.at:%Y-%m-%d %H:%M} UTC"
+    if not contact.reached:
+        return DependencyHealth(
+            name="slurm", status="error", detail=f"Could not connect to Anvil at the last try, {at}."
+        )
+    return DependencyHealth(name="slurm", status="ok", detail=f"Anvil last answered {at}.")
 
 
 def _features() -> list[FeatureStatus]:

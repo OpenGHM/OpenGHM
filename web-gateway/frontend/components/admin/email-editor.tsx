@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { insertImage } from "@/lib/admin/insert-image";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { InlineError } from "@/components/admin/admin-states";
 import { deleteEmailAttachment } from "@/lib/admin/actions";
@@ -330,11 +331,7 @@ export function EmailMessage({
         if (inline && editor && !editor.isDestroyed) {
           staged.current = { ...staged.current, images: [...staged.current.images, result.data] };
           setImages((all) => [...all, result.data]);
-          editor
-            .chain()
-            .focus()
-            .setImage({ src: `${ATTACHMENT_URL}${result.data.id}`, alt: result.data.filename })
-            .run();
+          insertImage(editor, { src: `${ATTACHMENT_URL}${result.data.id}`, alt: result.data.filename });
           staged.current = { ...staged.current, html: editor.getHTML() };
         } else {
           staged.current = { ...staged.current, files: [...staged.current.files, result.data] };

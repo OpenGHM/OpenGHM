@@ -46,9 +46,8 @@ export function BarChart({
               fill={colorVar}
               rx={2}
             >
-              <title>
-                {p.count} on {new Date(p.bucket).toLocaleDateString()}
-              </title>
+              {/* One string: React renders a <title> with several children empty on the server. */}
+              <title>{`${p.count} on ${new Date(p.bucket).toLocaleDateString()}`}</title>
             </rect>
             {i % labelEvery === 0 && (
               <text

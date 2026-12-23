@@ -36,6 +36,7 @@ from pymongo.errors import DuplicateKeyError
 from slurmly.models import JobInfo
 from slurmly.slurm.commands import build_sacct_json_many
 from slurmly.slurm.parser import parse_sacct_json_all
+from slurmly.ssh.transport import AsyncSSHTransport, SSHConfig
 
 from app.core.audit import SYSTEM_ACTOR, AuditCategory, log_event
 from app.core.config import settings
@@ -52,6 +53,7 @@ from app.models.job import (
 )
 from app.models.repository import build_envelope
 from app.services import compute_estimate, job_live, publish, run_start, run_storage, sbatch_refusal
+from app.services.anvil_transport import Contact, RecordingTransport
 from app.services.job_script import (
     SubmitInputError,
     is_valid_id,
@@ -121,6 +123,7 @@ def gateway_execution_profiles() -> dict[str, ExecutionProfile]:
 # ---------------------------------------------------------------------------
 
 _client: SlurmSSHClient | None = None
+_transport: RecordingTransport | None = None
 _client_lock = asyncio.Lock()
 
 
@@ -143,7 +146,7 @@ def _resolve_remote_base_dir() -> str:
 
 async def get_slurm_client() -> SlurmSSHClient:
     """Return a shared SlurmSSHClient, creating it on first use."""
-    global _client
+    global _client, _transport
     if _client is not None:
         return _client
 
@@ -151,20 +154,26 @@ async def get_slurm_client() -> SlurmSSHClient:
         if _client is not None:
             return _client
 
-        has_key = settings.ANVIL_SSH_KEY_CONTENT or settings.ANVIL_SSH_KEY_PATH
-        if not settings.ANVIL_SSH_USERNAME or not has_key:
+        if not ssh_configured():
             raise AnvilNotConfigured(
                 "ANVIL_SSH_USERNAME and one of ANVIL_SSH_KEY_CONTENT / "
                 "ANVIL_SSH_KEY_PATH must be configured"
             )
 
         preset = get_preset("purdue_anvil")
-        _client = SlurmSSHClient.connect(
-            host=settings.ANVIL_SSH_HOST,
-            port=settings.ANVIL_SSH_PORT,
-            username=settings.ANVIL_SSH_USERNAME,
-            key_content=settings.ANVIL_SSH_KEY_CONTENT or None,
-            key_path=settings.ANVIL_SSH_KEY_PATH or None,
+        _transport = RecordingTransport(
+            AsyncSSHTransport(
+                SSHConfig(
+                    host=settings.ANVIL_SSH_HOST,
+                    port=settings.ANVIL_SSH_PORT,
+                    username=settings.ANVIL_SSH_USERNAME,
+                    key_content=settings.ANVIL_SSH_KEY_CONTENT or None,
+                    key_path=settings.ANVIL_SSH_KEY_PATH or None,
+                )
+            )
+        )
+        _client = SlurmSSHClient(
+            transport=_transport,
             remote_base_dir=_resolve_remote_base_dir(),
             cluster_profile=preset.cluster_profile,
             execution_profiles=gateway_execution_profiles(),
@@ -172,7 +181,7 @@ async def get_slurm_client() -> SlurmSSHClient:
             max_concurrent_commands=settings.ANVIL_MAX_CONCURRENT_COMMANDS,
         )
         logger.info(
-            "slurmly client connected (host=%s user=%s base=%s)",
+            "slurmly client ready, not yet connected (host=%s user=%s base=%s)",
             settings.ANVIL_SSH_HOST,
             settings.ANVIL_SSH_USERNAME,
             _resolve_remote_base_dir(),
@@ -182,28 +191,26 @@ async def get_slurm_client() -> SlurmSSHClient:
 
 async def close_slurm_client() -> None:
     """Close the shared client (called from FastAPI lifespan shutdown)."""
-    global _client
+    global _client, _transport
     if _client is not None:
         try:
             await _client.close()
         finally:
             _client = None
+            _transport = None
 
 
-def client_state() -> str:
-    """Report the shared client's state without connecting.
+def ssh_configured() -> bool:
+    return bool(
+        settings.ANVIL_SSH_USERNAME and (settings.ANVIL_SSH_KEY_CONTENT or settings.ANVIL_SSH_KEY_PATH)
+    )
 
-    Deliberately does not call get_slurm_client(): that opens a real SSH
-    session to Anvil, which a status page should not do on every load (it's
-    slow and hits a shared HPC login node). "connected" means the singleton
-    is warm — a job has been submitted/polled since boot; "idle" means
-    configured but not yet warmed up; "unconfigured" means the SSH
-    credentials aren't set at all.
-    """
-    has_key = bool(settings.ANVIL_SSH_KEY_CONTENT or settings.ANVIL_SSH_KEY_PATH)
-    if not settings.ANVIL_SSH_USERNAME or not has_key:
-        return "unconfigured"
-    return "connected" if _client is not None else "idle"
+
+def last_contact() -> Contact | None:
+    """How the gateway's last use of its connection to Anvil went; None when it
+    has not used it since it started. Does not connect: a status page should not
+    log in to a shared login node on every load."""
+    return _transport.last_contact if _transport is not None else None
 
 
 # ---------------------------------------------------------------------------
