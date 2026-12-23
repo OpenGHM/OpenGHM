@@ -1,6 +1,6 @@
 "use client";
 
-import { allOutputNames, monthlyField, monthlyNames } from "@/lib/workspace/monthly-outputs";
+import { allOutputNames, monthlyField, monthlyNames, withMonthly } from "@/lib/workspace/monthly-outputs";
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -73,7 +73,8 @@ export function ProcessesSection({
   const custom = parameters.custom_params;
   const forks = parameters.forks ?? null;
   // an output written monthly only turns on what a daily one does (WBM 26.10.0 adds `Output_vars_m` to `Output_vars`)
-  const monthly = monthlyNames(monthlyField(tree), custom);
+  const monthlyOf = monthlyField(tree);
+  const monthly = monthlyNames(monthlyOf, custom);
   const monthlyKey = monthly.join(" ");
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `monthly` is a new array each render; its names are the key
   const written = useMemo(() => allOutputNames(parameters.variables, monthly), [parameters.variables, monthlyKey]);
@@ -234,17 +235,17 @@ export function ProcessesSection({
           custom={custom}
           forks={forks}
           variables={parameters.variables}
+          monthly={monthly}
           opened={opened}
-          onApply={(next, nextForks, nextVariables) =>
-            set(
-              nextVariables === undefined
-                ? { custom_params: next, forks: nextForks }
-                : {
-                    custom_params: next,
-                    forks: nextForks,
-                    variables: nextVariables,
-                  },
-            )
+          onApply={(next, nextForks, nextVariables, nextMonthly) =>
+            set({
+              custom_params:
+                monthlyOf && nextMonthly
+                  ? withMonthly(monthlyOf, next, nextMonthly)
+                  : next,
+              forks: nextForks,
+              ...(nextVariables ? { variables: nextVariables } : {}),
+            })
           }
           onOpenedChange={setOpened}
         />

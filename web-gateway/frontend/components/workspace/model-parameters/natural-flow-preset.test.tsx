@@ -52,3 +52,63 @@ describe("the natural-flow baseline after one process is switched back on by its
     expect(note).not.toContain("irrigationFlux");
   });
 });
+
+describe("the natural-flow baseline and the outputs written monthly only", () => {
+  const page: { set: (s: Partial<State>) => void; state: State | null } = { set: () => undefined, state: null };
+  interface State {
+    mods: ParamModule[];
+    variables: string[];
+    monthly: string[];
+  }
+  function Page({ start }: { start: State }) {
+    const [state, set] = useState(start);
+    useEffect(() => {
+      page.set = (s) => set((now) => ({ ...now, ...s }));
+      page.state = state;
+    }, [state]);
+    return (
+      <NaturalFlowPreset
+        mods={state.mods}
+        custom={null}
+        forks={null}
+        variables={state.variables}
+        monthly={state.monthly}
+        opened={new Set()}
+        onOpenedChange={vi.fn()}
+        onApply={(_custom, _forks, variables, monthly) =>
+          set((now) => ({ mods: now.mods.length > 0 ? [] : [IRR, RES], variables: variables ?? now.variables, monthly: monthly ?? now.monthly }))
+        }
+      />
+    );
+  }
+  const start = { mods: [IRR, RES], variables: ["reservoirStorage", "runoff"], monthly: ["irrigationFlux", "snow"] };
+  const switchOff = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Switch off human water use" }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch off and remove them" }));
+  };
+
+  it("removes a monthly output the modules need too, and Undo puts each back in the list it was in", () => {
+    render(<Page start={start} />);
+    switchOff();
+    expect(page.state).toMatchObject({ variables: ["runoff"], monthly: ["snow"] });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(page.state).toMatchObject({ variables: ["runoff", "reservoirStorage"], monthly: ["snow", "irrigationFlux"] });
+  });
+
+  it("leaves the other removed outputs out when one ticked in Outputs brought the process back", () => {
+    const two = mod("Irrigation", "Irrigated Crops", ["irrigationFlux", "irrigationGross"]);
+    render(<Page start={{ mods: [two], variables: ["irrigationFlux", "irrigationGross", "runoff"], monthly: [] }} />);
+    switchOff();
+    act(() => page.set({ mods: [two], monthly: ["irrigationGross"] }));
+    expect(page.state).toMatchObject({ variables: ["runoff"], monthly: ["irrigationGross"] });
+  });
+
+  it("closes the question on Escape with the focus still on the button that opened it", () => {
+    render(<Page start={start} />);
+    const button = screen.getByRole("button", { name: "Switch off human water use" });
+    fireEvent.click(button);
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Confirm the natural-flow baseline" })).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+});

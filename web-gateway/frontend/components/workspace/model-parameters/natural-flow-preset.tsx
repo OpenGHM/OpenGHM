@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Droplets, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { canonicalForks, forkPaths, withoutForks, type DatasetFork } from "@/lib/workspace/dataset-forks";
@@ -10,6 +10,9 @@ import {
   type CustomParams,
   type ParamModule,
 } from "@/lib/workspace/model-parameters";
+import { allOutputNames } from "@/lib/workspace/monthly-outputs";
+
+const NO_NAMES: readonly string[] = [];
 
 /** What an applied preset keeps, to put the modules back: what was set of them (and of their copies),
  *  the output variables it removed, and which of them were opened (switched on, nothing chosen yet). */
@@ -22,6 +25,8 @@ interface Applied {
   forks: DatasetFork[];
   opened: string[];
   removedVariables: string[];
+  /** Those of `removedVariables` that were written monthly only, so they come back as they were. */
+  removedMonthly: string[];
 }
 
 /**
@@ -37,6 +42,7 @@ export function NaturalFlowPreset({
   custom,
   forks,
   variables,
+  monthly = NO_NAMES,
   opened,
   onApply,
   onOpenedChange,
@@ -45,17 +51,21 @@ export function NaturalFlowPreset({
   mods: readonly ParamModule[];
   custom: CustomParams | null;
   forks: readonly DatasetFork[] | null;
-  /** The draft's output variables; undefined where the section cannot change them. */
+  /** The draft's daily output variables; undefined where the section cannot change them. */
   variables?: readonly string[];
+  /** The names it writes monthly only (`Output_vars_m`): the backend refuses a switch-off for one of these too. */
+  monthly?: readonly string[];
   opened: ReadonlySet<string>;
-  /** Set `custom_params`, the forks and the output variables in one change. */
-  onApply: (custom: CustomParams | null, forks: DatasetFork[] | null, variables?: string[]) => void;
+  /** Set `custom_params`, the forks and the output variables (daily, and monthly only) in one change. */
+  onApply: (custom: CustomParams | null, forks: DatasetFork[] | null, variables?: string[], monthly?: string[]) => void;
   onOpenedChange: (path: string, on: boolean) => void;
 }) {
   const [applied, setApplied] = useState<Applied | null>(null);
   const [asking, setAsking] = useState(false);
-  const plan = planNaturalFlow(mods, custom, variables ?? [], opened);
+  const trigger = useRef<HTMLButtonElement>(null);
   const canRemove = variables !== undefined;
+  const written = allOutputNames(variables ?? [], monthly);
+  const plan = planNaturalFlow(mods, custom, written, opened);
   // Without a way to change the variables the preset still switches off, and the backend says so.
   const removed = canRemove ? plan.removedVariables : [];
 
@@ -70,11 +80,24 @@ export function NaturalFlowPreset({
       forks: (forks ?? []).filter((fork) => below.has(fork.path)),
       opened: mods.filter((mod) => opened.has(mod.path)).map((mod) => mod.path),
       removedVariables: removed,
+      removedMonthly: removed.filter((name) => monthly.includes(name)),
     });
     for (const mod of mods) onOpenedChange(mod.path, false);
     setAsking(false);
     const dropForks = forkPaths(forks).some((path) => below.has(path));
-    onApply(plan.custom, dropForks ? withoutForks(forks, paths) : (forks as DatasetFork[] | null), canRemove ? plan.variables : undefined);
+    onApply(plan.custom, dropForks ? withoutForks(forks, paths) : (forks as DatasetFork[] | null), ...without(removed));
+  };
+
+  /** The two output lists without `names`, and with those of `applied` put back in the list each was in. */
+  const without = (names: readonly string[]): [string[]?, string[]?] =>
+    canRemove ? [(variables ?? []).filter((n) => !names.includes(n)), monthly.filter((n) => !names.includes(n))] : [];
+  const withBack = (names: readonly string[], from: Applied): [string[]?, string[]?] => {
+    if (!canRemove) return [];
+    const missing = names.filter((name) => !written.includes(name));
+    return [
+      [...(variables ?? []), ...missing.filter((name) => !from.removedMonthly.includes(name))],
+      [...monthly, ...missing.filter((name) => from.removedMonthly.includes(name))],
+    ];
   };
 
   const undo = () => {
@@ -87,23 +110,24 @@ export function NaturalFlowPreset({
     onApply(
       Object.keys(merged).length > 0 ? merged : null,
       mergedForks,
-      canRemove ? [...(variables ?? []), ...applied.removedVariables.filter((name) => !variables?.includes(name))] : undefined
+      ...withBack(applied.removedVariables, applied)
     );
     setApplied(null);
     setAsking(false);
   };
 
   // A process switched back on by its own row (its Undo) is no longer switched off by the baseline: its outputs come
-  // back with it, and the note names only what is still off.
+  // back with it, and the note names only what is still off. One that an output ticked in Outputs brought back already
+  // has the outputs the person wants: the others stay removed.
   const onAgain = applied ? applied.modules.filter((m) => mods.some((mod) => mod.path === m.path)) : [];
   useEffect(() => {
     if (!applied || onAgain.length === 0) return;
-    const back = new Set(onAgain.flatMap((m) => m.outputs));
-    const restore = applied.removedVariables.filter((name) => back.has(name) && !(variables ?? []).includes(name));
+    const back = new Set(onAgain.filter((m) => !m.outputs.some((name) => written.includes(name))).flatMap((m) => m.outputs));
+    const restore = applied.removedVariables.filter((name) => back.has(name));
     const left = applied.modules.filter((m) => !onAgain.includes(m));
     const kept = new Set(left.flatMap((m) => m.outputs));
     if (canRemove && restore.length > 0) {
-      onApply(custom, forks as DatasetFork[] | null, [...(variables ?? []), ...restore]);
+      onApply(custom, forks as DatasetFork[] | null, ...withBack(restore, applied));
     }
     setApplied(
       left.length === 0
@@ -121,7 +145,17 @@ export function NaturalFlowPreset({
   if (mods.length === 0 && !applied) return null;
 
   return (
-    <div data-natural-flow className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-3">
+    <div
+      data-natural-flow
+      // on the whole card: after the click the focus is still on the button that opened the question
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !asking) return;
+        event.stopPropagation();
+        setAsking(false);
+        trigger.current?.focus();
+      }}
+      className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-3"
+    >
       {mods.length > 0 && (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="min-w-0 space-y-0.5">
@@ -135,6 +169,7 @@ export function NaturalFlowPreset({
             </p>
           </div>
           <Button
+            ref={trigger}
             type="button"
             variant="outline"
             size="sm"
@@ -151,13 +186,8 @@ export function NaturalFlowPreset({
         <div
           role="group"
           aria-label="Confirm the natural-flow baseline"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setAsking(false);
-            }
-          }}
-          className="space-y-2 border-t border-border/60 pt-2.5">
+          className="space-y-2 border-t border-border/60 pt-2.5"
+        >
           <p className="text-[13px] text-foreground">
             This also removes {removed.length === 1 ? "an output variable that needs" : `${removed.length} output variables that need`}{" "}
             these modules:{" "}
