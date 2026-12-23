@@ -771,3 +771,30 @@ async def email_history_detail(
             for r in doc["recipients"]
         ],
     )
+
+
+@router.delete("/email/history/{history_id}", status_code=204)
+async def delete_email_history(
+    history_id: str,
+    user: TokenPayload = Depends(require_permission(Permission.EMAIL_MANAGE)),
+):
+    """Remove one sent message from the history, with its files. The mail itself
+    is out and is not recalled, and the audit log keeps who sent what to whom.
+    404 `not_found` for an id that is not in the history."""
+    doc = await admin_mail.delete(history_id)
+    if doc is None:
+        raise _refusal(404, "not_found", "No such sent email.")
+    await log_event(
+        "email_history_deleted",
+        actor_id=user.sub,
+        actor_email=user.email,
+        target_id=history_id,
+        detail={
+            "subject": doc["subject"],
+            "sender": doc["sender"],
+            "recipients": [r["address"] for r in doc["recipients"]],
+        },
+        category=AuditCategory.SYSTEM,
+    )
+    return Response(status_code=204)
+

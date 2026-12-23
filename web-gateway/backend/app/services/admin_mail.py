@@ -1,5 +1,6 @@
 """The messages an administrator sent from the console, kept so the Email page
-can list them, show what was said, and show whether each one arrived.
+can list them, show what was said, and show whether each one arrived. A record
+can be deleted one at a time; that takes its files with it and recalls nothing.
 
 Resend keeps its own record of each message (`GET /emails`), but only the
 subject and the last event, and for a limited time; what was *said* and who sent
@@ -17,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.core.database import get_db
 from app.services import email as email_service
+from app.services import email_attachments
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,28 @@ async def list_history(limit: int, before: datetime | None) -> tuple[list[dict],
 
 async def get(record_id: str) -> dict | None:
     return await get_db()[COLLECTION].find_one({"_id": record_id})
+
+
+async def delete(record_id: str) -> dict | None:
+    """Remove one message from the history; returns the removed record, or None
+    when there is none. Its files go too, except one that another record holds
+    (a retry of a half-done send carries the same files), which is handed over
+    to that record."""
+    collection = get_db()[COLLECTION]
+    doc = await get(record_id)
+    if doc is None or not (await collection.delete_one({"_id": record_id})).deleted_count:
+        return None
+    for attachment in doc.get("attachments") or []:
+        try:
+            other = await collection.find_one({"attachments.id": attachment["id"]})
+            if other is None:
+                await email_attachments.remove(attachment["id"])
+            else:
+                await email_attachments.move_to(attachment["id"], other["_id"])
+        except Exception:
+            # The record is gone already; a file left behind is only disk space.
+            logger.exception("Could not remove attachment %s of email %s", attachment["id"], record_id)
+    return doc
 
 
 def _undecided(doc: dict, now: datetime) -> list[dict]:

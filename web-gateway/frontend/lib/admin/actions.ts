@@ -369,6 +369,17 @@ export async function fetchEmailHistory(options: {
   }
 }
 
+/** Removes one sent message from the history, with its files; the mail is not recalled. 404 as `not_found`. */
+export async function deleteEmailHistory(id: string): Promise<ActionResult<null>> {
+  try {
+    const client = await getApiClient();
+    await client.delete(`/api/v1/admin/email/history/${encodeURIComponent(id)}`);
+    return { ok: true, data: null };
+  } catch (error: unknown) {
+    return describeFailure(error, [404]);
+  }
+}
+
 /** One sent message with its text and per-address status; 404 as `not_found`. */
 export async function fetchEmailHistoryDetail(
   id: string,

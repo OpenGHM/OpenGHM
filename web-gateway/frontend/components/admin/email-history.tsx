@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Loader2, Paperclip, RefreshCw } from "lucide-react";
+import { Download, Loader2, Paperclip, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableHead, TableRow } from "@/components/ui/table";
 import { EmptyState, InlineError } from "@/components/admin/admin-states";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import {
   StackedBody,
   StackedCell,
@@ -15,7 +16,7 @@ import {
   StackedTable,
 } from "@/components/admin/stacked-table";
 import { TimeStamp } from "@/components/common/time-stamp";
-import { fetchEmailHistory, fetchEmailHistoryDetail } from "@/lib/admin/actions";
+import { deleteEmailHistory, fetchEmailHistory, fetchEmailHistoryDetail } from "@/lib/admin/actions";
 import { MessageFrame, attachmentSrc } from "@/components/admin/email-frame";
 import { eventInfo, failureCopy, formatBytes, type EventTone } from "@/lib/admin/email-form";
 import type { EmailHistoryDetail, EmailHistoryItem } from "@/lib/admin/types";
@@ -205,12 +206,17 @@ export function EmailHistory({ reloadKey }: { reloadKey: number }) {
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [open, setOpen] = useState<EmailHistoryItem | null>(null);
+  const [removing, setRemoving] = useState<EmailHistoryItem | null>(null);
+  // The message the dialog names, kept while it closes.
+  const [asked, setAsked] = useState<EmailHistoryItem | null>(null);
   const mounted = useRef(true);
+  // An answer asked for before a delete can arrive after it.
+  const deleted = useRef(new Set<string>());
 
   const apply = useCallback((result: Awaited<ReturnType<typeof fetchEmailHistory>>) => {
     if (!mounted.current) return false;
     if (result.ok) {
-      setItems(result.data.items);
+      setItems(result.data.items.filter((item) => !deleted.current.has(item.id)));
       setHasMore(result.data.has_more);
       setRefreshError(result.data.refresh_error);
       setFailure(null);
@@ -251,13 +257,26 @@ export function EmailHistory({ reloadKey }: { reloadKey: number }) {
     const result = await fetchEmailHistory({ before: items[items.length - 1].sent_at });
     if (mounted.current) {
       if (result.ok) {
-        setItems([...items, ...result.data.items]);
+        const added = result.data.items.filter((item) => !deleted.current.has(item.id));
+        setItems((shown) => [...(shown ?? []), ...added]);
         setHasMore(result.data.has_more);
       } else {
         setFailure(result);
       }
       setBusy(false);
     }
+  };
+
+  const remove = async (item: EmailHistoryItem) => {
+    const result = await deleteEmailHistory(item.id);
+    // Gone already (another tab, another admin) is what was asked for.
+    if (!result.ok && result.reason !== "not_found") return { ok: false as const, message: failureCopy(result).title };
+    deleted.current.add(item.id);
+    const left = (items ?? []).filter((other) => other.id !== item.id);
+    setItems((shown) => (shown ?? []).filter((other) => other.id !== item.id));
+    // An emptied page with older messages behind it would read as "nothing sent".
+    if (left.length === 0 && hasMore) void refresh();
+    return { ok: true as const };
   };
 
   return (
@@ -293,6 +312,9 @@ export function EmailHistory({ reloadKey }: { reloadKey: number }) {
                 <TableHead>To</TableHead>
                 <TableHead>Sent</TableHead>
                 <TableHead>Delivery</TableHead>
+                <TableHead className="sticky right-0 bg-muted">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </StackedHeader>
             <StackedBody>
@@ -326,6 +348,21 @@ export function EmailHistory({ reloadKey }: { reloadKey: number }) {
                   <StackedCell label="Delivery">
                     <StatusSummary counts={item.status_counts} />
                   </StackedCell>
+                  <StackedCell className="sm:sticky sm:right-0 sm:w-px sm:bg-card sm:text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Delete "${item.subject}" from the history`}
+                      className="text-muted-foreground hover:text-destructive-text max-sm:size-10"
+                      onClick={() => {
+                        setAsked(item);
+                        setRemoving(item);
+                      }}
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  </StackedCell>
                 </StackedRow>
               ))}
             </StackedBody>
@@ -347,6 +384,19 @@ export function EmailHistory({ reloadKey }: { reloadKey: number }) {
           {open && <Detail key={open.id} id={open.id} />}
         </DialogContent>
       </Dialog>
+
+      <ConfirmActionDialog
+        open={removing !== null}
+        onOpenChange={(next) => !next && setRemoving(null)}
+        title="Delete this sent message?"
+        description="It is removed from this list, with its attachments. The email stays with the people it was sent to, and the audit log keeps a note of it."
+        detail={asked?.subject}
+        confirmLabel="Delete"
+        pendingLabel="Deleting…"
+        successMessage="Message deleted."
+        failureMessage="Couldn't delete the message."
+        onConfirm={async () => (asked ? remove(asked) : { ok: true })}
+      />
     </Card>
   );
 }

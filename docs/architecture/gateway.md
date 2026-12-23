@@ -2261,7 +2261,10 @@ and files; the page shows the HTML in a fully sandboxed frame. Both take `refres
 asks Resend (`GET /emails`, newest first, up to 5 pages of 100, matched by message id) for
 the status of recent messages that have not reached a final event (`delivered`, `bounced`,
 `complained`, `failed`, `suppressed`, `canceled`, `opened`, `clicked`), and answer with the
-stored status and `refresh_error` when Resend cannot be asked. Resend keeps only the
+stored status and `refresh_error` when Resend cannot be asked. `DELETE /admin/email/history/{id}`
+(the trash button of a row; 204, 404 `not_found`) removes one message from the history with
+its files, except a file another record also holds (a retry of a half-done send). It recalls
+nothing, and the audit log keeps `email_sent` and gains `email_history_deleted`. Resend keeps only the
 subject and last event; the message, the files and the sender are ours. `delivered` means
 the receiving server accepted the mail: it is not proof that it reached an inbox (a
 hotmail.com address was `delivered` and received nothing, see `ops/docs/reference/email.md`).

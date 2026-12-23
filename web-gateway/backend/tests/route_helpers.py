@@ -121,6 +121,12 @@ def _matches(doc: dict, query: dict) -> bool:
             if not all(_matches(doc, branch) for branch in cond):
                 return False
             continue
+        head, dot, rest = key.partition(".")
+        if dot and isinstance(doc.get(head), list):
+            # As Mongo does: a path through an array matches when any element does.
+            if not any(isinstance(e, dict) and _matches(e, {rest: cond}) for e in doc[head]):
+                return False
+            continue
         found = _lookup(doc, key)
         value = None if found is _ABSENT else found
         cond = bson_roundtrip(cond)

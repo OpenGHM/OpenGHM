@@ -590,3 +590,44 @@ def test_the_request_the_sdk_sends_carries_the_exact_bytes_of_each_file(api, wir
         assert by_name["chart.png"]["content_id"] == image["id"]
         assert f'src="cid:{image["id"]}"' in payload["html"]
     assert posts[0]["headers"]["Idempotency-Key"] != posts[1]["headers"]["Idempotency-Key"]
+
+
+# ---- deleting a message from the history -------------------------------------
+
+
+def test_deleting_a_message_removes_it_and_its_files_and_is_audited(api, db, resend_fake):
+    a = stored(api, "a.txt", b"aaa", "text/plain")
+    first = api.post(SEND, json=message(attachments=[a["id"]]), headers=ADMIN).json()
+    other = api.post(SEND, json=message(), headers=ADMIN).json()
+
+    response = api.delete(f"{HISTORY}/{first['history_id']}", headers=ADMIN)
+
+    assert response.status_code == 204
+    assert [i["id"] for i in api.get(HISTORY, headers=ADMIN).json()["items"]] == [other["history_id"]]
+    assert api.get(f"{HISTORY}/{first['history_id']}", headers=ADMIN).status_code == 404
+    assert api.get(f"{UPLOAD}/{a['id']}", headers=ADMIN).status_code == 404
+    assert a["id"] not in db[email_attachments.COLLECTION].docs
+    events = [d for d in db.audit_events.docs.values() if d["action"] == "email_history_deleted"]
+    assert len(events) == 1 and events[0]["target_id"] == first["history_id"]
+
+
+def test_a_file_another_message_holds_survives_until_that_one_is_deleted_too(api, db, resend_fake):
+    a = stored(api, "a.txt", b"aaa", "text/plain")
+    first = api.post(SEND, json=message(attachments=[a["id"]]), headers=ADMIN).json()
+    retry = api.post(SEND, json=message(attachments=[a["id"]]), headers=ADMIN).json()
+
+    assert api.delete(f"{HISTORY}/{first['history_id']}", headers=ADMIN).status_code == 204
+    assert api.get(f"{UPLOAD}/{a['id']}", headers=ADMIN).status_code == 200
+    assert db[email_attachments.COLLECTION].docs[a["id"]]["history_id"] == retry["history_id"]
+
+    assert api.delete(f"{HISTORY}/{retry['history_id']}", headers=ADMIN).status_code == 204
+    assert api.get(f"{UPLOAD}/{a['id']}", headers=ADMIN).status_code == 404
+
+
+def test_deleting_an_unknown_message_is_404_and_needs_the_email_permission(api, db, resend_fake):
+    sent = api.post(SEND, json=message(), headers=ADMIN).json()
+
+    assert api.delete(f"{HISTORY}/nope", headers=ADMIN).status_code == 404
+    refused = api.delete(f"{HISTORY}/{sent['history_id']}", headers=token_for("u", Role.USER))
+    assert refused.status_code == 403
+    assert sent["history_id"] in db[admin_mail.COLLECTION].docs

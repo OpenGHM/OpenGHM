@@ -188,11 +188,12 @@ async def delete_staged(file_id: str) -> str:
         return "missing"
     if doc.get("state") != "staged":
         return "sent"
-    await _remove(file_id)
+    await remove(file_id)
     return "deleted"
 
 
-async def _remove(file_id: str) -> None:
+async def remove(file_id: str) -> None:
+    """The bytes and the document of a file, whatever its state."""
     oid = community_files.parse_file_id(file_id)
     if oid is not None:
         try:
@@ -210,11 +211,16 @@ async def purge_staged(now: datetime | None = None) -> int:
     try:
         old = await _meta().find({"state": "staged", "created_at": {"$lt": cutoff}}).to_list(None)
         for doc in old:
-            await _remove(doc["_id"])
+            await remove(doc["_id"])
             gone += 1
     except Exception:
         logger.exception("Could not remove old staged email attachments")
     return gone
+
+
+async def move_to(file_id: str, history_id: str) -> None:
+    """A sent file is now held by another history record."""
+    await _meta().update_one({"_id": file_id}, {"$set": {"history_id": history_id}})
 
 
 async def resolve_for_send(file_ids: list[str], uploaded_by: str) -> list[dict]:

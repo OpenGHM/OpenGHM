@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { EmailUsageResponse } from "@/lib/admin/types";
 
-const { fetchEmailUsage, fetchEmailSenders, fetchEmailHistory, fetchEmailHistoryDetail, sendAdminEmail, previewAdminEmail, deleteEmailAttachment, toast } =
+const { fetchEmailUsage, fetchEmailSenders, fetchEmailHistory, fetchEmailHistoryDetail, sendAdminEmail, previewAdminEmail, deleteEmailAttachment, deleteEmailHistory, toast } =
   vi.hoisted(() => ({
     deleteEmailAttachment: vi.fn(),
+    deleteEmailHistory: vi.fn(),
     fetchEmailUsage: vi.fn(),
     fetchEmailSenders: vi.fn(),
     fetchEmailHistory: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@/lib/admin/actions", () => ({
   sendAdminEmail,
   previewAdminEmail,
   deleteEmailAttachment,
+  deleteEmailHistory,
 }));
 // jsdom cannot type into Tiptap; the editor has its own tests (email-editor.test.tsx). Here a plain
 // textarea stands in for it, with buttons that report what the real one reports.
@@ -400,6 +402,39 @@ const DETAIL = {
 };
 
 describe("the history", () => {
+  async function askToDelete() {
+    fetchEmailHistory.mockResolvedValue({ ok: true, data: { items: [ITEM], has_more: false, refresh_error: null } });
+    await renderReady();
+    fireEvent.click(await screen.findByRole("button", { name: 'Delete "Maintenance on Saturday" from the history' }));
+    return screen.findByRole("alertdialog");
+  }
+
+  it("deletes one message only after it is confirmed, and takes its row away", async () => {
+    deleteEmailHistory.mockResolvedValue({ ok: true, data: null });
+    const dialog = await askToDelete();
+    expect(deleteEmailHistory).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    // The list still answers with the row, as an answer asked for before the delete would.
+    expect(await screen.findByText("Nothing sent yet.")).toBeTruthy();
+    expect(deleteEmailHistory).toHaveBeenCalledWith("h1");
+  });
+
+  it("takes the row away too when the message was deleted elsewhere", async () => {
+    deleteEmailHistory.mockResolvedValue({ ok: false, reason: "not_found" });
+    fireEvent.click(within(await askToDelete()).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Nothing sent yet.")).toBeTruthy();
+  });
+
+  it("keeps the row and says so when the delete fails", async () => {
+    deleteEmailHistory.mockResolvedValue({ ok: false, reason: "error", message: "boom" });
+    const dialog = await askToDelete();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("Nothing sent yet.")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("button", { name: "Maintenance on Saturday" })).toBeTruthy();
+  });
+
   it("says so when nothing has been sent", async () => {
     await renderReady();
     expect(await screen.findByText("Nothing sent yet.")).toBeTruthy();
