@@ -445,24 +445,45 @@ export function YearRangeFilter({
   const disabled = bounds.min >= bounds.max;
 
   // A range that spans all the years is "no filter".
-  const commit = (a: number, b: number) =>
-    onChange({
-      yearStart: a <= bounds.min ? null : a,
-      yearEnd: b >= bounds.max ? null : b,
-    });
+  const asFilter = (a: number, b: number) => ({
+    yearStart: a <= bounds.min ? null : a,
+    yearEnd: b >= bounds.max ? null : b,
+  });
 
   // A year typed on the wrong side of the other bound is not applied, and the other bound is not
-  // moved to fit it: the box says the range is backwards until either side changes.
-  const [reversed, setReversed] = useState<{ side: "from" | "to"; start: number | null; end: number | null } | null>(null);
-  const reversedNow = reversed !== null && reversed.start === start && reversed.end === end ? reversed.side : null;
+  // moved to fit it: the box keeps it and says the range is backwards. The next year typed on either
+  // side is read with it, so what is applied is always what the two boxes show. `years` is what the
+  // boxes hold; it is kept until the filter shows it, or changes some other way (the slider, Clear).
+  const [typedRange, setTypedRange] = useState<{
+    years: [number, number];
+    /** The side typed last, while the range is backwards and so not applied; null once it was. */
+    reversed: "from" | "to" | null;
+    /** The filter it was typed against. */
+    start: number | null;
+    end: number | null;
+    /** The last filter these boxes asked for, while the URL has not caught up with it. */
+    asked: { yearStart: number | null; yearEnd: number | null } | null;
+  } | null>(null);
+  let typing = typedRange;
+  if (typing?.asked && typing.asked.yearStart === start && typing.asked.yearEnd === end) {
+    // The filter caught up: from here on, any other value of it is a change made elsewhere.
+    typing = typing.reversed ? { ...typing, start, end, asked: null } : null;
+  } else if (typing && (typing.start !== start || typing.end !== end)) {
+    typing = null;
+  }
+  if (typing !== typedRange) setTypedRange(typing);
+  const inBoxes = typing?.years ?? shown;
+  const reversedNow = typing?.reversed ?? null;
   const typed = (side: "from" | "to", year: number) => {
-    const backwards = side === "from" ? year > shown[1] : year < shown[0];
-    if (backwards) {
-      setReversed({ side, start, end });
+    const years: [number, number] = side === "from" ? [year, inBoxes[1]] : [inBoxes[0], year];
+    if (years[0] > years[1]) {
+      setTypedRange({ years, reversed: side, start, end, asked: typing?.asked ?? null });
       return;
     }
-    setReversed(null);
-    commit(side === "from" ? year : shown[0], side === "from" ? shown[1] : year);
+    const asked = asFilter(...years);
+    const unchanged = asked.yearStart === start && asked.yearEnd === end;
+    setTypedRange(unchanged ? null : { years, reversed: null, start, end, asked });
+    if (!unchanged || typing?.asked) onChange(asked);
   };
 
   // Ids of its own: the picker has this control in its panel and in its dialog at once.
@@ -477,12 +498,12 @@ export function YearRangeFilter({
         disabled={disabled}
         thumbLabels={["Earliest year", "Latest year"]}
         onValueChange={([a, b]) => {
-          setReversed(null);
+          setTypedRange(null);
           setDragged({ values: [a, b], start, end });
         }}
         onValueCommit={([a, b]) => {
           setDragged(null);
-          commit(a, b);
+          onChange(asFilter(a, b));
         }}
         className={SLIDER_ROW}
       />
@@ -490,7 +511,7 @@ export function YearRangeFilter({
         <YearInput
           id={`${inputId}-from`}
           label="From"
-          value={shown[0]}
+          value={inBoxes[0]}
           min={bounds.min}
           max={bounds.max}
           emptyAs={bounds.min}
@@ -505,7 +526,7 @@ export function YearRangeFilter({
         <YearInput
           id={`${inputId}-to`}
           label="To"
-          value={shown[1]}
+          value={inBoxes[1]}
           min={bounds.min}
           max={bounds.max}
           emptyAs={bounds.max}

@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const { deleteDraft, toast, push } = vi.hoisted(() => ({
+const { deleteDraft, toast, replace, refresh } = vi.hoisted(() => ({
   deleteDraft: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
 }));
 vi.mock("@/lib/jobs/actions", () => ({ deleteDraft }));
 vi.mock("sonner", () => ({ toast }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }));
 
 import { DeleteDraftDialog } from "@/components/workspace/delete-draft-dialog";
 
@@ -42,7 +43,7 @@ describe("the delete dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete snapshot draft" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
     expect(props.onError).toHaveBeenCalledWith(message);
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("says a fixed sentence when the request itself throws, never the exception's text", async () => {
@@ -96,7 +97,9 @@ describe("the delete dialog", () => {
     deleteDraft.mockResolvedValue({ ok: true, data: null });
     const props = setup();
     fireEvent.click(screen.getByRole("button", { name: "Delete snapshot draft" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace"));
+    // the browser's kept copy of the deleted page goes too
+    expect(refresh).toHaveBeenCalled();
     expect(deleteDraft).toHaveBeenCalledWith("j1");
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
     expect(toast.success).toHaveBeenCalledWith("Snapshot draft deleted.");
@@ -108,7 +111,7 @@ describe("the delete dialog", () => {
     setup({ onDeleted });
     fireEvent.click(screen.getByRole("button", { name: "Delete snapshot draft" }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("tells onDeleted before it closes, so a caller can tell a delete from a cancel", async () => {
@@ -141,7 +144,7 @@ describe("the delete dialog", () => {
     const props = setup();
     fireEvent.click(screen.getByRole("button", { name: "Delete snapshot draft" }));
     await waitFor(() => expect(props.onError).toHaveBeenCalledWith("Anvil is unreachable."));
-    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith("Anvil is unreachable.");
   });
 

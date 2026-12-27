@@ -579,12 +579,12 @@ def test_a_dataset_that_declares_the_dates_but_lacks_the_files_at_the_start_says
     assert (
         "The dataset glacier_RDI40_6min_ERA-Interim_hindcast_Discharge_m read by Glaciers.glMelt has no file "
         "for 2010-01-01: /wbm/data/glaciers/glacier_RDI40_6min_2010_m.nc is not in the snapshot's model inputs. "
-        "Its files run up to 2009-12-31." in found.message
+        "Its files cover 1980 and 2000–2009." in found.message
     )
     assert "Glaciers.glVolume" in found.message
     snapshot_id, doc, loaded = snapshot_of("global")
     early = failed(check("global", temporal_range_start="1995-01-01", custom_params={"Spinup.Start": "1995-01-01"}))
-    # no earlier file ran up to it, so no "run up to" is said
+    assert "Its files cover 1980 and 2000–2009." in early["dataset_file_coverage"].message
     assert "has no file for 1995-01-01" in early["dataset_file_coverage"].message
     assert "run up to" not in early["dataset_file_coverage"].message.split("glMelt")[1].split("The dataset")[0]
 
@@ -657,7 +657,21 @@ def test_a_monthly_file_missing_in_the_middle_is_the_first_date_with_no_file(buc
     init = descriptor("snow", "monthly", "2000-01-00", "2001-12-00", "/wbm/data/snow/_YEAR_/snow._YEAR_-_MONTH_.nc;")
     files = [f"/wbm/data/snow/{y}/snow.{y}-{m:02d}.nc" for y in (2000, 2001) for m in range(1, 13) if (y, m) != (2000, 6)]
     found = coverage(bucket, {"MT_Precip.Secondary": "/wbm/data/snow/snow.init"}, inits={"/wbm/data/snow/snow.init": init}, extra_files=files)
-    assert "has no file for 2000-06-01: /wbm/data/snow/2000/snow.2000-06.nc is not in the snapshot's model inputs. Its files run up to 2000-05-31." in found[0].message
+    assert "has no file for 2000-06-01: /wbm/data/snow/2000/snow.2000-06.nc is not in the snapshot's model inputs. Its files cover Jan 2000 – May 2000 and Jul 2000 – Dec 2001." in found[0].message
+
+
+def test_a_date_outside_a_dataset_with_gaps_says_the_periods_it_has_files_for(bucket):
+    init = descriptor("vol", "yearly", "1980-01-00", "2000-12-00", "/wbm/data/vol/vol_YEAR_.nc;")
+    files = [f"/wbm/data/vol/vol{y}.nc" for y in (1980, *range(1990, 2001))]
+    found = coverage(bucket, {"MT_Precip.Secondary": "/wbm/data/vol/vol.init"}, inits={"/wbm/data/vol/vol.init": init}, extra_files=files)
+    assert "has no data for 2001-01-01: its files cover 1980 and 1990–2000." in found[0].message
+
+
+def test_more_periods_than_a_sentence_holds_are_not_listed(bucket):
+    init = descriptor("vol", "yearly", "1980-01-00", "2001-12-00", "/wbm/data/vol/vol_YEAR_.nc;")
+    files = [f"/wbm/data/vol/vol{y}.nc" for y in range(1980, 2001, 2)]
+    found = coverage(bucket, {"MT_Precip.Secondary": "/wbm/data/vol/vol.init"}, inits={"/wbm/data/vol/vol.init": init}, extra_files=files)
+    assert "Its files run up to 2000-12-31." in found[0].message and "cover" not in found[0].message
 
 
 def test_a_yearly_dataset_with_one_file_per_year(bucket):

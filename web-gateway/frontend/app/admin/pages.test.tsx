@@ -71,6 +71,13 @@ describe("an expired session on an admin list", () => {
     );
   });
 
+  it("goes to the last page of users when the page asked for is past it, with the filters kept", async () => {
+    m.fetchUsers.mockResolvedValue({ items: [], total_count: 3, page: 999, total_pages: 1 });
+    await expect(AdminUsersPage({ searchParams: q({ page: "999", role: "user" }) })).rejects.toThrow(/^redirect:\/admin\/users\?role=user$/);
+    m.fetchUsers.mockResolvedValue({ items: [], total_count: 30, page: 999, total_pages: 2 });
+    await expect(AdminUsersPage({ searchParams: q({ page: "999" }) })).rejects.toThrow("redirect:/admin/users?page=2");
+  });
+
   it("sends the simulations page to sign in", async () => {
     m.fetchJobs.mockRejectedValue(unauthorized);
     await expect(AdminJobsPage({ searchParams: q({ status: "RUNNING" }) })).rejects.toThrow(

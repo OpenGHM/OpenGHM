@@ -1328,8 +1328,10 @@ describe("deleting the draft", () => {
     type("Colorado");
     await openDeleteDialog();
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete snapshot draft" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace"));
-    expect(push).toHaveBeenCalledTimes(1);
+    // in place of the editor, and with the browser's kept pages dropped, so Back does not show the deleted draft
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workspace"));
+    expect(refresh).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
     expect(deleteDraft).toHaveBeenCalledWith("job-1");
 
     // The edit that was waiting is not sent after the draft is gone.

@@ -1,5 +1,12 @@
 import { checkAggregationWindowFor } from "@/lib/jobs/aggregation-window";
-import { checkRunStartFor, isRealDate, type RunStartProblem } from "@/lib/jobs/run-start";
+import {
+  checkRunStart,
+  checkRunStartFor,
+  isRealDate,
+  nearestValidStart,
+  type RunStartAlignment,
+  type RunStartProblem,
+} from "@/lib/jobs/run-start";
 import type { Dataset } from "@/lib/repository/types";
 
 /**
@@ -37,6 +44,7 @@ export function periodMessages({
   settled = true,
   coverage = null,
   coverageOf = "the snapshot",
+  alignment = null,
 }: {
   dataset: Dataset | null;
   start: string;
@@ -48,6 +56,8 @@ export function periodMessages({
   /** The period the climate data covers, when it is known: a date outside it is said at once, as the checks would. */
   coverage?: { start: string; end: string } | null;
   coverageOf?: "the climate data" | "the snapshot";
+  /** The rule for a start of a draft with no snapshot to read it from (`codeStartAlignment`). */
+  alignment?: RunStartAlignment;
 }): PeriodMessages {
   const outside = (date: string, before: boolean): string | null => {
     // only the climate data is a period a run must lie in; a snapshot's own period is where it ran, and a draft may leave it
@@ -56,8 +66,10 @@ export function periodMessages({
     if (!before && date > coverage.end) return `This is after the climate data ends, on ${coverage.end}.`;
     return null;
   };
+  const ruled = dataset ? null : checkRunStart(alignment, start);
   const startProblem =
-    checkRunStartFor(dataset, start) ?? (settled && startRefusal ? serverStartProblem(startRefusal) : null);
+    checkRunStartFor(dataset, start) ??
+    (ruled && { ...ruled, suggestion: nearestValidStart(alignment, start, coverage?.start, coverage?.end) }) ?? (settled && startRefusal ? serverStartProblem(startRefusal) : null);
   const aggregation = checkAggregationWindowFor(dataset, start, end);
   const startText = !isRealDate(start)
     ? "Pick a start date."

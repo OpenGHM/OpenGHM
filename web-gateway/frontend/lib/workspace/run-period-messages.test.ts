@@ -41,6 +41,13 @@ describe("periodMessages", () => {
     expect(periodMessages({ ...climate, coverageOf: "the snapshot", end: "2025-06-30" }).end).toBeNull();
   });
 
+  it("says the start rule of a draft from a code version at once, with a start inside the climate data", () => {
+    const code = { ...base, dataset: null, alignment: "year" as const, settled: false, coverage: { start: "2000-01-01", end: "2015-12-31" }, coverageOf: "the climate data" as const };
+    expect(periodMessages({ ...code, start: "2000-02-01" })).toMatchObject({ start: "Start on January 1.", suggestion: "2000-01-01" });
+    expect(periodMessages({ ...code, start: "2001-01-01" })).toEqual({ start: null, end: null, suggestion: null });
+    expect(periodMessages({ ...code, alignment: null, start: "2000-02-01" }).start).toBeNull();
+  });
+
   it("says a date that does not exist and an end before the start", () => {
     expect(periodMessages({ ...base, start: "" }).start).toBe("Pick a start date.");
     expect(periodMessages({ ...base, end: "" }).end).toBe("Pick an end date.");

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { currentRole } from "@/lib/auth-guard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +44,18 @@ export default async function AdminUsersPage({
     fetchUsers(page, role, { q, is_active: isActive, awaiting_approval: awaitingApproval })
   );
   const users = usersResult ?? EMPTY_USERS;
+  // A page past the last one (a stale link, the last row deleted): go to the last page, as the other lists do.
+  if (usersResult !== null && users.items.length === 0 && page > users.total_pages) {
+    redirect(
+      pathWithQuery("/admin/users", {
+        role,
+        q,
+        is_active: isActiveParam,
+        awaiting_approval: awaitingApproval ? "true" : undefined,
+        page: users.total_pages > 1 ? String(users.total_pages) : undefined,
+      })
+    );
+  }
 
   return (
     <AdminPage

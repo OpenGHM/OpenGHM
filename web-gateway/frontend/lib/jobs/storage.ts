@@ -37,11 +37,14 @@ export function usagePercent(used: number, quota: number): number {
   return Math.min(100, Math.max(0, (used / quota) * 100));
 }
 
-/** Whole days from `now` to `iso`, rounded up; 0 when it is today or past. */
+/** Days on the calendar from `now` to `iso`, in UTC as `dateOf` writes the date beside it; 0 when it is today or past. */
 export function daysUntil(iso: string, now: Date = new Date()): number {
-  const ms = new Date(iso).getTime() - now.getTime();
-  return ms <= 0 ? 0 : Math.ceil(ms / 86_400_000);
+  const day = (d: Date) => Math.floor(d.getTime() / 86_400_000);
+  return Math.max(0, day(new Date(iso)) - day(now));
 }
+
+/** "today", "in 1 day", "in 19 days". */
+const inDays = (days: number): string => (days === 0 ? "today" : `in ${days} ${days === 1 ? "day" : "days"}`);
 
 /** Whether a run's directories are no longer on Anvil: Anvil's purge or the gateway's retention. */
 export const filesGone = (files: FilesState | null | undefined): boolean => files === "purged" || files === "expired";
@@ -71,8 +74,7 @@ export function retentionSentence(
   if (run.files !== "present") return null;
   if (run.retention_hold) return "An administrator is keeping these files.";
   if (!run.files_expire_at) return null;
-  const days = daysUntil(run.files_expire_at, now);
-  const when = days === 0 ? "today" : `in ${days} ${days === 1 ? "day" : "days"}`;
+  const when = inDays(daysUntil(run.files_expire_at, now));
   return `Files are deleted on ${dateOf(run.files_expire_at)} (${when}). Download or publish what you want to keep.`;
 }
 
@@ -88,11 +90,10 @@ export function cancelledFilesSentence(
   if (filesGone(run.files)) return null;
   if (run.retention_hold) return "An administrator is keeping any files it wrote.";
   if (run.files_expire_at) {
-    const days = daysUntil(run.files_expire_at, now);
-    if (days === 0) {
+    if (new Date(run.files_expire_at).getTime() <= now.getTime()) {
       return `Any files it wrote were due to be deleted on ${dateOf(run.files_expire_at)}, so they may already be gone.`;
     }
-    return `Any files it wrote are deleted on ${dateOf(run.files_expire_at)} (in ${days} ${days === 1 ? "day" : "days"}), or sooner if you delete this snapshot draft.`;
+    return `Any files it wrote are deleted on ${dateOf(run.files_expire_at)} (${inDays(daysUntil(run.files_expire_at, now))}), or sooner if you delete this snapshot draft.`;
   }
   return "Any files it wrote stay on Anvil until you delete this snapshot draft or they are removed after the retention period.";
 }

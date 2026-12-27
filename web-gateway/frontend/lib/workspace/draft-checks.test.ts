@@ -256,6 +256,8 @@ describe("readableCoverage", () => {
 
   it("names the dataset by what its field holds, with no container path and no dataset code", () => {
     expect(readableCoverage(RAW, tree)).toBe("Glacier melt has no file for 1981-01-01. Its files run up to 1980-12-31.");
+    const gaps = "The dataset g read by Glaciers.glMelt has no data for 2013-01-01: its files cover 1980 and 2000–2009.";
+    expect(readableCoverage(gaps, tree)).toBe("Glacier melt has no data for 2013-01-01. Its files cover 1980 and 2000–2009.");
   });
 
   it("names a dataset field by the subcategory of its datasets when they have one, as its row does", () => {

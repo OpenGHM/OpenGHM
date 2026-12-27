@@ -16,7 +16,7 @@ describe("what the run page says about the files' fate", () => {
         {...props}
         files="present"
         retention={{
-          files_expire_at: new Date(Date.now() + 6.5 * 86_400_000).toISOString(),
+          files_expire_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
           storage_bytes: 312e9,
           storage_files: 1100,
         }}

@@ -957,7 +957,9 @@ function WizardBody({
                 onDeleted={() => {
                   deleted.current = true;
                   suspend();
-                  router.push("/workspace");
+                  // In place of the editor, and with the pages the browser kept dropped: Back must not show it again.
+                  router.replace("/workspace");
+                  router.refresh();
                 }}
                 onError={setDeleteError}
                 onSessionExpired={() => setDeleteExpired(true)}

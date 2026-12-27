@@ -363,7 +363,35 @@ describe("CatalogueSidebar temporal coverage", () => {
     expect(onChange).toHaveBeenLastCalledWith({ yearStart: null, yearEnd: 2005 });
     fireEvent.change(year("To"), { target: { value: "" } });
     fireEvent.blur(year("To"));
-    expect(onChange).toHaveBeenLastCalledWith({ yearStart: 1995, yearEnd: null });
+    expect(onChange).toHaveBeenLastCalledWith({ yearStart: null, yearEnd: null });
+  });
+
+  it("applies a refused start with the end typed after it, so what the boxes show is what filters", () => {
+    const { onChange } = setup(filters({ yearEnd: 1990 }));
+    fireEvent.change(year("From"), { target: { value: "2005" } });
+    fireEvent.blur(year("From"));
+    expect(onChange).not.toHaveBeenCalled();
+    // still backwards: both boxes keep what was typed and the message stays
+    fireEvent.change(year("To"), { target: { value: "2000" } });
+    fireEvent.blur(year("To"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(year("From").value).toBe("2005");
+    expect(screen.getByRole("alert").textContent).toContain("end year is before the start year");
+    fireEvent.change(year("To"), { target: { value: "2009" } });
+    fireEvent.blur(year("To"));
+    expect(onChange).toHaveBeenLastCalledWith({ yearStart: 2005, yearEnd: 2009 });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("refuses an end below a start that was typed just before and is not in the address yet", () => {
+    const { onChange } = setup(filters({}));
+    fireEvent.change(year("From"), { target: { value: "2005" } });
+    fireEvent.blur(year("From"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    fireEvent.change(year("To"), { target: { value: "2000" } });
+    fireEvent.blur(year("To"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toContain("end year is before the start year");
   });
 
   it("does not move the other end when From passes To: it says the range is backwards and applies nothing", () => {

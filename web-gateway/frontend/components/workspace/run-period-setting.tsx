@@ -11,7 +11,7 @@ import { RunPeriodBar } from "@/components/workspace/run-period-bar";
 import { SettingDrawer } from "@/components/workspace/setting-drawer";
 import { SettingRow } from "@/components/workspace/setting-row";
 import { endYearOptions, startYearOptions, type YearOption } from "@/lib/jobs/run-period";
-import { isRealDate } from "@/lib/jobs/run-start";
+import { isRealDate, type RunStartAlignment } from "@/lib/jobs/run-start";
 import { coverageYears } from "@/lib/workspace/data-view";
 import { describeSpan, periodMessages } from "@/lib/workspace/run-period-messages";
 import type { DraftField } from "@/lib/workspace/draft-state";
@@ -35,6 +35,8 @@ export interface RunPeriodProps {
   offered: Span | null;
   /** A code basis names the climate data, a snapshot names itself. */
   coverageOf: "the climate data" | "the snapshot";
+  /** The rule for the start of a draft from a code version, which has no snapshot to read it from. */
+  alignment?: RunStartAlignment;
   startRefusal: { message: string; suggestion: string | null } | null;
   serverErrors: Partial<Record<DraftField, string>>;
   /** What the checks of the draft as it stands say about each date. */
@@ -113,6 +115,7 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
     settled: start === props.start && end === props.end,
   });
   const dirty = start !== props.start || end !== props.end;
+  const savedProblem = [...new Set([props.checks?.start, props.checks?.end])].filter(Boolean).join(" ") || null;
   // an empty field is not called wrong the moment the drawer opens: once it was touched, or Apply was tried
   const [touched, setTouched] = useState({ start: false, end: false });
   const [tried, setTried] = useState(false);
@@ -252,6 +255,12 @@ function PeriodDrawer({ onClose, ...props }: RunPeriodProps & { onClose: () => v
         {(limits ?? (coverage ? null : NO_COVERAGE)) && (
           <p id={`${id}-limits`} className="text-sm text-muted-foreground">
             {limits ?? NO_COVERAGE}
+          </p>
+        )}
+        {/* What the checks refuse about the saved dates (the years a dataset has files for) is still wanted while others are picked. */}
+        {dirty && savedProblem && (
+          <p className="text-sm text-muted-foreground">
+            About {props.start} to {props.end}: {savedProblem}
           </p>
         )}
         {offered && (start !== offered.start || end !== offered.end) && (

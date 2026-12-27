@@ -16,7 +16,7 @@ import type { ComputeEstimate, JobParameters } from "@/lib/jobs/types";
 import { chooseChange, resetChange } from "@/lib/workspace/dataset-choices";
 import { stepGroup } from "@/lib/workspace/model-parameters";
 import { placedFields } from "@/lib/workspace/placement";
-import { forcingCoverage, wholeYears, withDerivedCodeSpinup, withSpinupFollowingStart, withSpinupWithinRunEnd } from "@/lib/workspace/code-basis";
+import { codeStartAlignment, forcingCoverage, wholeYears, withDerivedCodeSpinup, withSpinupFollowingStart, withSpinupWithinRunEnd } from "@/lib/workspace/code-basis";
 import type { DraftContext, DraftField } from "@/lib/workspace/draft-state";
 import { SETTINGS_SECTIONS } from "@/lib/workspace/draft-wizard";
 import type { ModelParametersState } from "@/lib/workspace/use-model-parameters";
@@ -178,6 +178,7 @@ export function DraftRegionStep({
       limits={limits}
       offered={offered}
       coverageOf={isCode || forcing ? "the climate data" : "the snapshot"}
+      alignment={isCode ? codeStartAlignment(parameters.custom_params) : null}
       startRefusal={startRefusal}
       serverErrors={serverErrors}
       checks={checks}

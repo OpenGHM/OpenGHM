@@ -9,7 +9,7 @@
  * checklist (`app/wbm_init/required.py`) is the judge of what is missing; this file only says where
  * each slot lives on screen and what a problem with it is about.
  */
-import { isRealDate } from "@/lib/jobs/run-start";
+import { isRealDate, type RunStartAlignment } from "@/lib/jobs/run-start";
 import type { CheckFinding } from "@/lib/jobs/types";
 import {
   effectiveValue,
@@ -236,6 +236,14 @@ export function wholeYears(coverage: Coverage): Coverage | null {
   const endYear = Number(coverage.end.slice(0, 4)) - (coverage.end.slice(5) === "12-31" ? 0 : 1);
   if (endYear < startYear) return null;
   return { start: `${startYear}-01-01`, end: `${endYear}-12-31` };
+}
+
+/** Where a run of a draft from a code version may start: the first day of an output file, as the backend judges it
+ *  (`required._period`). `File_Size` is a year when the draft sets none; with a `Time_Series` there is no rule. */
+export function codeStartAlignment(custom: CustomParams | null): RunStartAlignment {
+  if (custom?.["MT_Code_Name.Time_Series"]) return null;
+  const size = custom?.["MT_Code_Name.File_Size"] || "year";
+  return size === "year" || size === "month" ? size : "none";
 }
 
 // ─── Spin-up ─────────────────────────────────────────────────────────────────

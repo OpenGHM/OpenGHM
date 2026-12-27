@@ -334,7 +334,8 @@ draft switched on), and the copies of its datasets dropped. A process's `unlocks
 lists would make the backend refuse the switch-off, so then the action first lists those output variables and
 asks; confirming removes them from `variables` in the same change. Afterwards the section says which processes
 were switched off (and which variables removed), with one Undo that restores what was set below them, their
-copies and the variables. Tracking outputs that WBM drops without an error when Irrigation is off
+copies and the variables. Irrigation's list holds the irrigation amounts and their splits by primary source
+(`GrossIrr_*`, `IrrFlow_mm_*`, …), which hold no water without it. Tracking outputs that WBM drops without an error when Irrigation is off
 (`irrigation_reuse_tracking`) are not touched.
 
 Each field shows its label and init key, the tree's help text, its control (the unit inside a
@@ -893,7 +894,8 @@ will be.
   the check does not read (`8day`, `daily[N]`) is not judged. The message names the dataset
   (`Code_Name`), the field that reads it and the first date with no data or no file, and where the
   files stop; its `paths` include the draft's own date field responsible (`MT_Code_Name.Run_End`,
-  `Spinup.Start`). It also asks for the first file of the datasets WBM reads the grid of at the start
+  `Spinup.Start`). A dataset whose files have gaps gets the periods it has files for instead ("Its files cover 1980 and
+  2000–2009."), up to five and only where the listed folders hold all its files. It also asks for the first file of the datasets WBM reads the grid of at the start
   (the tree's `reads_first_file`: the glacier datasets, and with `lapseDownscale` on its elevations and
   the air temperature): the file of the dataset's own `Start_Date`, which no run date needs and WBM opens
   all the same (measured: SLURM 21598634, a 1980 glacier file the v2 model input lacks). The message

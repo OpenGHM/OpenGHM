@@ -633,7 +633,18 @@ tree:
             editable: switch_off
             form: block_or_file
             on_if: key_present
-            unlocks_outputs: [irrigationGross, irrigationFlow, irrigationGrwt, irrigationExtra, etIrrCrops, irrRunoff]
+            # the rows by primary source describe irrigation water only: with irrigation off the amounts are 0 (a composition
+            # times 0, wbm.pl 3615-3623) and the GrossIrr_* fractions are of no water. Read from the code, not run
+            unlocks_outputs: [irrigationGross, irrigationNet, irrigationFlow, irrigationGrwt, irrigationExtra, etIrrCrops, irrRunoff,
+              GrossIrr_ps, GrossIrr_pg, GrossIrr_pr, GrossIrr_pu,
+              GrossIrr_mm_ps, GrossIrr_mm_pg, GrossIrr_mm_pr, GrossIrr_mm_pu,
+              NetIrr_mm_ps, NetIrr_mm_pg, NetIrr_mm_pr, NetIrr_mm_pu,
+              IrrFlow_mm_ps, IrrFlow_mm_pg, IrrFlow_mm_pr, IrrFlow_mm_pu,
+              IrrGrwt_mm_ps, IrrGrwt_mm_pg, IrrGrwt_mm_pr, IrrGrwt_mm_pu,
+              IrrEvap_mm_ps, IrrEvap_mm_pg, IrrEvap_mm_pr, IrrEvap_mm_pu,
+              IrrPercRice_mm_ps, IrrPercRice_mm_pg, IrrPercRice_mm_pr, IrrPercRice_mm_pu,
+              IrrPercIneff_mm_ps, IrrPercIneff_mm_pg, IrrPercIneff_mm_pr, IrrPercIneff_mm_pu,
+              etIrrCrops_mm_ps, etIrrCrops_mm_pg, etIrrCrops_mm_pr, etIrrCrops_mm_pu]
             doc: "Irrigated crops. Needs a crop area, a crop parameter file and an irrigation efficiency."
             children:
               - group: crop_data

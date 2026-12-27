@@ -1872,8 +1872,9 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
     issues: list[Issue] = []
     targets = dataset_targets(ctx) + ctx.tables
     plans: list[_Plan] = []
-    #: The plans whose dataset already has a problem (dates the run needs that it lacks): one problem per dataset.
-    said: set[int] = set()
+    #: The plans whose dataset already has a problem (dates the run needs that it lacks), with the place of the
+    #: problem in `issues`: one problem per dataset.
+    said: dict[int, int] = {}
     files: list[Target] = []
     for key, path in ctx.blocks.items():
         if path in ctx.problems:
@@ -1895,7 +1896,7 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
             if plan:
                 plans.append(plan)
                 if len(issues) > before:
-                    said.add(id(plan))
+                    said[id(plan)] = before
     # The first file of a dataset WBM reads the grid of, which no run date may need (`reads_first_file`).
     firsts: list[tuple[Target, Series, str]] = []
     for target in targets:
@@ -1934,7 +1935,7 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
         if loc is None:
             return None  # outside the published artifacts: not judged
         folder, name = model_input.parent_of(loc)
-        return name in listed[folder].files
+        return name in listed[folder].files if folder in listed else None
 
     for target in files:
         if present(target.container_path) is False:
@@ -1942,7 +1943,17 @@ async def cover(source: model_input.Source, ctx: Ctx, window: Window | None) -> 
                 Issue(f"{target.describe()} names {target.container_path}, which is not in the snapshot's model inputs.", (target.field,))
             )
     for plan in plans:
-        issue = None if id(plan) in said else _missing_file(plan, window, present)
+        if id(plan) in said:
+            # The dates the dataset declares are not all there: say those it has files for instead.
+            periods = _periods_text(plan, present, single=False)
+            if periods:
+                at = said[id(plan)]
+                text = issues[at].message.replace(
+                    f"it covers {readable_span(plan.series)}.", f"its files cover {periods}."
+                )
+                issues[at] = Issue(text, issues[at].paths)
+            continue
+        issue = _missing_file(plan, window, present)
         if issue:
             issues.append(issue)
     needed = {n for plan in plans for _, names in plan.steps for n in names}
@@ -2072,6 +2083,68 @@ def _plan(ctx: Ctx, target: Target, window: Window | None, issues: list[Issue]) 
     return _Plan(target, series, steps)
 
 
+#: More separate periods than this are not listed in a sentence.
+_MAX_PERIODS = 5
+
+
+def _own_dates(s: Series) -> list[date]:
+    """The dates of a dataset that is not a climatology, one for each of its steps (`_resolve` finds each)."""
+    year, month, day = s.start
+    if s.form == "daily":
+        first, last = date(year, month, day), date(*s.end)
+        return [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    if s.form == "monthly":
+        months = range(year * 12 + month - 1, s.end[0] * 12 + s.end[1])
+        return [date(m // 12, m % 12 + 1, 1) for m in months]
+    return [date(y, 1, 1) for y in range(year, s.end[0] + 1, 10 if s.form == "decadal" else 1)]
+
+
+def _file_periods(s: Series, present: Callable[[str], bool | None]) -> list[tuple[date, date]] | None:
+    """The periods a dataset has all its files for, as the first and last step of each. None when that cannot be told
+    from the folders that were listed (`present` is None for a file of another folder)."""
+    try:
+        dates = _own_dates(s)
+    except ValueError:  # a date that is not one: the rules judge only what they can read
+        return None
+    periods: list[tuple[date, date]] = []
+    before = False
+    for d in dates:
+        key = _resolve(s, d, False)
+        found = [present(n) for n in _names(s, key)] if key else [False]
+        if None in found:
+            return None
+        here = all(found)
+        if here:
+            periods = [*periods[:-1], (periods[-1][0], d)] if before else [*periods, (d, d)]
+        before = here
+    return periods
+
+
+def _show_period(first: date, last: date, form: str) -> str:
+    """ "1980", "2000\u20132009" for whole years; else "Jan 2000 \u2013 May 2000", "1 Jan 2000 \u2013 9 May 2000"."""
+    if form == "decadal":
+        last = last.replace(year=last.year + 9)
+    whole = form in ("yearly", "decadal") or (
+        first.month == 1 and last.month == 12 and (form == "monthly" or (first.day == 1 and last.day == 31))
+    )
+    if whole:
+        return str(first.year) if first.year == last.year else f"{first.year}\u2013{last.year}"
+    ends = [_readable_end(d.isoformat(), form) for d in (first, last)]
+    return ends[0] if ends[0] == ends[1] else " \u2013 ".join(ends)
+
+
+def _periods_text(plan: _Plan, present: Callable[[str], bool | None], *, single: bool) -> str | None:
+    """The periods a dated dataset has files for, as "1980 and 2000\u20132009"; None when they are not known, are too many
+    to list, or are one and `single` is not asked for."""
+    if plan.series.clim:
+        return None
+    periods = _file_periods(plan.series, present)
+    if not periods or len(periods) > _MAX_PERIODS or (len(periods) == 1 and not single):
+        return None
+    shown = [_show_period(a, b, plan.series.form) for a, b in periods]
+    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+
+
 def _missing_file(plan: _Plan, window: Window | None, present: Callable[[str], bool | None]) -> Issue | None:
     """The first date of the plan with a file that is not there, as an issue; None when all are."""
     last_ok: date | None = None
@@ -2083,7 +2156,10 @@ def _missing_file(plan: _Plan, window: Window | None, present: Callable[[str], b
         monthly = bool(window and window.monthly)
         who = f"The dataset {plan.series.code} read by {plan.target.describe()}"
         text = f"{who} has no file for {_show(d, monthly)}: {gone} is not in the snapshot's model inputs."
-        if last_ok is not None and not plan.series.clim:
+        periods = _periods_text(plan, present, single=last_ok is None)
+        if periods:
+            text += f" Its files cover {periods}."
+        elif last_ok is not None and not plan.series.clim:
             text += f" Its files run up to {_show(last_ok, monthly)}."
         paths: tuple[str, ...] = (plan.target.field,)
         if window and not plan.target.layer and not plan.series.clim:

@@ -108,7 +108,7 @@ export function readableCoverage(message: string, tree: ModelParameters | null):
   if (how === "for") {
     // "<path> is not in the snapshot's model inputs. Its files run up to D." / "it covers SPAN."
     const tail = rest?.replace(/^\S+ is not in the snapshot's model inputs\.\s*/, "").trim() ?? "";
-    return `${label} has no ${what} for ${when}.${tail ? ` ${tail.replace(/^it covers/, "It covers")}` : ""}`;
+    return `${label} has no ${what} for ${when}.${tail ? ` ${tail.replace(/^it(?= covers|s files cover)/, "It")}` : ""}`;
   }
   // at its Start_Date: WBM opens the first file to read the grid
   return `${label} has no file at its start ${when}, and WBM opens it to read the grid.`;

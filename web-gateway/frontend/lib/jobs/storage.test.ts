@@ -54,11 +54,13 @@ describe("usagePercent", () => {
 });
 
 describe("daysUntil", () => {
-  it("rounds up to whole days and stops at today", () => {
+  it("counts the days of the calendar in UTC, as the date beside it is written, and stops at today", () => {
     expect(daysUntil("2026-12-12T12:00:00Z", NOW)).toBe(7);
     expect(daysUntil("2026-12-06T00:00:00Z", NOW)).toBe(1);
-    expect(daysUntil("2026-12-05T18:00:00Z", NOW)).toBe(1);
+    expect(daysUntil("2026-12-05T18:00:00Z", NOW)).toBe(0);
     expect(daysUntil("2026-12-01T00:00:00Z", NOW)).toBe(0);
+    // Jan 14 is 19 days after Dec 26, whatever the hours
+    expect(daysUntil("2027-01-14T20:00:00Z", new Date("2026-12-26T03:00:00Z"))).toBe(19);
   });
 });
 
@@ -163,6 +165,10 @@ describe("cancelledFilesSentence", () => {
   it("gives a deletion date still ahead", () => {
     const s = cancelledFilesSentence({ ...base, files_expire_at: "2026-12-20T12:00:00Z" }, now);
     expect(s).toMatch(/are deleted on .* \(in 5 days\)/);
+  });
+
+  it("says today for a deletion later today", () => {
+    expect(cancelledFilesSentence({ ...base, files_expire_at: "2026-12-15T20:00:00Z" }, now)).toMatch(/are deleted on Dec 15, 2026 \(today\)/);
   });
 
   it("does not promise the files of a run past its deletion date", () => {

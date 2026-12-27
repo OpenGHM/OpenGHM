@@ -103,7 +103,11 @@ export function DeleteDraftDialog({
       onOpenChange(false);
       if (gone) {
         toast.success(result.ok ? "Snapshot draft deleted." : "This snapshot draft was already deleted.");
-        if (!onDeleted) router.push("/workspace");
+        if (!onDeleted) {
+          // In place of the deleted page, and with the pages the browser kept dropped: Back must not show it again.
+          router.replace("/workspace");
+          router.refresh();
+        }
       } else if (result.reason === "session_expired") {
         onSessionExpired?.();
         toast.error("Your session has expired. Sign in to delete this snapshot draft.");

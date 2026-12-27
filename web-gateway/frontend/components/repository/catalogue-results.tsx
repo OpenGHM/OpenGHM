@@ -140,7 +140,8 @@ export function CatalogueResults({
             error={error}
           />
         </div>
-        <div className="min-w-0 flex-1">
+        {/* With chips it takes a line of its own rather than shrink them to nothing beside the count and the toolbar. */}
+        <div className="min-w-[min(100%,18rem)] flex-1 empty:min-w-0">
           <ActiveFilterChips
             filters={filters}
             facets={facets}

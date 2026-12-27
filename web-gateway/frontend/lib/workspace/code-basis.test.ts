@@ -8,6 +8,7 @@ import {
   airTemperatureForm,
   dataIncomplete,
   defaultSpinup,
+  codeStartAlignment,
   forcingCoverage,
   missingByPath,
   offersMinMax,
@@ -442,5 +443,14 @@ describe("the spin-up kept inside the run's end", () => {
     const t = tree("2004-12-31");
     // not cut by the run: the end is not the previous run's last month
     expect(withSpinupWithinRunEnd({ "Spinup.End": "2001-12-31" }, t, "2009-12-31", "2002-12-31")).toEqual({ "Spinup.End": "2001-12-31" });
+  });
+});
+
+describe("codeStartAlignment", () => {
+  it("is the size of an output file, a year when the draft sets none, and no rule with a Time_Series", () => {
+    expect(codeStartAlignment(null)).toBe("year");
+    expect(codeStartAlignment({ "MT_Code_Name.File_Size": "month" })).toBe("month");
+    expect(codeStartAlignment({ "MT_Code_Name.File_Size": "day" })).toBe("none");
+    expect(codeStartAlignment({ "MT_Code_Name.Time_Series": "daily{8}" })).toBeNull();
   });
 });
