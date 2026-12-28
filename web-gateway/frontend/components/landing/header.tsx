@@ -67,6 +67,18 @@ const MENU_ACTIVE = "bg-secondary font-semibold text-secondary-foreground";
 const POPOVER_ITEM =
   "flex items-center gap-2 rounded-lg px-3 py-2 text-[14px] font-medium text-foreground transition-colors hover:bg-accent hover:text-primary";
 
+// From which width the row of links shows instead of the menu button. With the Workspace and the
+// Data Repository both off, their two Coming soon chips widen the row by about 200 px: it needs
+// about 1156 px with its margins, so it waits for 1180 (which leaves room for a scrollbar), and
+// the signed-in name beside it for 1400. Whole class names, for Tailwind.
+const ROW_FROM_LG = { flex: "lg:flex", inlineFlex: "lg:inline-flex", hidden: "lg:hidden", name: "xl:not-sr-only xl:max-w-[120px] xl:truncate" };
+const ROW_FROM_1180 = {
+  flex: "min-[1180px]:flex",
+  inlineFlex: "min-[1180px]:inline-flex",
+  hidden: "min-[1180px]:hidden",
+  name: "min-[1400px]:not-sr-only min-[1400px]:max-w-[120px] min-[1400px]:truncate",
+};
+
 /**
  * The site header. It is transparent and sits on the navy band behind it:
  *
@@ -76,7 +88,7 @@ const POPOVER_ITEM =
  *
  * From `lg` (1024 px) up the links sit in a centred pill and the account menu on the right;
  * below it they fold into one menu button, because the row needs about 905 px at its
- * tightest and a phone has 375. The links are `whitespace-nowrap`: a row that is too tight
+ * tightest and a phone has 375 (from 1180 px while two parts of the site are off, `ROW_FROM_1180`). The links are `whitespace-nowrap`: a row that is too tight
  * overflows rather than breaking "Data Repository" onto two lines.
  */
 export function Header({ variant = "standalone" }: { variant?: "overlay" | "standalone" }) {
@@ -87,6 +99,7 @@ export function Header({ variant = "standalone" }: { variant?: "overlay" | "stan
   const { workspace, repository } = useSiteFeatures();
   const isOff = (href: string) =>
     (href === WORKSPACE_HREF && !workspace) || (href === REPOSITORY_HREF && !repository);
+  const row = !workspace && !repository ? ROW_FROM_1180 : ROW_FROM_LG;
 
   return (
     <header
@@ -110,7 +123,7 @@ export function Header({ variant = "standalone" }: { variant?: "overlay" | "stan
 
         <nav
           aria-label="Main"
-          className="mx-auto hidden items-center gap-0.5 rounded-full border border-white/10 bg-white/6 p-[5px] backdrop-blur-sm lg:flex"
+          className={`mx-auto hidden items-center gap-0.5 rounded-full border border-white/10 bg-white/6 p-[5px] backdrop-blur-sm ${row.flex}`}
         >
           {NAV_ITEMS_BEFORE.map((item) =>
             isOff(item.href) ? (
@@ -156,7 +169,7 @@ export function Header({ variant = "standalone" }: { variant?: "overlay" | "stan
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="group hidden shrink-0 items-center gap-2 rounded-full border border-white/15 bg-white/6 py-[5px] pr-3.5 pl-[5px] text-[15px] font-medium text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hero-eyebrow lg:flex"
+                className={`group hidden shrink-0 items-center gap-2 rounded-full border border-white/15 bg-white/6 py-[5px] pr-3.5 pl-[5px] text-[15px] font-medium text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hero-eyebrow ${row.flex}`}
               >
                 <UserAvatar
                   name={session.user.name}
@@ -165,8 +178,8 @@ export function Header({ variant = "standalone" }: { variant?: "overlay" | "stan
                   className="size-[34px] text-[11px] font-bold"
                 />
                 {/* The name shows only from xl: at lg the row has no room for it beside
-                    the Coming soon chips. Below xl it is still the button's name. */}
-                <span className="sr-only xl:not-sr-only xl:max-w-[120px] xl:truncate">{session.user.name ?? session.user.email}</span>
+                    the Coming soon chips. Hidden, it is still the button's name. */}
+                <span className={`sr-only ${row.name}`}>{session.user.name ?? session.user.email}</span>
                 <ChevronDown
                   aria-hidden="true"
                   size={14}
@@ -210,13 +223,13 @@ export function Header({ variant = "standalone" }: { variant?: "overlay" | "stan
         ) : (
           <Link
             href="/auth/signin"
-            className="hidden shrink-0 items-center justify-center rounded-full bg-white px-5 py-3 text-[15px] font-semibold text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hero-eyebrow lg:inline-flex"
+            className={`hidden shrink-0 items-center justify-center rounded-full bg-white px-5 py-3 text-[15px] font-semibold text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hero-eyebrow ${row.inlineFlex}`}
           >
             Sign In
           </Link>
         )}
 
-        {/* Below lg: the same links and account items in one menu. */}
+        {/* When the row is hidden: the same links and account items in one menu. */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -224,7 +237,7 @@ export function Header({ variant = "standalone" }: { variant?: "overlay" | "stan
               variant="ghost"
               size="icon-lg"
               aria-label="Open menu"
-              className="ml-auto text-white hover:bg-white/10 hover:text-white focus-visible:border-white focus-visible:ring-white/50 lg:hidden"
+              className={`ml-auto text-white hover:bg-white/10 hover:text-white focus-visible:border-white focus-visible:ring-white/50 ${row.hidden}`}
             >
               <Menu aria-hidden="true" className="size-5" />
             </Button>

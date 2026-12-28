@@ -59,6 +59,23 @@ describe("the header's phone menu", () => {
     expect(screen.getByRole("navigation", { name: "Main" }).className).toContain("hidden");
   });
 
+  it("stays until 1180 px while the Workspace and the Data Repository are both off", () => {
+    // Their two chips widen the row to about 1156 px: from lg it cut Sign In off.
+    useSession.mockReturnValue({ data: null });
+    render(
+      <SiteFeaturesProvider features={{ workspace: false, repository: false }}>
+        <Header />
+      </SiteFeaturesProvider>
+    );
+    const button = screen.getByRole("button", { name: "Open menu" });
+    expect(button.className).toContain("min-[1180px]:hidden");
+    expect(button.className).not.toContain("lg:hidden");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(nav.className).toContain("min-[1180px]:flex");
+    expect(nav.className).not.toContain("lg:flex");
+    expect(screen.getByRole("link", { name: "Sign In" }).className).toContain("min-[1180px]:inline-flex");
+  });
+
   it("lists the links, Resources marked Coming soon, and Sign In for a visitor", () => {
     useSession.mockReturnValue({ data: null });
     render(<Header />);
