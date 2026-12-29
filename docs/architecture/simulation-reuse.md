@@ -16,8 +16,9 @@ empty run state, spinup included. The reasoning is
 
 ## 1. Where it stands
 
-A gateway job runs `openghm snapshot fetch` and then `openghm sim run
---spool cache` ([ADR 0025](../decisions/0025-a-gateway-job-runs-the-pinned-toolkit.md)).
+A gateway job runs `openghm snapshot fetch`, `openghm sim fetch-inputs` and then `openghm sim run
+--spool cache` ([ADR 0025](../decisions/0025-a-gateway-job-runs-the-pinned-toolkit.md),
+[ADR 0062](../decisions/0062-a-run-fetches-the-days-it-reads.md)).
 `fetch` leaves out the snapshot's `wbm_output/`, `WBM_run_state/` and `spool/`
 (`packages/openghm/src/openghm/fetch.py`, `EXCLUDED_DIRS`), and `sim run` gives
 every run an empty `WBM_run_state/`. So WBM computes every day of the spinup

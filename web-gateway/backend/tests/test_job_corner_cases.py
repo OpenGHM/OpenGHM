@@ -200,9 +200,9 @@ def test_an_estimate_for_a_period_thirty_times_the_measurement_is_proportional_c
 def test_a_measurement_that_took_no_time_never_asks_slurm_for_a_zero_walltime():
     """BUG (fixed): `--time=0` is no limit in SLURM, and a measured `0:00` made the request exactly that."""
     found = compute_estimate.estimate(_measured(elapsed="0:00"))
-    assert found.time_seconds == 0 and found.walltime == "1:00"
-    assert compute_estimate.estimate(_measured(elapsed="0:20")).walltime == "1:00"
-    assert compute_estimate.estimate(_measured(elapsed="2:00")).walltime == "3:36"      # 1.8 times (216 s)
+    assert found.time_seconds == 0 and found.walltime == "15:00"
+    assert compute_estimate.estimate(_measured(elapsed="0:20")).walltime == "15:36"
+    assert compute_estimate.estimate(_measured(elapsed="2:00")).walltime == "18:36"      # 1.8 times (216 s) and 15 minutes
 
 
 # 7. a code-basis draft on a revision of WBM 26.10.0 ------------------------------------------------------------

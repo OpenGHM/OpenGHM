@@ -95,7 +95,7 @@ PublishRetry = Literal["same", "edit", "none"]
 
 #: Why a publish failed (`app.services.publish`, the only place one is named).
 #: The first eight are the sweep's verdict on the job: the toolkit's exit codes
-#: 2 to 7, then no usable record, then a submit that was lost. The last four are
+#: 2 to 8, then no usable record, then a submit that was lost. The last four are
 #: the submit's own refusals, spelled as the 5xx the route answered with.
 PublishFailureCause = Literal[
     "publish_bad_input",
@@ -104,6 +104,7 @@ PublishFailureCause = Literal[
     "publish_setup",
     "publish_upload_failed",
     "publish_verify_failed",
+    "publish_input_changed",
     "publish_job_failed",
     "publish_submit_interrupted",
     "anvil_not_configured",
@@ -1223,7 +1224,8 @@ class ComputeEstimateResponse(BaseModel):
     cores: int
     #: The cores the memory estimate needs on its own: `cores` is the larger of this and the draft's own figure.
     needed_cores: int | None = None
-    #: Walltime asked, SLURM `--time` syntax, with 80% headroom (`compute_estimate.TIME_HEADROOM`) and at most one job's limit.
+    #: Walltime asked, SLURM `--time` syntax, with 80% headroom (`compute_estimate.TIME_HEADROOM`), 15 minutes to
+    #: fetch and check the inputs (`job_script.FETCH_ALLOWANCE_SECONDS`) and at most one job's limit.
     walltime: str
     walltime_seconds: int
     #: The run's estimated time without headroom, post-processing included.

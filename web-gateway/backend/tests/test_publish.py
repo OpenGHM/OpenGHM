@@ -362,6 +362,7 @@ def record(code, **extra) -> dict:
         (5, "publish_setup", "none"),
         (6, "publish_upload_failed", "same"),
         (7, "publish_verify_failed", "same"),
+        (8, "publish_input_changed", "none"),
     ],
 )
 def test_each_exit_code_of_the_toolkit_has_its_cause_and_retry(code, cause, retry):

@@ -168,6 +168,7 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm model-input validate [PATH]` | — | check a folder's `metadata.json` and layout against the model-input spec, and its tree against ADR 0045: every `.init` ASCII with `Code_Name`, `category`, a valid `subcategory` and a citation, one category throughout, every file described by at least one `.init` |
 | `openghm model-input derive <folder> --manifest FILE [-o FILE]` | — | write the folder's `metadata.json` (category, datasets, temporal coverage) from its `.init` files and a manifest (`id`, `slug`, `about`, `coverage.spatialCoverage`, optional `networks`); refuses a tree `validate` refuses; stdout by default |
 | `openghm model-input publish <folder> --manifest FILE` | `s3cmd`, anonymous HTTPS | publish a folder as `model-inputs/<id>/` (ADR 0045): the folder's files uploaded, `--copy FILE` (`[{path, from, sha256}]`) files copied server-side from published inputs after checking their `SHA256SUMS`, then `SHA256SUMS` and the derived `metadata.json` last; refuses what `validate` refuses before the first write; `--id`, `--dry-run`, `--s3cfg`, `--s3cmd`, `--base-url`, `--jobs`. Exit codes as `snapshot publish` (no 3); module docstring of `openghm.model_input_publish` |
+| `openghm sim fetch-inputs [PATH]` | anonymous HTTPS | download what one run needs of its model inputs into `model_input_dir`; `--code`, `--changes`, `--model-input`, `--jobs`; see [below](#fetching-what-one-run-needs-openghm-sim-fetch-inputs) |
 | `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit`; `--model-input ID` (repeatable, ordered) runs with those model inputs instead of the snapshot's; `--cores N`; `--test` is WBM's `-test` (one time step, no output) on a fresh spool, a check that the init starts (ADR 0057); `--code wbm/<version>` runs a fetched code version with no snapshot (ADR 0050, see [Simulations](#simulations-openghm-sim)) |
 | `openghm sim submit [PATH]` | `sbatch` + `singularity` WBM run | snapshot folder (default cwd) w/ `metadata.json`; split-mount; `--spool cache\|fresh` (default `cache`); writes `simulation.json` |
 | `openghm spool variant [PATH]` | `perl` in the pinned image | print a snapshot's spool variant and what it is made of, as JSON (`--init`, `--changes`, `--model-input ID`) |
@@ -254,6 +255,9 @@ an old tree whose listing still has a `spool/` is fetched without it).
   not is a failure listed as `WBM code`, naming both hashes, and the model inputs and the image
   are then not downloaded. A `metadata.json` that pins no code stops the fetch with exit 2.
   A `<file>.part` left by an interrupted run is removed before the check, so it cannot change the hash.
+- A model input file in the cache is hashed when it is downloaded, when its size or times changed, and when it
+  was last hashed 14 days ago; not by every fetch (ADR 0061). The note of it is `<model_input_dir>/.<id>.verified.json`:
+  delete it to have the next fetch hash everything.
 - It resumes: a file already at its path with the right size and hash is skipped
   (re-run it after an interruption; the last line is `downloaded N, skipped M,
   failed K`). Exit status is 1 if anything failed (a file, the image, the code), with the paths
@@ -275,6 +279,21 @@ with the same anonymous HTTPS, `SHA256SUMS` check, modes and resume as
 `snapshot fetch`, and prints `model input: <dir>` and the `downloaded N, skipped M,
 failed K` line. `snapshot fetch` does this for every model input a snapshot links; use
 `model-input fetch` to get one alone.
+
+### Fetching what one run needs (`openghm sim fetch-inputs`)
+
+```sh
+openghm snapshot fetch <id> --dest snap --no-model-input
+openghm sim fetch-inputs snap --changes changes.json      # the arguments of the `sim run` to come
+openghm sim fetch-inputs --code wbm/<version> --changes changes.json --model-input <id> [--model-input <id> ...]
+```
+
+Fetches into the same cache as `model-input fetch`, without the days of daily datasets that the run cannot read
+(ADR 0062): it keeps the run and its spin-up with a month to spare on each side, each dataset's first day, and the year
+2001. Every other file is fetched, and so is everything when the run's dates cannot be worked out (stderr says why). The
+last line ends in `N not needed by the run`. It never removes a file, and a later `model-input fetch` completes the
+input. `sim run` and `sim submit` refuse a run whose days are not all in the cache. Exit status: 0; 1 if a file failed;
+2 when it cannot start.
 
 ### Publishing a run (`openghm snapshot publish`)
 
@@ -363,6 +382,7 @@ Exit codes:
 | 5 | no credentials: `--s3cfg` missing or unreadable, or no `s3cmd` |
 | 6 | an `s3cmd` call failed (a read, a copy or an upload) |
 | 7 | verification failed: a key is missing, not public-read, or the wrong size, mode or hash |
+| 8 | a cached file of a model input the run read is not the published one: run it again, the next fetch replaces the file |
 
 A line `snapshot id: <id>` is printed, to stdout, before the first write.
 

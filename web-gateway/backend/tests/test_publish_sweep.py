@@ -158,6 +158,7 @@ TABLE = [
     (5, "publish_setup", "none"),
     (6, "publish_upload_failed", "same"),
     (7, "publish_verify_failed", "same"),
+    (8, "publish_input_changed", "none"),
 ]
 
 

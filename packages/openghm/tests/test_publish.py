@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import urllib.parse
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape
 
@@ -77,6 +78,8 @@ class Obj:
 class Store:
     def __init__(self):
         self.objects = {}
+        for i in (*MI, "0f" * 32):          # every model input a run here reads, published empty
+            self.objects[f"model-inputs/{i}/SHA256SUMS"] = Obj(b"")
         self.writes = []                 # ("copy" | "put", key), in order
         store = self
 
@@ -212,6 +215,10 @@ def make_run(root, *, years=(2000, 2001), variables=("runoff", "discharge"), **s
     rec = {"simulation_id": "sim-1", "snapshot": BASE, "init": "wbm_test.init", "model_inputs": MI,
            "exit_code": 0, "spool_mode": "cache"}
     rec.update(sidecar)
+    if "model_input_paths" not in sidecar and isinstance(rec["model_inputs"], list):
+        rec["model_input_paths"] = [str(root / "cache" / i) for i in rec["model_inputs"]]
+        for path in rec["model_input_paths"]:
+            Path(path).mkdir(parents=True, exist_ok=True)
     (run / "wbm_init").mkdir(parents=True)
     (run / "wbm_init" / "wbm_test.init").write_text(INIT)
     (run / "wbm_init" / "wbm_SHORT.init").write_text("{}\n")
@@ -876,7 +883,7 @@ def test_cli_exit_codes(run, meta_path, store, tmp_path, monkeypatch):
 
 def test_the_readme_documents_every_exit_code():
     codes = {n: getattr(pub, n) for n in dir(pub) if n.startswith("EXIT_")}
-    assert len(set(codes.values())) == len(codes) == 7
+    assert len(set(codes.values())) == len(codes) == 8
     readme = (__import__("pathlib").Path(__file__).parents[1] / "README.md").read_text()
     for name, code in codes.items():
         assert f"| {code} |" in readme, name
@@ -926,3 +933,77 @@ def test_an_anonymous_read_is_not_tried_again_after_a_404(monkeypatch):
     monkeypatch.setattr(pub.urllib.request, "urlopen", urlopen)
     assert pub.Anon("https://example.org/b").head("k") is None
     assert len(calls) == 1
+
+
+# ── the model inputs the run read ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def cached_input(tmp_path, store):
+    """The run's one model input, published and cached; returns its folder."""
+    tree = tmp_path / "cache" / MI[0]
+    files = {"climate/a.nc": b"a" * 10, "climate/b.nc": b"b" * 10}
+    for rel, body in files.items():
+        (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tree / rel).write_bytes(body)
+    store.add(f"model-inputs/{MI[0]}/SHA256SUMS",
+              "".join(f"{hashlib.sha256(b).hexdigest()}  ./{r}\n" for r, b in files.items()).encode())
+    return tree
+
+
+def test_publish_hashes_the_model_inputs_the_run_read(tmp_path, meta_path, store, cached_input):
+    run = make_run(tmp_path)
+    result, _ = go(run, meta_path, store)
+    assert not any("model input" in n for n in result.notes)
+
+
+def test_a_changed_model_input_file_stops_the_publish_and_drops_the_note(tmp_path, meta_path, store, cached_input):
+    run = make_run(tmp_path)
+    note = Path(fetch.verified_path(str(cached_input)))
+    note.write_text("{}")
+    (cached_input / "climate" / "b.nc").write_bytes(b"c" * 10)
+    with pytest.raises(pub.PublishError, match="climate/b.nc") as e:
+        go(run, meta_path, store)
+    assert e.value.code == pub.EXIT_INPUT_CHANGED == 8 and "a.nc" not in str(e.value)
+    assert not note.exists() and new_keys(store) == []
+
+
+def test_a_day_the_run_did_not_need_is_neither_checked_nor_missed(tmp_path, meta_path, store):
+    """The cache holds the days its runs needed (ADR 0062)."""
+    tree = tmp_path / "cache" / MI[0]
+    ds = ("{ Code_Name => 'p', Time_Series => 'daily', Start_Date => '1980-01-01', End_Date => '2020-12-31', "
+          "File_Path => '/wbm/data/climate/_YEAR_-_MONTH_-_DAY_.nc' }")
+    run = make_run(tmp_path)
+    init = run / "wbm_init" / "wbm_test.init"
+    init.write_text(init.read_text().replace("Run_End    =>", "Run_Start => '2001-01-01', Run_End =>"))
+    files = {"p.init": ds.encode(), "climate/2001-12-31.nc": b"a", "climate/1990-01-01.nc": b"b",
+             "climate/1991-01-01.nc": b"c"}
+    store.add(f"model-inputs/{MI[0]}/SHA256SUMS",
+              "".join(f"{hashlib.sha256(b).hexdigest()}  ./{r}\n" for r, b in files.items()).encode())
+    (tree / "climate").mkdir(parents=True)
+    (tree / "SHA256SUMS").write_bytes(store.objects[f"model-inputs/{MI[0]}/SHA256SUMS"].body)
+    for rel, body in files.items():
+        (tree / rel).write_bytes(body)
+    (tree / "climate/1990-01-01.nc").write_bytes(b"x")
+    (tree / "climate/1991-01-01.nc").unlink()
+    r = pub.read_run(str(run))
+    assert pub.check_inputs(r, pub.Anon(store.url)) == []
+    (tree / "climate/2001-12-31.nc").write_bytes(b"x")
+    with pytest.raises(pub.PublishError, match="2001-12-31"):
+        pub.check_inputs(r, pub.Anon(store.url))
+
+
+def test_model_input_files_that_are_gone_are_said_not_refused(tmp_path, meta_path, store, cached_input):
+    run = make_run(tmp_path)
+    (cached_input / "climate" / "b.nc").unlink()
+    result, _ = go(run, meta_path, store, dry_run=True)
+    assert any("1 of the 2 files the run needed" in n for n in result.notes)
+    shutil.rmtree(cached_input)
+    result, _ = go(run, meta_path, store, dry_run=True)
+    assert any("no longer at" in n for n in result.notes)
+
+
+def test_a_run_that_does_not_say_where_its_inputs_were_is_noted(tmp_path, meta_path, store):
+    run = make_run(tmp_path, model_input_paths=None)
+    result, _ = go(run, meta_path, store, dry_run=True)
+    assert any("were not checked" in n for n in result.notes)

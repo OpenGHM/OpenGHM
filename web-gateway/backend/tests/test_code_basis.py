@@ -449,8 +449,8 @@ def test_a_complete_code_draft_is_submitted_on_the_code_with_the_whole_init(api,
     assert f"wbm/23.9.0 --id {sim_id} --model-input {NETWORK_IN} --model-input {CLIMATE} --model-input {SOIL} --cores 1" in body
     assert "--walltime 31:58 --spool cache" in body and "snapshot fetch" not in body
     assert 'code fetch --config "$1" wbm/23.9.0' in body
-    for mi_id in (NETWORK_IN, CLIMATE, SOIL):
-        assert f'model-input fetch --config "$1" {mi_id}' in body
+    listed = " ".join(f"--model-input {mi_id}" for mi_id in (NETWORK_IN, CLIMATE, SOIL))
+    assert f'sim fetch-inputs --config "$1" --code wbm/23.9.0 {listed} --changes "$3"' in body
     changes = changes_of(body)
     assert changes["base"] == "empty" and changes["code_version"] == "23.9.0"
     assert changes["set"] | {} == {

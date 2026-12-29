@@ -359,6 +359,11 @@ const PUBLISH_FAILURE_FIXTURES: Record<
     exit_code: 7,
     message: "Every file was uploaded, but the check afterwards found 2 that are not public, so the snapshot is not published.",
   },
+  publish_input_changed: {
+    retry: "none",
+    exit_code: 8,
+    message: "The files of the model inputs in the cache on Anvil are not all the published ones, so this simulation may have read a changed file. Nothing was uploaded. A new simulation downloads the published files again.",
+  },
   publish_job_failed: {
     retry: "same",
     exit_code: null,

@@ -58,18 +58,18 @@ describe("parseSlurmTime", () => {
 describe("withHeadroom", () => {
   // The same cases as tests/test_job_script.py: the two sides must agree.
   it.each([
-    ["15:00", "22:30"],
-    ["4:30:00", "6:45:00"],
-    ["04:30:00", "6:45:00"],
-    ["10:00", "15:00"],
-    ["1:00", "1:30"],
-    ["60", "1:30:00"],
-    ["1-00:00:00", "36:00:00"],
-    ["0:01", "0:02"],
+    ["15:00", "37:30"],
+    ["4:30:00", "7:00:00"],
+    ["04:30:00", "7:00:00"],
+    ["10:00", "30:00"],
+    ["1:00", "16:30"],
+    ["60", "1:45:00"],
+    ["1-00:00:00", "36:15:00"],
+    ["0:01", "15:02"],
     ["80:00:00", "96:00:00"], // 120 h would be over the limit: capped
     ["64:00:00", "96:00:00"],
     ["111:30:00", "96:00:00"], // the recommendation alone is over it
-  ])("adds 50%% to %s, at most the limit: %s", (value, expected) => {
+  ])("adds 50%% and 15 minutes to %s, at most the limit: %s", (value, expected) => {
     expect(withHeadroom(value)).toBe(expected);
   });
 
@@ -103,11 +103,11 @@ describe("a recommendation over the limit for one job", () => {
       walltimeCapped: true,
     });
     expect(effectiveCompute(unset, snapshot("4:30:00"))).toMatchObject({
-      walltime: "6:45:00",
+      walltime: "7:00:00",
       walltimeCapped: false,
     });
     expect(effectiveCompute(unset, snapshot("15:00"))).toMatchObject({
-      walltime: "22:30",
+      walltime: "37:30",
       walltimeCapped: false,
     });
   });
@@ -118,8 +118,8 @@ describe("a recommendation over the limit for one job", () => {
   });
 
   it("labels the automatic time for what it is", () => {
-    expect(automaticWalltimeLabel()).toBe("model snapshot's recommendation + 50%");
-    expect(automaticWalltimeLabel("placeholder")).toBe("recommended + 50%");
+    expect(automaticWalltimeLabel()).toBe("model snapshot's recommendation + 50% + 15 min");
+    expect(automaticWalltimeLabel("placeholder")).toBe("recommended + 50% + 15 min");
   });
 });
 
@@ -240,12 +240,12 @@ describe("effectiveCompute", () => {
     expect(effectiveCompute({ cores: null }, recommended)).toMatchObject({
       cores: 16,
       coresSource: "snapshot",
-      walltime: "22:30", // 15:00 recommended plus 50%
+      walltime: "37:30", // 15:00 recommended plus 50% and 15 minutes
     });
     expect(effectiveCompute({ cores: 4 }, recommended)).toMatchObject({
       cores: 4,
       coresSource: "draft",
-      walltime: "22:30",
+      walltime: "37:30",
     });
   });
 });
@@ -346,16 +346,16 @@ describe("a run that post-processes", () => {
   it("asks for the headroom of the sum, as the backend does", () => {
     // 15:00 + 1:00:00 = 1:15:00, and half as much again.
     expect(effectiveCompute(unset, snapshot("15:00", "1:00:00"), true)).toMatchObject({
-      walltime: "1:52:30",
+      walltime: "2:07:30",
       walltimeCapped: false,
       includesPostProcessing: true,
     });
     expect(effectiveCompute(unset, snapshot("15:00", "1:00:00"))).toMatchObject({
-      walltime: "22:30",
+      walltime: "37:30",
       includesPostProcessing: false,
     });
     expect(effectiveCompute(unset, snapshot("15:00"), true)).toMatchObject({
-      walltime: "22:30",
+      walltime: "37:30",
       includesPostProcessing: false,
     });
     expect(effectiveCompute(unset, snapshot("80:00:00", "10:00:00"), true)).toMatchObject({
@@ -366,9 +366,9 @@ describe("a run that post-processes", () => {
 
   it("names the post-processing in the labels", () => {
     expect(automaticWalltimeLabel("summary", true)).toBe(
-      "model snapshot's recommendation + post-processing + 50%"
+      "model snapshot's recommendation + post-processing + 50% + 15 min"
     );
-    expect(automaticWalltimeLabel("placeholder", true)).toBe("recommended + post-processing + 50%");
+    expect(automaticWalltimeLabel("placeholder", true)).toBe("recommended + post-processing + 50% + 15 min");
   });
 
   it("is a climatology run when the draft asks, or asks nothing and the snapshot does", () => {
@@ -479,7 +479,7 @@ describe("corner cases: no measured post-processing, odd walltimes, a cached ans
     // a v3 snapshot that post-processes but has no measured post-processing time
     expect(effectiveCompute({ cores: null }, rec, true)).toMatchObject({
       cores: 8,
-      walltime: "7:52:20",
+      walltime: "8:07:20",
       walltimeCapped: false,
       includesPostProcessing: false,
     });

@@ -471,8 +471,8 @@ def render_job_body(
     path -> value (`RunOverrides.changes`): the caller gives only what differs from
     the snapshot's own init. With any, the body writes them, with `code_version`
     (the snapshot's `uses.modelCode.version`), as the JSON changes file
-    `$OG_WORK_DIR/changes.json` through a quoted heredoc just before `sim run`, and
-    passes `--changes` to it (ADR 0038). The script is stored with the job and a
+    `$OG_WORK_DIR/changes.json` through a quoted heredoc before the fetch, and
+    passes `--changes` to `sim fetch-inputs` and `sim run` (ADR 0038). The script is stored with the job and a
     continuation (ADR 0037) runs it as it is, so the script itself rewrites the file
     each time. Without any, there is no file and no `--changes`. `forks` are the dataset
     copies the run makes (`app.wbm_init.forks.plan`, ADR 0039), written into the same file; the
@@ -495,12 +495,12 @@ def render_job_body(
 
     `model_input_ids` is the draft's effective list of model inputs (ADR 0046) and
     `snapshot_model_input_ids` the snapshot's own `uses.modelInputs`. When the two differ (the list
-    differs as an ordered list: another order is another overlap precedence) the body fetches each
-    input of the list the snapshot does not link, under the same lock and in the same step as the
-    snapshot (`openghm model-input fetch`; the snapshot's fetch brings its own), and passes every id
-    of the list to `sim run` as `--model-input`, in order. When they are the same, or there is no
-    list, the body is what it was before the list existed: a run with the snapshot's own inputs, so a
-    draft that does not change them runs the script it always did, spool key included.
+    differs as an ordered list: another order is another overlap precedence) the body passes every id
+    of the list to `sim fetch-inputs` and `sim run` as `--model-input`, in order. When they are the same,
+    or there is no list, neither gets one: they read the snapshot's own.
+
+    The snapshot is fetched without its model inputs; `sim fetch-inputs` then brings the files of them this
+    run needs, not the days outside its period (ADR 0062), under the same lock and in the same step.
 
     `work_dir` is where `sim run` writes (`<output_base>/<sim_id>`, ADR 0023):
     the body reads WBM's log and lists the output there to write
@@ -509,7 +509,7 @@ def render_job_body(
 
     `code` is the WBM version of a run that starts from a code version (ADR 0050) and has no
     snapshot: `snapshot_id` is then ignored, the fetch step is `openghm code fetch wbm/<code>` (which
-    `sim run --code` does not do itself) and a `model-input fetch` of every listed input, under the same
+    `sim run --code` does not do itself) and `sim fetch-inputs --code` with every listed input, under the same
     lock; `sim run --code wbm/<code>` takes the whole list as `--model-input` (`model_input_ids`, never
     None here: the caller's), `--cores` (`cores`, required) and the same `--walltime`, `--changes` (the
     changes file with `"base": "empty"`, built by the caller: `changes` is the run's whole init) and
@@ -552,7 +552,7 @@ def render_job_body(
         changes_file = render_changes_file(changes, code_version, forks) if (changes or forks) else None
 
     own = tuple(snapshot_model_input_ids)
-    listed, extra = run_model_inputs(model_input_ids, own)
+    listed = run_model_inputs(model_input_ids, own)
 
     if code is not None:
         # no snapshot: every listed input is fetched on its own and passed to the run
@@ -566,7 +566,8 @@ def render_job_body(
             *(f"--model-input {mi_id}" for mi_id in listed),
             f"--cores {int(cores or 0)}",
         ]
-        fetch = _fetch_code_step(lock, code, listed)
+        basis = f'code fetch --config "$1" wbm/{code}'
+        what = f"--code wbm/{code}"
     else:
         run = [
             'step run "$OPENGHM" sim run --config "$CONFIG"',
@@ -575,7 +576,18 @@ def render_job_body(
         ]
         if listed is not None:
             run.extend(f"--model-input {mi_id}" for mi_id in listed)
-        fetch = _fetch_step(lock, snapshot_id, extra)
+        basis = f'snapshot fetch --config "$1" {snapshot_id} --dest "$2/{snapshot_id}" --no-model-input'
+        what = f'"$2/{snapshot_id}"'
+    fetch = _fetch_step(
+        lock,
+        basis,
+        [
+            what,
+            *(f"--model-input {mi_id}" for mi_id in listed or ()),
+            *(['--changes "$3"'] if changes_file is not None else []),
+        ],
+        changes_file is not None,
+    )
     if changes_file is not None:
         run.append(f'--changes "$OG_WORK_DIR/{CHANGES_FILENAME}"')
     if walltime is not None:
@@ -604,8 +616,8 @@ def render_job_body(
             _REQUEUE_GUARD,
             f'echo "openghm $("$OPENGHM" --version) commit {commit}"',
             'mkdir -p "$CACHE/snapshots"',
-            fetch,
             *([_changes_heredoc(changes_file)] if changes_file is not None else []),
+            fetch,
             " ".join(run),
             "OG_PHASE=check",
         ]
@@ -633,9 +645,8 @@ _POST_PROCESSING_RUN = {"standard": 0, "climatology": 1}
 
 def run_model_inputs(
     model_input_ids: Sequence[str] | None, snapshot_model_input_ids: Sequence[str]
-) -> tuple[tuple[str, ...] | None, list[str]]:
-    """`(listed, extra)`: the ids a run passes as `--model-input`, in order, and the ones of them the
-    snapshot does not link (fetched separately). `listed` is None when the draft's list is the
+) -> tuple[str, ...] | None:
+    """The ids a run passes as `--model-input`, in order: None when the draft's list is the
     snapshot's own (as an ordered list) or there is none: the run then passes no `--model-input`.
     Shared by the job body and the spool check (ADR 0049), so both give the toolkit the same list.
     Raises `SubmitInputError` for an id that is not safe to render."""
@@ -644,40 +655,22 @@ def run_model_inputs(
     for mi_id in listed:
         _check_id("model input id", mi_id)
     if listed == own:
-        return None, []
-    return listed, [i for i in listed if i not in own]
+        return None
+    return listed
 
 
-def _fetch_step(lock: str, snapshot_id: str, extra_model_inputs: Sequence[str]) -> str:
-    """The fetch step: the snapshot (with the model inputs it links) and, for a draft whose list adds
-    inputs, each of those, all under one `flock` so that no other job's fetch writes the shared caches
-    meanwhile. With none to add it is the single command; with some, one `bash -c` that runs the
-    fetches in turn and stops at the first that fails, taking its own arguments (`$0` the toolkit,
-    `$1` the config, `$2` the snapshot's folder) so that nothing but ids, which `_check_id` allows only
+def _fetch_step(lock: str, basis: str, run_args: Sequence[str], with_changes: bool) -> str:
+    """The fetch step: `basis` (the command that brings the snapshot, or the code version, without its model
+    inputs) and then `sim fetch-inputs`, which works out from `run_args` (the run's snapshot or code, model
+    inputs and changes file, as `sim run` gets them) which files of the inputs this run needs and fetches those
+    (ADR 0062). Both under one `flock`, so that no other job's fetch writes the shared caches meanwhile: one
+    `bash -c` that stops at the first that fails. It takes the paths as arguments (`$0` the toolkit, `$1` the
+    config, `$2` the snapshot cache, `$3` the changes file, if the run has one), so nothing but ids, which `_check_id` allows only
     `[A-Za-z0-9._-]` of, is in its text."""
-    if not extra_model_inputs:
-        return (
-            f'step fetch flock {shlex.quote(lock)} "$OPENGHM" snapshot fetch --config "$CONFIG" '
-            f'{snapshot_id} --dest "$CACHE/snapshots/{snapshot_id}"'
-        )
-    commands = [f'"$0" snapshot fetch --config "$1" {snapshot_id} --dest "$2"']
-    commands += [f'"$0" model-input fetch --config "$1" {mi_id}' for mi_id in extra_model_inputs]
+    commands = f'"$0" {basis} && "$0" sim fetch-inputs --config "$1" {" ".join(run_args)}'
     return (
-        f"step fetch flock {shlex.quote(lock)} bash -euc {shlex.quote(' && '.join(commands))} "
-        f'"$OPENGHM" "$CONFIG" "$CACHE/snapshots/{snapshot_id}"'
-    )
-
-
-def _fetch_code_step(lock: str, code: str, model_inputs: Sequence[str]) -> str:
-    """The fetch step of a run on a code version: `code fetch` (idempotent: files already valid are
-    skipped, and the tree is checked against the manifest's `treeHash`) and a `model-input fetch` of each
-    listed input, under the one lock the snapshot fetch takes, stopping at the first that fails. Like
-    `_fetch_step` it hands the commands their arguments, so only ids (`[A-Za-z0-9._-]`) are in its text."""
-    commands = [f'"$0" code fetch --config "$1" wbm/{code}']
-    commands += [f'"$0" model-input fetch --config "$1" {mi_id}' for mi_id in model_inputs]
-    return (
-        f"step fetch flock {shlex.quote(lock)} bash -euc {shlex.quote(' && '.join(commands))} "
-        '"$OPENGHM" "$CONFIG"'
+        f'step fetch flock {shlex.quote(lock)} bash -euc {shlex.quote(commands)} "$OPENGHM" "$CONFIG" "$CACHE/snapshots"'
+        + (f' "$OG_WORK_DIR/{CHANGES_FILENAME}"' if with_changes else "")
     )
 
 
@@ -862,21 +855,29 @@ def format_slurm_time(seconds: int) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+#: Every simulation job fetches and checks its snapshot, code and model inputs before WBM starts, in the same SLURM job.
+#: What that takes does not grow with the run: a cold cache downloads them (the first code-basis run, SLURM 22423362 on
+#: 2026-11-26, spent its whole 1 minute walltime there), and reading a cached 27.6 GB input of 32,882 files to check it took
+#: 11 min 46 s of a one-month run whose WBM ran 40 s (SLURM 23057844, 2026-12-28). The walltime asked has this on top of
+#: the margin; an estimate does not include it, as it is not WBM's time.
+FETCH_ALLOWANCE_SECONDS = 900
+
+
 def _headroom_seconds(seconds: int) -> int:
     """`seconds` plus 50%, rounded up to a whole second."""
     return (seconds * 3 + 1) // 2
 
 
 def with_headroom(walltime: str) -> str:
-    """A snapshot's recommended walltime plus 50%, in SLURM's format, rounded
-    up to a whole second and never over `MAX_WALLTIME_SECONDS` (what one job
-    may use on Anvil): `15:00` becomes `22:30`, `4:30:00` becomes `6:45:00`,
+    """A snapshot's recommended walltime plus 50% and `FETCH_ALLOWANCE_SECONDS`, in SLURM's
+    format, rounded up to a whole second and never over `MAX_WALLTIME_SECONDS` (what one job
+    may use on Anvil): `15:00` becomes `37:30`, `4:30:00` becomes `7:00:00`,
     `80:00:00` becomes `96:00:00`. A simulation of the v2 snapshot took 13:49 of its
     recommended 15:00, so the bare recommendation leaves no room. A recommendation
     that is itself over the limit cannot be run in one job; the job asks for the
     cap and the run continues in the next job when SLURM stops it (ADR 0037).
     Mirrored by `withHeadroom` in the frontend's lib/jobs/compute.ts."""
-    seconds = _headroom_seconds(parse_slurm_time(walltime))
+    seconds = _headroom_seconds(parse_slurm_time(walltime)) + FETCH_ALLOWANCE_SECONDS
     return format_slurm_time(min(seconds, MAX_WALLTIME_SECONDS))
 
 

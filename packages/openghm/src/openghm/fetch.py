@@ -44,6 +44,13 @@ from the ``x-amz-meta-s3cmd-attrs`` object header (ADR 0022; an object without
 one is a failure, because guessing a mode is how ``wbm.pl`` stopped being
 executable), and renamed into place. A file already at its final path with the
 right size and hash is skipped, so an interrupted fetch resumes where it stopped.
+
+A model input in the ``model_input_dir`` cache is not hashed again by every fetch (ADR 0061; one input
+is 32,882 files and 27.6 GB). What a fetch hashed is noted beside the tree, in ``.<id>.verified.json``
+(:class:`VerifiedFiles`): a file whose size and times are those noted, and whose ``SHA256SUMS`` line is
+still the noted one, is taken as valid for :data:`VERIFIED_FOR` seconds, then read again. Snapshots, code
+and a tree fetched to a ``--dest`` are hashed every time. Deleting the note makes the next fetch hash
+everything; ``snapshot publish`` does that when it finds a file that no longer matches.
 """
 
 from __future__ import annotations
@@ -54,6 +61,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -86,6 +94,12 @@ _TIMEOUT = 60
 #: Attempts per object for a transient network error, and the pause between them.
 _ATTEMPTS = 3
 _BACKOFF = 1.0
+#: How long a noted hash stands for a file that has not changed. Scratch deletes a file not read or
+#: written for 30 days, and a job may run 4 days before it reads one: at 14, every file of an input that
+#: a job starts with was read less than 14 days before, so none goes under it.
+VERIFIED_FOR = 14 * 86400
+#: Seconds between two writes of the note during a fetch: what a killed fetch hashed is not lost.
+_SAVE_EVERY = 30
 #: How many failed paths ``format_failures`` prints before summarising the rest.
 _MAX_LISTED = 50
 
@@ -147,6 +161,8 @@ class FetchResult:
     downloaded: int = 0
     skipped: int = 0
     bytes_downloaded: int = 0
+    #: Files of a model input that the run does not need (:mod:`openghm.needed`), not fetched.
+    left_out: int = 0
     #: ``(path, reason)`` for everything that did not end up valid at its path.
     failed: List[Tuple[str, str]] = field(default_factory=list)
     #: Absolute path of the pinned image, when it was requested and is valid.
@@ -322,13 +338,82 @@ def _md5_checkable(item: _Item) -> bool:
     return not item.sha256 and bool(item.etag) and "-" not in item.etag
 
 
-def _already_valid(final: str, item: _Item) -> bool:
-    """True when ``final`` is present with the right size and hash / MD5."""
+class VerifiedFiles:
+    """The note of what was hashed in a cached tree: ``{rel: [size, mtime_ns, ctime_ns, sha256, when]}``.
+
+    Kept beside the tree, not in it, so the tree stays the published one. It only ever saves work: one that
+    cannot be read counts as empty and one that cannot be written is left out, and the files are hashed.
+    """
+
+    def __init__(self, tree: str) -> None:
+        self.path = verified_path(tree)
+        self._lock = threading.Lock()
+        self._changed = False
+        self._saved_at = time.monotonic()
+        self._files: Dict[str, list] = {}
+        try:
+            with open(self.path, "r", encoding="utf-8") as fh:
+                files = json.load(fh)["files"]
+            if isinstance(files, dict):
+                self._files = files
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def holds(self, rel: str, st: os.stat_result, sha256: str) -> bool:
+        noted = self._files.get(rel)
+        if not isinstance(noted, list) or noted[:4] != [st.st_size, st.st_mtime_ns, st.st_ctime_ns, sha256]:
+            return False
+        when = noted[4] if len(noted) == 5 else None
+        return isinstance(when, (int, float)) and 0 <= time.time() - when < VERIFIED_FOR
+
+    def note(self, rel: str, st: os.stat_result, sha256: str) -> None:
+        with self._lock:
+            self._files[rel] = [st.st_size, st.st_mtime_ns, st.st_ctime_ns, sha256, int(time.time())]
+            self._changed = True
+
+    def save(self, *, now: bool = True) -> None:
+        """Write the note if it changed (with ``now=False``, at most every ``_SAVE_EVERY`` seconds)."""
+        if not self._changed or (not now and time.monotonic() - self._saved_at < _SAVE_EVERY):
+            return
+        tmp = f"{self.path}.{os.getpid()}.tmp"
+        try:
+            with self._lock:
+                text = json.dumps({"files": self._files})
+                self._changed = False
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.replace(tmp, self.path)
+        except OSError:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        self._saved_at = time.monotonic()
+
+
+def verified_path(tree: str) -> str:
+    """Where the note of the tree at ``tree`` is: ``.<name>.verified.json`` beside it."""
+    parent, name = os.path.split(os.path.abspath(tree))
+    return os.path.join(parent, f".{name}.verified.json")
+
+
+def _already_valid(final: str, item: _Item, verified: Optional[VerifiedFiles] = None) -> bool:
+    """True when ``final`` is present with the right size and hash / MD5, or ``verified`` says it was and it
+    has not changed since."""
     try:
+        before = os.stat(final)
         if os.path.getsize(final) != item.size or not os.path.isfile(final):
             return False
         if item.sha256:
-            return assets.sha256_file(final) == item.sha256
+            if verified and verified.holds(item.rel, before, item.sha256):
+                return True
+            if assets.sha256_file(final) != item.sha256:
+                return False
+            after = os.stat(final)
+            if verified and (before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (
+                    after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                verified.note(item.rel, after, item.sha256)
+            return True
         if _md5_checkable(item):
             h = _md5()
             with open(final, "rb") as fh:
@@ -377,18 +462,21 @@ def _is_transient(e: BaseException) -> bool:
     return isinstance(e, (_TransientError, socket.timeout, ConnectionError, http.client.HTTPException))
 
 
-def _fetch_item(base_url: str, prefix: str, dest: str, item: _Item) -> Tuple[str, int]:
+def _fetch_item(base_url: str, prefix: str, dest: str, item: _Item,
+                verified: Optional[VerifiedFiles] = None) -> Tuple[str, int]:
     """Fetch (or skip) one object. Returns ``("downloaded" | "skipped", bytes)``.
 
     Raises on failure; a transient network error is retried.
     """
     final = os.path.join(dest, *item.rel.split("/"))
-    if _already_valid(final, item):
+    if _already_valid(final, item, verified):
         return "skipped", 0
     url = f"{base_url}/{urllib.parse.quote(prefix + item.rel, safe='/')}"
     for attempt in range(1, _ATTEMPTS + 1):
         try:
             _download_once(url, final, item)
+            if verified and item.sha256:
+                verified.note(item.rel, os.stat(final), item.sha256)
             return "downloaded", item.size
         except (OpenghmError, OSError, http.client.HTTPException) as e:
             if attempt == _ATTEMPTS or not _is_transient(e):
@@ -411,6 +499,9 @@ def _fetch_tree(
     jobs: int,
     on_progress: Optional[Callable[[int, int], None]],
     metadata: bool = True,
+    verified: Optional[VerifiedFiles] = None,
+    keep: Optional[Callable[[str], bool]] = None,
+    listing: Optional[List[Tuple[str, int, str]]] = None,
 ) -> dict:
     """Download ``<prefix>*`` into ``dest``, checked against its ``SHA256SUMS``.
 
@@ -419,9 +510,16 @@ def _fetch_tree(
     :class:`OpenghmError` for what stops the whole fetch: no objects under the
     prefix, no ``SHA256SUMS`` or ``metadata.json`` (``kind`` names what is not
     there), an unreadable ``metadata.json``. A tree with no ``metadata.json`` (a code
-    version) is fetched with ``metadata=False`` and returns ``{}``.
+    version) is fetched with ``metadata=False`` and returns ``{}``. With ``verified`` a file it holds is not
+    hashed again, and what was hashed is noted in it. With ``keep`` only the files it holds true for are fetched
+    (``SHA256SUMS`` and ``metadata.json`` always); the others count in ``result.left_out``. ``listing`` is
+    :func:`list_objects`'s answer for ``prefix`` when the caller has it already.
     """
-    listing = list_objects(base, prefix)
+    def wanted(rel: str) -> bool:
+        return select(rel, excluded) is None and (keep is None or keep(rel))
+
+    if listing is None:
+        listing = list_objects(base, prefix)
     if not listing:
         raise OpenghmError(f"nothing under {prefix} in {base} (is the {kind} id right?)")
 
@@ -463,10 +561,13 @@ def _fetch_tree(
     # What to fetch, and what the document and the bucket disagree about.
     items: List[_Item] = []
     for rel, sha256 in sums.items():
-        if select(rel, excluded) is None and rel not in on_offer:
+        if rel not in on_offer and wanted(rel):
             result.failed.append((rel, f"listed in {SUMS_NAME} but not in the bucket"))
     for rel, (size, etag) in sorted(on_offer.items()):
         if rel in ((METADATA_NAME, SUMS_NAME) if metadata else (SUMS_NAME,)) or select(rel, excluded) is not None:
+            continue
+        if keep is not None and not keep(rel):
+            result.left_out += 1
             continue
         sha256 = sums.get(rel)
         if sha256 is None:
@@ -477,7 +578,7 @@ def _fetch_tree(
     # A killed run leaves ``<rel>.part``. It is the fetch's own scratch, and where the file is skipped
     # as already valid nothing would replace it: a stray in model/ would then change the code's hash.
     for rel in on_offer:
-        if select(rel, excluded) is None and rel + ".part" not in on_offer:
+        if rel + ".part" not in on_offer and wanted(rel):
             try:
                 os.remove(os.path.join(dest, *(rel + ".part").split("/")))
             except OSError:
@@ -485,7 +586,7 @@ def _fetch_tree(
 
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futures = {pool.submit(_fetch_item, base, prefix, dest, i): i for i in items}
+        futures = {pool.submit(_fetch_item, base, prefix, dest, i, verified): i for i in items}
         for fut in as_completed(futures):
             item = futures[fut]
             try:
@@ -494,9 +595,27 @@ def _fetch_tree(
             except (OpenghmError, OSError, http.client.HTTPException) as e:
                 result.failed.append((item.rel, str(e)))
             done += 1
+            if verified:
+                verified.save(now=False)
             if on_progress:
                 on_progress(done, len(items))
+    if verified:
+        verified.save()
     return meta
+
+
+def check_tree(tree: str, sums: Dict[str, str], *, jobs: int = 8) -> Tuple[List[str], List[str]]:
+    """Hash every file of ``sums`` under ``tree``, whatever was noted: ``(changed, missing)`` paths, sorted."""
+    def one(rel: str) -> Optional[bool]:
+        try:
+            return assets.sha256_file(os.path.join(tree, *rel.split("/"))) == sums[rel]
+        except FileNotFoundError:
+            return None
+
+    rels = sorted(sums)
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        same = list(pool.map(one, rels))
+    return ([r for r, ok in zip(rels, same) if ok is False], [r for r, ok in zip(rels, same) if ok is None])
 
 
 def fetch_snapshot(
@@ -553,7 +672,8 @@ def fetch_model_input(
     """Download model input ``opts.model_input_id`` into ``opts.dest``.
 
     ``dest`` defaults to the ``model_input_dir`` cache, where ``sim`` looks for
-    it. Errors and failures are reported as for :func:`fetch_snapshot`.
+    it; there a file already hashed is not hashed again (see the module docstring). Errors and failures are
+    reported as for :func:`fetch_snapshot`.
     """
     if not _ID_RE.match(opts.model_input_id):
         raise OpenghmError(f"not a model input id: {opts.model_input_id!r}")
@@ -561,8 +681,8 @@ def fetch_model_input(
     prefix = f"model-inputs/{opts.model_input_id}/"
     dest = os.path.abspath(opts.dest or config.model_input_path(opts.model_input_id))
     result = FetchResult(dest=dest)
-    _fetch_tree(base, prefix, dest, result, kind="model input", excluded=(),
-                jobs=opts.jobs, on_progress=on_progress)
+    _fetch_tree(base, prefix, dest, result, kind="model input", excluded=(), jobs=opts.jobs,
+                on_progress=on_progress, verified=None if opts.dest else VerifiedFiles(dest))
     if not result.failed:
         result.model_input_paths = [dest]
     result.failed.sort()
@@ -680,7 +800,7 @@ def _fetch_linked_model_input(
     sub = FetchResult(dest=config.model_input_path(model_input_id))
     try:
         _fetch_tree(base, f"model-inputs/{model_input_id}/", sub.dest, sub, kind="model input",
-                    excluded=(), jobs=jobs, on_progress=on_progress)
+                    excluded=(), jobs=jobs, on_progress=on_progress, verified=VerifiedFiles(sub.dest))
     except OpenghmError as e:
         result.failed.append((f"model input {model_input_id}", str(e)))
         return
@@ -720,7 +840,8 @@ def _fetch_image(spec: assets.ImageSpec, config, result: FetchResult, console) -
 def summary_line(result: FetchResult) -> str:
     """``downloaded N, skipped M, failed K (X downloaded)``."""
     return (f"downloaded {result.downloaded}, skipped {result.skipped}, "
-            f"failed {len(result.failed)} ({assets.human_bytes(result.bytes_downloaded)} downloaded)")
+            f"failed {len(result.failed)} ({assets.human_bytes(result.bytes_downloaded)} downloaded)"
+            + (f", {result.left_out} not needed by the run" if result.left_out else ""))
 
 
 def format_failures(result: FetchResult) -> List[str]:

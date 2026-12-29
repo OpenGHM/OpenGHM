@@ -662,10 +662,10 @@ def test_the_next_job_asks_slurm_for_what_the_first_one_did(db):
     walltime are the stored ones, not worked out again from a snapshot that may have changed."""
     snapshot = db.datasets.docs["ds-1"]["document"]
     doc = running(db, slurm_job_name="sim-job-1", slurm_config={})
-    doc["submit_script"] = {"body": "#!/bin/bash\nthe body\n", "cores": 16, "walltime": "22:30"}
+    doc["submit_script"] = {"body": "#!/bin/bash\nthe body\n", "cores": 16, "walltime": "37:30"}
     first = slurm.build_job_spec(JobDB(**doc), snapshot, "#!/bin/bash\nthe body\n")
     assert slurm.build_continuation_spec(doc) == first
-    assert first.name == "sim-job-1" and first.time_limit == "22:30" and first.cpus_per_task == 16
+    assert first.name == "sim-job-1" and first.time_limit == "37:30" and first.cpus_per_task == 16
 
     snapshot["simulation"]["recommendedCompute"] = {"cores": 2, "walltime": "1:00:00"}
     doc["submit_script"]["walltime"] = "96:00:00"

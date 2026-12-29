@@ -68,7 +68,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import List, Optional, Tuple
 
-from . import assets, data_id_db, fetch, post_processing, view as input_view, wbm_init
+from . import assets, data_id_db, fetch, needed, post_processing, view as input_view, wbm_init
 from . import code as wbm_code
 from .errors import OpenghmError
 from .runtime import RuntimeContext, display_command
@@ -927,6 +927,7 @@ def _resolve_run(
     runtime: Optional[str] = None,
     sif: Optional[str] = None,
     check_assets: bool = True,
+    check_view: bool = True,
     slurm_script: bool,
 ) -> _Resolved:
     """Resolve a snapshot folder + metadata into the shared plan for submit/run.
@@ -935,6 +936,9 @@ def _resolve_run(
     count: ``sim submit`` writes the sbatch script, so the cores it asks for are
     the cores the run gets; ``sim run`` runs inside an allocation someone else
     made (a gateway job), so it reads ``SLURM_CPUS_PER_TASK``.
+
+    ``check_view=False`` leaves out the check that the cached inputs hold what the init names:
+    the fetch that is about to bring it resolves the run first.
     """
     sim_id = opts.simulation_id
     if not sim_id or not _SIM_ID_RE.match(sim_id) or sim_id in (".", ".."):
@@ -1063,7 +1067,7 @@ def _resolve_run(
     exec_argv = _wbm_exec_argv(ctx, mounts, inner_cmd, gdal_cache=True, inline=inline_copy is not None)
     fork_files = _fork_files(opts.changes, snap, init_filename, persim_wbm_init, view)
     persim_init_content = build_persim_init(init_template, sim_id, opts)
-    if view is not None:
+    if view is not None and check_view:
         view.check([persim_init_content, *(f.content for f in fork_files)])
     # WBM would launch PostProcessing.pl detached, and a container does not survive that: the
     # run is staged with Run => 0 and the script is run afterwards (openghm.post_processing).
@@ -1177,6 +1181,26 @@ def _persim_files(r: _Resolved) -> Tuple[GeneratedFile, List[DirCopy], List[str]
     return init_file, copies, dirs
 
 
+def run_needs(r: _Resolved) -> needed.Needed:
+    """Which files of its model inputs the resolved run needs (:mod:`openghm.needed`)."""
+    return needed.for_run(r.persim_init_content, [f.content for f in r.fork_files], [p for _m, p in r.model_inputs])
+
+
+def _check_dated_files(r: _Resolved) -> None:
+    """Refuse a run whose period has days that are published and not in the cache: a cached input holds the days
+    its runs needed (ADR 0062), and scratch deletes old files. WBM would stop at the first of them, perhaps days in."""
+    needs = run_needs(r)
+    missing = [(mid, rel) for mid, path in r.model_inputs for rel in input_view._sums(path)
+               if needs.is_dated(rel) and needs.needs(rel)
+               and not os.path.isfile(os.path.join(path, *rel.split("/")))]
+    if missing:
+        ids = list(dict.fromkeys(mid for mid, _rel in missing))
+        raise OpenghmError(
+            f"{len(missing)} files the run needs are not in the model input cache, for example {missing[0][1]} of "
+            f"{missing[0][0]}\n  get them with `openghm sim fetch-inputs` and this run's own arguments, or with "
+            + " and ".join(f"`openghm model-input fetch {mid}`" for mid in ids) + " (every file)")
+
+
 def build_submit(
     opts: SubmitOptions,
     config,
@@ -1193,6 +1217,8 @@ def build_submit(
     """
     r = _resolve_run(
         opts, config, runtime=runtime, sif=sif, check_assets=check_assets, slurm_script=True)
+    if check_assets:
+        _check_dated_files(r)
     init_file, copies, dirs = _persim_files(r)
 
     sbatch_content = _render_sbatch(
@@ -1236,17 +1262,21 @@ def build_run(
     sif: Optional[str] = None,
     now: Optional[str] = None,
     check_assets: bool = True,
+    check_files: bool = True,
 ) -> Tuple[RuntimeContext, BuiltCommand]:
     """Resolve a snapshot into a foreground local run (container exec, no SLURM).
 
     Same snapshot/metadata/split-mount machinery as :func:`build_submit`, but the
     argv is the container ``exec`` line itself — no sbatch script is generated and
-    the job runs synchronously on this machine.
+    the job runs synchronously on this machine. ``check_files=False`` is for a caller that
+    asks about the run and does not start it: the days it needs may still be to fetch.
     """
     if opts.walltime is not None:
         check_walltime(opts.walltime)
     r = _resolve_run(
         opts, config, runtime=runtime, sif=sif, check_assets=check_assets, slurm_script=False)
+    if check_assets and check_files:
+        _check_dated_files(r)
     init_file, copies, dirs = _persim_files(r)
 
     sidecar = _base_sidecar(r, opts, opts.simulation_id, now)

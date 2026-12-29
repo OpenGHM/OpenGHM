@@ -112,7 +112,7 @@ if [ -n "${{SLURM_JOB_ID:-}}" ]; then
 fi
 echo "openghm $("$OPENGHM" --version) commit abc1234"
 mkdir -p "$CACHE/snapshots"
-step fetch flock {LOCK} "$OPENGHM" snapshot fetch --config "$CONFIG" {SNAPSHOT_ID} --dest "$CACHE/snapshots/{SNAPSHOT_ID}"
+step fetch flock {LOCK} bash -euc '"$0" snapshot fetch --config "$1" {SNAPSHOT_ID} --dest "$2/{SNAPSHOT_ID}" --no-model-input && "$0" sim fetch-inputs --config "$1" "$2/{SNAPSHOT_ID}"' "$OPENGHM" "$CONFIG" "$CACHE/snapshots"
 step run "$OPENGHM" sim run --config "$CONFIG" "$CACHE/snapshots/{SNAPSHOT_ID}" --id {SIM_ID} --spool cache
 OG_PHASE=check"""
 
@@ -173,19 +173,19 @@ def test_a_changed_period_and_variables_become_one_changes_file(v2):
         assert removed not in body
 
 
-def test_the_changes_file_is_written_just_before_sim_run_by_the_script_itself(v2):
+def test_the_changes_file_is_written_before_the_fetch_by_the_script_itself(v2):
     """A continuation (ADR 0037) runs the stored script again, so the file comes from
     the script, into the work directory, through a heredoc nothing expands in."""
     body = _body(changes={"Output_vars": "runoff"}, code_version=CODE_VERSION)
     lines = body.splitlines()
     assert lines[-1] == "OG_PHASE=check"
     assert lines[-2].startswith('step run "$OPENGHM" sim run ')
-    assert lines[-3] == "OPENGHM_CHANGES"
-    assert lines[-4] == "}"
+    assert lines[-3].startswith("step fetch ")
+    assert lines[-3].endswith('--changes "$3"\' "$OPENGHM" "$CONFIG" "$CACHE/snapshots" "$OG_WORK_DIR/changes.json"')
+    assert lines[-4] == "OPENGHM_CHANGES"
+    assert lines[-5] == "}"
     opening = lines.index("cat > \"$OG_WORK_DIR/changes.json\" <<'OPENGHM_CHANGES'")
     assert lines[opening - 1] == 'mkdir -p "$OG_WORK_DIR"'
-    fetch = next(i for i, line in enumerate(lines) if line.startswith("step fetch"))
-    assert fetch < opening < len(lines) - 2
 
 
 def test_the_changes_file_is_ascii_sorted_json():
@@ -258,7 +258,7 @@ def test_bash_writes_the_changes_file_exactly(tmp_path):
         "PostProcessing.Run": 1,
     }
     body = _body(changes=changes, code_version=CODE_VERSION)
-    script = body[body.index('mkdir -p "$OG_WORK_DIR"') : body.index("step run")]
+    script = body[body.index('mkdir -p "$OG_WORK_DIR"') : body.index("step fetch")]
     work = tmp_path / "work"
     subprocess.run(
         ["bash", "-c", "set -euo pipefail\n" + script],
@@ -400,21 +400,21 @@ def test_a_non_time_is_refused():
 @pytest.mark.parametrize(
     "recommended, with_headroom",
     [
-        ("15:00", "22:30"),
-        ("20:00", "30:00"),  # the v2 snapshot: 15:20 measured with a spool WBM builds
-        ("4:30:00", "6:45:00"),
-        ("04:30:00", "6:45:00"),
-        ("10:00", "15:00"),
-        ("1:00", "1:30"),
-        ("60", "1:30:00"),  # bare number: 60 minutes
-        ("1-00:00:00", "36:00:00"),
-        ("0:01", "0:02"),  # 1 s -> 1.5 s, rounded up
+        ("15:00", "37:30"),
+        ("20:00", "45:00"),  # the v2 snapshot: 15:20 measured with a spool WBM builds
+        ("4:30:00", "7:00:00"),
+        ("04:30:00", "7:00:00"),
+        ("10:00", "30:00"),
+        ("1:00", "16:30"),
+        ("60", "1:45:00"),  # bare number: 60 minutes
+        ("1-00:00:00", "36:15:00"),
+        ("0:01", "15:02"),  # 1 s -> 1.5 s, rounded up
         ("80:00:00", "96:00:00"),  # 120 h would be over the limit: capped
-        ("64:00:00", "96:00:00"),  # exactly the limit
+        ("64:00:00", "96:00:00"),  # the limit without the allowance
         ("111:30:00", "96:00:00"),  # the recommendation alone is over it
     ],
 )
-def test_headroom_is_half_again_in_slurms_format_and_never_over_the_limit(
+def test_headroom_is_half_again_and_the_fetch_allowance_in_slurms_format_and_never_over_the_limit(
     recommended, with_headroom
 ):
     assert job_script.with_headroom(recommended) == with_headroom
@@ -576,45 +576,39 @@ def test_a_draft_that_keeps_the_snapshots_own_inputs_renders_the_body_it_always_
     plain = _body()
     assert _body(model_input_ids=None, snapshot_model_input_ids=own) == plain
     assert _body(model_input_ids=own, snapshot_model_input_ids=own) == plain
-    assert "--model-input" not in plain and "model-input fetch" not in plain
+    assert "--model-input " not in plain
 
 
-def test_an_added_input_is_fetched_with_the_snapshot_under_one_lock_and_passed_to_sim_run(v2):
+def test_the_drafts_list_goes_to_the_fetch_under_one_lock_and_to_sim_run(v2):
     own = _own_inputs(v2)
     body = _body(model_input_ids=[*own, OTHER_A], snapshot_model_input_ids=own)
+    listed = " ".join(f"--model-input {i}" for i in [*own, OTHER_A])
     quoted = (
-        f'"$0" snapshot fetch --config "$1" {SNAPSHOT_ID} --dest "$2" '
-        f'&& "$0" model-input fetch --config "$1" {OTHER_A}'
+        f'"$0" snapshot fetch --config "$1" {SNAPSHOT_ID} --dest "$2/{SNAPSHOT_ID}" --no-model-input '
+        f'&& "$0" sim fetch-inputs --config "$1" "$2/{SNAPSHOT_ID}" {listed}'
     )
     assert _fetch_line(body) == (
         f"step fetch flock {LOCK} bash -euc {shlex.quote(quoted)} "
-        f'"$OPENGHM" "$CONFIG" "$CACHE/snapshots/{SNAPSHOT_ID}"'
+        '"$OPENGHM" "$CONFIG" "$CACHE/snapshots"'
     )
     run = next(line for line in body.splitlines() if line.startswith("step run "))
     assert run == (
         f'step run "$OPENGHM" sim run --config "$CONFIG" "$CACHE/snapshots/{SNAPSHOT_ID}" --id {SIM_ID} '
-        + " ".join(f"--model-input {i}" for i in [*own, OTHER_A])
-        + " --spool cache"
+        f"{listed} --spool cache"
     )
-    # the snapshot's own inputs come with its fetch, so only the added one has a line of its own
-    assert body.count("model-input fetch") == 1
 
 
-def test_a_swapped_input_is_fetched_and_the_one_it_replaced_is_not_named_again(v2):
+def test_an_input_that_was_replaced_is_not_named(v2):
     own = _own_inputs(v2)
     swapped = [OTHER_A, *own[1:]]
     body = _body(model_input_ids=swapped, snapshot_model_input_ids=own)
-    assert body.count(f"model-input fetch --config \"$1\" {OTHER_A}") == 1
-    assert f"model-input fetch --config \"$1\" {own[0]}" not in body
-    assert f"--model-input {OTHER_A} --model-input {own[1]}" in body and f"--model-input {own[0]}" not in body
+    assert body.count(f"--model-input {OTHER_A} --model-input {own[1]}") == 2 and f"--model-input {own[0]}" not in body
 
 
-def test_a_list_that_only_reorders_the_snapshots_inputs_is_passed_and_fetches_nothing_more(v2):
+def test_a_list_that_only_reorders_the_snapshots_inputs_is_passed(v2):
     own = _own_inputs(v2)
     body = _body(model_input_ids=own[::-1], snapshot_model_input_ids=own)
-    assert "model-input fetch" not in body
-    assert _fetch_line(body).endswith(f'--dest "$CACHE/snapshots/{SNAPSHOT_ID}"')
-    assert "--model-input " + own[-1] in body  # order is the overlap precedence, so it is the run's
+    assert body.count(" ".join(f"--model-input {i}" for i in own[::-1])) == 2  # order is the overlap precedence, so it is the run's
 
 
 def test_the_list_goes_before_the_changes_flag_and_the_spool_and_the_body_is_valid_bash(v2):
@@ -642,10 +636,13 @@ def test_the_fetch_step_runs_every_fetch_in_turn_and_stops_at_the_first_that_fai
     """Run the step against a stand-in `openghm` and `flock`: each fetch gets its own arguments, in order,
     and a failing one ends the step with its code."""
     own = _own_inputs(v2)
-    body = _body(model_input_ids=[*own, OTHER_A, OTHER_B], snapshot_model_input_ids=own)
+    body = _body(
+        model_input_ids=[OTHER_A, OTHER_B], snapshot_model_input_ids=own,
+        changes={"Output_vars": "runoff"}, code_version=CODE_VERSION,
+    )
     (tmp_path / "flock").write_text('#!/bin/bash\nshift\nexec "$@"\n')
     (tmp_path / "openghm").write_text(
-        '#!/bin/bash\necho "$@" >> "$LOG"\n[ "${FAIL_ON:-}" != "$3 $4 $5" ] || exit 7\n'
+        '#!/bin/bash\necho "$@" >> "$LOG"\n[ "${FAIL_ON:-}" != "$1 $2" ] || exit 7\n'
     )
     for name in ("flock", "openghm"):
         (tmp_path / name).chmod(0o755)
@@ -654,7 +651,7 @@ def test_the_fetch_step_runs_every_fetch_in_turn_and_stops_at_the_first_that_fai
         log = tmp_path / "log"
         log.write_text("")
         script = (
-            f'step() {{ shift; "$@"; }}\nOPENGHM={tmp_path}/openghm\nCONFIG=/cfg.toml\nCACHE=/cache\n'
+            f'step() {{ shift; "$@"; }}\nOPENGHM={tmp_path}/openghm\nCONFIG=/cfg.toml\nCACHE=/cache\nOG_WORK_DIR=/w\n'
             + _fetch_line(body)
         )
         env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "LOG": str(log), "FAIL_ON": fail_on}
@@ -664,12 +661,14 @@ def test_the_fetch_step_runs_every_fetch_in_turn_and_stops_at_the_first_that_fai
     code, lines = run()
     assert code == 0
     assert lines == [
-        f"snapshot fetch --config /cfg.toml {SNAPSHOT_ID} --dest /cache/snapshots/{SNAPSHOT_ID}",
-        f"model-input fetch --config /cfg.toml {OTHER_A}",
-        f"model-input fetch --config /cfg.toml {OTHER_B}",
+        f"snapshot fetch --config /cfg.toml {SNAPSHOT_ID} --dest /cache/snapshots/{SNAPSHOT_ID} --no-model-input",
+        f"sim fetch-inputs --config /cfg.toml /cache/snapshots/{SNAPSHOT_ID} --model-input {OTHER_A} "
+        f"--model-input {OTHER_B} --changes /w/changes.json",
     ]
-    code, lines = run(fail_on=f"--config /cfg.toml {OTHER_A}")
-    assert code == 7 and len(lines) == 2  # the third fetch did not run
+    code, lines = run(fail_on="snapshot fetch")
+    assert code == 7 and len(lines) == 1  # the inputs were not fetched
+    code, lines = run(fail_on="sim fetch-inputs")
+    assert code == 7 and len(lines) == 2
 
 
 # ---- a run that starts from a code version (ADR 0050) ------------------------------------------------
@@ -692,7 +691,7 @@ def _code_body(**overrides) -> str:
 
 def test_a_code_run_fetches_the_code_and_every_input_and_runs_with_the_whole_init():
     body = _code_body()
-    assert "snapshot fetch" not in body and '"$CACHE/snapshots/' not in body.split("mkdir")[1]
+    assert "snapshot fetch" not in body and "$2" not in body
     assert f"export OG_SNAPSHOT_ID= OG_SIM_ID={SIM_ID} OG_COMMIT=abc1234 OG_CODE=wbm/{CODE_VERSION}" in body
     lines = body.splitlines()
     fetch = next(line for line in lines if line.startswith("step fetch"))
@@ -700,9 +699,10 @@ def test_a_code_run_fetches_the_code_and_every_input_and_runs_with_the_whole_ini
         f"step fetch flock {LOCK} bash -euc "
         + shlex.quote(
             f'"$0" code fetch --config "$1" wbm/{CODE_VERSION} && '
-            f'"$0" model-input fetch --config "$1" {MI_A} && "$0" model-input fetch --config "$1" {MI_B}'
+            f'"$0" sim fetch-inputs --config "$1" --code wbm/{CODE_VERSION} --model-input {MI_A} --model-input {MI_B} '
+            '--changes "$3"'
         )
-        + ' "$OPENGHM" "$CONFIG"'
+        + ' "$OPENGHM" "$CONFIG" "$CACHE/snapshots" "$OG_WORK_DIR/changes.json"'
     )
     run = next(line for line in lines if line.startswith("step run"))
     assert run == (

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -628,6 +629,99 @@ def test_model_input_fetch_defaults_to_the_cache(bucket, tmp_path):
     assert fetch.summary_line(result).startswith("downloaded 5, skipped 0, failed 0")
     again = _fetch_mi(bucket, tmp_path)
     assert (again.downloaded, again.skipped) == (0, 5)
+
+
+@pytest.fixture
+def hashed(monkeypatch):
+    """The files ``fetch`` hashes, by name, in order."""
+    seen, real = [], fetch.assets.sha256_file
+    monkeypatch.setattr(fetch.assets, "sha256_file", lambda p: seen.append(os.path.basename(p)) or real(p))
+    return seen
+
+
+NC = "2000-01-01.nc"
+
+
+def test_a_cached_model_input_is_not_hashed_again(bucket, tmp_path, hashed):
+    _fetch_mi(bucket, tmp_path)
+    assert hashed == []                                   # hashed as it was downloaded
+    assert _fetch_mi(bucket, tmp_path).skipped == 5
+    assert hashed == ["metadata.json"]
+    assert _run(bucket, tmp_path, model_input=True).ok    # nor by a snapshot that links it
+    assert NC not in hashed
+    # the note is beside the tree, which stays the published one
+    assert Path(fetch.verified_path(str(_mi_dir(tmp_path)))).parent == _mi_dir(tmp_path).parent
+    assert sorted(p.name for p in _mi_dir(tmp_path).iterdir()) == \
+        ["SHA256SUMS", "climate", "data_init", "metadata.json", "network"]
+
+
+def test_a_cache_with_no_usable_note_is_hashed_once(bucket, tmp_path, hashed):
+    _fetch_mi(bucket, tmp_path)
+    note = Path(fetch.verified_path(str(_mi_dir(tmp_path))))
+    for text in (None, "not json", "[]", '{"files": []}', '{"files": {"climate/t2m/2000-01-01.nc": 1}}'):
+        note.unlink() if text is None else note.write_text(text)
+        hashed.clear()
+        assert _fetch_mi(bucket, tmp_path).skipped == 5 and NC in hashed, text
+        hashed.clear()
+        assert _fetch_mi(bucket, tmp_path).skipped == 5 and NC not in hashed, text
+
+
+def test_a_changed_cached_file_is_hashed_and_replaced(bucket, tmp_path, hashed):
+    _fetch_mi(bucket, tmp_path)
+    nc = _mi_dir(tmp_path) / "climate" / "t2m" / NC
+    before = nc.stat()
+    nc.write_bytes(b"X" * 50)
+    os.utime(nc, ns=(before.st_atime_ns, before.st_mtime_ns))   # the same size and mtime: ctime tells
+    result = _fetch_mi(bucket, tmp_path)
+    assert (result.downloaded, result.skipped) == (1, 4) and nc.read_bytes() == b"n" * 50
+    nc.unlink()
+    assert _fetch_mi(bucket, tmp_path).downloaded == 1 and nc.exists()
+
+
+def test_a_file_published_again_with_the_same_size_is_downloaded(bucket, tmp_path):
+    _fetch_mi(bucket, tmp_path)
+    bucket.put_mi("network/flowdir.tif", b"u" * 20)
+    sums = bucket.objects[MI_PREFIX + "SHA256SUMS"].body.decode()
+    bucket.put_mi("SHA256SUMS", sums.replace(hashlib.sha256(b"t" * 20).hexdigest(),
+                                             hashlib.sha256(b"u" * 20).hexdigest()).encode())
+    assert _fetch_mi(bucket, tmp_path).ok
+    assert (_mi_dir(tmp_path) / "network" / "flowdir.tif").read_bytes() == b"u" * 20
+
+
+def test_a_noted_hash_is_read_again_after_its_time(bucket, tmp_path, hashed, monkeypatch):
+    _fetch_mi(bucket, tmp_path)
+    real = fetch.time.time
+    monkeypatch.setattr(fetch.time, "time", lambda: real() + fetch.VERIFIED_FOR + 5)
+    _fetch_mi(bucket, tmp_path)
+    assert NC in hashed
+    hashed.clear()
+    _fetch_mi(bucket, tmp_path)
+    assert NC not in hashed
+
+
+def test_a_note_that_cannot_be_written_does_not_fail_the_fetch(bucket, tmp_path):
+    Path(fetch.verified_path(str(_mi_dir(tmp_path)))).mkdir(parents=True)
+    assert _fetch_mi(bucket, tmp_path).ok and _fetch_mi(bucket, tmp_path).skipped == 5
+    assert not list((tmp_path / "mi").glob("*.tmp")) and not list((tmp_path / "mi").glob(".*.tmp"))
+
+
+def test_a_killed_fetch_keeps_what_it_noted(bucket, tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "_SAVE_EVERY", 0)
+
+    def stop(done, total):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        fetch.fetch_model_input(fetch.ModelInputOptions(model_input_id=MI_ID, base_url=bucket.url, jobs=1),
+                                _cfg(tmp_path), on_progress=stop)
+    assert json.loads(Path(fetch.verified_path(str(_mi_dir(tmp_path)))).read_text())["files"]
+
+
+def test_a_tree_fetched_to_a_dest_is_hashed_every_time(bucket, tmp_path, hashed):
+    dest = tmp_path / "elsewhere"
+    for _ in range(2):
+        _fetch_mi(bucket, tmp_path, dest=str(dest))
+    assert NC in hashed and not Path(fetch.verified_path(str(dest))).exists()
 
 
 def test_model_input_fetch_to_a_dest(bucket, tmp_path):

@@ -163,8 +163,8 @@ export type PublishState = "publishing" | "published" | "failed";
 /** Why a publish failed. The backend's `app/services/publish.py` is the only
  *  place a cause is named (`PublishFailureCause` in app/models/job.py); the
  *  words a user reads for each live in lib/workspace/failure-copy.ts
- *  (`PUBLISH_FAILURE_COPY`). The first eight are the sweep's verdict on the
- *  publish job (the toolkit's exit codes 2 to 7, then no usable record, then a
+ *  (`PUBLISH_FAILURE_COPY`). The first nine are the sweep's verdict on the
+ *  publish job (the toolkit's exit codes 2 to 8, then no usable record, then a
  *  submit that was lost); the last four are the submit's own refusals, kept on
  *  the record because the draft was claimed before the submit failed. */
 export type PublishFailureCause =
@@ -174,6 +174,7 @@ export type PublishFailureCause =
   | "publish_setup"
   | "publish_upload_failed"
   | "publish_verify_failed"
+  | "publish_input_changed"
   | "publish_job_failed"
   | "publish_submit_interrupted"
   | "anvil_not_configured"

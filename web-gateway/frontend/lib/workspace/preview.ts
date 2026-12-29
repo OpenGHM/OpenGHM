@@ -41,6 +41,7 @@ export const PUBLISH_FAILED_CAUSES: readonly PublishFailureCause[] = [
   "publish_setup",
   "publish_upload_failed",
   "publish_verify_failed",
+  "publish_input_changed",
   "publish_job_failed",
   "publish_submit_interrupted",
   "anvil_not_configured",

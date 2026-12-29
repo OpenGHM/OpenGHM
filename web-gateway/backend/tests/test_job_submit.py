@@ -111,8 +111,8 @@ def test_a_submit_is_accepted_and_the_job_records_everything(client, db, draft, 
     assert isinstance(job, JobDB) and job.sim_id == body["sim_id"]
     # Defaults: no overrides, and the walltime asked of SLURM (the snapshot's
     # 15:00 with headroom) given to the toolkit for its spool lease.
-    assert f'--id {body["sim_id"]} --walltime 22:30 --spool cache' in script
-    assert slurm.build_job_spec(job, snapshot, "x").time_limit == "22:30"
+    assert f'--id {body["sim_id"]} --walltime 37:30 --spool cache' in script
+    assert slurm.build_job_spec(job, snapshot, "x").time_limit == "37:30"
     assert f'OG_WORK_DIR={body["work_dir"]}' in script
     assert "snapshot fetch" in script and " ds-1 " in script
 
@@ -190,7 +190,7 @@ def test_the_drafts_cores_and_the_snapshots_walltime_are_what_slurm_is_asked_for
     assert _patch(client, slurm_config={"cores": 4, "walltime": "01:30:00"}).status_code == 200
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
     (job, snapshot, _), = sent
-    assert slurm.resolve_compute(job.slurm_config, snapshot) == (4, "22:30")
+    assert slurm.resolve_compute(job.slurm_config, snapshot) == (4, "37:30")
 
 
 # ---- refused before anything changes ---------------------------------------
@@ -347,8 +347,8 @@ def test_a_walltime_stored_in_a_draft_before_it_went_is_ignored_at_submit(client
     db.jobs.docs["job-1"]["slurm_config"] = {"cores": 4, "walltime": "00:05:00"}
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
     (call,) = sent
-    assert slurm.build_job_spec(call[0], call[1], "x").time_limit == "22:30"
-    assert db.jobs.docs["job-1"]["submit_script"]["walltime"] == "22:30"
+    assert slurm.build_job_spec(call[0], call[1], "x").time_limit == "37:30"
+    assert db.jobs.docs["job-1"]["submit_script"]["walltime"] == "37:30"
 
 
 def test_an_automatic_walltime_is_capped_at_the_limit_when_the_recommendation_fits(
@@ -484,11 +484,11 @@ def test_a_cached_draft_asks_one_point_eight_times_the_again_time(client, db, dr
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
     # 1.8 x 4 h, not 1.8 x 10 h, for the first job; its spool lease and every continuation
     # keep the full 18 h, as the cache may be pruned before the next job
-    assert _asked(sent, db) == ("7:12:00", "18:00:00")
+    assert _asked(sent, db) == ("7:27:00", "18:15:00")
     stored = db.jobs.docs["job-1"]
-    assert stored["compute_asked"] == "again" and stored["submit_script"]["walltime"] == "7:12:00"
-    assert stored["submit_script"]["continuation_walltime"] == "18:00:00"
-    assert slurm.build_continuation_spec(stored).time_limit == "18:00:00"
+    assert stored["compute_asked"] == "again" and stored["submit_script"]["walltime"] == "7:27:00"
+    assert stored["submit_script"]["continuation_walltime"] == "18:15:00"
+    assert slurm.build_continuation_spec(stored).time_limit == "18:15:00"
     assert spool["calls"] == [{"dataset_id": "ds-1", "fresh": True}]
     # cores are the first estimate's
     assert stored["submit_script"]["cores"] == compute_estimate.estimate(
@@ -505,7 +505,7 @@ def test_any_other_answer_keeps_the_first_time(client, db, draft, sent, monkeypa
     _with_again(db)
     spool["answer"] = answer
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
-    assert _asked(sent, db) == ("18:00:00", "18:00:00")
+    assert _asked(sent, db) == ("18:15:00", "18:15:00")
     assert db.jobs.docs["job-1"]["compute_asked"] == "first"
     assert len(spool["calls"]) == 1
 
@@ -513,7 +513,7 @@ def test_any_other_answer_keeps_the_first_time(client, db, draft, sent, monkeypa
 def test_no_again_figure_makes_no_check_at_all(client, db, draft, sent, monkeypatch, spool):
     _measure(db, monkeypatch, days=100)
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
-    assert _asked(sent, db) == ("18:00:00", "18:00:00")
+    assert _asked(sent, db) == ("18:15:00", "18:15:00")
     assert spool["calls"] == [] and db.jobs.docs["job-1"]["compute_asked"] == "first"
 
 
@@ -870,7 +870,7 @@ def test_spec_for_the_v2_snapshot_asks_for_its_recommended_compute(v2_spec_input
     spec = slurm.build_job_spec(job, snapshot, "echo body")
     assert isinstance(spec, JobSpec)
     # 20:00 recommended (20 minutes) plus 50%; cores as recommended.
-    assert (spec.cpus_per_task, spec.time_limit) == (1, "30:00")
+    assert (spec.cpus_per_task, spec.time_limit) == (1, "45:00")
     assert (spec.nodes, spec.ntasks, spec.memory) == (None, None, None)
     assert (spec.account, spec.partition, spec.qos) == ("ees260008", "shared", "cpu")
     assert spec.name == "sim-20260930-0a1b2c"
@@ -882,7 +882,7 @@ def test_spec_prefers_the_drafts_own_cores_and_never_its_walltime(v2_spec_inputs
     job, snapshot = v2_spec_inputs
     job.slurm_config.cores = 4
     spec = slurm.build_job_spec(job, snapshot, "echo body")
-    assert (spec.cpus_per_task, spec.time_limit) == (4, "30:00")
+    assert (spec.cpus_per_task, spec.time_limit) == (4, "45:00")
 
 
 def test_the_rendered_batch_script_requests_cpus_per_task_not_nodes(v2_spec_inputs):
@@ -908,7 +908,7 @@ def test_the_rendered_batch_script_requests_cpus_per_task_not_nodes(v2_spec_inpu
     )
     directives = [l for l in script.splitlines() if l.startswith("#SBATCH")]
     assert "#SBATCH --cpus-per-task=1" in directives
-    assert "#SBATCH --time=30:00" in directives
+    assert "#SBATCH --time=45:00" in directives
     assert "#SBATCH --account=ees260008" in directives
     assert not [d for d in directives if "--nodes" in d or "--ntasks" in d]
     assert "--id sim-20260930-0a1b2c --spool cache" in script
@@ -934,25 +934,25 @@ def test_a_stored_walltime_is_not_a_field_of_the_draft_any_more(v2_spec_inputs):
     stored = SlurmConfig(**{"cores": None, "walltime": "00:15:00"})
     assert not hasattr(stored, "walltime") and stored.model_dump() == {"cores": None}
     spec = slurm.build_job_spec(job, snapshot, "echo body")
-    assert spec.time_limit == "30:00"  # the recommendation's, with headroom
+    assert spec.time_limit == "45:00"  # the recommendation's, with headroom
     assert spec.cpus_per_task == 1  # cores still the snapshot's
 
 
 def test_the_snapshots_walltime_gets_headroom_and_its_cores_do_not(v2_spec_inputs):
     job, snapshot = v2_spec_inputs
     snapshot["simulation"]["recommendedCompute"] = {"cores": 8, "walltime": "4:30:00"}
-    assert slurm.resolve_compute(job.slurm_config, snapshot) == (8, "6:45:00")
+    assert slurm.resolve_compute(job.slurm_config, snapshot) == (8, "7:00:00")
     job.slurm_config.cores = 2
-    assert slurm.resolve_compute(job.slurm_config, snapshot) == (2, "6:45:00")
+    assert slurm.resolve_compute(job.slurm_config, snapshot) == (2, "7:00:00")
 
 
 def test_a_run_that_post_processes_gets_headroom_on_its_walltime_and_post_processing_time(v2_spec_inputs):
     job, snapshot = v2_spec_inputs
     snapshot["simulation"]["recommendedCompute"] = {
         "cores": 8, "walltime": "4:00:00", "postProcessingWalltime": "0:30:00"}
-    assert slurm.resolve_compute(job.slurm_config, snapshot) == (8, "6:00:00")
-    assert slurm.resolve_compute(job.slurm_config, snapshot, True) == (8, "6:45:00")
-    assert slurm.build_job_spec(job, snapshot, "x", True).time_limit == "6:45:00"
+    assert slurm.resolve_compute(job.slurm_config, snapshot) == (8, "6:15:00")
+    assert slurm.resolve_compute(job.slurm_config, snapshot, True) == (8, "7:00:00")
+    assert slurm.build_job_spec(job, snapshot, "x", True).time_limit == "7:00:00"
 
 
 def test_the_job_body_locks_the_fetch_on_home(client, db, draft, sent):

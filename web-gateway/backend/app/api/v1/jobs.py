@@ -1866,7 +1866,7 @@ async def submit_simulation(
                     if (changes or fork_entries)
                     else None
                 )
-                listed, _ = job_script.run_model_inputs(job.model_input_ids, model_input.linked_ids(snapshot))
+                listed = job_script.run_model_inputs(job.model_input_ids, model_input.linked_ids(snapshot))
                 again = await _cache_holds_days(job, snapshot, shape, post_processing, changes_file, listed)
                 compute_asked = "again" if again else "first"
                 cores, walltime = slurm.resolve_compute(

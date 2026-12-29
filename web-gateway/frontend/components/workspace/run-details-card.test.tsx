@@ -58,15 +58,15 @@ describe("the run details card", () => {
     const { container } = details(job, { cores: 16, walltime: "15:00" });
     expect(container.textContent).toContain("Cores26");
     expect(container.textContent).not.toContain("Cores26(recommended)");
-    expect(container.textContent).toContain("Walltime22 min 30 s(recommended + 50%)");
+    expect(container.textContent).toContain("Walltime37 min 30 s(recommended + 50% + 15 min)");
   });
 
   it("shows the snapshot's recommendation as numbers, marked as recommended", () => {
     const job = previewDraftJob("completed", { overrides: { slurm_config: { cores: null }, asked_cores: null, asked_walltime: null } });
     const { container } = details(job, { cores: 16, walltime: "15:00" });
     expect(container.textContent).toContain("Cores16(recommended)");
-    // 15 min plus 50%: what the submit asked SLURM for.
-    expect(container.textContent).toContain("Walltime22 min 30 s(recommended + 50%)");
+    // 15 min plus 50% and 15 min: what the submit asked SLURM for.
+    expect(container.textContent).toContain("Walltime37 min 30 s(recommended + 50% + 15 min)");
     expect(container.textContent).not.toMatch(/Model snapshot's recommendation/);
   });
 
@@ -166,9 +166,9 @@ describe("the run details card", () => {
   });
 
   it("shows the walltime a finished run used, against the limit, when both are known", () => {
-    // Ran 1 h of a 3 h walltime: 2 h recommended, plus 50%.
+    // Ran 1 h of a 3 h walltime: 1 h 50 min recommended, plus 50% and 15 min.
     const job = previewDraftJob("completed", { overrides: { slurm_config: { cores: 4 }, asked_cores: null, asked_walltime: null } });
-    const { container } = details(job, { cores: 4, walltime: "2:00:00" });
+    const { container } = details(job, { cores: 4, walltime: "1:50:00" });
     const bar = screen.getByRole("progressbar", { name: "Walltime used" });
     expect(bar.getAttribute("aria-valuenow")).toBe("33");
     expect(container.textContent).toContain("1 h / 3 h");

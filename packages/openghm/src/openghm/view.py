@@ -51,7 +51,8 @@ def _walk_files(root: str) -> Iterator[str]:
             if os.path.islink(os.path.join(dirpath, d)):
                 yield prefix + d
         for f in filenames:
-            yield prefix + f
+            if not f.endswith(".part"):       # another job's download on its way
+                yield prefix + f
 
 
 def container_to_rel(path: str) -> str:

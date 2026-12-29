@@ -605,12 +605,12 @@ def _recommend(db, walltime: str, step: str | None = MEASURED):
 @pytest.mark.parametrize(
     "init, value, asked",
     [
-        ("fc66a2cd_wbm_test.init", "climatology", "1:52:30"),   # 15:00 + 1:00:00, and half as much again
-        ("fc66a2cd_wbm_SHORT.init", None, "1:52:30"),           # the snapshot's own climatology
-        ("fc66a2cd_wbm_SHORT.init", "climatology", "1:52:30"),
-        ("fc66a2cd_wbm_test.init", None, "22:30"),              # a standard run: as before
-        ("fc66a2cd_wbm_test.init", "standard", "22:30"),
-        ("fc66a2cd_wbm_SHORT.init", "standard", "22:30"),       # turned off over the snapshot's own
+        ("fc66a2cd_wbm_test.init", "climatology", "2:07:30"),   # 15:00 + 1:00:00, half as much again and 15 minutes
+        ("fc66a2cd_wbm_SHORT.init", None, "2:07:30"),           # the snapshot's own climatology
+        ("fc66a2cd_wbm_SHORT.init", "climatology", "2:07:30"),
+        ("fc66a2cd_wbm_test.init", None, "37:30"),              # a standard run: as before
+        ("fc66a2cd_wbm_test.init", "standard", "37:30"),
+        ("fc66a2cd_wbm_SHORT.init", "standard", "37:30"),       # turned off over the snapshot's own
     ],
 )
 def test_a_climatology_run_asks_for_its_walltime_and_its_post_processing_time(
@@ -622,7 +622,7 @@ def test_a_climatology_run_asks_for_its_walltime_and_its_post_processing_time(
     assert _walltime_in(sent[0]) == asked
 
 
-@pytest.mark.parametrize("value, asked", [("climatology", "1:52:30"), ("standard", "22:30")])
+@pytest.mark.parametrize("value, asked", [("climatology", "2:07:30"), ("standard", "37:30")])
 def test_the_walltime_slurm_is_asked_for_is_the_one_the_toolkit_is_told(
     client, db, draft, monkeypatch, value, asked
 ):
@@ -655,7 +655,7 @@ def test_a_snapshot_whose_own_climatology_has_no_measurement_asks_for_its_wallti
 ):
     _serve(monkeypatch, fixture("fc66a2cd_wbm_SHORT.init"))
     assert client.post("/api/v1/jobs/job-1/submit", headers=HEADERS).status_code == 202
-    assert _walltime_in(sent[0]) == "22:30"
+    assert _walltime_in(sent[0]) == "37:30"
 
 
 def test_a_climatology_draft_over_the_limit_with_its_post_processing_is_capped_not_refused(

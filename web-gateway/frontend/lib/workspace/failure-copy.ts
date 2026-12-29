@@ -244,6 +244,10 @@ export const PUBLISH_FAILURE_COPY: Record<PublishFailureCause, PublishFailureCop
     title: "The upload could not be verified",
     body: "Every file was uploaded, but the check afterwards found one that is missing, not public or the wrong size, so the snapshot is not published.",
   },
+  publish_input_changed: {
+    title: "A model input file was not the published one",
+    body: "The files of the model inputs in the cache on Anvil are not all the published ones, so this simulation may have read a changed file. Nothing was uploaded. A new simulation downloads the published files again.",
+  },
   publish_job_failed: {
     title: "The publish job stopped",
     body: "The job ran out of time, was cancelled, or was lost before it reported a result. What it had already uploaded is kept.",

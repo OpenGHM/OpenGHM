@@ -12,7 +12,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 import click
 
@@ -472,6 +472,65 @@ def sim_run_cmd(**p) -> None:
         raise SystemExit(1)
 
 
+@sim_group.command("fetch-inputs")
+@click.argument("path", required=False, metavar="[PATH]")
+@click.option("--code", default=None, metavar="wbm/VERSION",
+              help="a run on a code version (`sim run --code`) instead of a snapshot folder")
+@changes_option
+@_model_input_option
+@click.option("--jobs", type=click.IntRange(min=1), default=8, show_default=True,
+              help="parallel downloads")
+@click.option("--config", "config_path", default=None, metavar="PATH",
+              help="config file (default: ~/.openghm/config.toml)")
+def sim_fetch_inputs_cmd(path: Optional[str], code: Optional[str], changes_path: Optional[str],
+                         model_input_ids: Tuple[str, ...], jobs: int, config_path: Optional[str]) -> None:
+    """fetch what one run needs of its model inputs into the cache
+
+    Give it the snapshot folder (or --code), --changes and --model-input of the `sim run` to come.
+    Of a dataset with a file for each day it fetches the days of the run and its spin-up, with a month
+    to spare on each side, the dataset's first day and the year 2001 (WBM reads those whatever the run's
+    dates); every other file is fetched. When the run's dates cannot be worked out, everything is.
+
+    \b
+    Exit codes:
+      0  done
+      1  a file failed its check
+      2  cannot start: no snapshot folder, no list of model inputs
+    """
+    from ..fetch import format_failures, summary_line
+    from ..run_inputs import fetch_run_inputs
+
+    if (path is None) == (code is None):
+        click.echo("openghm: give a snapshot folder or --code", err=True)
+        raise SystemExit(2)
+    # cores and walltime do not change what is read; a run on a code version cannot be resolved without them
+    opts = SubmitOptions(snapshot_dir=path or ".", code=code, simulation_id="fetch-inputs", cores=1,
+                         walltime="1:00:00", spool="fresh", model_inputs=list(model_input_ids) or None)
+    tty = sys.stderr.isatty()
+
+    def progress(done: int, total: int) -> None:
+        click.echo(f"\r  {done}/{total} files", nl=False, err=True)
+
+    try:
+        opts.changes = _load_changes(changes_path)
+        cfg = load_config(path=config_path).config
+        result = fetch_run_inputs(opts, cfg, jobs=jobs, on_progress=progress if tty else None,
+                                  log=lambda m: click.echo(f"openghm: {m}", err=True))
+    except OpenghmError as e:
+        click.echo(f"openghm: {e}", err=True)
+        raise SystemExit(2)
+    if tty:
+        click.echo("", err=True)
+    for p in result.model_input_paths:
+        click.echo(f"model input: {p}")
+    click.echo(summary_line(result))
+    if result.failed:
+        click.echo("failed:", err=True)
+        for line in format_failures(result):
+            click.echo(line, err=True)
+        raise SystemExit(1)
+
+
 def _prepare_rerun(layout: Optional["continuation.RunLayout"]) -> None:
     """Before WBM in `sim run`, on a work directory that may already hold a run: refuse a state no
     one save wrote, and delete the output WBM will write again. Raises
@@ -729,7 +788,7 @@ def _spool_run_result(p: dict, compute: Callable) -> dict:
         cfg = load_config(path=p["config_path"]).config
         with tempfile.TemporaryDirectory(prefix="openghm-variant-") as scratch:
             opts.output_base = scratch      # the staged init and an empty spool, thrown away
-            _ctx, built = build_run(opts, cfg, runtime=p["runtime"], sif=p["sif"])
+            _ctx, built = build_run(opts, cfg, runtime=p["runtime"], sif=p["sif"], check_files=False)
             stage_files(built)
             return compute(built.spool)
     except OpenghmError as e:
@@ -1665,6 +1724,7 @@ def snapshot_publish_cmd(run_dir: str, metadata_path: str, snapshot_id: Optional
       5  no credentials: --s3cfg missing or unreadable, or no s3cmd
       6  an s3cmd call failed
       7  verification failed: a key is missing, not public-read, or the wrong size
+      8  a cached file of a model input the run read is not the published one
     """
     from ..publish import PublishError, publish
 

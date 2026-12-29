@@ -85,7 +85,7 @@ Review check's own function (`spool_check.check(..., fresh=True)`: the kept answ
 changes file and model-input list the job is about to write:
 
 - `cached` -> `--time` and `sim run --walltime` (one string, `resolve_compute(..., again=True)`) are
-  `ceil(1.5 x time_seconds_again)`, at most one job's limit (`ComputeEstimate.walltime_again`). Any
+  `ceil(1.8 x time_seconds_again)` plus the 15 minutes every job has for its fetch (ADR 0048), at most one job's limit (`ComputeEstimate.walltime_again`). Any
   other state (`partial`, `none`, `unknown`) keeps the *first* walltime.
 - It fails soft and waits at most 20 s (the toolkit's own limit): a failure, a timeout or any
   exception is read as not cached, logged as a warning, and never fails or delays the submit beyond

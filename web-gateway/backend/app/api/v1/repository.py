@@ -952,7 +952,7 @@ async def post_spool_check(
             if (changes or fork_entries)
             else None
         )
-        listed, _ = job_script.run_model_inputs(body.model_input_ids, model_input.linked_ids(snapshot))
+        listed = job_script.run_model_inputs(body.model_input_ids, model_input.linked_ids(snapshot))
     except (HTTPException, job_script.SubmitInputError) as exc:
         logging.getLogger(__name__).warning("spool check of %s: the draft cannot be rendered: %s", dataset_id, exc)
         return spool_check.unknown()

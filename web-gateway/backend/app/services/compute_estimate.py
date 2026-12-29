@@ -18,7 +18,7 @@ for each of the draft's `u` new dates (`_cold_seconds`).
 
 and a run that post-processes adds the snapshot's `postProcessingWalltime` to `T`. The request is
 `cores = max(1, ceil(1.25 * R / 1896 MiB))` (the draft's own cores when set and larger) and a
-walltime of `TIME_HEADROOM * T` (1.8), at most one job's limit; a run that needs longer continues in a next job
+walltime of `TIME_HEADROOM * T` (1.8) plus `job_script.FETCH_ALLOWANCE_SECONDS`, at most one job's limit; a run that needs longer continues in a next job
 (ADR 0037), which `slurm.build_continuation_spec` asks for from what the first submit stored.
 
 A draft that starts from a WBM code version has no snapshot and no measured run (ADR 0050 section 5):
@@ -77,11 +77,6 @@ CELLS_BYTES_PER_CELL = 4.0e3
 #: cell. (The earlier 1.7 GB base came from `wbm.pl` of a tracking run and over-asked a small network about
 #: 2x; the headroom of `MEMORY_HEADROOM` comes on top.)
 CELLS_FIXED_SECONDS = 18
-#: A code-basis job fetches the code tree (485 MB with `gdal_test_files/`) and the model inputs in the same
-#: SLURM job before WBM starts, on a cold cache: the first real run (SLURM 22423362, 2026-11-26) spent
-#: its whole 1 minute walltime there. The walltime asks for this on top of the margin; the estimate
-#: (`time_seconds`) does not include it, as it is not WBM's time.
-CELLS_FETCH_ALLOWANCE_SECONDS = 900
 CELLS_BASE_BYTES = 0.7e9
 #: A module the draft switches on costs what ADR 0048's constants say of the tracking configuration,
 #: less the module-free ones above: the time of a module with no term of its own below (`MODULE_SECONDS_PER_CELL_DAY`)
@@ -210,7 +205,8 @@ class DraftShape:
 @dataclass(frozen=True)
 class ComputeEstimate:
     cores: int
-    #: SLURM `--time` syntax (`9:13`), `TIME_HEADROOM` times `time_seconds`, at most one job's limit.
+    #: SLURM `--time` syntax (`9:13`), `TIME_HEADROOM` times `time_seconds` plus
+    #: `job_script.FETCH_ALLOWANCE_SECONDS`, at most one job's limit.
     walltime: str
     #: What the run is estimated to take, without headroom (post-processing included).
     time_seconds: int
@@ -230,8 +226,7 @@ class ComputeEstimate:
     #: that found the cache holding the draft's days (`walltime_again`), never
     #: held against the run limit, and memory is not derived from it.
     time_seconds_again: int | None = None
-    #: `time_seconds_again` as a request, by the rule of `walltime`: `TIME_HEADROOM` times it, at most one job's
-    #: limit. What a submit asks SLURM for when the spool cache holds the draft's days (ADR 0049
+    #: `time_seconds_again` as a request, by the rule of `walltime`: at most one job's limit. What a submit asks SLURM for when the spool cache holds the draft's days (ADR 0049
     #: section 4); cores are never derived from it.
     walltime_again: str | None = None
     #: The `cells` basis only: the cells of the draft's network and the init keys of the modules it
@@ -371,13 +366,22 @@ def _again_seconds(
     return again if again < first_seconds else None
 
 
-#: The least a job asks SLURM for. `--time=0` is not a short limit: SLURM reads zero as no limit.
-MIN_WALLTIME_SECONDS = 60
+def _asked_seconds(time: float) -> int:
+    """The walltime asked for a run estimated at `time` seconds, before one job's limit is applied."""
+    return math.ceil(TIME_HEADROOM * time) + job_script.FETCH_ALLOWANCE_SECONDS
+
+
+def estimated_seconds_of(walltime: str) -> int:
+    """The estimate behind a `walltime` that was asked for by `_asked_seconds`: its margin and the fetch allowance taken
+    off, never below 0. Raises `SubmitInputError` for what is not a SLURM time."""
+    seconds = job_script.parse_slurm_time(walltime) - job_script.FETCH_ALLOWANCE_SECONDS
+    return max(0, math.ceil(seconds / TIME_HEADROOM))
 
 
 def _request_time(seconds: int) -> str:
-    """`seconds` as a SLURM `--time`, at least `MIN_WALLTIME_SECONDS` and at most one job's limit."""
-    return job_script.format_slurm_time(min(max(seconds, MIN_WALLTIME_SECONDS), MAX_WALLTIME_SECONDS))
+    """`seconds` as a SLURM `--time`, at most one job's limit. Never 0, which SLURM reads as no limit: `seconds` is
+    `_asked_seconds`'s, at least the fetch allowance."""
+    return job_script.format_slurm_time(min(seconds, MAX_WALLTIME_SECONDS))
 
 
 def estimate(
@@ -422,7 +426,7 @@ def estimate(
             time = max(time, cold)
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
     cores = max(needed, draft_cores or 0)
-    wanted = math.ceil(TIME_HEADROOM * time)
+    wanted = _asked_seconds(time)
     again = _again_seconds(snapshot, shape, days, extra_seconds, math.ceil(time))
     return ComputeEstimate(
         cores=cores,
@@ -436,18 +440,14 @@ def estimate(
         reference_days=reference_days,
         capped=wanted > MAX_WALLTIME_SECONDS,
         time_seconds_again=again,
-        walltime_again=(
-            _request_time(math.ceil(TIME_HEADROOM * again))
-            if again is not None
-            else None
-        ),
+        walltime_again=_request_time(_asked_seconds(again)) if again is not None else None,
     )
 
 
 def request_for(entry: Mapping[str, Any]) -> tuple[int, str] | None:
     """`(cores, walltime)` for a snapshot whose own run is `entry`: the rule of `estimate` for
-    the entry's own period and network (publish records it as the new snapshot's `cores` and
-    `walltime`, ADR 0048 section 4). None when the entry is not usable."""
+    the entry's own period and network (publish records the `cores` as the new snapshot's, ADR 0048
+    section 4; the walltime is what a job asks, not what the snapshot records). None when the entry is not usable."""
     found = estimate({"simulation": {"recommendedCompute": {"measured": {"first": entry}}}})
     return (found.cores, found.walltime) if found else None
 
@@ -593,7 +593,7 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
     with the time raised by the module terms of `module_time` and the memory by those of `module_memory`. The request
     is the rule of
     `estimate`: cores for `MEMORY_HEADROOM` times the memory (the draft's own when set and larger),
-    `TIME_HEADROOM` times the time plus `CELLS_FETCH_ALLOWANCE_SECONDS` as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
+    `TIME_HEADROOM` times the time plus `job_script.FETCH_ALLOWANCE_SECONDS` as the walltime, at most one job's limit (`capped`). The `basis` is `cells`: no
     run of this draft or of a snapshot has been measured."""
     days, cells = shape.simulated_days, shape.cells
     if not days or days < 1 or not cells or cells < 1:
@@ -602,11 +602,11 @@ def estimate_from_cells(shape: CodeShape, draft_cores: int | None = None) -> Com
     time = CELLS_FIXED_SECONDS + CELLS_SECONDS_PER_CELL_DAY * cells * days + module_time(shape, cells, days)
     memory = CELLS_BASE_BYTES + CELLS_BYTES_PER_CELL * cells + extra
     needed = min(MAX_CORES, max(1, math.ceil(MEMORY_HEADROOM * memory / MEMORY_PER_CORE_BYTES)))
-    wanted = math.ceil(TIME_HEADROOM * time) + CELLS_FETCH_ALLOWANCE_SECONDS
+    wanted = _asked_seconds(time)
     return ComputeEstimate(
         cores=max(needed, draft_cores or 0),
         needed_cores=needed,
-        walltime=job_script.format_slurm_time(min(wanted, MAX_WALLTIME_SECONDS)),
+        walltime=_request_time(wanted),
         time_seconds=math.ceil(time),
         memory_bytes=math.ceil(memory),
         basis="cells",

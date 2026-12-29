@@ -49,17 +49,22 @@ export function formatSlurmTime(total: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
 }
 
-/** A snapshot's recommended walltime plus 50%, in SLURM's format, rounded up
- *  to a whole second and never over what one job may use
- *  (`MAX_WALLTIME_SECONDS`): `15:00` becomes `22:30`, `4:30:00` becomes
- *  `6:45:00`, `80:00:00` becomes `96:00:00`. This is what the backend asks
+/** What every simulation job asks SLURM for on top of its margin: 15 minutes to
+ *  fetch and check the snapshot and its inputs before WBM starts
+ *  (`FETCH_ALLOWANCE_SECONDS` in app/services/job_script.py). */
+export const FETCH_ALLOWANCE_SECONDS = 900;
+
+/** A snapshot's recommended walltime plus 50% and `FETCH_ALLOWANCE_SECONDS`, in
+ *  SLURM's format, rounded up to a whole second and never over what one job may
+ *  use (`MAX_WALLTIME_SECONDS`): `15:00` becomes `37:30`, `4:30:00` becomes
+ *  `7:00:00`, `80:00:00` becomes `96:00:00`. This is what the backend asks
  *  SLURM for (`with_headroom` in app/services/job_script.py): the
  *  recommendation is what a simulation took, not what it is safe to ask for. Null if
  *  `value` is not a SLURM time. */
 export function withHeadroom(value: string): string | null {
   const seconds = parseSlurmTime(value);
   if (seconds === null) return null;
-  return formatSlurmTime(Math.min(Math.ceil(seconds * 1.5), MAX_WALLTIME_SECONDS));
+  return formatSlurmTime(Math.min(Math.ceil(seconds * 1.5) + FETCH_ALLOWANCE_SECONDS, MAX_WALLTIME_SECONDS));
 }
 
 /** Whether a run will post-process: the draft asks for `climatology`, or asks
@@ -266,13 +271,13 @@ export function describeCoresBelowRecommendedShort(
 
 /** What an automatic time is, in a few words after the value: the
  *  recommendation (plus the post-processing time when the run has it,
- *  `includesPostProcessing`) plus 50%. `placeholder` is the short form. */
+ *  `includesPostProcessing`) plus 50% and the fetch allowance. `placeholder` is the short form. */
 export function automaticWalltimeLabel(
   form: "placeholder" | "summary" = "summary",
   includesPostProcessing = false
 ): string {
   const base = form === "placeholder" ? "recommended" : "model snapshot's recommendation";
-  return includesPostProcessing ? `${base} + post-processing + 50%` : `${base} + 50%`;
+  return includesPostProcessing ? `${base} + post-processing + 50% + 15 min` : `${base} + 50% + 15 min`;
 }
 
 /** What the estimated run time is, in a few words after the value: the
@@ -288,7 +293,7 @@ export function estimatedRunLabel(includesPostProcessing = false): string {
  *  backend's `resolve_compute`: the draft's cores, else the snapshot's
  *  recommendation; the walltime is always the recommendation (plus the measured
  *  post-processing time when the run `postProcessing`s, `recommendedSeconds`)
- *  plus 50% (`withHeadroom`, at most the limit for one job). `recommended` is
+ *  plus 50% and the fetch allowance (`withHeadroom`, at most the limit for one job). `recommended` is
  *  null when the snapshot could not be loaded. `coresSource` says which one
  *  answered; `walltimeCapped` says the walltime was cut to the limit for one
  *  job; `includesPostProcessing` says it has the post-processing time in it. */
@@ -309,7 +314,7 @@ export function effectiveCompute(
     cores: config.cores ?? recommended?.cores ?? null,
     coresSource: config.cores !== null ? "draft" : "snapshot",
     walltime,
-    walltimeCapped: reference !== null && Math.ceil(reference * 1.5) > MAX_WALLTIME_SECONDS,
+    walltimeCapped: reference !== null && Math.ceil(reference * 1.5) + FETCH_ALLOWANCE_SECONDS > MAX_WALLTIME_SECONDS,
     includesPostProcessing: postProcessing && postProcessingSeconds(recommended) !== null,
   };
 }

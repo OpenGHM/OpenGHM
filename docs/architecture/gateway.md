@@ -287,7 +287,7 @@ cross rules on the composed init; `compute` is the estimate described next.
 *Compute.* There is no measured run to scale, so the estimate is from cells (`compute_estimate.estimate_from_cells`,
 ADR 0050 section 5): `18 s + 5.0 us x cells x simulated days` for the time and `0.70 GB + 4.0 KB x cells` for the memory
 (module-free runs measured on Anvil: Global 2.3M cells and Wyoming 67,480 cells; the memory refitted on 2026-11-26 to the gateway runs' MaxRSS), cores for 1.25 times the memory at
-1896 MiB each (the draft's own when larger), and 1.8 times the time plus 15 minutes for the cold fetch as the walltime, at most one job's 96 h, with the run limit
+1896 MiB each (the draft's own when larger), and 1.8 times the time plus 15 minutes for the fetch as the walltime, at most one job's 96 h, with the run limit
 of two weeks and the largest memory one job can have held against the figures as for a snapshot. A measured module adds
 its own terms, fitted to WBM 26.10.0 runs on Global and Wyoming ([wbm-init.md](../reference/wbm-init.md) §9, Batch 8):
 Irrigation 90 s + 5.7 us per cell-day and 2.7 KB per cell, Glaciers 0.27 KB per cell, and `Runoff_mask` 56 ns and 68 B per
@@ -307,7 +307,7 @@ as `{rule, level, message, paths}`, the same list the `checks` endpoint gives (t
 `app/services/code_run.py` serves both); `compute_not_estimable` (the network states no cells), `run_over_limit` and
 `run_over_memory_limit`. Then the gateway composes the whole init with the run's id (the simulation id with hyphens made
 underscores, which `compose` takes) and sends it as the changes file with `"base": "empty"` and the code version. The body
-runs, under the fetch lock, `openghm code fetch wbm/<version>` and `model-input fetch` of every listed input, then
+runs, under the fetch lock, `openghm code fetch wbm/<version>` and `sim fetch-inputs --code wbm/<version>` with every listed input, then
 `sim run --code wbm/<version> --id <sim_id> --model-input ... --cores N --changes ... --walltime ... --spool cache`; cores and
 walltime are the estimate's and are stored in `submit_script`, so a continuation (ADR 0037) sends the same job. A snapshot
 basis's submit, published answer, spool check, `_refuse_*` helpers and measured data are not run for a code basis: they read the
@@ -1146,23 +1146,29 @@ slurmly writes the `#SBATCH` lines and its module preamble.
 toolkit installed on Anvil at `ANVIL_OPENGHM_HOME`, whose directory is named
 for the public commit it was built from:
 
-1. `openghm snapshot fetch <id>` into `ANVIL_CACHE_DIR/snapshots/<id>`,
-   held under `flock ANVIL_FETCH_LOCK`. The lock lives on `/home`, because
+1. `openghm snapshot fetch <id> --no-model-input` into `ANVIL_CACHE_DIR/snapshots/<id>`, then
+   `openghm sim fetch-inputs` on that tree, both held under `flock ANVIL_FETCH_LOCK`. The lock lives on `/home`, because
    `flock` on the GPFS scratch filesystem only locks within one node. The
-   fetch verifies the tree, every linked model input and the pinned image, and
-   downloads what is missing. Verifying re-hashes every cached file, under
-   the lock: with all three snapshots cached it took 7 s for the v2 tutorial
-   and 23 s each for Wyoming and Global (SLURM 21162351, 4 cores,
-   2026-10-07), which is what one job can make the next one wait. A draft whose
-   list of model inputs adds inputs the snapshot does not link fetches each of
-   them in the same step and under the same lock (`openghm model-input fetch`).
+   first verifies the tree and the pinned image, the second the model inputs, and
+   both download what is missing. `sim fetch-inputs` gets the changes file and, when the
+   draft's list of model inputs is not the snapshot's, the `--model-input` ids that
+   `sim run` gets, and leaves out the days of daily datasets that this run cannot read
+   ([ADR 0062](../decisions/0062-a-run-fetches-the-days-it-reads.md)): the cache may hold
+   part of an input, and `sim run` refuses to start when a day it needs is not there.
+   A toolkit without that command fails every job, so the two are deployed together.
+   Snapshot, code and image files are hashed every time. A model input file is hashed when it is downloaded, when its size or
+   times changed, and when it was last hashed 14 days ago
+   ([ADR 0061](../decisions/0061-a-cached-model-input-is-not-hashed-by-every-run.md)):
+   hashing the 27.6 GB climate input took 11 min 46 s of SLURM 23057844
+   (2026-12-28). It all happens under the lock, so one job's fetch is what the
+   next one waits for.
 2. `openghm sim run` on that tree, with `--id <sim_id>`, `--walltime <the
    `--time` the job asks SLURM for>` and `--spool cache`: the run links the days
    the shared spool cache holds and hands it the days it built after exiting 0
    ([simulation-reuse.md](simulation-reuse.md) §4), and its lease on them lasts
    as long as the job can. When the draft differs from the snapshot, it also gets
-   `--changes "$OG_WORK_DIR/changes.json"`, a file the script writes itself just
-   before this step (below). When the draft's list of model inputs is not the
+   `--changes "$OG_WORK_DIR/changes.json"`, a file the script writes itself before
+   the fetch (below). When the draft's list of model inputs is not the
    snapshot's, as an ordered list, every id of it follows as `--model-input <id>`;
    otherwise the body is what it was before lists existed, spool key included.
 
@@ -1263,7 +1269,7 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   K, M, G and T are powers of 1024), simulated days and network cells; `d` is the draft's
   simulated days (spin-up days × loops plus the run period, `cross_rules.simulated_days`) and
   `c` its network's `networks[].cells`. Cores are `max(1, ceil(1.25 × R / 1896 MiB))`, or the
-  draft's own `slurm_config.cores` when set and larger. Walltime is `1.8 × T` (`TIME_HEADROOM`: a busy `shared` node runs the same job up to about 1.6 times slower, ADR 0048), rounded up to the
+  draft's own `slurm_config.cores` when set and larger. Walltime is `1.8 × T` (`TIME_HEADROOM`: a busy `shared` node runs the same job up to about 1.6 times slower, ADR 0048) plus 15 minutes for the fetch (`job_script.FETCH_ALLOWANCE_SECONDS`), rounded up to the
   second, **never more than 96:00:00** (`MAX_WALLTIME_SECONDS`); a run that post-processes
   (the draft asks for `climatology`, or asks nothing and the snapshot's own init does:
   `job_script.runs_climatology`) adds `postProcessingWalltime` to `T`. The walltime is never
@@ -1278,13 +1284,13 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   recorded);
 - a submit of a snapshot with a usable `measured.again` asks the toolkit once more, fresh (ADR 0049
   section 4: `spool_check.check(fresh=True)`, at most 20 s, soft), whether the cache holds the
-  draft's days; on `cached` it asks `1.8 × estimated_seconds_again` (`resolve_compute(again=True)`,
+  draft's days; on `cached` it asks `1.8 × estimated_seconds_again` plus the same 15 minutes (`resolve_compute(again=True)`,
   `ComputeEstimate.walltime_again`) instead of `walltime`, and records `compute_asked: "again"` on
   the job (`"first"` otherwise). Cores and memory stay the first estimate's, and the 2-week run
   limit is held against the first one;
 - a snapshot with no `measured.first` keeps the older request: cores from the draft's
   `slurm_config`, else `recommendedCompute.cores`, and walltime the snapshot's recommended
-  walltime × 1.5 (`with_headroom`), plus `postProcessingWalltime` when the run
+  walltime × 1.5 plus the 15 minutes (`with_headroom`), plus `postProcessingWalltime` when the run
   post-processes (`job_script.recommended_walltime`), at most 96:00:00; SLURM rounds a value with
   seconds up to the minute. It is not scaled by the run period or the cores;
 - a recommendation over 96 h is not refused for that: the job asks for 96 h, and a run
@@ -1821,6 +1827,7 @@ SLURM job has ended is classified from its outcome file:
 | 4 a key holds other bytes | `publish_conflict` | `none` |
 | 5 no credentials | `publish_setup` | `none` |
 | 6 upload failed, 7 verify failed | `publish_upload_failed`, `publish_verify_failed` | `same` |
+| 8 a cached model input file is not the published one | `publish_input_changed` | `none` |
 | no outcome, or TIMEOUT, CANCELLED, NODE_FAIL | `publish_job_failed` | `same` |
 
 - **A `same` retry** sends the stored document byte for byte, under the same

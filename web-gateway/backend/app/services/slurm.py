@@ -233,12 +233,12 @@ def resolve_compute(
     A snapshot with a `simulation.recommendedCompute.measured.first` entry is asked for from the
     estimate (`compute_estimate.estimate`, ADR 0048): the draft's days and network (`shape`;
     without it the snapshot's own) against what the entry measured, cores for the memory with
-    headroom (the draft's own when set and larger), and `TIME_HEADROOM` (1.8) times the time, at most one job's
-    limit, post-processing included when the run post-processes.
+    headroom (the draft's own when set and larger), and `TIME_HEADROOM` (1.8) times the time plus
+    `job_script.FETCH_ALLOWANCE_SECONDS`, at most one job's limit, post-processing included when the run post-processes.
 
     Any other snapshot keeps the recommendation: the draft's cores, else the snapshot's
     `recommendedCompute.cores` (the spec requires both there, so a real snapshot always answers),
-    and the snapshot's recommended walltime with 50% headroom (`with_headroom`) and at most one
+    and the snapshot's recommended walltime with 50% headroom and that allowance (`with_headroom`) and at most one
     job's limit, plus the measured `postProcessingWalltime` when the run post-processes
     (`job_script.recommended_walltime`). Both are SLURM `--time` syntax: `15:00` is fifteen minutes.
     """

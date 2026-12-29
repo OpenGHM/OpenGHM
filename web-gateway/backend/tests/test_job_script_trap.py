@@ -40,6 +40,7 @@ if [ "$1 $2" = "snapshot fetch" ]; then
   if [ "$rc" = 2 ]; then echo "openghm: snapshot id is not valid" >&2; fi
   exit "$rc"
 fi
+if [ "$1 $2" = "sim fetch-inputs" ]; then exit "${STUB_INPUTS_RC:-0}"; fi
 if [ "$1 $2" = "sim run" ]; then
   rc="${STUB_RUN_RC:-0}"
   if [ "${STUB_STAGED:-1}" != 1 ]; then echo "openghm: the config has no output_base" >&2; exit "$rc"; fi

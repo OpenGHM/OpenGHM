@@ -546,10 +546,9 @@ def test_a_submit_fetches_the_added_input_and_passes_the_list_to_sim_run(client,
     assert response.status_code == 202, response.text
     (call,) = sent
     body = call[2]
-    assert f'model-input fetch --config "$1" {CLIMATE2}' in body
     run = next(line for line in body.splitlines() if line.startswith("step run "))
     ordered = " ".join(f"--model-input {i}" for i in [*BASE_IDS, CLIMATE2])
-    assert ordered in run and run.count("--model-input") == 4 and run.index(ordered) < run.index("--changes")
+    assert body.count(ordered) == 2 and ordered in run and run.count("--model-input") == 4 and run.index(ordered) < run.index("--changes")
     assert changes_in(body)["set"]["MT_Precip.Primary"] == ERA5_PRECIP
     assert db.jobs.docs["job-1"]["model_input_ids"] == [*BASE_IDS, CLIMATE2]
 
@@ -557,7 +556,7 @@ def test_a_submit_fetches_the_added_input_and_passes_the_list_to_sim_run(client,
 def test_a_submit_of_a_draft_on_the_snapshots_own_inputs_has_no_list_in_its_script(client, db, snapshots, world, sent):
     make_draft(db, snapshots, "v2")
     assert client.post(SUBMIT, headers=HEADERS).status_code == 202
-    assert "--model-input" not in sent[0][2] and "model-input fetch" not in sent[0][2]
+    assert "--model-input " not in sent[0][2]
 
 
 def test_a_submit_judges_the_chosen_datasets_against_the_drafts_list(client, db, snapshots, world, sent):

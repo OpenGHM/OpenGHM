@@ -175,6 +175,7 @@ const ALL_PUBLISH_CAUSES: Record<PublishFailureCause, PublishRetry> = {
   publish_setup: "none",
   publish_upload_failed: "same",
   publish_verify_failed: "same",
+  publish_input_changed: "none",
   publish_job_failed: "same",
   publish_submit_interrupted: "same",
   anvil_not_configured: "same",

@@ -202,7 +202,10 @@ Anvil in a SLURM job, with `x-openghm`'s own `~/.s3cfg`.
 
 - **Before it writes**, it checks the `metadata.json` given against the
   spec and against the run. It also checks the run's output against what
-  its init asked for, and the tree against the layout.
+  its init asked for, the tree against the layout, and every cached model
+  input file the run needed against its published `SHA256SUMS`
+  ([ADR 0061](../decisions/0061-a-cached-model-input-is-not-hashed-by-every-run.md),
+  [ADR 0062](../decisions/0062-a-run-fetches-the-days-it-reads.md)).
 - **What it writes:**
   - the base snapshot's code and fixtures, copied server-side, which keeps
     their file modes;

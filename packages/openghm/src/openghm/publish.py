@@ -23,7 +23,8 @@ Three phases. **Plan** reads the run and, anonymously over HTTPS, the base's
 metadata spec (once its ``id`` is set) and agrees with the run, its ``uses.modelCode.treeHash``
 is the tree hash of the code the publish would copy (ADR 0032; computed from the base's
 ``SHA256SUMS``, which is how the copied bytes are known), the output holds what the init asked
-for, and the staged tree passes the layout spec. **Apply** goes
+for, every cached model input file the run needed hashes to its published ``SHA256SUMS`` line
+(ADR 0061: a run's own fetch does not hash them all again), and the staged tree passes the layout spec. **Apply** goes
 through :class:`S3Client`, whose real backend runs ``s3cmd``. It reads each key first:
 absent, it writes it; present with the same bytes, it skips it; present with other
 bytes, it stops. A retry with the same id therefore continues where the last attempt
@@ -48,6 +49,7 @@ Exit codes (``openghm snapshot publish``; one per kind of failure):
 5     no credentials: ``--s3cfg`` missing or unreadable, or no ``s3cmd``
 6     an ``s3cmd`` call failed (read, copy or upload)
 7     verification failed: a key is missing, not public-read, or the wrong size
+8     a cached file of a model input the run read is not the published one
 ====  ===========================================================================
 
 **A run on a code version** (``sim run --code``, ADR 0050; its ``simulation.json`` carries ``code`` and no
@@ -87,7 +89,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
-from . import assets, fetch, sim, spec
+from . import assets, fetch, needed, sim, spec
 from . import code as wbm_code
 from .errors import OpenghmError
 
@@ -100,6 +102,7 @@ EXIT_OTHER_BYTES = 4
 EXIT_NO_CREDENTIALS = 5
 EXIT_UPLOAD_FAILED = 6
 EXIT_VERIFY_FAILED = 7
+EXIT_INPUT_CHANGED = 8
 
 #: Top-level directories of the base that are not copied: the ones the run replaces
 #: (``wbm_init/``, ``wbm_output/``, ``WBM_run_state/``), a spool, and the input a
@@ -332,6 +335,9 @@ class Run:
     exit_code: Optional[int]
     #: ``simulation.json``'s ``code`` (``name``, ``version``, ``treeHash``) of a run on a code version.
     code: Optional[dict] = None
+    #: Where the run read each of ``model_inputs``, in the same order (``simulation.json``'s
+    #: ``model_input_paths``); empty when the record does not say.
+    model_input_paths: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -387,7 +393,8 @@ def read_run(run_dir: str) -> Run:
         raise PublishError(f"the run's base snapshot {base_id!r} is not a published id "
                            "(64 lowercase hex): only a run of a published snapshot can be published")
     init, ids, exit_code = _init_inputs_exit(path, rec)
-    return Run(path=path, sim_id=sim_id, base_id=base_id, init=init, model_inputs=ids, exit_code=exit_code)
+    return Run(path=path, sim_id=sim_id, base_id=base_id, init=init, model_inputs=ids, exit_code=exit_code,
+               model_input_paths=_input_paths(rec, ids))
 
 
 def _sim_id(rec: dict) -> str:
@@ -408,6 +415,13 @@ def _init_inputs_exit(path: str, rec: dict) -> Tuple[str, List[str], Optional[in
     return init, list(ids), code if isinstance(code, int) else None
 
 
+def _input_paths(rec: dict, ids: List[str]) -> List[str]:
+    paths = rec.get("model_input_paths")
+    if isinstance(paths, list) and len(paths) == len(ids) and all(isinstance(p, str) and p for p in paths):
+        return list(paths)
+    return []
+
+
 def _read_code_run(path: str, rec: dict, code: dict) -> Run:
     """A run on a code version (``sim run --code``): no base snapshot, its ``code`` instead."""
     missing = [k for k in ("simulation_id", "init", "model_inputs") if not rec.get(k)]
@@ -420,7 +434,7 @@ def _read_code_run(path: str, rec: dict, code: dict) -> Run:
                            "(name wbm, a version and a 64-hex treeHash)")
     init, ids, exit_code = _init_inputs_exit(path, rec)
     return Run(path=path, sim_id=_sim_id(rec), base_id=None, init=init, model_inputs=ids, exit_code=exit_code,
-               code={"name": name, "version": version, "treeHash": tree})
+               code={"name": name, "version": version, "treeHash": tree}, model_input_paths=_input_paths(rec, ids))
 
 
 def read_base(anon: Anon, base_id: str) -> Base:
@@ -856,7 +870,57 @@ def build_plan(run: Run, base: Union[Base, CodeSource], meta: dict, snapshot_id:
                 sums_bytes=sums_bytes, metadata_bytes=metadata_bytes, notes=notes)
 
 
-def prepare(run_dir: str, metadata_path: str, snapshot_id: str, base_url: str, workdir: str) -> Plan:
+def _run_needs(run: Run) -> needed.Needed:
+    """What the run needed, from the inits in its ``wbm_init/`` (its own, and the dataset copies it made)."""
+    root = os.path.join(run.path, "wbm_init")
+    texts: Dict[str, str] = {}
+    for here, _dirs, names in os.walk(root):
+        for name in names:
+            if name.endswith(".init"):
+                full = os.path.join(here, name)
+                with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                    texts[os.path.relpath(full, root)] = fh.read()
+    # the snapshot's other run inits lie there too and are no part of this run: only descriptors count
+    copies = [t for rel, t in texts.items() if rel != os.path.normpath(run.init) and "File_Path" in t]
+    return needed.for_run(texts.get(os.path.normpath(run.init), ""), copies, run.model_input_paths)
+
+
+def check_inputs(run: Run, anon: Anon, jobs: int = 4) -> List[str]:
+    """Hash the cached files of the model inputs that the run needed (:mod:`openghm.needed`) against the
+    published ``SHA256SUMS``.
+
+    A file that differs is a :class:`PublishError` (exit 8), and the note its fetch keeps is deleted, so the
+    next fetch hashes that input and downloads the file again. A file that is no longer there (scratch
+    deletes what is not used) cannot be checked: the notes returned say how many.
+    """
+    if not run.model_input_paths:
+        return [f"{sim.SIDECAR_NAME} does not say where the run read its model inputs: they were not checked"]
+    notes, problems = [], []
+    needs = _run_needs(run)
+    for mid, path in zip(run.model_inputs, run.model_input_paths):
+        if not os.path.isdir(path):
+            notes.append(f"model input {mid} is no longer at {path}: it was not checked")
+            continue
+        sums = fetch.parse_sums(anon.get(f"model-inputs/{mid}/{SUMS_NAME}").decode("utf-8"))
+        sums = {rel: sha for rel, sha in sums.items() if needs.needs(rel)}
+        changed, missing = fetch.check_tree(path, sums, jobs=jobs)
+        if changed:
+            problems += [f"{mid}/{rel}" for rel in changed]
+            try:
+                os.remove(fetch.verified_path(path))
+            except OSError:
+                pass
+        if missing:
+            notes.append(f"model input {mid}: {len(missing)} of the {len(sums)} files the run needed are no longer in {path} "
+                         "and were not checked")
+    if problems:
+        raise PublishError("the run may have read model input files that are not the published ones; run it again "
+                           f"(the next fetch replaces them):\n{_problems(problems)}", EXIT_INPUT_CHANGED)
+    return notes
+
+
+def prepare(run_dir: str, metadata_path: str, snapshot_id: str, base_url: str, workdir: str,
+            jobs: int = 4) -> Plan:
     """Read, check and plan. Raises :class:`PublishError` before anything is written anywhere."""
     run = read_run(run_dir)
     if run.base_id is not None and snapshot_id == run.base_id:
@@ -875,6 +939,7 @@ def prepare(run_dir: str, metadata_path: str, snapshot_id: str, base_url: str, w
     problems, notes = check_output(run)
     if problems:
         raise PublishError(f"the run's output is incomplete:\n{_problems(problems)}", EXIT_OUTPUT_INCOMPLETE)
+    notes += check_inputs(run, Anon(base_url), jobs)
     plan = build_plan(run, source, meta, snapshot_id, workdir)
     plan.notes = notes + plan.notes
     return plan
@@ -1067,7 +1132,7 @@ def publish(
     snapshot_id = snapshot_id or new_snapshot_id()
 
     with tempfile.TemporaryDirectory(prefix="openghm-publish-") as workdir:
-        plan = prepare(run_dir, metadata_path, snapshot_id, base_url, workdir)
+        plan = prepare(run_dir, metadata_path, snapshot_id, base_url, workdir, jobs)
         for note in plan.notes:
             out(f"note: {note}")
         anon = Anon(base_url)
