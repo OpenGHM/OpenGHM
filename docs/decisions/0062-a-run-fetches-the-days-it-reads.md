@@ -55,8 +55,12 @@ Counted on the published snapshots and the bucket's listing, 2026-12-29:
   `needed.py`.
 - The first row was run on Anvil (SLURM 23112745, 2026-12-30, one parameter changed): 39 s from the job's start to WBM's,
   hashing the 1,624 files for the first time, against 11 min 46 s before (SLURM 23057844). WBM ran all its days and
-  exited 0. That cache still held the whole climate input from earlier jobs, so the run does not show that WBM needs none
-  of the files left out: that rests on the reading of its source. The download was not timed there either.
+  exited 0. That cache still held the whole climate input from earlier jobs, and the download was not timed there.
+- That WBM needs none of the files left out was tested off Anvil on 2026-12-31, on a cache with only what is fetched and
+  every path WBM asked for logged. `fc66a2cd…` (23.9.0, 2000 to 2001) asked for 1,462 daily files, and one month of the
+  Wyoming setups for 62 each (22.1.1 without glaciers and irrigation, 26.10.0 without irrigation): none of them was one left out. The first
+  run's monthly and yearly output equals the published one in every cell. With one needed day removed WBM stops with an
+  error.
 
 ## Alternatives
 

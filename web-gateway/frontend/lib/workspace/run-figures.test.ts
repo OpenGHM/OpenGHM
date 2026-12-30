@@ -31,7 +31,7 @@ const ready = (compute: ComputeEstimate | null): DraftChecksState => ({
   filesChecked: true,
   compute,
 });
-const spool = (state: "cached" | "partial" | "none" | "unknown"): SpoolCheckState => ({
+const spool = (state: "cached" | "partial" | "none" | "unlisted" | "unknown"): SpoolCheckState => ({
   status: "ready",
   check: { state, variant: null, needed: null, missing: null, years: null, checked_at: "2026-12-03T10:00:00Z" },
 });
@@ -83,6 +83,7 @@ describe("runFigures", () => {
     expect(cached.time).not.toContain("–");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("partial")).cache).toBe("Partly cached");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("none")).cache).toBe("Not cached yet");
+    expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("unlisted")).cache).toBe("Some cached");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), spool("unknown")).cache).toBe("Not checked");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), { status: "pending" }).cache).toBe("Checking…");
     expect(runFigures(local(8), ctx, recommended, ready(ESTIMATE), { status: "failed" }).cache).toBe("Not checked");

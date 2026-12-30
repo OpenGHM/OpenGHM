@@ -412,12 +412,16 @@ export type SpoolDisplay = SpoolCheck | "pending" | "unavailable" | null;
 /** Said where the cache check could not answer, instead of what the cache would have changed. */
 export const SPOOL_UNAVAILABLE_NOTE = "Could not check Anvil's input cache now, so it is not known whether the shorter time applies. Submit checks again.";
 
+/** Said where the cache holds days an earlier run of the same inputs built, and no published list says how many there
+ *  should be. */
+export const SPOOL_UNLISTED_NOTE = "An earlier run left some of these inputs' days in the cache. If all are there, the shorter time applies; the run builds any that are missing";
+
 /** The time of an estimate and the lines said beside it, once the cache's state is known (ADR 0049).
  *  `spool` is the answer of `POST .../spool-check`, "pending" while it is asked, null (or absent)
  *  when there is none: any of those, and `unknown`, show the range of `describeEstimateRange`.
  *  `cached` shows the *again* time alone (the range's shorter end; the first time when the estimate
  *  has none), `none` and `partial` the *first* time alone. Never what SLURM is asked: that stays the
- *  first run's walltime (`describeEstimateWalltime`). */
+ *  first run's walltime (`describeEstimateWalltime`). `unlisted` keeps the range and says why. */
 export function describeEstimateWithCache(
   estimate: ComputeEstimate,
   spool: SpoolDisplay | undefined
@@ -439,6 +443,8 @@ export function describeEstimateWithCache(
       return { time: first, notes: ["The first run of these inputs builds its days"] };
     case "partial":
       return { time: first, notes: ["Part of this draft's days are cached; the first run builds the rest"] };
+    case "unlisted":
+      return { time: range, notes: [SPOOL_UNLISTED_NOTE] };
     default:
       return { time: range, notes: rangeNotes };
   }

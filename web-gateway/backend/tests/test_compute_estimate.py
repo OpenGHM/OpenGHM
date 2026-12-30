@@ -190,6 +190,46 @@ def test_dates_stepped_through_again_cost_the_cached_rate_only():
     assert cold(REF_DAYS, None).time_seconds > once  # unknown: every day is a new date
 
 
+def test_a_draft_whose_spool_nobody_published_counts_building_it():
+    # the v2 CONUS snapshot: 10:26 with the published spool downloaded, 9:14 cached; a run that built its own took
+    # 17:32 (SLURM 23112745)
+    period = {"start": "2000-01-01", "end": "2001-12-31"}
+    first = {**FIRST, "period": period, "simulatedDays": 1096, "elapsedWalltime": "10:26"}
+    snap = {"simulation": {"recommendedCompute": {"measured": {"first": first, "again": {**first, "elapsedWalltime": "9:14"}}}}}
+    published = ce.estimate(snap, ce.DraftShape(1096, distinct_days=731))
+    built = ce.estimate(snap, ce.DraftShape(1096, distinct_days=731, new_spool=True))
+    assert published.time_seconds == 626
+    assert built.time_seconds == pytest.approx(554 + 0.65 * 731, abs=1)
+    assert built.time_seconds_again == published.time_seconds_again == 554
+    # an entry whose own difference is larger keeps it
+    ours = with_again(with_reference())
+    assert ce.estimate(ours, ce.DraftShape(366, reference_run_days=REF_DAYS, distinct_days=366, new_spool=True)).time_seconds == cold(366, 366).time_seconds
+
+
+@pytest.mark.parametrize("parameters, ids, new", [
+    ({}, None, False),
+    ({"custom_params": {"wbmParam.infiltrFrac": "0.55", "Spinup.Loops": "2", "MT_Code_Name.File_Size": "month"}}, ["b", "a"], False),
+    ({"custom_params": {"MT_Precip.Primary": "x.init"}}, None, True),
+    ({"custom_params": {"Routing": "LRR"}}, None, True),
+    ({}, ["a", "c"], True),
+])
+def test_what_gives_a_draft_a_spool_of_its_own(parameters, ids, new):
+    given = JobParameters(temporal_range_start="2000-01-01", temporal_range_end="2000-12-31", **parameters)
+    assert ce.changes_spool(given, ids, ["a", "b"]) is new
+
+
+def test_the_keys_that_keep_a_spool_are_the_toolkits():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[3] / "packages/openghm/src/openghm/spool.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    value = next(n.value for n in tree.body if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "STRIPPED_KEYS")
+    keys = ast.literal_eval(value)
+    assert set(keys) == {"", "MT_Code_Name"}
+    assert set(keys[""]) == ce.SPOOL_FREE_KEYS and set(keys["MT_Code_Name"]) == ce.SPOOL_FREE_CODE_NAME_KEYS
+
+
 def test_the_cold_term_needs_an_again_entry_of_the_same_run():
     line = ce.estimate(with_reference(), ce.DraftShape(366, reference_run_days=REF_DAYS, distinct_days=366))
     assert line.time_seconds == pytest.approx(941, abs=1)

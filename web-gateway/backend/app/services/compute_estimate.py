@@ -14,7 +14,8 @@ rate `p = (E_ref - E) / (D_ref - D)`, fixed cost `F = max(0, E - p * D)`, `time_
 Without that second point it is `E * d / D`. That line is a cached rate (the reference run reads
 its later spin-up loops from the spool its first pass built), so with a `measured.again` entry of
 the same period a first run is at least the same line through `again` plus `(E - E_again) / u_e`
-for each of the draft's `u` new dates (`_cold_seconds`).
+for each of the draft's `u` new dates (`_cold_seconds`), and a draft whose inputs nobody has published as spool
+counts at least `BUILD_SECONDS_PER_NEW_DATE` for each.
 
 and a run that post-processes adds the snapshot's `postProcessingWalltime` to `T`. The request is
 `cores = max(1, ceil(1.25 * R / 1896 MiB))` (the draft's own cores when set and larger) and a
@@ -55,6 +56,16 @@ from app.services import job_script
 SECONDS_PER_CELL_DAY = 3.7e-5
 #: Bytes more per cell: (34.0 GB - 2.0 GB) / 2,234,851 = 14.3 KB, with KB = 1000 bytes.
 BYTES_PER_CELL = 14.3e3
+#: What building one new date's spool takes at least, in seconds, when nobody has published the draft's inputs as WBM
+#: spool: `measured.first` may be a run that downloaded a published one, which costs far less. Measured on the v2 CONUS
+#: snapshot (186,615 cells, precipitation and temperature a day, 731 dates): 331 s more than the cached run on
+#: 2026-10 (SLURM 21652124 against 21652123) and about 470 s on 2026-12-30 (SLURM 23112745), taken as 0.65 s a date.
+#: A larger network or more daily datasets cost more; the entry's own difference is used where it is the larger.
+BUILD_SECONDS_PER_NEW_DATE = 0.65
+#: The init's top-level keys that leave a run on its snapshot's spool: the toolkit's `spool.STRIPPED_KEYS` and spin-up
+#: keys (a test holds the two together). `MT_Code_Name` only for these of its keys.
+SPOOL_FREE_KEYS = frozenset({"ID", "Comment", "Project", "Output_dir", "Output_vars", "PostProcessing", "spool_dir", "wbmParam"})
+SPOOL_FREE_CODE_NAME_KEYS = frozenset({"MT_ID", "Output_dir", "Run_Start", "Run_End", "File_Size", "spool_dir"})
 #: Anvil's `shared` partition grants at most this much memory with each core.
 MEMORY_PER_CORE_BYTES = 1896 * 1024 * 1024
 MEMORY_HEADROOM = 1.25
@@ -200,6 +211,9 @@ class DraftShape:
     #: The draft's dates that WBM steps through for the first time in its run (`cross_rules.distinct_days`):
     #: those a first run builds its spool days for. None when they cannot be told: then every simulated day.
     distinct_days: int | None = None
+    #: Whether the draft changes what WBM's spool is made from (`changes_spool`), so that its days are on S3 for no
+    #: one and the run builds them, unless an earlier run of the same settings left them in the cache.
+    new_spool: bool = False
 
 
 @dataclass(frozen=True)
@@ -326,7 +340,8 @@ def _cold_seconds(
     """A first run as its two costs (ADR 0048 section 3): what the run takes with its spool in the cache (the
     `measured.again` line through the reference run), plus, for each date the draft steps through for the first
     time, what building that date's spool cost the measured first run: `(E_first - E_again) / u` over the `u`
-    dates the two measured runs stepped through. A later spin-up loop and a run day inside the spin-up add
+    dates the two measured runs stepped through, at least `BUILD_SECONDS_PER_NEW_DATE` for a draft whose spool
+    nobody has published (`shape.new_spool`). A later spin-up loop and a run day inside the spin-up add
     nothing: their days are built once. None when there is no `again` entry of the same period and days."""
     first, again = measured_first(snapshot), measured_again(snapshot)
     if first is None or again is None:
@@ -342,6 +357,8 @@ def _cold_seconds(
     if entry_distinct is None:
         return None
     per_new_day = max(0.0, (first_elapsed - again_elapsed) / entry_distinct)
+    if shape.new_spool:
+        per_new_day = max(per_new_day, BUILD_SECONDS_PER_NEW_DATE)
     new_days = shape.distinct_days if shape.distinct_days is not None else days
     warm = _total_time(snapshot, again_elapsed, entry_days, days, shape, extra_seconds)
     return warm + per_new_day * min(new_days, days)
@@ -420,7 +437,7 @@ def estimate(
     extra = job_script.post_processing_walltime(dict(snapshot)) if post_processing else None
     extra_seconds = job_script.parse_slurm_time(extra) if extra is not None else 0
     time = _total_time(snapshot, elapsed, reference_days, days, shape, extra_seconds)
-    if days > reference_days:
+    if days > reference_days or shape.new_spool:
         cold = _cold_seconds(snapshot, elapsed, shape, days, extra_seconds)
         if cold is not None:
             time = max(time, cold)
@@ -465,6 +482,24 @@ def _cells_of(path: str | None, ids: Sequence[str], documents: Mapping[str, dict
     return cells if isinstance(cells, int) and cells > 0 else None
 
 
+def changes_spool(parameters, model_input_ids: Sequence[str] | None, linked: Sequence[str]) -> bool:
+    """Whether the draft's run has another spool than its snapshot's: a list of model inputs that is another set, a
+    dataset copy, or an edit of an init key the toolkit's spool variant hashes. The period, the outputs, the spin-up
+    and WBM's coefficients (`wbmParam`) are none of those."""
+    if model_input_ids and set(model_input_ids) != set(linked):
+        return True
+    if parameters.forks:
+        return True
+    for key in parameters.custom_params or {}:
+        top, _, rest = key.partition(".")
+        if top in SPOOL_FREE_KEYS or re.fullmatch(r"spinup(_.*)?", top, re.IGNORECASE):
+            continue
+        if top == "MT_Code_Name" and rest in SPOOL_FREE_CODE_NAME_KEYS:
+            continue
+        return True
+    return False
+
+
 async def draft_shape(
     snapshot: dict,
     snapshot_id: str,
@@ -488,12 +523,13 @@ async def draft_shape(
     distinct = cross_rules.distinct_days(cross_rules.Ctx(run, run.values))
     own = cross_rules.effective_run(snapshot, loaded, job_script.snapshot_defaults(snapshot))
     ref_days = cross_rules.simulated_days(cross_rules.Ctx(own, own.values))
+    linked = list(model_input.linked_ids(snapshot))
+    new_spool = changes_spool(parameters, model_input_ids, linked)
     own_path = loaded.values.get("Network") if isinstance(loaded.values.get("Network"), str) else None
     chosen = (parameters.custom_params or {}).get("Network")
     path = chosen if isinstance(chosen, str) and chosen else own_path
     if not own_path or not path or path == own_path:
-        return DraftShape(days, reference_run_days=ref_days, distinct_days=distinct)
-    linked = list(model_input.linked_ids(snapshot))
+        return DraftShape(days, reference_run_days=ref_days, distinct_days=distinct, new_spool=new_spool)
     draft_ids = list(model_input_ids or linked)
     documents: dict[str, dict] = {}
     for mi_id in dict.fromkeys([*linked, *draft_ids]):
@@ -507,6 +543,7 @@ async def draft_shape(
         same_network=False,
         reference_run_days=ref_days,
         distinct_days=distinct,
+        new_spool=new_spool,
     )
 
 

@@ -172,7 +172,7 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm sim run [PATH]` | `singularity`/`docker` WBM run | **local, foreground, no SLURM**; same snapshot mechanism as `submit`; `--model-input ID` (repeatable, ordered) runs with those model inputs instead of the snapshot's; `--cores N`; `--test` is WBM's `-test` (one time step, no output) on a fresh spool, a check that the init starts (ADR 0057); `--code wbm/<version>` runs a fetched code version with no snapshot (ADR 0050, see [Simulations](#simulations-openghm-sim)) |
 | `openghm sim submit [PATH]` | `sbatch` + `singularity` WBM run | snapshot folder (default cwd) w/ `metadata.json`; split-mount; `--spool cache\|fresh` (default `cache`); writes `simulation.json` |
 | `openghm spool variant [PATH]` | `perl` in the pinned image | print a snapshot's spool variant and what it is made of, as JSON (`--init`, `--changes`, `--model-input ID`) |
-| `openghm spool has [PATH]` | `perl` in the pinned image, anonymous HTTPS | print whether the spool cache holds what the run would read (`spool variant`'s options): `variant`, `years`, `needed` and `missing` (files) and `state` `cached`, `partial`, `none` or `unknown` (the S3 listing is empty or fails); uses `prepare`'s own selection, writes nothing and runs no WBM (ADR 0049) |
+| `openghm spool has [PATH]` | `perl` in the pinned image, anonymous HTTPS | print whether the spool cache holds what the run would read (`spool variant`'s options): `variant`, `years`, `needed` and `missing` (files) and `state` `cached`, `partial`, `none`, `unlisted` (nothing published, some days left by an earlier run) or `unknown` (the S3 listing fails); uses `prepare`'s own selection, writes nothing and runs no WBM (ADR 0049) |
 | `openghm spool prune [--dry-run]` | `myquota` | delete the least recently used years of the spool cache when scratch is nearly full (`--high`, `--low`, `--json`); `--all` deletes every unit no running simulation holds, whatever the quota says |
 | `openghm spool status [--json]` | `myquota` | print the scratch quota (files and bytes) and what the spool cache holds per variant, with the unexpired leases; deletes nothing |
 | `openghm output inventory <work dir>\|--snapshot <id>` | h5py (extra `output`) | describe a run's WBM output: the files and years that exist, each variable with its units and display settings, the grid; see [Reading output](#reading-output-openghm-output) |
@@ -811,11 +811,13 @@ The seven per-key options this replaces (`--run-start`, `--run-end`, `--output-v
   model input's `SHA256SUMS` that has it) and the run's final init as `perl` in the image evaluates it, minus
   what only names or times the run (`ID`, `Comment`, `Project`, `Output_vars`,
   `Output_dir`, `PostProcessing`, `spool_dir`, `MT_Code_Name.{MT_ID,Run_Start,Run_End,File_Size}`,
-  the spinup; `STRIPPED_KEYS` in `openghm/spool.py`). A different image, model code,
+  the spinup) and WBM's coefficients (`wbmParam`), which are used on what a day's file gives and never in
+  making it (`STRIPPED_KEYS` in `openghm/spool.py`). `PUBLISHED_IDS` there keeps the published spools under the
+  ids they were published as. A different image, model code,
   network file, dataset, patch value or projection is a different variant, a different
-  period, spinup, variable list, ID or output directory is not. `openghm spool variant
+  period, spinup, variable list, coefficient, ID or output directory is not. `openghm spool variant
   <snapshot>` prints it and its inputs; `openghm spool has <snapshot>` tells whether the cache
-  already holds the days that run would read (`cached`, `partial`, `none`; `unknown` when nothing is published).
+  already holds the days that run would read (`cached`, `partial`, `none`; `unlisted` when nothing is published and an earlier run left some days; `unknown` when S3 does not answer).
   Before WBM starts the run **fills** the cache from the bucket's
   `spools/<input set id>/<network>/<variant>/` (anonymous HTTPS, only the days from
   the spinup start to the year after the run end that the cache lacks; an empty

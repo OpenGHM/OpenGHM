@@ -10,6 +10,7 @@ import {
   describeEstimateRange,
   describeEstimateWithCache,
   SPOOL_UNAVAILABLE_NOTE,
+  SPOOL_UNLISTED_NOTE,
   spoolForDisplay,
   estimateBasisLabel,
   ESTIMATE_RANGE_NOTE,
@@ -412,7 +413,7 @@ describe("the estimate (ADR 0048)", () => {
 
   it("refines the range by what the cache holds (ADR 0049)", () => {
     const e = { ...ESTIMATE, estimated_seconds_again: 9000 };
-    const check = (state: "cached" | "partial" | "none" | "unknown") => ({
+    const check = (state: "cached" | "partial" | "none" | "unlisted" | "unknown") => ({
       state,
       variant: "v",
       needed: 10,
@@ -431,6 +432,10 @@ describe("the estimate (ADR 0048)", () => {
     expect(describeEstimateWithCache(e, check("partial"))).toEqual({
       time: "4 h 30 min",
       notes: ["Part of this draft's days are cached; the first run builds the rest"],
+    });
+    expect(describeEstimateWithCache(e, check("unlisted"))).toEqual({
+      time: "2 h 30 min – 4 h 30 min",
+      notes: [SPOOL_UNLISTED_NOTE],
     });
     const range = { time: "2 h 30 min – 4 h 30 min", notes: [`Note: ${ESTIMATE_RANGE_NOTE}.`] };
     // asked but not answered (state unknown, or the request failed): says so, not the static range note

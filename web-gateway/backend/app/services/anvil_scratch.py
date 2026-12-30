@@ -143,7 +143,7 @@ async def clear_spool_cache(*, dry_run: bool) -> SpoolCacheClearResponse:
         ) from exc
 
 
-_SPOOL_STATES = ("cached", "partial", "none", "unknown")
+_SPOOL_STATES = ("cached", "partial", "none", "unlisted", "unknown")
 #: The changes file is written here by the command that uses it, then removed with its directory.
 _CHANGES_PATH = '"$D/changes.json"'
 

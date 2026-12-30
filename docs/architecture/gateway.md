@@ -1281,7 +1281,10 @@ once; the same string is `sbatch --time` and `sim run --walltime`:
   shorter; it informs the display, and asks SLURM for something only through a submit's own spool
   check (below); `basis` says whether it is
   `measured`, `scaled_network` (a larger network), `network_not_larger` (another network with no more cells: the measured run is kept, never scaled down) or `network_not_estimated` (another network whose cells are not
-  recorded);
+  recorded). A draft that changes what the spool is made from (`compute_estimate.changes_spool`: a dataset, a module, a
+  dataset copy or the set of model inputs, but not the period, the outputs or WBM's coefficients) counts at least
+  `BUILD_SECONDS_PER_NEW_DATE` (0.65 s) for each date it steps through first, since the measured first run may have
+  downloaded a published spool;
 - a submit of a snapshot with a usable `measured.again` asks the toolkit once more, fresh (ADR 0049
   section 4: `spool_check.check(fresh=True)`, at most 20 s, soft), whether the cache holds the
   draft's days; on `cached` it asks `1.8 × estimated_seconds_again` plus the same 15 minutes (`resolve_compute(again=True)`,
@@ -1614,14 +1617,14 @@ to the same reading on the fixture inits. A signed-in user may ask (`repository:
 
 The Run panel then asks whether the draft's spool is in the toolkit's cache ([ADR 0049](../decisions/0049-review-tells-whether-the-drafts-spool-is-cached.md)):
 `POST /repository/datasets/{id}/spool-check` takes the checks' body and returns `state`
-(`cached`, `partial`, `none`, `unknown`), `variant`, `needed`, `missing`, `years` and `checked_at`.
+(`cached`, `partial`, `none`, `unlisted`, `unknown`), `variant`, `needed`, `missing`, `years` and `checked_at`.
 It writes the draft's changes file (the one a submit writes, `jobs.run_changes`) to a `mktemp -d`
 directory on Anvil and runs `openghm spool has` over SSH (`anvil_scratch.spool_has`, 20 s), and
 reads every failure (Anvil not set up, unreachable, a toolkit error, a snapshot not on Anvil) as
 `unknown` with status 200. Answers are kept 5 minutes per (dataset, changes, model inputs);
 each user may make 6 calls a minute, then 429 `rate_limited`. The page asks once per draft body after
 the estimate renders and never holds Submit (the Run panel's "Input cache" row says the answer): `cached` shows the *again* time, `none` and `partial`
-the *first* time, `unknown` and a pending answer the range. The request to SLURM is the *first* one
+the *first* time, `unlisted` (nobody published these inputs' days, and an earlier run left some in the cache), `unknown` and a pending answer the range. The request to SLURM is the *first* one
 whatever the answer.
 
 **How a job ends** ([ADR 0026](../decisions/0026-how-a-job-verdict-is-reached.md)).

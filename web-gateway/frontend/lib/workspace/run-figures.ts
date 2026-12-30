@@ -71,6 +71,8 @@ export function runFigures(
             ? "Cached"
             : cached.state === "partial"
               ? "Partly cached"
+              : cached.state === "unlisted"
+                ? "Some cached"
               : "Not cached yet",
   };
 }

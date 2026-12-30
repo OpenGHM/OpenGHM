@@ -456,7 +456,7 @@ runs as several jobs, each continuing from WBM's last saved state
 the Global snapshot's `111:30:00` is such a run.
 
 The walltime has to cover a draft's run, not only the snapshot's own: a draft
-that changes a parameter gets a spool variant the cache does not hold, and WBM
+that changes a dataset or a module gets a spool variant the cache does not hold, and WBM
 builds that spool as it runs. The v2 snapshot's `20:00` is set from that case.
 On one core, its period took 9 min 49 s with every cache warm, 11 min 52 s
 with empty caches (the published spool downloaded), and 15 min 20 s with

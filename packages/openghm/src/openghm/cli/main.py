@@ -818,8 +818,9 @@ def spool_has_cmd(**p) -> None:
 
     Builds the run as `spool variant` does, lists the variant's S3 prefix and tests
     the days `spool prepare` would take against the cache: `variant`, `years`, `needed`
-    and `missing` (files) and `state` (cached, partial, none, or unknown when the
-    listing is empty or fails). Writes nothing and runs no WBM.
+    and `missing` (files) and `state` (cached, partial, none, unlisted when nothing is
+    published and an earlier run left some days, or unknown when the listing fails).
+    Writes nothing and runs no WBM.
     """
     result = _spool_run_result(p, lambda plan: has(plan))
     click.echo(json.dumps(result, indent=2, sort_keys=True))

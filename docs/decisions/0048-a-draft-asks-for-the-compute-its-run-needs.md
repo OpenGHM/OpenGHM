@@ -108,7 +108,13 @@ known before the job starts. Shown and asked for:
   has an `again` entry of the same period, a first run is at least the `again` line plus
   `(E − E_again) / u_e` for each date the draft steps through for the first time (the union of its
   spin-up and its run; `u_e` the entries' period): a later spin-up loop and a run day inside the
-  spin-up add nothing. On another network it adds
+  spin-up add nothing.
+  *Amended 2026-12-31:* a `first` entry may be a run that downloaded a published spool, which costs far less than
+  building one. The v2 snapshot's is 10:26 (9:14 again), and a draft of it that had to build took 17:32 (SLURM
+  23112745, about 470 s for 731 dates, on a one-coefficient change). WBM's coefficients no longer change the spool
+  variant (they never change its files), and a draft that changes what the files are made from counts at least
+  0.65 s a new date. That floor is measured on one network with two daily datasets; an entry whose own difference
+  is larger keeps it. On another network it adds
   3.7e-5 s per cell of difference per simulated day, and never goes below the snapshot's own.
 - **Memory.** The entry's `maxRss`; on another network plus 14.3 KB per cell of difference,
   and never below the snapshot's own.

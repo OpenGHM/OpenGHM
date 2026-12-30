@@ -1202,9 +1202,10 @@ class DraftChecksRequest(BaseModel):
 class SpoolCheckResponse(BaseModel):
     """Whether the toolkit's spool cache on Anvil holds the days of a draft's run (ADR 0049), as of
     `checked_at`. A convenience of the display, not a decision: it is `unknown` whenever Anvil could not
-    say, never an error."""
+    say, never an error. `unlisted`: nobody has published these inputs' days, and the cache holds some an
+    earlier run built, so whether it holds all of them cannot be told."""
 
-    state: Literal["cached", "partial", "none", "unknown"]
+    state: Literal["cached", "partial", "none", "unlisted", "unknown"]
     #: The spool variant's id (the toolkit's `spool has`).
     variant: str | None = None
     #: Files the run needs and files of those the cache lacks.

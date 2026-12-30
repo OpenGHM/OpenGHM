@@ -48,8 +48,11 @@ prints JSON: `variant`, `years`, `needed` and `missing` (counts of files), and `
 |---|---|
 | `cached` | `needed` is non-empty, `missing` is 0, and the `glAreaFrac.tif` the run uses, if any, is present |
 | `partial` | some of `needed` is in the cache, or all of it is and the run's `glAreaFrac.tif` (never on S3; the run builds it) is not: `missing` is then 0 |
-| `none` | none of it is |
-| `unknown` | the S3 listing is empty, fails, or holds nothing the run needs (the variant was never published; the run builds its days) |
+| `none` | none of it is, or nothing the run needs is published and the cache has none of it either: the run builds its days |
+| `unlisted` | nothing the run needs is published, and the cache holds some days an earlier run built; without a published list, whether that is all of them cannot be told |
+| `unknown` | the S3 listing fails |
+
+*Amended 2026-12-31:* an empty listing was `unknown` too, which the wizard showed as a check that had failed.
 
 The gateway gives every toolkit command `--json`, so `spool variant` and `spool has` accept it (the output is JSON either way). It uses `prepare`'s own functions, so it cannot disagree with what the job will do. It writes
 nothing and runs no WBM.
@@ -73,7 +76,7 @@ the page never waits for it:
 The period it sends includes the draft's spin-up start. With the answer in: `cached` shows the
 *again* time alone ("this draft's days are in the cache"), `none` and `partial` the *first* time
 alone ("the first run of these inputs builds its days", with the missing years for `partial`),
-`unknown` or no answer the range of ADR 0048. Review's own request to SLURM
+`unlisted`, `unknown` or no answer the range of ADR 0048, each with its reason. Review's own request to SLURM
 stays the *first* walltime; only a submit that finds the cache holding the days asks less (section 4).
 
 ### 4. Submit asks the again time when the cache holds the draft's days
@@ -86,7 +89,7 @@ changes file and model-input list the job is about to write:
 
 - `cached` -> `--time` and `sim run --walltime` (one string, `resolve_compute(..., again=True)`) are
   `ceil(1.8 x time_seconds_again)` plus the 15 minutes every job has for its fetch (ADR 0048), at most one job's limit (`ComputeEstimate.walltime_again`). Any
-  other state (`partial`, `none`, `unknown`) keeps the *first* walltime.
+  other state (`partial`, `none`, `unlisted`, `unknown`) keeps the *first* walltime.
 - It fails soft and waits at most 20 s (the toolkit's own limit): a failure, a timeout or any
   exception is read as not cached, logged as a warning, and never fails or delays the submit beyond
   that. A snapshot with no `again` figure makes no check at all.

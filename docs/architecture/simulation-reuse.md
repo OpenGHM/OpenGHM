@@ -178,11 +178,14 @@ and what a gateway job passes):
   section 6), laid out inside as WBM lays out its own spool. The variant hashes the image
   the snapshot pins, its model code, the network file and the run's init
   without what only names or times the run (its ID, dates, spinup, output
-  variables and directories). That is coarser than one variant per dataset: a
-  draft that changes a dataset or a model parameter gets a directory of its
+  variables and directories) and without WBM's coefficients (`wbmParam`), which never
+  go into a spool file. That is coarser than one variant per dataset: a
+  draft that changes a dataset or a module gets a directory of its
   own, since the variant hashes the init as the changes file edits it
   (`openghm.spool.STRIPPED_KEYS` lists what is left out). It is exact for a draft's
-  period and variables, and coarser than needed for a parameter that changes no input.
+  period, variables and coefficients, and coarser than needed for another setting that changes no input.
+  A published spool whose id would change while its bytes do not keeps its old id
+  (`openghm.spool.PUBLISHED_IDS`; [s3-layout.md](../reference/s3-layout.md)).
   The same goes for a set that adds an input the warp never reads: it gets a spool of its own,
   coarse and never wrong. The network's sha256 comes from the `SHA256SUMS` of the first linked
   input that has the file.

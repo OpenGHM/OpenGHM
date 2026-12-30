@@ -164,6 +164,8 @@ export function RunComputeTiles({
         ? "Cached"
         : cache && cache.state === "partial"
           ? "Partly cached"
+          : cache && cache.state === "unlisted"
+            ? "Some cached"
           : cache && cache.state === "none"
             ? "Not cached"
             : null;

@@ -46,8 +46,12 @@ model inputs each snapshot links (copied server-side from their earlier keys on 
 listing compared key, size and ETag, anonymous GET 200): their dataset directories, not the
 network-level files (`Cell_Table.dat`, the reservoir tifs, `glAreaFrac`), under the variant
 `openghm spool variant` gives the snapshot at its defaults, every key public-read. The variant hashes
-the sha256 of every data `.init` the run init names, so regrouping the model inputs
-(which added keys to those files) changed every variant:
+the sha256 of every data `.init` the run init names, so an edit of one of those files gives every
+snapshot that names it another variant, and its published spool is no longer found, without an error:
+each run then builds its days. That is what the corrected climate `End_Date` did from 2026-12-14 until
+`openghm.spool.PUBLISHED_IDS` (2026-12-31), which maps the id the toolkit computes now to the id the files are
+under. After an edit of a model input's `.init`, of a snapshot's code or of its image, `openghm spool variant` of each
+snapshot has to print the id of the table below, or its pair is added there once the bytes are checked:
 
 | Source snapshot | Key prefix | Objects | Size |
 |---|---|---|---|
@@ -60,7 +64,10 @@ toolkit builds for each variant was compared byte for byte with the published fi
 (job 21090183: v2 3,654, Wyoming 11,228, Global 940 files, all identical). Before the 2026-11-22
 copy, the same runs on the old and the regrouped inputs built identical spools (Wyoming, January
 2000: job 22347274, 947 files; the v2 tutorial's published run: job 22347972, 3,656 files), so the
-added `.init` keys change the variant and not the bytes. Inside a variant the tree is
+added `.init` keys change the variant and not the bytes. After the `End_Date` change
+(2026-12-31, the published images off Anvil) every file compared was identical too: one January of Wyoming, 93 files of
+three datasets, and 15 sampled days of the v2 tutorial's three. Global was not built again: it names the same
+`.init` files as Wyoming. `fao_irrEfficiency` is now `irrEfficiency`, which a run builds. Inside a variant the tree is
 WBM's own spool layout, `<dataset ID>[_<patch>]/<date>.dat` with its
 `.dat.hdr`. Nothing uploads to `spools/<input set id>/` from a run yet (open item 10).
 

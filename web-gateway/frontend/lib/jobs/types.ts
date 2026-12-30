@@ -451,9 +451,10 @@ export interface ComputeEstimate {
 
 /** `SpoolCheckResponse` (app/models/job.py), `POST /repository/datasets/{id}/spool-check` (ADR 0049):
  *  whether the toolkit's spool cache on Anvil holds the days of the draft's run, as of `checked_at`.
- *  `cached`: all of them; `partial`: some; `none`: none; `unknown`: Anvil could not say (never an
+ *  `cached`: all of them; `partial`: some; `none`: none; `unlisted`: some an earlier run built, with no
+ *  published list to say whether that is all; `unknown`: Anvil could not say (never an
  *  error). A convenience of the display: it can change before the job starts. */
-export type SpoolState = "cached" | "partial" | "none" | "unknown";
+export type SpoolState = "cached" | "partial" | "none" | "unlisted" | "unknown";
 
 export interface SpoolCheck {
   state: SpoolState;

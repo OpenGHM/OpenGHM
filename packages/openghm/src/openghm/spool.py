@@ -100,6 +100,10 @@ STRIPPED_KEYS: Dict[str, Tuple[str, ...]] = {
         "Output_vars",      # which variables are written; spool files hold inputs
         "PostProcessing",   # aggregates the output after the run
         "spool_dir",        # where the spool is: the cache is it
+        # WBM's coefficients: used on what a day's file gives, never in making it (read in wbm.pl and
+        # RIMS/WBM.pm of 22.1.1, 23.9.0 and 26.10.0). A layer named here is read without a spool, and
+        # outlets_*.dat, whose name carries its settings, is a network-level file and is never cached.
+        "wbmParam",
     ),
     "MT_Code_Name": (
         "MT_ID",            # names the run's output
@@ -113,6 +117,18 @@ STRIPPED_KEYS: Dict[str, Tuple[str, ...]] = {
 #: ``Spinup``, ``Spinup_*`` and ``spinup_state_ID`` (any case) are left out of the variant
 #: too: the spinup is a period, and the state it starts from does not change the inputs.
 _SPINUP_KEY = re.compile(r"^spinup(_.*)?$", re.IGNORECASE)
+
+#: The id the hash gives a published spool now -> the id its files are under on S3 and on Anvil, for a key
+#: that changed while the bytes did not, so that 490 GB keep their keys. These three were published when the
+#: hash took ``wbmParam`` in and the climate ``.init`` files had another ``End_Date`` (and v2's named a copy of
+#: them under ``climate/``); docs/reference/s3-layout.md says how the bytes were checked. A dataset whose
+#: ``Code_Name`` was changed since has another directory name, so a run builds it and never misreads the old one.
+#: An edit of a model input's ``.init``, of the code or of the image gives new ids: add the new pairs then.
+PUBLISHED_IDS: Dict[str, str] = {
+    "8448b1b32c5f9ac0": "3b4b038f99dc07e2",     # 245430de..., Wyoming
+    "72fb034a802ae9c0": "c7e655f5be23947d",     # 4604e608..., Global
+    "3fbbd8b6aadaa65a": "356f8acaa5029d29",     # fc66a2cd..., the v2 CONUS tutorial
+}
 
 #: ``YYYY-MM-DD.dat``: a daily, monthly (``-00`` day), yearly or climatology (year
 #: ``0000``) spool file. ``NNN.dat`` (climate bias, ``_MinMax``) has no date.
@@ -322,7 +338,9 @@ def variant(plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None) -> Varian
       code version, ``sim run --code``, the code's ``treeHash`` instead);
     * the network file's sha256, from the linked model inputs' ``SHA256SUMS``;
     * the run's final init, evaluated by ``evaluator`` (default: :func:`container_evaluator`)
-      without :data:`STRIPPED_KEYS`.
+      without :data:`STRIPPED_KEYS`;
+
+    or, for one published under an older hash, the id it was published as (:data:`PUBLISHED_IDS`).
     """
     init = (evaluator or container_evaluator)(plan)
     if not isinstance(init, dict):
@@ -334,6 +352,7 @@ def variant(plan: SpoolPlan, *, evaluator: Optional[Evaluator] = None) -> Varian
               "init": _strip(init)}
     canonical = json.dumps(inputs, sort_keys=True, separators=(",", ":"))
     vid = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:VARIANT_LENGTH]
+    vid = PUBLISHED_IDS.get(vid, vid)
     return Variant(
         id=vid, dir=os.path.join(plan.cache_root, input_set_id(plan.model_input_ids), network, vid),
         network=network, years=_years(init), inputs=inputs, init=init,
@@ -483,8 +502,11 @@ def has(
       would take from the cache (:func:`glarea_undated`) is in it;
     * ``partial``: some of ``needed`` is in the cache, or all of it is but that ``glAreaFrac.tif``
       is not;
-    * ``none``: ``needed`` is non-empty and none of it is in the cache;
-    * ``unknown``: the listing failed or has nothing the run needs (a variant nobody published).
+    * ``none``: none of ``needed`` is in the cache; or nothing the run needs is published and the
+      cache has nothing of it either, so the run builds every day (``needed`` is then 0);
+    * ``unlisted``: nothing the run needs is published, and the cache holds some files an earlier run
+      built: whether that is all of them cannot be told without the published list;
+    * ``unknown``: the listing failed.
 
     ``lister(base, prefix)`` is :func:`fetch.list_objects` by default (tests pass a fake).
     """
@@ -493,7 +515,7 @@ def has(
     try:
         found = (lister or fetch.list_objects)(plan.s3_base.rstrip("/"), prefix)
     except OpenghmError:
-        found = []
+        return {"variant": v.id, "years": list(v.years), "needed": 0, "missing": 0, "state": "unknown"}
     sizes = {key[len(prefix):]: size for key, size, _etag in found}
     needed = sorted(
         rel for rel in sizes
@@ -501,7 +523,7 @@ def has(
     )
     missing = sum(1 for rel in needed if not os.path.exists(os.path.join(v.dir, *rel.split("/"))))
     if not needed:
-        state = "unknown"
+        state = "unlisted" if any(names for _d, names in selection(v)) else "none"
     elif missing == len(needed):
         state = "none"
     elif missing:

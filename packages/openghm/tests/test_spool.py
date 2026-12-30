@@ -14,6 +14,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -137,6 +138,9 @@ def test_variant_is_16_hex_characters_in_the_cache_layout(tmp_path):
     {"PostProcessing.Forks": "1"},
     {"PostProcessing": None},
     {"spool_dir": "/somewhere/else/"},
+    {"wbmParam.scrPrintScale": "2"},                                    # WBM's coefficients
+    {"wbmParam.infiltrFrac": "0.55"},
+    {"wbmParam": None},
 ], ids=lambda e: next(iter(e)))
 def test_variant_ignores_what_only_names_or_times_the_run(tmp_path, edit):
     plan = _plan(tmp_path)
@@ -149,7 +153,6 @@ def test_variant_ignores_what_only_names_or_times_the_run(tmp_path, edit):
     {"precipFraction": "0.5"},                                          # a patch value
     {"Projection": "epsg:3857"},
     {"Network": "/wbm/data/network/other.asc"},
-    {"wbmParam.scrPrintScale": "2"},
     {"Routing": "LRR"},                                                 # an added setting
 ])
 def test_variant_follows_what_a_spool_file_depends_on(tmp_path, edit):
@@ -158,6 +161,19 @@ def test_variant_follows_what_a_spool_file_depends_on(tmp_path, edit):
     if "Network" in edit:       # the other network needs a line in the model input's sums
         _sums(Path(plan.model_input_paths[0]) / "SHA256SUMS", {f"network/{NET}.asc": _sha("network"), "network/other.asc": _sha("n")})
     assert _vid(plan, init) != _vid(plan)
+
+
+def test_a_variant_published_under_the_older_hash_keeps_its_id_whatever_the_coefficients(tmp_path, monkeypatch):
+    plan = _plan(tmp_path)
+    monkeypatch.setattr(spool, "PUBLISHED_IDS", {_vid(plan): "0123456789abcdef"})
+    v = spool.variant(plan, evaluator=lambda _p: _changed(**{"wbmParam.infiltrFrac": "0.55"}))
+    assert v.id == "0123456789abcdef" and v.dir.endswith("/0123456789abcdef")
+    assert _vid(plan, _changed(Routing="LRR")) != "0123456789abcdef"
+
+
+def test_the_published_ids_are_ids():
+    assert len(set(spool.PUBLISHED_IDS.values())) == len(spool.PUBLISHED_IDS) == 3
+    assert all(re.fullmatch("[0-9a-f]{16}", i) for pair in spool.PUBLISHED_IDS.items() for i in pair)
 
 
 def test_variant_follows_the_network_file(tmp_path):
@@ -1895,18 +1911,22 @@ def test_has_needs_only_the_runs_years_and_what_has_a_header(tmp_path):
     assert _has(plan, lister)["state"] == "cached"       # files outside the years are not asked of the cache
 
 
-def test_has_unknown_when_the_listing_is_empty_fails_or_holds_nothing_needed(tmp_path):
+def test_has_tells_an_unpublished_variant_from_a_listing_that_failed(tmp_path):
     plan = _plan(tmp_path)
-    lister, _v = _lister(plan, [])
+    lister, v = _lister(plan, [])
     got = _has(plan, lister)
-    assert (got["state"], got["needed"], got["missing"]) == ("unknown", 0, 0)
+    assert (got["state"], got["needed"], got["missing"]) == ("none", 0, 0)     # the run builds every day
 
     def failing(base, prefix):
         raise OpenghmError("cannot list")
 
-    assert _has(plan, failing)["state"] == "unknown"
+    assert _has(plan, failing) == {"variant": v.id, "years": [1998, 2002], "needed": 0, "missing": 0, "state": "unknown"}
     lister, _v = _lister(plan, ["Precip/1990-01-01.dat"])          # published, but not for these years
-    assert _has(plan, lister)["state"] == "unknown"
+    assert _has(plan, lister)["state"] == "none"
+    _put(Path(v.dir), "Precip/1990-01-01.dat")                     # cached, but not for these years either
+    assert _has(plan, lister)["state"] == "none"
+    _put(Path(v.dir), "Precip/2000-01-01.dat")                     # an earlier run built it: all of them, or not
+    assert _has(plan, lister)["state"] == "unlisted"
 
 
 def test_has_writes_nothing(tmp_path):
@@ -1952,7 +1972,7 @@ def test_cli_spool_has_prints_json_and_takes_model_input(tmp_path, bucket, monke
     out = CliRunner().invoke(cli, ["spool", "has", str(snap), "--config", cfg, "--json"])
     assert out.exit_code == 0, out.output
     got = json.loads(out.output)
-    assert list(got) == sorted(got) and got["state"] == "unknown" and got["years"] == [1998, 2002]
+    assert list(got) == sorted(got) and got["state"] == "none" and got["years"] == [1998, 2002]
     v = Path(next((tmp_path / "spools" / SET / NET).glob("*"), tmp_path))      # nothing was created
     assert v == tmp_path
     _publish(bucket, spool.Variant(got["variant"], "", NET, (1998, 2002), {}, {}), "Precip/2000-01-01.dat")

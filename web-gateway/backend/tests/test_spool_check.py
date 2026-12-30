@@ -64,7 +64,7 @@ def ask(api, db, snapshots, name="wyoming", headers=HEADERS, ids=None, **paramet
     return api.post(f"/api/v1/repository/datasets/{snapshots[name]}/spool-check", json=body, headers=headers)
 
 
-@pytest.mark.parametrize("state", ["cached", "partial", "none", "unknown"])
+@pytest.mark.parametrize("state", ["cached", "partial", "none", "unlisted", "unknown"])
 def test_each_state_the_toolkit_gives_is_returned_with_when_it_was_checked(api, db, snapshots, remote, state):
     remote.say({**ANSWER, "state": state, "missing": 0 if state == "cached" else 12})
     response = ask(api, db, snapshots)
