@@ -55,7 +55,8 @@ Counted on the published snapshots and the bucket's listing, 2026-12-29:
   `needed.py`.
 - The first row was run on Anvil (SLURM 23112745, 2026-12-30, one parameter changed): 39 s from the job's start to WBM's,
   hashing the 1,624 files for the first time, against 11 min 46 s before (SLURM 23057844). WBM ran all its days and
-  exited 0. The files were in the cache already, so the download itself was not timed there.
+  exited 0. That cache still held the whole climate input from earlier jobs, so the run does not show that WBM needs none
+  of the files left out: that rests on the reading of its source. The download was not timed there either.
 
 ## Alternatives
 
