@@ -53,8 +53,9 @@ Counted on the published snapshots and the bucket's listing, 2026-12-29:
 - A dataset a run does not use is still fetched when it has no daily files.
 - Whoever publishes a new kind of daily dataset, or a WBM version that reads outside these dates, has to look at
   `needed.py`.
-- The first row was also fetched from the public bucket into an empty cache: 1,624 files, and `sim run`'s checks pass on
-  it. Not run on Anvil yet, and WBM itself has not run on such a cache.
+- The first row was run on Anvil (SLURM 23112745, 2026-12-30, one parameter changed): 39 s from the job's start to WBM's,
+  hashing the 1,624 files for the first time, against 11 min 46 s before (SLURM 23057844). WBM ran all its days and
+  exited 0. The files were in the cache already, so the download itself was not timed there.
 
 ## Alternatives
 
