@@ -75,7 +75,7 @@ export function retentionSentence(
   if (run.retention_hold) return "An administrator is keeping these files.";
   if (!run.files_expire_at) return null;
   const when = inDays(daysUntil(run.files_expire_at, now));
-  return `Files are deleted on ${dateOf(run.files_expire_at)} (${when}). Download or publish what you want to keep.`;
+  return `Files will be deleted on ${dateOf(run.files_expire_at)} (${when}). Download or publish what you want to keep.`;
 }
 
 /**
@@ -93,7 +93,7 @@ export function cancelledFilesSentence(
     if (new Date(run.files_expire_at).getTime() <= now.getTime()) {
       return `Any files it wrote were due to be deleted on ${dateOf(run.files_expire_at)}, so they may already be gone.`;
     }
-    return `Any files it wrote are deleted on ${dateOf(run.files_expire_at)} (${inDays(daysUntil(run.files_expire_at, now))}), or sooner if you delete this snapshot draft.`;
+    return `Any files it wrote will be deleted on ${dateOf(run.files_expire_at)} (${inDays(daysUntil(run.files_expire_at, now))}), or sooner if you delete this snapshot draft.`;
   }
   return "Any files it wrote stay on Anvil until you delete this snapshot draft or they are removed after the retention period.";
 }

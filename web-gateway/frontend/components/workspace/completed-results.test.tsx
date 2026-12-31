@@ -22,7 +22,7 @@ describe("what the run page says about the files' fate", () => {
         }}
       />
     );
-    expect(screen.getByText(/Files are deleted on .* \(in 7 days\)\. Download or publish what you want to keep\./)).toBeTruthy();
+    expect(screen.getByText(/Files will be deleted on .* \(in 7 days\)\. Download or publish what you want to keep\./)).toBeTruthy();
     expect(screen.getByText("312 GB, 1,100 files")).toBeTruthy();
     expect(screen.queryByText(/copy what you need/)).toBeNull();
   });

@@ -69,7 +69,7 @@ describe("the retention sentence", () => {
 
   it("says the date, the days left and what to do", () => {
     expect(retentionSentence(present, NOW)).toBe(
-      "Files are deleted on Dec 12, 2026 (in 7 days). Download or publish what you want to keep."
+      "Files will be deleted on Dec 12, 2026 (in 7 days). Download or publish what you want to keep."
     );
   });
 
@@ -164,11 +164,11 @@ describe("cancelledFilesSentence", () => {
 
   it("gives a deletion date still ahead", () => {
     const s = cancelledFilesSentence({ ...base, files_expire_at: "2026-12-20T12:00:00Z" }, now);
-    expect(s).toMatch(/are deleted on .* \(in 5 days\)/);
+    expect(s).toMatch(/will be deleted on .* \(in 5 days\)/);
   });
 
   it("says today for a deletion later today", () => {
-    expect(cancelledFilesSentence({ ...base, files_expire_at: "2026-12-15T20:00:00Z" }, now)).toMatch(/are deleted on Dec 15, 2026 \(today\)/);
+    expect(cancelledFilesSentence({ ...base, files_expire_at: "2026-12-15T20:00:00Z" }, now)).toMatch(/will be deleted on Dec 15, 2026 \(today\)/);
   });
 
   it("does not promise the files of a run past its deletion date", () => {
