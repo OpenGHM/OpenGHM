@@ -16,12 +16,10 @@ UNH's method (Becker's "Re: Steps for Wyoming run", 2026-11-24, with the WBM 26.
 `wbm_site_data`, run **after** the run on its output with an init of its own. Measured on Anvil on 2026-12-15, on the
 published Wyoming output (`scratch/2026-12-15-point-sampling-spike/`, SLURM 22764564, 22764999, 22765573):
 
-* It runs in the run's own WBM image (`wbm-v3-lite`) with the run's code version mounted: `utilities`, `lib_dir` and
-  `model` read-only (`model/RIMS.conf` is what `/etc/RIMS.conf` resolves to; without `model` it dies in `RIMS.pm`), the
-  run's `_Inline` (a writable copy) with `PERL_INLINE_DIRECTORY` and `CC=cc`, the run's `wbm_output` read-only. The
-  tools-lite image (`wbm_tools_lite.sif`) has networkTools 23.8.0, which has no `wbm_site_data` (26.6.0 and later do), so
-  it cannot be used.
-* Ten points, one year, one variable: 10 s wall (3.8 s once `_Inline` is compiled; the first compile took 34 s), 400 MB.
+* It needs the Perl stack with `RIMS` and networkTools 26.6.0 or later (the first with `wbm_site_data`). First measured
+  in the run's own WBM image with the run's code mounted; the tools-lite image of that day had networkTools 23.8.0 and
+  could not do it.
+* Ten points, one year, one variable: about 10 s wall once compiled, 400 MB.
 * `WBM_dir` is `/wbm/wbm_output/<sim_id>`, the directory's name, not the run's name in the init.
 * `var_names` is the variable and resolution without the run's name: `runoff_d`. `Wyoming_tracking_Post_runoff_d` fails
   (`Error in get_datasetID`).
@@ -41,8 +39,10 @@ published Wyoming output (`scratch/2026-12-15-point-sampling-spike/`, SLURM 2276
    The backend holds neither the output nor the Perl stack, and a pod keeps no state (rules 6 and 7). Sampling does not
    change the draft or the snapshot spec: it is a tool applied to a finished run's output (a draft cannot hold it and
    the published snapshot is not touched).
-2. **The toolkit gets `openghm sample SIM_DIR`.** `SIM_DIR` is the run's work directory. From the run's `simulation.json`
-   it takes the code version and image the run used (rule 2), the model inputs and the data view; it checks the request
+2. **The toolkit gets `openghm sample SIM_DIR`.** `SIM_DIR` is the run's work directory. networkTools runs in the
+   **tools-lite image**, which always carries the latest published WBM utilities (26.10.0-r1, networkTools 26.6.0), not in
+   the run's own image: the only mounts are the run's `wbm_output` (read-only) and the sampling folder at `/work`, and
+   `result.json` names the image (`container`). From the run's `simulation.json` it takes the run's name; it checks the request
    (the variable is in the run's MT, the period lies inside the run's, at most `SAMPLE_MAX_POINTS` = 200 points, ids unique,
    coordinates numbers in range); it drops the points that are not inside the grid, says so, and passes the rest to
    networkTools with `var_names`, `file_base_out`, `points_*`, `start_date`, `end_date`, `snap_distance` and nothing else
@@ -61,13 +61,7 @@ published Wyoming output (`scratch/2026-12-15-point-sampling-spike/`, SLURM 2276
    small: it runs `openghm sample` from the pinned toolkit install and writes an `outcome.json`. A user may have
    `POINT_SAMPLING_MAX_ACTIVE_PER_USER` (2) going and a run keeps at most `POINT_SAMPLING_MAX_PER_RUN` (20) records; an
    admin is not held to the first.
-4. **Only a run made with WBM 26.10.0 or later can be sampled.** The `wbm_site_data` job is in networkTools 26.6.0,
-   which the 26.x code carries: measured on Anvil, `26.10.0` and `26.10.0-r1` have it, `23.9.0-r1` has a networkTools
-   without it and `22.1.1-r1` has no networkTools at all. The toolkit checks the run's own code root (`utilities/networkTools`
-   must contain `wbm_site_data`) and refuses with exit 2 before anything runs; the gateway decides earlier, from the
-   run's recorded code version (YY >= 26; an unknown version is not supported): `POST` is 409 `code_unsupported` and
-   the list says `supported: {ok, reason}`, so the run page explains instead of offering the button.
-   **Only the owner of a finished run with its files can sample it.** `POST /jobs/{id}/point-sampling` is refused for a
+4. **Only the owner of a finished run with its files can sample it.** `POST /jobs/{id}/point-sampling` is refused for a
    run that has not completed, whose files are `purged` or `expired`, or that is not the caller's (the 404 a missing id
    gets). The record and its folder go with the run's files: the retention sweep and the run's delete remove them (ADR 0058).
    Their bytes are small (one series is a few hundred KB a year for tens of points) and are not counted again in the run's
@@ -85,7 +79,7 @@ published Wyoming output (`scratch/2026-12-15-point-sampling-spike/`, SLURM 2276
    named as such), a chart of the series and the CSV downloads. The instant "nearest cell" series of the Output card stays,
    and the section says the two differ.
 7. **What this does not do.** It does not sample a published snapshot (its output would have to be fetched from the bucket
-   first; blocked until Anvil's internal S3 certificate is renewed and not designed here), a published point dataset as the
+   first; not designed here), a published point dataset as the
    source of the points, a map click that picks the point, or climatology files. The snap rule is networkTools' and is
    read from its code (`utilities/networkTools`, `wbm_site_data` and `search_3x3`, 26.10.0-r1): the point's cell, then
    N = floor(snap_km / sqrt(cell area in km2)) cells each way, a square of (2N+1)x(2N+1) cells, and the cell in it whose
@@ -96,8 +90,11 @@ published Wyoming output (`scratch/2026-12-15-point-sampling-spike/`, SLURM 2276
 
 ## Consequences
 
-- A gateway that offers sampling needs a toolkit install that has `openghm sample` (`ANVIL_OPENGHM_HOME`); until then the
-  job ends `failed` with the toolkit's usage message, as ADR 0057's did.
+- A gateway that offers sampling needs a toolkit install that has `openghm sample` (`ANVIL_OPENGHM_HOME`) whose
+  `gateway.toml` names the tools-lite SIF (`sif = …`); without either the job ends `failed` with the toolkit's message.
+- Any finished run can be sampled whatever WBM made it: measured on Anvil on 2026-12-31 (SLURM 23127544), the latest
+  networkTools reads the output of runs made with 22.1.1, 23.9.0 and 26.10.0-r1, and the values match what
+  `openghm output subset` reads from the same NetCDF. A new WBM output layout would need a new tools-lite image.
 - A sampling waits in the queue like any job; the work is seconds, the wait is not.
 - The result's numbers are networkTools': rounded as the MT says, with the quirks above handled in the toolkit and not
   in the gateway.

@@ -2029,8 +2029,9 @@ part of the draft: the draft, the snapshot spec and the published snapshot do no
 - **The job.** A short SLURM job (`1` core, `POINT_SAMPLING_WALLTIME` 30 min, `ANVIL_PARTITION`, SLURM name
   `psamp-<id>`) whose body runs `openghm sample <work dir> --id … --var runoff_d --start … --end … --snap-km …
   --point ID,LON,LAT …` from the pinned toolkit install and writes `outcome.json`. The toolkit runs UNH's
-  `networkTools` (`wbm_site_data`) in the run's own image with the run's code version mounted (`utilities`,
-  `lib_dir`, `model`, a writable copy of `_Inline`), so the tool is the one the run was made with. Never in the
+  `networkTools` (`wbm_site_data`) in the tools-lite image, which carries the latest published WBM utilities, with
+  only the run's `wbm_output` (read-only) and the sampling folder mounted; it reads the output of older WBM versions
+  too (measured: 22.1.1, 23.9.0, 26.10.0-r1). The install's `gateway.toml` names the image (`sif`). Never in the
   backend, never on a login node (rules 6 and 7).
 - **The folder.** `<work dir>/tools/point_sampling/<id>/`: `request.json`, `networktools.init` and `.log`, `raw/`,
   `series.csv` (`date,<point id>,…`), `points.csv` (`id,lon,lat,status,snap_lon,snap_lat,snap_km`), `result.json`
@@ -2048,8 +2049,7 @@ part of the draft: the draft, the snapshot spec and the published snapshot do no
 - **Routes**, under `/jobs/{id}/point-sampling`: `POST` (start, 202), `GET` (the run's list), `GET /{sid}`,
   `POST /{sid}/cancel`, `DELETE /{sid}`, `GET /{sid}/logs`, `GET /{sid}/result` (dates, a series per point, the
   points), `GET /{sid}/download?file=series.csv|points.csv|result.json`. Owner only, a completed run whose files
-  are there (409 `not_finished`, `files_gone`) and that was made with WBM 26.10.0 or later (409 `code_unsupported`;
-  the list carries `supported: {ok, reason}`, networkTools' `wbm_site_data` is not in older code); `POINT_SAMPLING_MAX_ACTIVE_PER_USER` (2, admin and staff exempt,
+  are there (409 `not_finished`, `files_gone`) (any WBM version); `POINT_SAMPLING_MAX_ACTIVE_PER_USER` (2, admin and staff exempt,
   429 `point_sampling_limit`), `POINT_SAMPLING_MAX_PER_RUN` (20), `POINT_SAMPLING_MAX_POINTS` (200). The points are
   typed or pasted: parameters, not an upload.
 - **The run page** has a "Point sampling" section under Output (only for a completed run with files): the run's

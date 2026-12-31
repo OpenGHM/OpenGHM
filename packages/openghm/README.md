@@ -177,7 +177,7 @@ rules, config, runtime selection, error handling, and recipes — see
 | `openghm spool status [--json]` | `myquota` | print the scratch quota (files and bytes) and what the spool cache holds per variant, with the unexpired leases; deletes nothing |
 | `openghm output inventory <work dir>\|--snapshot <id>` | h5py (extra `output`) | describe a run's WBM output: the files and years that exist, each variable with its units and display settings, the grid; see [Reading output](#reading-output-openghm-output) |
 | `openghm output subset <work dir>\|--snapshot <id> --var V --resolution R --format nc\|png\|webp\|json` | h5py (extra `output`; Pillow for `webp`) | cut one variable by period and area: a NetCDF file, a north-up map, or a pixel's series; refuses a call over its limits |
-| `openghm sample <work dir> --id ID --var V --start D --end D (--point ID,LON,LAT ... \| --points-file F --id-col C --x-col C --y-col C)` | `networkTools` in the run's image | sample a finished run's variable at points, snapped to the river network (`--snap-km`); writes `<work dir>/tools/point_sampling/<id>/`; `--force`, `--dry-run`, `--json`, `--config`, `--runtime`, `--sif`; see [Point sampling](#point-sampling-openghm-sample) |
+| `openghm sample <work dir> --id ID --var V --start D --end D (--point ID,LON,LAT ... \| --points-file F --id-col C --x-col C --y-col C)` | `networkTools` in the tools-lite image | sample a finished run's variable at points, snapped to the river network (`--snap-km`); writes `<work dir>/tools/point_sampling/<id>/`; `--force`, `--dry-run`, `--json`, `--config`, `--runtime`, `--sif`; see [Point sampling](#point-sampling-openghm-sample) |
 | `openghm sim status <id\|jobid>` | `sacct` | State / ExitCode / Elapsed |
 | `openghm sim state <work dir> [--json]` | — | whether a work directory holds a resumable WBM state (`none`, `resumable` with `saved_at`, `inconsistent`) |
 | `openghm sim list` | — | table of runs under `output_base` (reads `simulation.json` sidecars) |
@@ -615,8 +615,9 @@ yet, purged, never published). The gateway maps them to HTTP errors.
 ### Point sampling (`openghm sample`)
 
 A finished run's series at chosen points, with each point snapped to the river network (ADR 0060). It is UNH's
-`networkTools` (`wbm_site_data`) run **after** the run, in the run's own image with the run's code version, on its
-`wbm_output/`; a short job, never a login node (rule 7).
+`networkTools` (`wbm_site_data`) run **after** the run, in the **tools-lite image** (always the latest WBM utilities;
+the image is found as for `openghm network`: `--sif`, else `sif` in the config), on the run's `wbm_output/`, bound
+read-only; the run's own image and code version are not used; a short job, never a login node (rule 7).
 
 ```sh
 openghm sample <output_base>/<sim id> --id dams --var runoff_d --start 2000-01-01 --end 2000-12-31 \
@@ -640,18 +641,18 @@ It writes `<work dir>/tools/point_sampling/<id>/`:
 | `request.json`, `input_points.csv`, `networktools.init`, `networktools.log` | what was asked, what was sent (only the points inside the run's grid), what ran, what it said |
 | `series.csv` | `date,<point id>,...`, comma separated, the values as networkTools wrote them (rounded as the MT says) |
 | `points.csv` | `id,lon,lat,status,snap_lon,snap_lat,snap_km`; `status` is `ok`, `outside` (not inside the grid, or not on the model's river network, where networkTools drops it without a word) or `no_data` |
-| `result.json` | written **last**, atomically: `ok`, `request` (`id`, `var`, `start`, `end`, `snap_km`, `points`), `points` (as `points.csv`, numbers or `null`), `counts` (`asked`, `ok`, `outside`, `no_data`), `series_file`, `seconds`, `problems` (plain words), `tail` (last 40 log lines), `exit_code` (networkTools' or `null`) |
+| `result.json` | written **last**, atomically: `ok`, `request` (`id`, `var`, `start`, `end`, `snap_km`, `points`), `points` (as `points.csv`, numbers or `null`), `counts` (`asked`, `ok`, `outside`, `no_data`), `series_file`, `seconds`, `problems` (plain words), `tail` (last 40 log lines), `exit_code` (networkTools' or `null`), `container` (`image` path, `image_size`, `image_mtime`, `image_sha256` (the manifest's, only for the cached copy of a catalogued version, else `null`), `networkTools` (its `THIS_VERSION`, or `null`)) |
 
 `snap_km` is computed here, as the haversine distance from the point asked for to `Snap_Lon`/`Snap_Lat`; networkTools'
 own `Snap_Dist`, `Lon` and `Lat` are not read, because they shift one row against `Site_ID` once a point is dropped.
 `ok` is true when networkTools exited 0, the series has at least one point and, for a daily variable, every
 requested day. Whether a point lies inside the grid and whether the period lies inside the run's are read from the
 run's own files and need the `output` extra; without it those two checks are skipped and `problems` says so. The
-writable `_Inline` copy networkTools needs is made in the folder for the call and removed again.
+image embeds the model, `lib_dir`, utilities and the Inline cache, so the container has two binds only: `wbm_output` read-only and the sampling folder at `/work`.
 
 Exit codes: `0` done; `1` it ran (or could not) and failed, `result.json` says why; `2` the request was refused before
 anything ran (bad arguments, a variable not in the run's MT, dates outside its period, over 200 points, repeated ids,
-an `--id` already used without `--force`); `3` the run's output or `simulation.json` is not there.
+an `--id` already used without `--force`); `3` the run's output or `simulation.json` is not there, or the tools-lite image file is not (`openghm sif pull wbm-tools-lite`).
 
 ### Simulations (`openghm sim`)
 

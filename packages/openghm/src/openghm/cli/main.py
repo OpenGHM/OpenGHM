@@ -937,7 +937,7 @@ def spool_status_cmd(config_path: Optional[str], as_json: bool) -> None:
 @click.option("--runtime", type=click.Choice(["singularity", "apptainer", "docker"]),
               default=None, help="container runtime")
 @click.option("--sif", default=None, metavar="PATH",
-              help="WBM SIF path override (default: the image the run used)")
+              help="tools-lite SIF path override (default: config sif, as `openghm network`)")
 @click.option("--dry-run", "dry_run", is_flag=True,
               help="print the networkTools init and the container command; run and write nothing")
 @click.option("--json", "as_json", is_flag=True, help="machine-readable JSON output (result.json)")
@@ -945,8 +945,8 @@ def sample_cmd(sim_dir, sample_id, var, start, end, snap_km, point_args, points_
                force, config_path, runtime, sif, dry_run, as_json) -> None:
     """sample a variable's series at points of a finished run, snapped to the river network (ADR 0060)
 
-    SIM_DIR is the run's work directory (<output_base>/<id>). networkTools runs in the run's own image with
-    its code version, on the run's output; the result is in SIM_DIR/tools/point_sampling/ID/: series.csv
+    SIM_DIR is the run's work directory (<output_base>/<id>). networkTools runs in the tools-lite image
+    (the latest WBM utilities; `openghm sif pull wbm-tools-lite`), on the run's output, which is bound read-only; the result is in SIM_DIR/tools/point_sampling/ID/: series.csv
     (date,<point id>,...), points.csv (what was asked, where it snapped, how far, `outside` named as such),
     result.json (written last) and the networkTools init and log. VAR is the variable and resolution without
     the run's name, as `output inventory` lists them with the resolution's letter (runoff_d: daily, _m, _y).
@@ -957,7 +957,7 @@ def sample_cmd(sim_dir, sample_id, var, start, end, snap_km, point_args, points_
       0  done
       1  failed: networkTools did not run or did not answer (result.json says why), or every point is outside
       2  refused: the request is wrong (the message says how); nothing ran
-      3  the run's output (or simulation.json) is not there
+      3  the run's output (or simulation.json) or the tools-lite image is not there
     """
     from .. import sample as smp
 

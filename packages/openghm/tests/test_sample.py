@@ -39,26 +39,12 @@ def _grid(monkeypatch):
 
 @pytest.fixture
 def run(tmp_path):
-    """A finished run's work directory with a ``simulation.json`` that points into ``tmp_path``."""
+    """A finished run's work directory; the tools-lite image is ``tmp_path/tools-lite.sif`` (see :func:`sample_cli`)."""
     sim = tmp_path / "sims" / SIM_ID
-    code = tmp_path / "cache" / "code" / "wbm" / "26.10.0-r1"
-    cache = tmp_path / "cache" / "model-inputs"
-    image = tmp_path / "cache" / "sif" / "wbm-v3-lite.sif"
-    for d in (code / "model" / "_Inline", code / "utilities", code / "lib_dir", cache,
-              sim / "data" / "data_init", sim / "_Inline", sim / "wbm_output" / SIM_ID):
-        d.mkdir(parents=True)
-    (sim / "_Inline" / "compiled.so").write_text("x")
-    (code / "utilities" / "networkTools").write_text("#!/usr/bin/perl\n# jobs: wbm_site_data\n")
-    image.parent.mkdir(parents=True)
-    image.write_text("sif")
+    (sim / "wbm_output" / SIM_ID).mkdir(parents=True)
+    (tmp_path / "tools-lite.sif").write_text("sif")
     shutil.copy(FIX / "Wyoming_tracking_Post.MT.csv", sim / "wbm_output" / SIM_ID)
-    data = json.loads((FIX / "simulation.json").read_text())
-    plan = data["spool_plan"]
-    plan["image"] = str(image)
-    plan["eval_mounts"] = [[str(sim / "data"), "/wbm/data"], [str(code / "model"), "/wbm/model"],
-                           [str(code / "utilities"), "/wbm/utilities"], [str(code / "lib_dir"), "/wbm/lib_dir"]]
-    data["model_input_paths"] = [str(cache / i) for i in data["model_inputs"]]
-    (sim / "simulation.json").write_text(json.dumps(data))
+    (sim / "simulation.json").write_text((FIX / "simulation.json").read_text())
     return sim
 
 
@@ -69,13 +55,23 @@ class Stub:
         self.calls = []
         self.case, self.code, self.series = case, code, series
         self.seen = {}
+        self.version_calls = []
+        self.version_line = "our $THIS_VERSION = '26.6.0';\n"
         monkeypatch.setattr(sample, "_run_logged", self)
 
     def __call__(self, argv, log_path):
         folder = Path(log_path).parent
+        if "-ne" in argv:                      # the version probe: image only, no binds
+            self.version_calls.append(argv)
+            assert "-B" not in argv
+            Path(log_path).write_text(self.version_line)
+            return 0
         self.calls.append(argv)
-        self.seen = {"result_yet": (folder / "result.json").exists(), "inline": (folder / "_inline").is_dir(),
-                     "init": (folder / "networktools.init").read_text(),
+        binds = [argv[i + 1] for i, a in enumerate(argv) if a == "-B"]
+        assert len(binds) == 2 and "--env" not in argv and "-e" not in argv[4:]
+        assert binds[0].endswith("/wbm_output:/wbm/wbm_output:ro") and binds[1] == f"{folder}:/work"
+        assert argv[argv.index("/wbm/utilities/networkTools") - 1] == "perl"
+        self.seen = {"result_yet": (folder / "result.json").exists(), "init": (folder / "networktools.init").read_text(),
                      "points": (folder / "input_points.csv").read_text()}
         if self.code:
             shutil.copy(FIX / "log_c.txt", log_path)
@@ -94,7 +90,8 @@ BASE = ["--id", "t1", "--var", "runoff_d", "--start", "2000-01-01", "--end", "20
 
 def sample_cli(run, tmp_path, *args):
     runner = CliRunner(mix_stderr=False) if "mix_stderr" in CliRunner.__init__.__code__.co_varnames else CliRunner()
-    return runner.invoke(cli, ["sample", str(run), *args, "--config", str(tmp_path / "c.toml")])
+    sif = [] if "--sif" in args else ["--sif", str(tmp_path / "tools-lite.sif")]
+    return runner.invoke(cli, ["sample", str(run), *args, *sif, "--config", str(tmp_path / "c.toml")])
 
 
 def folder(run, sid="t1"):
@@ -176,18 +173,17 @@ def test_a_point_networktools_dropped_is_outside_too(run, tmp_path, monkeypatch)
     assert "385" not in (folder(run) / "series.csv").read_text().splitlines()[0]
 
 
-def test_result_json_is_written_last_and_the_inline_copy_is_gone(run, tmp_path, monkeypatch):
+def test_result_json_is_written_last_and_no_scratch_is_left(run, tmp_path, monkeypatch):
     stub = Stub(monkeypatch)
     written = []
     real = sample._write_json_atomic
     monkeypatch.setattr(sample, "_write_json_atomic", lambda path, data: (
         written.append(sorted(p.name for p in Path(path).parent.iterdir())), real(path, data))[1])
     assert sample_cli(run, tmp_path, *BASE).exit_code == 0
-    assert stub.seen["result_yet"] is False and stub.seen["inline"] is True   # a copy for networkTools, to write into
+    assert stub.seen["result_yet"] is False
     assert {"request.json", "input_points.csv", "networktools.init", "networktools.log", "raw", "series.csv",
             "points.csv"} <= set(written[0]) and "result.json" not in written[0]
-    assert not (folder(run) / "_inline").exists()
-    assert not list(folder(run).glob("*.tmp"))
+    assert not list(folder(run).glob("*.tmp")) and not (folder(run) / "_version.txt").exists()
 
 
 def test_a_points_file_may_be_tab_separated(run, tmp_path, monkeypatch):
@@ -226,18 +222,10 @@ def test_dry_run_prints_the_init_and_the_command_and_writes_nothing(run, tmp_pat
         "\tpoints_Y\t=> 'Lat',\n\tstart_date\t=> '2000-01-01',\n\tend_date\t=> '2000-01-03',\n"
         "\tsnap_distance\t=> 20\n  },\n}\n")
     argv = out["argv"]
-    assert argv[:4] == ["singularity", "exec", "-c", "-e"] and argv[-3:] == [
-        "perl", "/wbm/utilities/networkTools", "/work/networktools.init"]
-    binds = [argv[i + 1] for i, a in enumerate(argv) if a == "-B"]
-    sims = str(run)
-    assert f"{sims}/wbm_output:/wbm/wbm_output:ro" in binds
-    assert f"{sims}/data:/wbm/data:ro" in binds and f"{sims}/data/data_init:/wbm/data_init:ro" in binds
-    assert any(b.endswith("/model:/wbm/model:ro") for b in binds)
-    assert any(b.endswith("/utilities:/wbm/utilities:ro") for b in binds)
-    assert any(b.endswith("/lib_dir:/wbm/lib_dir:ro") for b in binds)
-    assert any(b.endswith("/model-inputs:" + b.split(":")[0] + ":ro") or b.split(":")[0] == b.split(":")[1] for b in binds)
-    assert f"{folder(run)}/_inline:/wbm/_Inline" in binds and f"{folder(run)}:/work" in binds
-    assert "PERL_INLINE_DIRECTORY=/wbm/_Inline" in argv and "CC=cc" in argv
+    sif = str(tmp_path / "tools-lite.sif")
+    assert argv == ["singularity", "exec", "-c", "-e", "-B", f"{run}/wbm_output:/wbm/wbm_output:ro",
+                    "-B", f"{folder(run)}:/work", sif, "perl", "/wbm/utilities/networkTools", "/work/networktools.init"]
+    assert out["container"]["image"] == sif
     assert out["outside_grid"] == ["1"]
 
 
@@ -245,6 +233,7 @@ def test_dry_run_with_docker(run, tmp_path):
     r = sample_cli(run, tmp_path, *BASE, "--dry-run", "--json", "--runtime", "docker")
     argv = json.loads(r.stdout)["argv"]
     assert argv[:3] == ["docker", "run", "--rm"] and "-c" not in argv
+    assert argv.count("-v") == 2 and "--env" not in argv and "-e" not in argv
 
 
 # ── refused (exit 2) ───────────────────────────────────────────────────────────
@@ -315,31 +304,63 @@ def test_an_id_that_is_taken_is_refused_unless_forced(run, tmp_path, monkeypatch
     assert sample_cli(run, tmp_path, *BASE, "--force").exit_code == 0 and len(stub.calls) == 2
 
 
-def test_the_image_must_be_there(run, tmp_path, monkeypatch):
+def test_the_image_must_be_there_exit_3_naming_it(run, tmp_path, monkeypatch):
     stub = Stub(monkeypatch)
-    Path(json.loads((run / "simulation.json").read_text())["spool_plan"]["image"]).unlink()
+    (tmp_path / "tools-lite.sif").unlink()
     r = sample_cli(run, tmp_path, *BASE)
-    assert r.exit_code == 2 and "image not found" in r.stderr and not stub.calls and not (run / "tools").exists()
-
-
-@pytest.mark.parametrize("content", [None, "#!/usr/bin/perl\n# jobs: wbm_other\n"])
-@pytest.mark.parametrize("dry", [False, True])
-def test_a_code_without_wbm_site_data_is_refused_before_anything_runs(run, tmp_path, monkeypatch, content, dry):
-    stub = Stub(monkeypatch)
-    nt = Path(json.loads((run / "simulation.json").read_text())["spool_plan"]["eval_mounts"][2][0]) / "networkTools"
-    if content is None:
-        nt.unlink()
-    else:
-        nt.write_text(content)
-    r = sample_cli(run, tmp_path, *BASE, *(["--dry-run"] if dry else []))
-    assert r.exit_code == 2, (r.stdout, r.stderr)
-    assert "26.10.0 or later" in r.stderr and "26.10.0-r1" in r.stderr
+    assert r.exit_code == 3 and str(tmp_path / "tools-lite.sif") in r.stderr and "sif pull wbm-tools-lite" in r.stderr
     assert not stub.calls and not (run / "tools").exists()
 
 
-def test_a_code_with_wbm_site_data_is_accepted(run, tmp_path, monkeypatch):
+def test_the_image_defaults_to_the_configs_sif_like_network(run, tmp_path, monkeypatch):
     Stub(monkeypatch)
-    assert sample_cli(run, tmp_path, *BASE, "--dry-run").exit_code == 0
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(f'sif = "{tmp_path / "tools-lite.sif"}"\n')
+    r = CliRunner().invoke(cli, ["sample", str(run), *BASE, "--dry-run", "--json", "--config", str(cfg)])
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.stdout)["argv"][-4] == str(tmp_path / "tools-lite.sif")
+
+
+def test_the_run_s_own_code_and_image_are_not_needed(run, tmp_path, monkeypatch):
+    """simulation.json is read for the run's id only: its image, code and mounts may be gone or nonsense."""
+    stub = Stub(monkeypatch)
+    (run / "simulation.json").write_text(json.dumps({"simulation_id": SIM_ID}))
+    assert sample_cli(run, tmp_path, *BASE).exit_code == 0 and len(stub.calls) == 1
+
+
+def test_result_says_what_container_ran(run, tmp_path, monkeypatch):
+    stub = Stub(monkeypatch)
+    assert sample_cli(run, tmp_path, *BASE).exit_code == 0
+    c = result(run)["container"]
+    sif = tmp_path / "tools-lite.sif"
+    assert c["image"] == str(sif) and c["networkTools"] == "26.6.0"
+    assert c["image_size"] == 3 and c["image_mtime"].endswith("Z") and c["image_sha256"] is None
+    assert len(stub.version_calls) == 1 and stub.version_calls[0][-1] == "/wbm/utilities/networkTools"
+
+
+def test_an_unreadable_networktools_version_is_null_not_fatal(run, tmp_path, monkeypatch):
+    stub = Stub(monkeypatch)
+    stub.version_line = "nothing here\n"
+    assert sample_cli(run, tmp_path, *BASE).exit_code == 0
+    assert result(run)["container"]["networkTools"] is None
+
+
+def test_the_manifest_digest_is_recorded_for_the_cached_catalogue_copy(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from openghm import assets
+    from openghm.config import Config
+
+    spec = replace(assets.BUILTIN_MANIFEST["wbm-tools-lite:2026-05-31"], size=4)    # a small stand-in file
+    monkeypatch.setattr(assets, "BUILTIN_MANIFEST", {spec.key: spec})
+    cfg = Config(sif_dir=str(tmp_path / "sif"))
+    path = Path(assets.cache_path(cfg, spec))
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"xxxx")
+    assert sample.image_identity(cfg, "singularity", str(path))["image_sha256"] == spec.sha256
+    other = tmp_path / "other.sif"
+    other.write_bytes(b"xxxx")
+    assert sample.image_identity(cfg, "singularity", str(other))["image_sha256"] is None
 
 
 # ── ran and failed (exit 1) ────────────────────────────────────────────────────
@@ -355,7 +376,7 @@ def test_networktools_failing_is_exit_1_with_its_message_in_the_record(run, tmp_
     assert "Error in get_datasetID" in res["tail"][0] and any("255" in p for p in res["problems"])
     # asked of networkTools and not answered: not "outside"
     assert res["counts"]["outside"] == 1 and res["counts"]["no_data"] == 10
-    assert not (folder(run) / "series.csv").exists() and not (folder(run) / "_inline").exists()
+    assert not (folder(run) / "series.csv").exists()
 
 
 def test_a_series_that_lacks_requested_days_is_not_ok(run, tmp_path, monkeypatch):
@@ -393,7 +414,7 @@ def test_an_unexpected_error_still_leaves_a_result(run, tmp_path, monkeypatch):
     assert r.exit_code == 1
     res = result(run)
     assert res["ok"] is False and any("MemoryError" in p for p in res["problems"])
-    assert not (folder(run) / "_inline").exists()
+    assert res["container"]["networkTools"] is None
 
 
 # ── the run is not there (exit 3) ──────────────────────────────────────────────

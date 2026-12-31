@@ -2,7 +2,10 @@
 network (ADR 0060).
 
 UNH's method is ``networkTools`` with a ``wbm_site_data`` init, run **after** the run on its output, in the
-run's own image with the run's code version mounted. This module builds that init, runs it in the container,
+**tools-lite image** (the same one ``openghm network`` uses: ``config.sif``, ``--sif``, ``--runtime``), which always
+carries the latest WBM utilities. The image embeds ``/wbm/model``, ``/wbm/lib_dir``, ``/wbm/utilities`` and its
+Inline cache, so the only binds are the run's ``wbm_output`` (read-only) and the sampling's folder at ``/work``;
+the run's own image and code version play no part. This module builds that init, runs it in the container,
 and turns what it writes into files a caller can read without knowing networkTools' quirks (all measured on
 Anvil on 2026-12-15, see the ADR):
 
@@ -19,8 +22,9 @@ Everything lands in ``<sim_dir>/tools/point_sampling/<id>/``::
 
     request.json  input_points.csv  networktools.init  networktools.log  raw/  series.csv  points.csv  result.json
 
-``result.json`` is written **last**, atomically: a folder without one is a sampling that did not finish.
-The run's writable ``_Inline`` copy is made in ``_inline`` there and removed again, success or not.
+``result.json`` is written **last**, atomically: a folder without one is a sampling that did not finish. Its
+``container`` object says what ran: the image (path, size, mtime and, when the file is the catalogued cache copy of a
+known version, its manifest sha256) and networkTools' ``THIS_VERSION``.
 
 Exit codes of the command: 0 done; 1 it ran (or could not run) and failed, ``result.json`` says why; 2 the request
 was refused before anything ran; 3 the run's output is not there.
@@ -36,16 +40,16 @@ import io
 import json
 import math
 import os
-import posixpath
 import re
 import shutil
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import post_processing, sim
+from . import assets, post_processing, sim
 from .errors import OpenghmError, OutputMissing
 from .runtime import RuntimeContext, display_command
+from .runtime import build_argv as runtime_build_argv
 from .types import Mount
 
 #: What one sampling may ask for. networkTools reads the points into memory and walks the network from each
@@ -275,62 +279,32 @@ def find_sim_id(sim_dir: str, sidecar: dict) -> str:
     raise OutputMissing(f"{out} holds several runs ({', '.join(dirs)}) and none is named {wanted!r}")
 
 
-def resolve_container(sidecar: dict, config, *, sif: Optional[str], check: bool) -> Tuple[str, str, List[str]]:
-    """``(image, code root, model input cache root)`` the run used, from what ``simulation.json`` recorded
-    (rule 2): the spool plan holds the image and the code mounts of a ``--spool cache`` run; a run without one
-    is resolved as ``sim run`` would, from its snapshot or its code version."""
-    plan = sidecar.get("spool_plan") if isinstance(sidecar.get("spool_plan"), dict) else None
-    code_root = None
-    if plan:
-        for host, container in plan.get("eval_mounts") or []:
-            if container == "/wbm/model":
-                code_root = posixpath.dirname(host.rstrip("/"))
-    image = sif or (plan or {}).get("image")
-    if not code_root or not image:
-        if sidecar.get("snapshot_path"):
-            snap = str(sidecar["snapshot_path"])
-            code_root = code_root or snap
-            if not image:
-                image = sim._pinned_image(config, sim.load_metadata(snap), snap, check=check)
-        elif isinstance(sidecar.get("code"), dict):
-            name, version = str(sidecar["code"].get("name")), str(sidecar["code"].get("version"))
-            code_root = code_root or os.path.abspath(config.code_path(name, version))
-            if not image:
-                basis = sim.resolve_code_basis(f"{name}/{version}", config, check=False)
-                image = sim._code_image(config, basis, check=check)[0]
-        else:
-            raise OpenghmError("simulation.json names neither a snapshot nor a code version: "
-                               "the code the run used cannot be found")
-    paths = [str(p) for p in sidecar.get("model_input_paths") or []]
-    cache_root = posixpath.dirname(paths[0].rstrip("/")) if paths else config.model_input_root()
-    return image, code_root, cache_root
+def resolve_image(config, *, runtime: Optional[str], sif: Optional[str]) -> Tuple[str, str]:
+    """``(runtime, image)``: the tools-lite image exactly as ``openghm network`` finds it (``--sif``, else
+    ``config.sif`` with the Anvil legacy fallback; a docker image name for ``docker``)."""
+    ctx = RuntimeContext.from_config(config, runtime=runtime, sif=sif)
+    return ctx.runtime, ctx.image
 
 
-def _code_version_of(sidecar: dict, code_root: str) -> str:
-    """The code version the run used, for messages: the sidecar's ``code.version``, else the snapshot's
-    ``uses.modelCode.version``, else the code root's own name."""
-    code = sidecar.get("code")
-    if isinstance(code, dict) and code.get("version"):
-        return str(code["version"])
-    try:
-        version = ((sim.load_metadata(code_root).get("uses") or {}).get("modelCode") or {}).get("version")
-    except Exception:  # noqa: BLE001 - only a name for a message
-        version = None
-    return str(version or posixpath.basename(code_root.rstrip("/")))
-
-
-def check_code_has_site_data(sidecar: dict, code_root: str) -> None:
-    """Point sampling needs ``<code root>/utilities/networkTools`` to know the ``wbm_site_data`` job. The
-    file is the rule: older code versions have a networkTools without it, or none at all."""
-    path = posixpath.join(code_root, "utilities", "networkTools")
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            found = "wbm_site_data" in fh.read()
-    except OSError:
-        found = False
-    if not found:
-        raise Refused(f"point sampling needs a run made with WBM 26.10.0 or later; this run used code "
-                      f"{_code_version_of(sidecar, code_root)}, whose utilities/networkTools has no wbm_site_data job")
+def image_identity(config, runtime: str, image: str) -> dict:
+    """What can be said of the image cheaply and honestly: its path, size and mtime (a sha256 of a
+    few-hundred-MB SIF is too slow for a short job). ``sha256`` is the manifest's, set only when the file is the
+    cached copy ``openghm sif pull`` puts at ``assets.cache_path`` for a catalogued version of the same size;
+    otherwise ``null``."""
+    out = {"image": image, "image_size": None, "image_mtime": None, "image_sha256": None}
+    if runtime == "docker" or not os.path.isfile(image):
+        return out
+    st = os.stat(image)
+    out["image_size"] = st.st_size
+    out["image_mtime"] = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for spec in assets.BUILTIN_MANIFEST.values():
+        try:
+            if (spec.sha256 and spec.size == st.st_size
+                    and os.path.abspath(assets.cache_path(config, spec)) == os.path.abspath(image)):
+                out["image_sha256"] = spec.sha256
+        except Exception:  # noqa: BLE001 - identity is best effort
+            pass
+    return out
 
 
 def build_init(sim_id: str, var: str, start: str, end: str, snap_km: float) -> str:
@@ -354,28 +328,41 @@ def build_init(sim_id: str, var: str, start: str, end: str, snap_km: float) -> s
     )
 
 
-def build_argv(ctx: RuntimeContext, sim_dir: str, sim_id: str, code_root: str, cache_root: str,
-               folder: str, inline_src: Optional[str]) -> List[str]:
-    """The container exec of networkTools: the mounts of the run itself (read-only), a writable copy of
-    ``_Inline`` (:data:`openghm.sim.INLINE_BIND`) and the sampling's folder at ``/work``. Singularity and
-    apptainer run contained and with a clean environment (``-c -e``), as measured."""
-    view = posixpath.join(sim_dir, "data")
+def build_argv(ctx: RuntimeContext, sim_dir: str, folder: str) -> List[str]:
+    """The container exec of networkTools in the tools-lite image: two binds only, the run's ``wbm_output``
+    read-only and the sampling's folder at ``/work``. Singularity and apptainer run contained and with a clean
+    environment (``-c -e``) as :func:`openghm.runtime.build_argv` does."""
     mounts = [
-        Mount(posixpath.join(sim_dir, "wbm_output"), "/wbm/wbm_output", True),
-        Mount(view, "/wbm/data", True),
-        Mount(posixpath.join(view, "data_init"), "/wbm/data_init", True),
-        Mount(cache_root, cache_root, True),                 # the links of the data view are absolute
-        Mount(posixpath.join(code_root, "utilities"), "/wbm/utilities", True),
-        *[m for m in sim._optional_code_mounts(code_root) if m.container == "/wbm/lib_dir"],
-        Mount(posixpath.join(code_root, "model"), "/wbm/model", True),   # RIMS.conf; without it RIMS.pm dies
-        *([Mount(posixpath.join(folder, "_inline"), sim.INLINE_BIND, False)] if inline_src else []),
+        Mount(os.path.join(sim_dir, "wbm_output"), "/wbm/wbm_output", True),
         Mount(folder, "/work", False),
     ]
-    argv = sim._wbm_exec_argv(ctx, mounts, ["perl", "/wbm/utilities/networkTools", "/work/networktools.init"],
-                              inline=inline_src is not None)
-    if ctx.runtime != "docker":
-        argv[2:2] = ["-c", "-e"]
-    return argv
+    return runtime_build_argv(ctx, mounts, ["perl", "/wbm/utilities/networkTools", "/work/networktools.init"])
+
+
+def version_argv(ctx: RuntimeContext) -> List[str]:
+    """A second, binds-free exec that prints the line of the image's networkTools that sets ``THIS_VERSION``."""
+    return runtime_build_argv(ctx, [], ["perl", "-ne", "if (/THIS_VERSION/) { print; exit }", "/wbm/utilities/networkTools"])
+
+
+_VERSION_RE = re.compile(r"THIS_VERSION\W*=\W*['\"]?([0-9][^'\";\s]*)")
+
+
+def read_network_tools_version(argv: List[str], folder: str, runner: Runner) -> Optional[str]:
+    """networkTools' version as the image states it, or ``None`` when it cannot be read (never fatal)."""
+    path = os.path.join(folder, "_version.txt")
+    try:
+        if runner(argv, path) != 0:
+            return None
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            m = _VERSION_RE.search(fh.read())
+        return m.group(1) if m else None
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 # ── reading what networkTools wrote ────────────────────────────────────────────
@@ -502,26 +489,20 @@ def run_sample(
     if os.path.exists(result_path) and not force and not dry_run:
         raise Refused(f"{result_path} exists: this sampling id is taken (--force replaces it)")
 
-    cfg_runtime = runtime or config.runtime
-    image, code_root, cache_root = resolve_container(
-        sidecar, config, sif=sif, check=not dry_run)
-    check_code_has_site_data(sidecar, code_root)
-    inline_src = next((p for p in (os.path.join(sim_dir, sim.INLINE_DIR_NAME),
-                                   posixpath.join(code_root, "model", sim.INLINE_DIR_NAME)) if os.path.isdir(p)), None)
+    cfg_runtime, image = resolve_image(config, runtime=runtime, sif=sif)
     ctx = RuntimeContext(runtime=cfg_runtime, image=image)
-    argv = build_argv(ctx, sim_dir, sim_id, code_root, cache_root, folder, inline_src)
+    argv = build_argv(ctx, sim_dir, folder)
     init = build_init(sim_id, var, start, end, snap_km)
 
     request = {"id": sample_id, "var": var, "start": start, "end": end, "snap_km": snap_km, "points": points}
     if dry_run:
         return {"dry_run": True, "id": sample_id, "folder": folder, "request": request, "init": init,
                 "input_points": [p["id"] for p in inside], "outside_grid": [p["id"] for p in points if p not in inside],
-                "argv": argv, "command": display_command(argv), "problems": problems}, 0
-    if not os.path.isfile(image):
-        raise Refused(f"image not found: {image}")
-    for sub in ("utilities", "model"):
-        if not os.path.isdir(posixpath.join(code_root, sub)):
-            raise Refused(f"code not found: {posixpath.join(code_root, sub)}")
+                "argv": argv, "command": display_command(argv), "problems": problems,
+                "container": image_identity(config, cfg_runtime, image)}, 0
+    if cfg_runtime != "docker" and not os.path.isfile(image):
+        raise OutputMissing(f"the tools-lite image is not there: {image} (`openghm sif pull wbm-tools-lite`, or --sif PATH)")
+    container = image_identity(config, cfg_runtime, image)
 
     if os.path.isdir(folder):
         shutil.rmtree(folder)            # an earlier attempt that never wrote result.json, or --force
@@ -529,20 +510,18 @@ def run_sample(
     started = time.monotonic()
     try:
         record, code = _sample_in_folder(
-            folder, request, inside, init, argv, inline_src, var, d0, d1, resolution, snap_km, problems,
-            runner or _run_logged)
+            folder, request, inside, init, argv, version_argv(ctx), container, var, d0, d1, resolution, snap_km,
+            problems, runner or _run_logged)
     except Exception as e:  # noqa: BLE001 - whatever it was, the folder must say so, not stop half-way
         record = _record(request, points, {}, False, None, round(time.monotonic() - started, 1),
                          problems + [f"openghm could not finish the sampling: {type(e).__name__}: {e}"],
-                         _tail(os.path.join(folder, "networktools.log")), None)
+                         _tail(os.path.join(folder, "networktools.log")), None, {**container, "networkTools": None})
         code = 1
-    finally:
-        shutil.rmtree(os.path.join(folder, "_inline"), ignore_errors=True)
     _write_json_atomic(result_path, record)
     return record, code
 
 
-def _sample_in_folder(folder, request, inside, init, argv, inline_src, var, d0, d1, resolution, snap_km,
+def _sample_in_folder(folder, request, inside, init, argv, ver_argv, container, var, d0, d1, resolution, snap_km,
                       problems, runner) -> Tuple[dict, int]:
     points = request["points"]
     _write_text(os.path.join(folder, "request.json"), json.dumps(request, indent=2) + "\n")
@@ -552,18 +531,17 @@ def _sample_in_folder(folder, request, inside, init, argv, inline_src, var, d0, 
     if not inside:
         _write_text(log_path, "")
         problems = problems + ["none of the points is inside the run's grid"]
-        record = _record(request, points, status, False, None, 0.0, problems, [], None)
+        record = _record(request, points, status, False, None, 0.0, problems, [], None, {**container, "networkTools": None})
         _write_text(os.path.join(folder, "points.csv"), _points_csv(record["points"]))
         return record, 1
     _write_text(os.path.join(folder, f"{POINTS_STEM}.csv"),
                 _csv_text([["ID", "Lon", "Lat"], *[[p["id"], repr(p["lon"]), repr(p["lat"])] for p in inside]]))
-    if inline_src:
-        shutil.copytree(inline_src, os.path.join(folder, "_inline"), symlinks=True)
 
     started = time.monotonic()
     exit_code = runner(argv, log_path)
     seconds = round(time.monotonic() - started, 1)
     tail = _tail(log_path)
+    container = {**container, "networkTools": read_network_tools_version(ver_argv, folder, runner)}
 
     series_path = os.path.join(folder, "raw", f"series_{var}.csv")
     ids: List[str] = []
@@ -628,7 +606,7 @@ def _sample_in_folder(folder, request, inside, init, argv, inline_src, var, d0, 
         _write_text(os.path.join(folder, "series.csv"),
                     _csv_text([["date", *ids], *rows]))
         series_file = "series.csv"
-    record = _record(request, points, status, ok, series_file, seconds, problems, tail, exit_code)
+    record = _record(request, points, status, ok, series_file, seconds, problems, tail, exit_code, container)
     _write_text(os.path.join(folder, "points.csv"), _points_csv(record["points"]))
     return record, 0 if ok else 1
 
@@ -642,7 +620,7 @@ def _points_csv(points: List[dict]) -> str:
                          text(p["snap_km"])] for p in points]])
 
 
-def _record(request, points, status, ok, series_file, seconds, problems, tail, exit_code) -> dict:
+def _record(request, points, status, ok, series_file, seconds, problems, tail, exit_code, container) -> dict:
     out = []
     for p in points:
         s = status.get(p["id"], {"status": "outside"})
@@ -657,7 +635,7 @@ def _record(request, points, status, ok, series_file, seconds, problems, tail, e
         "request": {"id": request["id"], "var": request["var"], "start": request["start"], "end": request["end"],
                     "snap_km": request["snap_km"], "points": len(points)},
         "points": out, "counts": counts, "series_file": series_file, "seconds": seconds,
-        "problems": problems, "tail": tail[-TAIL_LINES:], "exit_code": exit_code,
+        "problems": problems, "tail": tail[-TAIL_LINES:], "exit_code": exit_code, "container": container,
     }
 
 
