@@ -261,6 +261,13 @@ def summary_of(result: dict) -> PointSamplingSummary:
     )
 
 
+def _all_outside(result: dict | None) -> bool:
+    points = (result or {}).get("points")
+    return bool(points) and isinstance(points, list) and all(
+        isinstance(p, dict) and p.get("status") == "outside" for p in points
+    )
+
+
 def _toolkit_failure(outcome: dict, result: dict | None) -> PointSamplingSummary:
     """A job whose toolkit ran and stopped: its exit code, `problems` and last lines say why."""
     code = outcome.get("exit_code")
@@ -275,6 +282,8 @@ def _toolkit_failure(outcome: dict, result: dict | None) -> PointSamplingSummary
         headline = "The run's output, or the sampling tool, is not on Anvil, so nothing was sampled. The lines below say which."
     elif code == 0:  # the toolkit said it was done and its result says it was not
         headline = "The sampling stopped with an error." + (f" {problems[0]}" if problems else "")
+    elif _all_outside(result):
+        headline = "None of the points is on the model's river network, so there was nothing to sample."
     else:
         headline = f"The sampling stopped with an error (exit code {code})." if code is not None else (
             "The sampling stopped with an error."
@@ -678,7 +687,8 @@ def parse_series(text: str) -> tuple[list[str], dict[str, list[float | None]]]:
     for number, row in enumerate(rows[1:], start=2):
         if len(row) != len(ids) + 1:
             raise ValueError(f"series.csv line {number} has {len(row)} columns, the header {len(ids) + 1}")
-        dates.append(row[0].strip())
+        # an older toolkit wrote a month as `2001-02-00` and a year as `2001-00-00`, as networkTools does
+        dates.append(re.sub(r"(-00)+$", "", row[0].strip()))
         for name, cell in zip(ids, row[1:]):
             series[name].append(_value(cell))
     return dates, series

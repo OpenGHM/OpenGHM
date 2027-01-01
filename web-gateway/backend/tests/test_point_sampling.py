@@ -104,6 +104,7 @@ def request(**over) -> PointSamplingRequest:
         {"points": [{"id": "a;b", "lon": 0, "lat": 0}]},
         {"points": [{"id": "A", "lon": 0, "lat": 0}, {"id": "A", "lon": 1, "lat": 1}]},  # twice
         {"points": [{"id": "A", "lon": 0, "lat": 0}, {"id": "a", "lon": 1, "lat": 1}]},  # twice, by case
+        {"points": [{"id": "Date", "lon": 0, "lat": 0}]},  # the series' own date column
         {"points": [{"id": f"p{i}", "lon": 0, "lat": 0} for i in range(settings.POINT_SAMPLING_MAX_POINTS + 1)]},
         {"extra": 1},
     ],
@@ -367,6 +368,17 @@ def test_series_has_numbers_and_null_where_nothing_was_written():
     dates, series = point_sampling.parse_series("date,A,B\n2000-01-01,1.50,\n2000-01-02,,0\n2000-01-03,nan,x\n")
     assert dates == ["2000-01-01", "2000-01-02", "2000-01-03"]
     assert series == {"A": [1.5, None, None], "B": [None, 0.0, None]}
+
+
+def test_a_month_and_a_year_as_networktools_stamps_them_become_dates():
+    text = "date,A\n2000-01-00,1\n2001-00-00,2\n2001-10-20,3\n"
+    assert point_sampling.parse_series(text) == (["2000-01", "2001", "2001-10-20"], {"A": [1.0, 2.0, 3.0]})
+
+
+def test_a_sampling_with_every_point_outside_says_so_plainly():
+    result = {"ok": False, "problems": ["none of the points ..."], "points": [{"id": "a", "status": "outside"}]}
+    summary = point_sampling._toolkit_failure({"exit_code": 1}, result)
+    assert "None of the points is on the model's river network" in summary.headline
 
 
 @pytest.mark.parametrize("text", ["", "id,A\n1,2\n", "date,A\n2000-01-01\n", "date,A\n2000-01-01,1,2\n"])

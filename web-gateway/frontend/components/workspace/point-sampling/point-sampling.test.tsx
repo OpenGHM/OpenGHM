@@ -1,3 +1,4 @@
+import { PointSeriesChart } from "@/components/workspace/point-sampling/point-series-chart";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { OutputInventory } from "@/lib/repository/output";
@@ -90,6 +91,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("PointSeriesChart", () => {
+  it.each([
+    ["months", ["2000-01", "2000-02", "2000-03"]],
+    ["years", ["2000", "2001", "2002"]],
+  ])("draws a series of %s", (_what, dates) => {
+    const { container } = render(<PointSeriesChart dates={dates} lines={[{ id: "a", values: [1, 2, 3] }]} units="mm/month" title="Runoff" />);
+    expect(container.querySelectorAll("path")).toHaveLength(1);
+    expect(screen.queryByText(/There is no data/)).toBeNull();
+  });
+});
+
 describe("the section", () => {
   it("shows for a completed run with its files", async () => {
     render(<PointSamplingSection jobId="job-1" pollMs={10} />);
@@ -130,7 +142,7 @@ describe("the list", () => {
     expect(await screen.findAllByText("Runoff (mm/d), daily")).toHaveLength(2);
     expect(screen.getByText("Done")).toBeTruthy();
     expect(screen.getByText("Failed")).toBeTruthy();
-    expect(screen.getAllByText(/1 point · Snaps within 5 km/)).toHaveLength(2);
+    expect(screen.getAllByText(/1 point · Snap distance 5 km/)).toHaveLength(2);
   });
 
   it("shows the empty state with the action, which opens the drawer", async () => {

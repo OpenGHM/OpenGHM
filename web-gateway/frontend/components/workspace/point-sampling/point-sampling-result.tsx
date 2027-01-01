@@ -100,7 +100,7 @@ export function PointSamplingResultView({
           </div>
         ) : (
           <>
-            <PointSeriesChart dates={result.dates} lines={lines} units={units} title={`${label}, ${periodText(sampling)}`} />
+            <PointSeriesChart dates={result.dates} lines={lines} units={units && label.includes(`(${units})`) ? null : units} title={`${label}, ${periodText(sampling)}`} />
             <p className="text-[13px] text-muted-foreground">
               {lines.length === 0
                 ? "Tick a point in the table to draw it."

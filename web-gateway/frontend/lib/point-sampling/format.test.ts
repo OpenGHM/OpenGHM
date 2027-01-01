@@ -55,6 +55,33 @@ describe("variableOptions", () => {
     expect(options[1].bounds).toEqual({ first: "2001-01-01", last: "2001-12-31" });
     expect(options[2].bounds).toEqual({ first: "2001-01-01", last: "2001-12-31" });
   });
+  it("covers whole months and years when the files are stamped mid-month and mid-year, as WBM's are", () => {
+    const [m, y] = variableOptions({
+      ...inventory,
+      resolutions: {
+        monthly: { years: [2000, 2009], first: "2000-01-16", last: "2009-12-16" },
+        yearly: { years: [2000, 2009], first: "2000-07-01", last: "2009-07-01" },
+      },
+      variables: [{ name: "runoff", longName: null, units: "mm/day", resolutions: { monthly: { years: [2000] }, yearly: { years: [2000] } } }],
+    });
+    expect(m.bounds).toEqual({ first: "2000-01-01", last: "2009-12-31" });
+    expect(y.bounds).toEqual({ first: "2000-01-01", last: "2009-12-31" });
+  });
+  it("takes the units the MT shows at that resolution, which are the ones networkTools writes", () => {
+    const [d, m] = variableOptions({
+      ...inventory,
+      variables: [
+        {
+          name: "runoff",
+          longName: "Runoff",
+          units: "mm/day",
+          resolutions: { daily: { years: [2001], display: null }, monthly: { years: [2001], display: { units: "mm/month" } } },
+        },
+      ],
+    });
+    expect([d.units, m.units]).toEqual(["mm/day", "mm/month"]);
+    expect(m.label).toBe("Runoff (mm/month), monthly");
+  });
   it("never offers climatology", () => {
     expect(options.some((o) => o.value.includes("climatology"))).toBe(false);
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latProblem, lonProblem, parsePoints, toNumber } from "@/lib/point-sampling/parse-points";
+import { idProblem, latProblem, lonProblem, parsePoints, toNumber } from "@/lib/point-sampling/parse-points";
 
 describe("toNumber", () => {
   it("accepts plain decimals and exponents", () => {
@@ -100,6 +100,14 @@ describe("parsePoints", () => {
 
   it("accepts the range limits", () => {
     expect(parsePoints("a,-180,-90\nb,180,90").problems).toEqual([]);
+  });
+});
+
+describe("idProblem", () => {
+  it("refuses the name of the result's date column, whatever its case", () => {
+    expect(idProblem("Date")).toMatch(/date column/);
+    expect(idProblem("DATE")).toMatch(/date column/);
+    expect(idProblem("date-1")).toBeNull();
   });
 });
 

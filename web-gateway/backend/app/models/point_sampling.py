@@ -59,6 +59,8 @@ class PointSamplingRequest(BaseModel):
         seen: set[str] = set()
         for point in points:
             key = point.id.casefold()
+            if key == "date":  # the first column of `series.csv`; the toolkit refuses it (exit 2)
+                raise ValueError(f"the point id {point.id!r} is the name of the result's date column")
             if key in seen:
                 raise ValueError(f"the point id {point.id!r} is used twice")
             seen.add(key)

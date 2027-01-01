@@ -40,6 +40,7 @@ export function idProblem(id: string): string | null {
       ? "The ID is longer than 40 characters."
       : `The ID "${id}" may use only letters, digits, dot, underscore and hyphen.`;
   }
+  if (id.toLowerCase() === "date") return `The ID "${id}" is taken: it names the date column of the result.`;
   return null;
 }
 

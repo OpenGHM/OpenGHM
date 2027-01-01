@@ -31,6 +31,10 @@ published Wyoming output (`scratch/2026-12-15-point-sampling-spike/`, SLURM 2276
 * **A point outside the network is dropped from the series without a word**, and then the snap table's `Lon`, `Lat` and
   `Snap_Dist` columns are shifted one row against `Site_ID`, `Snap_Lon` and `Snap_Lat` (the dropped point's coordinates
   come first). Only `Site_ID`, `Snap_Lon` and `Snap_Lat` can be trusted.
+* **The values are as the MT shows them** (stored value x `Var_Scale`), so a monthly runoff is in mm/month and a yearly one
+  in mm/year (30 and 365 times the stored mm/day). Their steps are stamped `2001-02-00` and `2001-00-00`, which the toolkit
+  writes as `2001-02` and `2001`. Checked on 2026-12-31 against the NetCDF, about 1.5 million values, daily, monthly and
+  yearly, of runs made with 22.1.1, 23.9.0 and 26.10.0-r1.
 * `output_transp` and `output_append` empty the id column; they are not used.
 
 ## Decision

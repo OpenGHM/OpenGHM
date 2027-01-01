@@ -405,6 +405,37 @@ def test_every_point_dropped_by_networktools_is_not_ok(run, tmp_path, monkeypatc
     assert res["ok"] is False and res["counts"]["ok"] == 0 and res["counts"]["outside"] == 11
 
 
+def test_networktools_stopping_because_no_point_is_left_names_them_outside(run, tmp_path, monkeypatch):
+    stub = Stub(monkeypatch)
+
+    def none_left(argv, log_path):
+        code = stub(argv, log_path)
+        if "-ne" in argv:
+            return code
+        Path(log_path).write_text("\n   No points to extract are in the WBM spatial domain. Aborting...\n")
+        return 255
+
+    monkeypatch.setattr(sample, "_run_logged", none_left)
+    r = sample_cli(run, tmp_path, *BASE)
+    assert r.exit_code == 1
+    res = result(run)
+    assert res["counts"] == {"asked": 11, "ok": 0, "outside": 11, "no_data": 0}
+    assert res["problems"][0].startswith("none of the points is on the model's river network")
+
+
+@pytest.mark.parametrize("written, wanted", [("2000-02-00", "2000-02"), ("2000-00-00", "2000"), ("2000-10-20", "2000-10-20")])
+def test_a_month_and_a_year_are_written_as_dates_a_reader_takes(tmp_path, written, wanted):
+    (tmp_path / "s.csv").write_text(f"Date\tA\n{written}\t1.50\n")
+    assert sample.read_series(str(tmp_path / "s.csv")) == (["A"], [[wanted, "1.50"]])
+
+
+def test_a_variable_with_no_files_at_that_resolution_is_refused(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(sample, "read_run_extent", lambda *a: {**EXTENT, "files": {"runoff_m"}})
+    stub = Stub(monkeypatch)
+    r = sample_cli(run, tmp_path, *BASE)
+    assert r.exit_code == 2 and not stub.calls and "no files of runoff_d" in r.stderr
+
+
 def test_an_unexpected_error_still_leaves_a_result(run, tmp_path, monkeypatch):
     def boom(argv, log_path):
         raise MemoryError("no memory")
@@ -473,6 +504,7 @@ def test_the_grid_and_period_are_read_from_the_runs_files(tmp_path, monkeypatch)
     ext = sample.read_run_extent(str(tmp_path / "sim"), "r1")
     assert ext["bounds"] == pytest.approx((-101.0, 40.0, -97.0, 43.0))
     assert ext["periods"]["daily"] == ("2000-01-01", "2000-01-03")
+    assert ext["files"] == {"runoff_d"}
 
 
 def test_without_the_extra_the_two_checks_are_skipped_and_said(run, tmp_path, monkeypatch):

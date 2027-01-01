@@ -51,6 +51,9 @@ export function splitVariable(value: string): { name: string; resolution: Output
 
 const SUFFIX: Record<OutputResolution, "d" | "m" | "y"> = { daily: "d", monthly: "m", yearly: "y" };
 
+/** How much of a stamp names the step: a monthly file is stamped mid-month (`2000-01-16`) and a yearly one mid-year. */
+const STEP_LENGTH: Record<OutputResolution, number> = { daily: 10, monthly: 7, yearly: 4 };
+
 export interface VariableOption {
   /** What the request carries: `runoff_d`. */
   value: string;
@@ -68,13 +71,15 @@ export function variableOptions(inventory: OutputInventory): VariableOption[] {
       const entry = variable.resolutions[resolution];
       if (!entry) continue;
       const axis = inventory.resolutions[resolution];
-      const units = variable.units ? ` (${variable.units})` : "";
+      // networkTools writes the values as the MT shows them, so in the MT's units for this resolution.
+      const shown = entry.display?.units || variable.units;
+      const units = shown ? ` (${shown})` : "";
       out.push({
         value: `${variable.name}_${SUFFIX[resolution]}`,
         label: `${variable.longName ?? variable.name}${units}, ${RESOLUTION_LABELS[resolution].toLowerCase()}`,
         resolution,
-        units: variable.units,
-        bounds: axis ? { first: startOfStep(axis.first), last: endOfStep(axis.last) } : null,
+        units: shown,
+        bounds: axis ? { first: startOfStep(axis.first.slice(0, STEP_LENGTH[resolution])), last: endOfStep(axis.last.slice(0, STEP_LENGTH[resolution])) } : null,
       });
     }
   }
@@ -94,7 +99,7 @@ export function pointsText(n: number): string {
 }
 
 export function snapText(km: number): string {
-  return km === 0 ? "No snapping" : `Snaps within ${km} km`;
+  return km === 0 ? "No snapping" : `Snap distance ${km} km`;
 }
 
 export function periodText(sampling: Pick<PointSampling, "start_date" | "end_date">): string {

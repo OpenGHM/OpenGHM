@@ -27,7 +27,9 @@ export interface OutputVariable {
   longName: string | null;
   units: string | null;
   /** The resolutions the variable is written at, each with its years. */
-  resolutions: Partial<Record<OutputResolution, { years: number[] }>> & {
+  resolutions: Partial<
+    Record<OutputResolution, { years: number[]; /** How the MT shows it here: `mm/month` for a monthly runoff stored in mm/day. */ display?: { units?: string | null } | null }>
+  > & {
     /** Climatology files the variable has, by kind (daily, monthly, yearly). */
     climatology?: Partial<Record<OutputResolution, unknown>>;
   };

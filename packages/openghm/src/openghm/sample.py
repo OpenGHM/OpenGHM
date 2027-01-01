@@ -62,6 +62,8 @@ SAMPLE_MAX_POINTS = 200
 TOOLS_DIR = os.path.join("tools", "point_sampling")
 TAIL_LINES = post_processing.TAIL_LINES
 RESULT_NAME = "result.json"
+#: What networkTools says when it stops because no point is left (exit 255).
+_NO_POINTS = "No points to extract are in the WBM spatial domain"
 _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 #: Mean Earth radius, km (IUGG).
@@ -212,7 +214,8 @@ def check_variable(var: str, variables: Dict[str, str], code_names: List[str], r
 
 
 def read_run_extent(sim_dir: str, sim_id: str) -> dict:
-    """``{"bounds": (west, south, east, north), "periods": {"daily"|"monthly"|"yearly": (first, last)}}`` from the
+    """``{"bounds": (west, south, east, north), "periods": {"daily"|"monthly"|"yearly": (first, last)},
+    "files": {"runoff_d", ...}}`` (``files``: the variables there are files of, as ``--var`` names them) from the
     run's own files (:mod:`openghm.output.inventory`); needs the ``output`` extra. Raises when it cannot be read."""
     from .output import inventory, netcdf
     from .output.source import FolderSource
@@ -227,7 +230,8 @@ def read_run_extent(sim_dir: str, sim_id: str) -> dict:
     if grid is None:
         raise OpenghmError("the run's files give no grid")
     b = grid["bounds"]
-    return {"bounds": (b["west"], b["south"], b["east"], b["north"]), "periods": periods}
+    return {"bounds": (b["west"], b["south"], b["east"], b["north"]), "periods": periods,
+            "files": {f"{v['name']}_{_SUFFIX[r]}" for v in inv["variables"] for r in v["resolutions"] if r in _SUFFIX}}
 
 
 def check_period(resolution: str, periods: dict, d0: date, d1: date) -> None:
@@ -369,14 +373,21 @@ def read_network_tools_version(argv: List[str], folder: str, runner: Runner) -> 
 
 
 def read_series(path: str) -> Tuple[List[str], List[List[str]]]:
-    """``(ids, rows)`` of the tab-separated series: ``rows`` hold the date and then one text per id, as written."""
+    """``(ids, rows)`` of the tab-separated series: ``rows`` hold the date (:func:`step_text`) and then one text
+    per id, as written."""
     with open(path, "r", encoding="utf-8", newline="") as fh:
         lines = [ln.rstrip("\r\n") for ln in fh if ln.strip()]
     if not lines:
         return [], []
     head = lines[0].split("\t")
     ids = [h.strip() for h in head[1:]]
-    return ids, [ln.split("\t") for ln in lines[1:]]
+    return ids, [[step_text(first), *rest] for first, *rest in (ln.split("\t") for ln in lines[1:])]
+
+
+def step_text(text: str) -> str:
+    """networkTools stamps a month ``2001-02-00`` and a year ``2001-00-00``, which no reader takes as dates:
+    they become ``2001-02`` and ``2001``. A day stays as it is."""
+    return re.sub(r"(-00)+$", "", text.strip())
 
 
 def read_snaps(path: str) -> Dict[str, Tuple[str, str]]:
@@ -475,6 +486,9 @@ def run_sample(
     try:
         extent = read_run_extent(sim_dir, sim_id)
         bounds = extent["bounds"]
+        if extent.get("files") and var not in extent["files"]:
+            raise Refused(f"the run has no files of {var}: its MT lists it, but it was not written at that resolution "
+                          "(`openghm output inventory` lists what there is)")
         if resolution:
             check_period(resolution, extent["periods"], d0, d1)
     except Refused:
@@ -548,8 +562,12 @@ def _sample_in_folder(folder, request, inside, init, argv, ver_argv, container, 
     rows: List[List[str]] = []
     read = False                     # the series was read: a point missing from it was dropped by networkTools
     ok = exit_code == 0
-    if exit_code != 0:
-        problems = problems + [f"networkTools exited with code {exit_code}" + (f": {tail[0]}" if tail else "")]
+    if exit_code != 0 and any(_NO_POINTS in ln for ln in tail):
+        read = True                  # it looked at every point and removed them all
+        problems = problems + ["none of the points is on the model's river network, so there is nothing to sample"]
+    elif exit_code != 0:
+        said = " ".join([ln.strip() for ln in tail if ln.strip()][-3:])
+        problems = problems + [f"networkTools exited with code {exit_code}" + (f": {said}" if said else "")]
     elif not os.path.isfile(series_path):
         ok = False
         problems = problems + [f"networkTools wrote no {os.path.basename(series_path)}"]
